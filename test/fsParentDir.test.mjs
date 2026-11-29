@@ -198,7 +198,9 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
                 for (let inject of [true, false]) {
                     for (let to of ['C:\\f', 'C:/f', 'C:\\\\f', '/f', '\\f', 'D:\\f', 'D:/f']) {
                         await withPlatform('win32', async () => {
-                            let m = makeMemFs(wn, { files: c.pre ? c.pre('C:\\r\\') : {}, dirs: ['C:\\r\\', 'D:\\'], rootMkdirError: true })
+                            //'/f'、'\\f'為目前磁碟之根下, 依執行行程之工作目錄所在磁碟解析(path.win32.resolve; 第742項: 工作目錄不在C、D槽時原缺該根而7個Core皆紅), 故記憶體fs須含該磁碟根; 非Windows之執行平台以'\\'為根
+                            let rootCwd = wn.parse(wn.resolve('\\')).root
+                            let m = makeMemFs(wn, { files: c.pre ? c.pre('C:\\r\\') : {}, dirs: ['C:\\r\\', 'D:\\', rootCwd], rootMkdirError: true })
                             let called = []
                             let fs2 = {
                                 ...m.fs,

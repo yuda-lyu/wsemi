@@ -1,0 +1,70 @@
+import path from 'path'
+import fs from 'fs'
+import fsCopyFileSafeCore from './fsCopyFileSafeCore.mjs'
+import toResultError from './_toResultError.mjs'
+
+
+/**
+ * 後端nodejs原子複製檔案(先以排他方式複製至同資料夾之暫存檔，再以rename取代目標檔)，占用類錯誤有上限重試
+ *
+ * 複製中途中止(行程被終止、當機)時，目標檔不會是複製到一半的半份，仍為原內容或完整新內容(fsCopyFile直接寫入目標檔，中止時會留下半份)。以rename取代目標之目錄項：目標原為他檔之硬連結者，其他硬連結維持舊內容。目標與來源為同一檔時回成功而不寫入(同fsCopyFile)；其餘目標須不存在或為一般檔案，為資料夾、連結或特殊項目者回傳error說明字串'invalid fpTar: must be a file or not exist'(fsCopyFile則經連結寫入其指向)
+ *
+ * Windows下目標檔被任何行程開著(即使只讀)時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒、14次5250毫秒)；重試用盡即回傳error，目標維持原內容，不退回就地覆寫。任何失敗路徑皆清除暫存檔，不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsCopyFileSafeCore
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFileSafe.test.mjs Github}
+ * @memberOf wsemi
+ * @param {String} fpSrc 輸入來源檔案路徑非空字串，必須給定，須為既存之一般檔案
+ * @param {String} fpTar 輸入目的檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsCopyFileSafeCore，預設null
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFile)；提供鍵error代表錯誤訊息(說明字串或Error物件，不帶輸入值)；暫存檔無法清除時另帶leftovers為[{ fp, error }]
+ * @example
+ * need test in nodejs.
+ *
+ * let test = () => {
+ *     let ms = []
+ *
+ *     let fdt = './_test_fsCopyFileSafe'
+ *     fsCreateFolder(fdt)
+ *     fs.writeFileSync(`${fdt}/s.txt`, 'new', 'utf8')
+ *     fs.writeFileSync(`${fdt}/t.txt`, 'old', 'utf8')
+ *
+ *     let r1 = fsCopyFileSafe(`${fdt}/s.txt`, `${fdt}/t.txt`) //取代既存目標檔
+ *     ms.push({ 'copy': r1 })
+ *     ms.push({ 'content': fs.readFileSync(`${fdt}/t.txt`, 'utf8') })
+ *     ms.push({ 'files': fs.readdirSync(fdt) }) //不留暫存檔
+ *
+ *     let r2 = fsCopyFileSafe(`${fdt}/s.txt`, fdt) //目標為資料夾
+ *     ms.push({ 'folder target': r2 })
+ *
+ *     fsDeleteFolder(fdt)
+ *
+ *     console.log('ms', ms)
+ *     return ms
+ * }
+ * test()
+ * // => ms [
+ * //   { copy: { success: 'done: ./_test_fsCopyFileSafe/t.txt' } },
+ * //   { content: 'new' },
+ * //   { files: [ 's.txt', 't.txt' ] },
+ * //   { 'folder target': { error: 'invalid fpTar: must be a file or not exist' } }
+ * // ]
+ *
+ */
+function fsCopyFileSafe(fpSrc, fpTar, opt = {}) {
+    try {
+        return fsCopyFileSafeCore(fpSrc, fpTar, { ...opt, fs, path }) //固定使用內建fs與path
+    }
+    catch (err) {
+        //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出
+        return {
+            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
+        }
+    }
+}
+
+
+export default fsCopyFileSafe

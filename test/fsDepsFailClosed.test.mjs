@@ -10,6 +10,10 @@ import execCliCore from '../src/execCliCore.mjs'
 import fsCleanFolderCore from '../src/fsCleanFolderCore.mjs'
 import fsCopyFileCore from '../src/fsCopyFileCore.mjs'
 import fsCopyFolderCore from '../src/fsCopyFolderCore.mjs'
+import fsCopyFileSafeCore from '../src/fsCopyFileSafeCore.mjs'
+import fsCopyFolderSafeCore from '../src/fsCopyFolderSafeCore.mjs'
+import fsRenameFileSafeCore from '../src/fsRenameFileSafeCore.mjs'
+import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import fsCreateFileCore from '../src/fsCreateFileCore.mjs'
 import fsCreateFolderCore from '../src/fsCreateFolderCore.mjs'
 import fsDeleteFileCore from '../src/fsDeleteFileCore.mjs'
@@ -179,6 +183,12 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', real],
         ['fsWriteTextCore', fsWriteTextCore, [R('w2/w.txt'), 'abc'], 'env', real],
         ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', real],
+        ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('b.txt')], 'env', real], //目標已存在: 缺相依時不得先動目標(R-FS-SAFE-01)
+        ['fsCopyFolderSafeCore', fsCopyFolderSafeCore, [R('d'), R('dst/s2/d2')], 'env', real],
+        ['fsCopyFolderSafeCore(overwrite)', fsCopyFolderSafeCore, [R('d'), R('dst')], 'env', { ...real, overwrite: true }], //目標已存在(含old.txt): 缺相依時不得先移開目標
+        ['fsRenameFileSafeCore', fsRenameFileSafeCore, [R('a.txt'), R('ren3/a-r.txt')], 'env', real],
+        ['fsRenameFolderSafeCore', fsRenameFolderSafeCore, [R('d'), R('ren4/d-r')], 'env', real],
+        ['fsRenameFolderSafeCore(overwrite)', fsRenameFolderSafeCore, [R('d'), R('dst')], 'env', { ...real, overwrite: true }],
     ]
 
     //optsOf, 缺注入鍵之各種給法(未給opt、空opt、fs為null、fs為空物件); 其餘注入鍵(path、crypto等)皆給齊, 只缺fs
@@ -196,7 +206,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             let files = fs.readdirSync('./src').filter((n) => /^fs.*Core\.mjs$/.test(n)).map((n) => n.replace('.mjs', ''))
             let covered = new Set([...cores.map((c) => c[0].replace(/\(.*\)$/, '')), 'fsDownloadFileVerifyCore', 'fsEnsureBinsCore'])
             assert.deepStrictEqual(files.filter((n) => !covered.has(n)), [])
-            assert.strictEqual(files.length, 31, 'R-FS-DEPS-01站點全集為31個fs*Core')
+            assert.strictEqual(files.length, 35, 'R-FS-DEPS-01站點全集為35個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore
         })
 
         for (let [name, f, args, ch, full] of cores) {
@@ -287,6 +297,21 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', 'writeFileSync'],
             ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', 'renameSync'],
             ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', 'unlinkSync'],
+            ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('b.txt')], 'env', 'copyFileSync'], //目標已存在: 缺方法時不得先動目標
+            ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('b.txt')], 'env', 'renameSync'],
+            ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('b.txt')], 'env', 'unlinkSync'], //失敗時清除暫存檔所需
+            ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('s1/b.txt')], 'env', 'mkdirSync'],
+            ['fsCopyFolderSafeCore', fsCopyFolderSafeCore, [R('d'), R('dst/s2/d2')], 'env', 'copyFileSync'],
+            ['fsCopyFolderSafeCore', fsCopyFolderSafeCore, [R('d'), R('dst/s2/d2')], 'env', 'realpathSync'],
+            ['fsCopyFolderSafeCore', fsCopyFolderSafeCore, [R('d'), R('dst/s2/d2')], 'env', 'renameSync'],
+            ['fsCopyFolderSafeCore', fsCopyFolderSafeCore, [R('d'), R('dst/s2/d2')], 'env', 'rmSync'], //失敗時清除暫存資料夾所需
+            ['fsCopyFolderSafeCore', fsCopyFolderSafeCore, [R('d'), R('dst')], 'env', 'rmSync', { overwrite: true }], //刪除移開之舊目標所需: 缺方法時不得先移開目標
+            ['fsRenameFileSafeCore', fsRenameFileSafeCore, [R('a.txt'), R('b.txt')], 'env', 'renameSync', { overwrite: true }],
+            ['fsRenameFileSafeCore', fsRenameFileSafeCore, [R('a.txt'), R('ren3/a-r.txt')], 'env', 'mkdirSync'],
+            ['fsRenameFolderSafeCore', fsRenameFolderSafeCore, [R('d'), R('ren4/d-r')], 'env', 'renameSync'],
+            ['fsRenameFolderSafeCore', fsRenameFolderSafeCore, [R('d'), R('ren4/d-r')], 'env', 'realpathSync'],
+            ['fsRenameFolderSafeCore', fsRenameFolderSafeCore, [R('d'), R('dst')], 'env', 'rmSync', { overwrite: true }],
+            ['fsRenameFolderSafeCore', fsRenameFolderSafeCore, [R('d'), R('dst')], 'env', 'readdirSync', { overwrite: true }],
         ]
         for (let [name, f, args, ch, method, extra] of opMiss) {
             it(`${name} 缺${method}: fail-closed, 訊息列出${method}, 不動檔案`, async function() {

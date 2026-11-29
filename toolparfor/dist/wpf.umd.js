@@ -1,5 +1,5 @@
 /*!
- * wpf v1.9.86
+ * wpf v1.9.87
  * (c) 2018-2021 yuda-lyu(semisphere)
  * Released under the MIT License.
  */

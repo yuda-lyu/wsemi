@@ -18,6 +18,7 @@
 | 安全相關 opt 為 K3 之例外(雜湊演算法、`fsEnsureBins`／`fsDownloadFileVerify` 之 offline、mirror、fetch、names 等)、fs 系錯誤訊息不回顯路徑／網址／輸入值、Node 原生錯誤固定詞彙加錯誤碼(第 492 項第 3 批 ws492d,2026-11-17) | `sgud/rule/rulebook_secopt.md` | R-HASH-TYPE-01、R-SEC-OPT-01、R-FS-ERRMSG-01、R-FS-MSG-V20-01 | 約 17 |
 | DOM 與下載函數之輸入檢測:改畫面者同步拋固定訊息、查詢類回空、回 Promise 者 reject;opt 逐鍵檢測(`domAlert` 樣式字串 opt 與 `type`、`domScroll*`、`domFade*`);下載族同一通道;`color` 之 `amount`／`w1`／`w2` 與訊息不帶值(第 492 項第 4 批 ws492e,2026-11-18) | `sgud/rule/rulebook_domarg.md` | R-DOM-ARG-01、R-DOM-OPT-01、R-DL-ARG-01、R-COLOR-ARG-01 | 約 14 |
 | 執行外部程序三函數之輸入檢測:`execProcess` 之 `prog`(三模式一致,exec 不再轉型)與 `args`、`opt.codeCmd` 依 K3、原生錯誤固定詞彙;`execProcessKillPid` 之 `pid` 須 1~2147483647 之整數(0、負數 fail-closed 先於殺程序);`execJsCode` 之 `fpJsCode` 與 `opt` 直通(第 492 項第 5 批 ws492f,2026-11-18) | `sgud/rule/rulebook_execarg.md` | R-EXEC-ARG-01 | 約 10 |
+| fs 之原子複製與改名(`fsCopyFileSafe`、`fsRenameFileSafe`、`fsCopyFolderSafe`、`fsRenameFolderSafe`,各含 Core): 暫存或移開後以 rename 就位、占用類有上限重試、用盡即失敗不退回就地寫入、任何失敗路徑清除暫存、連結目標拒收(排程第 741 項,2026-11-29 ws741) | `sgud/rule/rulebook_fssafe.md` | R-FS-SAFE-01 | 約 11 |
 | 檔案系統(含 `fsWriteTextAtomic` 原子寫檔) | `sgud/rule/rulebook_fs.md` | R-FS-RESULT-01、R-FS-REJECT-01、R-FS-EVEM-NAME-01、R-FS-ATOMIC-01 | 約 28 |
 | 資料夾差異同步與複製之路徑與連結處理: 反斜線只在其為分隔字元之平台換成 `/`,刪除與寫入之目標須嚴格位於目標資料夾內且不經過目標內之連結,來源含連結即拒收(排程第 719、722 項,2026-11-29 ws719、ws719b、ws722、ws722b、ws722c);複製函數同理、來源與目標重疊拒收、與來源為同一檔者不覆寫不刪除(含單一檔複製與合併)、覆寫硬連結檔先移除再寫;寫入類 Core 之上層資料夾依平台推導與 `getClearPathName` 系之 UNC、尾端分隔(第 721 項) | `sgud/rule/rulebook_fssync.md` | R-FS-SYNC-PATH-01、R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-OVERLAP-01、R-FS-SAMEFILE-01、R-FS-HARDLINK-01、R-FS-PARENT-01 | 約 27 |
 | fs 判定函數之項目種類(存在＝有項目不跟進連結、檔案＝一般檔案本身、資料夾＝實體資料夾本身、Windows 具名管道不取狀態)、lstat 為資料夾而實際位於他處者視同連結(第二道)、任務紀錄檔之讀寫失敗回報與無原型鍵表、共用之單一名稱判定 `isFileName`、基準夾判定 `isPathInside`、結果物件轉拋錯 `chkFsResult`、單一路徑寫入之硬連結與暫存檔(排程第 725、728、731 項,2026-11-29 ws725;收尾輪 ws725b 補 `fsTask`、`fsEvem` 之讀寫回報與 `fsWriteText`、`fsMergeFiles`、原子寫入退回覆寫之硬連結目標) | `sgud/rule/rulebook_fsentry.md` | R-FS-ENTRY-01、R-FS-REALDIR-01、R-FS-RECORD-01、R-FS-NAME-01、R-FS-INSIDE-01、R-FS-RESULT-THROW-01(另擴充 R-FS-HARDLINK-01 之單一路徑寫入) | 約 17 |
@@ -108,6 +109,7 @@
 - `R-NUM-INPUT-01` → `rulebook_data.md`: R-NUM-INPUT-01 數值輸入一律支援字串型數字;`isnum` 照字面(純空白為 false、前後帶空白為 true);排序函數支援非數字輸入時,無法轉數字或無法解析者放最末並維持原順序(同 Excel)
 - `R-FIND-01` → `rulebook_orm-find.md`: R-FIND-01 w-orm 系列條件(find)之形狀檢核: 單一擁有者 `cvOrmFind`、白名單、fail-closed、檢查之值即使用之值
 - `R-FS-ATOMIC-01` → `rulebook_fs.md`: R-FS-ATOMIC-01 需「寫到一半中止不留半份」之文字檔寫入經 `fsWriteTextAtomic`:暫存檔加 rename、占用類錯誤重試、信封式回報、任何失敗路徑不留暫存檔
+- `R-FS-SAFE-01` → `rulebook_fssafe.md`: R-FS-SAFE-01 原子複製與改名: 暫存或移開後以 rename 就位、占用類有上限重試、用盡即失敗不退回就地寫入、任何失敗路徑清除暫存
 - `R-FS-EVEM-NAME-01` → `rulebook_fs.md`: R-FS-EVEM-NAME-01 fsEvem 之事件名稱即事件檔案檔名: 須為單一安全檔名,寫入不得離開事件資料夾,含 `.` 之名稱原樣送達
 - `R-FS-ENTRY-01` → `rulebook_fsentry.md`: R-FS-ENTRY-01 判定函數之項目種類: `fsExists` 以 lstat 判有項目(含懸空連結),`fsIsFile` 只認一般檔案本身,`fsIsFolder` 只認實體資料夾本身;Windows 具名管道不取狀態;刪除與建立類依同一判定
 - `R-FS-REALDIR-01` → `rulebook_fsentry.md`: R-FS-REALDIR-01 lstat 為資料夾而實際位於他處者(Windows 之掛載點型目錄連結)以 `realpathSync.native` 比對後視同連結: 判定函數、複製與同步之各連結站點、清空只移除其本身

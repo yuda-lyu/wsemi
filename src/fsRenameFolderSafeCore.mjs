@@ -1,0 +1,128 @@
+import get from 'lodash-es/get.js'
+import fsParentDir from './_fsParentDir.mjs'
+import fsIsFolderCore from './fsIsFolderCore.mjs'
+import getTrace from './getTrace.mjs'
+import toResultError from './_toResultError.mjs'
+import chkFsPath from './_chkFsPath.mjs'
+import chkFsDeps from './_chkFsDeps.mjs'
+import { isOverlap } from './_fsOverlap.mjs'
+import { trimSep, readSafeOpt, targetKind, commitFolder, finish, newState } from './_fsSafe.mjs'
+
+
+//固定訊息(不帶路徑): 新舊路徑相同或互相包含
+let MSG_RENAME_OVERLAP = 'invalid fdNew: must not be the same as, inside, or contain fdOld'
+
+
+//work, 改名主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsRenameFolderSafeCore統一轉為結果物件與收尾
+function work(fdOld, fdNew, opt, st) {
+
+    //opt, 讀取置於try內(由呼叫端包覆): opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出
+    let fs = get(opt, 'fs')
+    let path = get(opt, 'path')
+    st.fs = fs
+    st.trace = getTrace(opt)
+    let { retries, overwrite } = readSafeOpt('fsRenameFolderSafe', opt, true)
+    st.retries = retries
+
+    //check, fdOld與fdNew為必須參數, 無效以說明字串回報(不回顯輸入值, R-FS-INVALID-PATH-01)
+    let msgPath = chkFsPath(fdOld, 'fdOld') || chkFsPath(fdNew, 'fdNew')
+    if (msgPath) {
+        return { error: msgPath }
+    }
+
+    //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; realpathSync供重疊判定, 取代既存目標時另需readdirSync(目標是否為連結之列舉核對)與rmSync(刪除移開之舊目標)
+    let msgDeps = chkFsDeps({ fs, path }, {
+        fs: overwrite ? ['statSync', 'lstatSync', 'realpathSync', 'mkdirSync', 'renameSync', 'readdirSync', 'rmSync'] : ['statSync', 'lstatSync', 'realpathSync', 'mkdirSync', 'renameSync'],
+        path: ['dirname', 'resolve'],
+    })
+    if (msgDeps) {
+        return { error: msgDeps }
+    }
+
+    //check, 原路徑須為既存之實體資料夾(同fsRenameFolderCore之訊息)
+    if (!fsIsFolderCore(fdOld, { fs })) {
+        return { error: 'invalid fdOld: must be an existing folder' }
+    }
+
+    //check, 新舊路徑相同或互相包含拒收(經實際路徑判定, R-FS-OVERLAP-01之判定): 新路徑在原資料夾內者不得先建其上層, 取代時新路徑包含原資料夾者移開即帶走原資料夾
+    let tar = trimSep(fdNew, path)
+    if (isOverlap(fdOld, tar, { fs, path })) {
+        return { error: MSG_RENAME_OVERLAP }
+    }
+
+    //check, 新路徑已存在: 未同意取代者回錯(同fsRenameFolderCore); 同意取代者須為實體資料夾(連結不取代、不經之寫入, 檔案與特殊項目亦拒收: Windows之rename可把資料夾改名蓋掉既存之檔案)
+    let kind = targetKind(tar, { fs, opt })
+    if (kind !== 'none') {
+        if (!overwrite) {
+            return { error: 'invalid fdNew: must not already exist' }
+        }
+        if (kind !== 'dir') {
+            return { error: 'invalid fdNew: must be a folder or not exist' }
+        }
+    }
+
+    //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(同R-FS-ATOMIC-01規則1)
+    let fd = fsParentDir(tar, opt)
+    if (fd !== '') {
+        fs.mkdirSync(fd, { recursive: true })
+    }
+
+    //commit, 原資料夾改名就位; 取代既存目標者先移開舊目標, 就位失敗則移回, 成功後刪除舊目標; 原資料夾於任何失敗路徑皆不刪除
+    commitFolder(fdOld, tar, { exists: kind === 'dir', avoid: '' }, st)
+
+    return { success: 'done: ' + fdNew }
+}
+
+
+/**
+ * 後端nodejs重新命名資料夾(rename)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾，注入fs版
+ *
+ * 以rename搬移資料夾，故目標不會是搬移一半之資料夾。新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時，新路徑須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fdNew: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(backup)、原資料夾改名就位(commit)、刪除移開之舊目標(cleanup，經fsDeleteFolderCore：不進入其內之連結，硬連結只移除名稱)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)
+ *
+ * 新舊路徑相同或互相包含(含經連結、大小寫不同寫法等到達；新路徑尚不存在者以其最近之既存上層判定)回傳error說明字串'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入(不先建立位於原資料夾內之上層)
+ *
+ * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒)；非占用類錯誤(含跨磁碟之EXDEV，不退回複製加刪除)立即停止不重試。重試用盡即回傳error
+ *
+ * 任何失敗路徑皆不刪除原資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形結果物件另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)
+ *
+ * 已知限制：取代時目標是否為連結另以其上層之列舉(readdirSync之Dirent)核對(補指向同層之掛載點型目錄連結)，上層無法列舉者回傳error；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查新路徑不存在之後、rename之前才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；只改大小寫之改名(Windows)以重疊拒收(fsRenameFolder以已存在拒收)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs Github}
+ * @memberOf wsemi
+ * @param {String} fdOld 輸入資料夾原本路徑非空字串，必須給定，須為既存之實體資料夾
+ * @param {String} fdNew 輸入資料夾更名路徑非空字串，必須給定(尾端之分隔字元不影響)；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可)
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)、mkdirSync、renameSync，opt.overwrite為true時另需readdirSync(以上層之列舉核對目標是否為連結)、rmSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
+ * @param {Object} opt.path 輸入注入之path模組，必須給定，須提供dirname、resolve；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing dirname, resolve'
+ * @param {Boolean} [opt.overwrite=false] 輸入新路徑已存在時是否整份取代布林值，只有原始布林true才啟用('true'、1、new Boolean(true)等皆視為未給)，預設false
+ * @param {Number} [opt.retries=3] 輸入各步rename與刪除遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(原資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、原路徑非資料夾、重疊、目標已存在或種類不合、上層資料夾無法建立)、'backup'(舊目標無法移開)、'rename'(就位失敗而舊目標已移回或原不存在)、'restore'(就位與移回皆失敗))
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fdNew>'(同fsRenameFolder)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；有殘留時另帶leftovers為[{ fp, error }]
+ * @example
+ * need test in nodejs.
+ *
+ * //see fsRenameFolderSafe
+ *
+ */
+function fsRenameFolderSafeCore(fdOld, fdNew, opt = {}) {
+    let st = newState()
+    let res = null
+
+    //work, 全部讀取與操作置於同一try內: 注入之fs可拋錯、opt可不可讀, 於try外即成同步拋錯
+    try {
+        res = work(fdOld, fdNew, opt, st)
+    }
+    catch (err) {
+        res = {
+            error: toResultError(err), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+        }
+    }
+
+    //finish, 通知done(無暫存資料夾: 原資料夾不刪除)
+    return finish(res, st)
+}
+
+
+export default fsRenameFolderSafeCore

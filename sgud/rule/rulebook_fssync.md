@@ -76,7 +76,7 @@
 - **適用範圍(判準)**: 以資料夾為來源與目標、遞迴寫入或以列舉決定刪寫之函數.`fsRenameFolder` 系刻意不套(新路徑須不存在;移入自身由作業系統拒絕).
 - **單一擁有者**: `src/_fsOverlap.mjs`(`isOverlap`);複製端於 `chkBeforeCopy` 呼叫,同步端於 `fsSyncFolderCore` 判定來源之後呼叫.
 - **盤點指令**(Grep,範圍 `src/`): `isOverlap`.
-- **站點全集**(2026-11-29): `fsCopyFolderCore`(同步、非同步)、`fsSyncFolderCore`(兩分支)、`fsCopyFolder`、`fsSyncFolder`(經 Core)已套.
+- **站點全集**(2026-11-29): `fsCopyFolderCore`(同步、非同步)、`fsSyncFolderCore`(兩分支)、`fsCopyFolder`、`fsSyncFolder`(經 Core)已套;第 741 項之 `fsCopyFolderSafeCore`(同訊息)與 `fsRenameFolderSafeCore`(新舊路徑互相包含即拒收,訊息 `invalid fdNew: must not be the same as, inside, or contain fdOld`;取代既存目標時移開與刪除會牽動原資料夾,故與 `fsRenameFolder` 系不同而套用)已套,見 `rulebook_fssafe.md` R-FS-SAFE-01.
 - **測試**: `test/fsOverlap.test.mjs`(實體檔案系統帶寫入上限之 fs `test/tools/capFs.mjs` 與記憶體 fs)、`test/fsDepsFailClosed.test.mjs`.指令: `npx mocha --no-parallel test/fsOverlap.test.mjs test/fsDepsFailClosed.test.mjs --timeout 180000`.改此邏輯時,新舊版皆可能寫入自身之情境只用記憶體 fs 或帶上限之 fs 實跑.
 - **行為改變**: 見破壞性變更紀錄第 89 項.
 
@@ -119,7 +119,7 @@
   4. 純字串函數 `getClearPathName`／`getPathParent`／`getFileName`(公開,前後端皆用,與執行平台無關,`'/'` 與 `'\'` 皆視為分隔字元): UNC(以兩個反斜線起首)保留前置雙反斜線,只有 server 或 server 與 share(`\\?\UNC\` 含其後兩段)者為根並以反斜線結尾;尾端分隔字元(含混用)全部去除,`'/'`、`'\'`、`'C:\'`、`'C:/'` 為根;`getFileName` 對 UNC 之根回最末段、其餘根回根本身.以 `'//'` 起首者仍視為一般路徑收合;以冒號結尾之判定不變.
 - **適用範圍(判準)**: 為寫入、更名、下載、合併而推導上層資料夾並建立之 fs 函數.
 - **盤點指令**(Grep,範圍 `src/`): `getPathParent|fsParentDir`——`fs*Core.mjs` 內只得 `fsParentDir`.
-- **站點全集**(2026-11-29): 上列 7 個 Core 已套;`getPathParent` 之使用者只剩其自身、index 匯出與 `_fsParentDir`(冒號結尾之沿用);`fsMergeFilesCore` 之 `fnOut` 預設仍為 `getFileName`、`fsTask` 事件之檔名亦同,屬檔名標籤、不作檔案操作,刻意不套.
-- **測試**: `test/fsParentDir.test.mjs`(7 個 Core 以記憶體 fs 驗 posix 與 win32 語意,含 UNC;不連網路分享)、`test/getClearPathName.test.mjs`、`test/getPathParent.test.mjs`、`test/getFileName.test.mjs`.指令: `npx mocha --no-parallel test/fsParentDir.test.mjs test/getClearPathName.test.mjs test/getPathParent.test.mjs test/getFileName.test.mjs --timeout 180000`.
+- **站點全集**(2026-11-29): 上列 7 個 Core 已套;第 741 項之 4 個 `fs*SafeCore` 亦只經 `fsParentDir`(未列入 `test/fsParentDir.test.mjs` 之記憶體 fs 平台語意案,見 R-FS-SAFE-01 已知限制⑥);`getPathParent` 之使用者只剩其自身、index 匯出與 `_fsParentDir`(冒號結尾之沿用);`fsMergeFilesCore` 之 `fnOut` 預設仍為 `getFileName`、`fsTask` 事件之檔名亦同,屬檔名標籤、不作檔案操作,刻意不套.
+- **測試**: `test/fsParentDir.test.mjs`(7 個 Core 以記憶體 fs 驗 posix 與 win32 語意,含 UNC;不連網路分享;磁碟根案之記憶體 fs 另含工作目錄所在之磁碟根——`'/f'`、`'\f'` 依執行行程之工作目錄解析,第 742 項〔使用端,Gitea #246〕: 工作目錄不在 C、D 槽時原 7 案紅,以 `subst` 之他槽為工作目錄重現與驗證)、`test/getClearPathName.test.mjs`、`test/getPathParent.test.mjs`、`test/getFileName.test.mjs`.指令: `npx mocha --no-parallel test/fsParentDir.test.mjs test/getClearPathName.test.mjs test/getPathParent.test.mjs test/getFileName.test.mjs --timeout 180000`.
 - **改此邏輯時**: 另跑新舊對拍(寫入類 7 個 Core、同步與複製;實體 fs 與記憶體 fs 之隨機路徑與隨機樹;不含連結、硬連結、UNC、posix 反斜線與冒號結尾檔名之輸入須與前版完全相同),並先以「少刪一項、多寫一夾、上層多建一夾」三種變體確認對拍工具抓得到.
 - **行為改變**: 見破壞性變更紀錄第 89 項.

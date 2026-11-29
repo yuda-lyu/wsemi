@@ -1,0 +1,147 @@
+import get from 'lodash-es/get.js'
+import fsParentDir from './_fsParentDir.mjs'
+import fsIsFolderCore from './fsIsFolderCore.mjs'
+import fsCopyFolderCore from './fsCopyFolderCore.mjs'
+import getTrace from './getTrace.mjs'
+import toResultError from './_toResultError.mjs'
+import chkFsPath from './_chkFsPath.mjs'
+import chkFsDeps from './_chkFsDeps.mjs'
+import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, chkCopyTree } from './_fsLink.mjs'
+import { MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
+import { trimSep, tmpPathOf, readSafeOpt, targetKind, commitFolder, finish, newState } from './_fsSafe.mjs'
+
+
+//work, 複製主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsCopyFolderSafeCore統一轉為結果物件與收尾
+function work(fpSrc, fpTar, opt, st) {
+
+    //opt, 讀取置於try內(由呼叫端包覆): opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出
+    let fs = get(opt, 'fs')
+    let path = get(opt, 'path')
+    st.fs = fs
+    st.trace = getTrace(opt)
+    let { retries, overwrite } = readSafeOpt('fsCopyFolderSafe', opt, true)
+    st.retries = retries
+
+    //check, fpSrc與fpTar為必須參數, 無效以說明字串回報(不回顯輸入值, R-FS-INVALID-PATH-01)
+    let msgPath = chkFsPath(fpSrc, 'fpSrc') || chkFsPath(fpTar, 'fpTar')
+    if (msgPath) {
+        return { error: msgPath }
+    }
+
+    //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; 複製至暫存資料夾經fsCopyFolderCore(同步), rmSync供清除暫存資料夾與移開之舊目標
+    let msgDeps = chkFsDeps({ fs, path }, {
+        fs: ['statSync', 'lstatSync', 'readdirSync', 'copyFileSync', 'realpathSync', 'mkdirSync', 'renameSync', 'rmSync'],
+        path: ['dirname', 'resolve'],
+    })
+    if (msgDeps) {
+        return { error: msgDeps }
+    }
+
+    //check, 來源須為既存之實體資料夾(同fsCopyFolderCore之訊息)
+    if (!fsIsFolderCore(fpSrc, { fs })) {
+        return { error: 'invalid fpSrc: must be an existing folder' }
+    }
+
+    //check, 來源與目標相同或互相包含拒收(R-FS-OVERLAP-01; 暫存資料夾與移開之舊目標同在目標之上層, 不在來源之內)
+    let tar = trimSep(fpTar, path)
+    if (isOverlap(fpSrc, tar, { fs, path })) {
+        return { error: MSG_COPY_OVERLAP }
+    }
+
+    //check, 目標已存在: 未同意取代者回錯; 同意取代者須為實體資料夾(連結不取代、不經之寫入, 檔案與特殊項目亦拒收)
+    let kind = targetKind(tar, { fs, opt })
+    if (kind !== 'none') {
+        if (!overwrite) {
+            return { error: 'invalid fpTar: must not already exist' }
+        }
+        if (kind !== 'dir') {
+            return { error: 'invalid fpTar: must be a folder or not exist' }
+        }
+    }
+
+    //check, 寫入任何項目之前走訪全部來源(R-FS-COPY-LINK-01規則1): 來源任一層含連結拒收; 暫存資料夾尚不存在, 其內無連結
+    let stage = tmpPathOf(tar)
+    let { link } = chkCopyTree(fpSrc, stage, { fs, join: (a, b) => path.resolve(a, b) })
+    if (link === 'src') {
+        return { error: MSG_COPY_SRC_LINK }
+    }
+    if (link === 'tar') {
+        return { error: MSG_COPY_TAR_LINK }
+    }
+
+    //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(同R-FS-ATOMIC-01規則1)
+    let fd = fsParentDir(tar, opt)
+    if (fd !== '') {
+        fs.mkdirSync(fd, { recursive: true })
+    }
+
+    //stage, 以排他方式建立暫存資料夾(已存在者即失敗, 非本次建立者不清除), 再整份複製至其內(經fsCopyFolderCore: 不建立連結、不經連結寫入); 失敗時暫存資料夾由收尾清除
+    st.why = 'copy'
+    fs.mkdirSync(stage)
+    st.stage = stage
+    let r = fsCopyFolderCore(fpSrc, stage, { fs, path, useSync: true })
+    if (r.error) {
+        throw r.error
+    }
+
+    //commit, 暫存資料夾改名就位; 取代既存目標者先移開舊目標, 就位失敗則移回, 成功後刪除舊目標
+    commitFolder(stage, tar, { exists: kind === 'dir', avoid: stage }, st)
+
+    return { success: 'done: ' + fpTar }
+}
+
+
+/**
+ * 後端nodejs原子複製資料夾(先整份複製至同層之暫存資料夾，再以rename就位)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾，注入fs版
+ *
+ * 先建立與目標同層之暫存資料夾「目標.行程pid-時間戳base36-隨機4碼.tmp」並整份複製至其內(經fsCopyFolderCore同步模式：來源含連結拒收、不把連結建到目標)，成功後才以rename就位，故複製中途中止或失敗時，目標不會是新舊混雜或複製一半之資料夾；不呼叫fsync，故不保證斷電後之耐久性
+ *
+ * 目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(與fsCopyFolder之合併寫入不同，本函數不合併)；opt.overwrite為true時，目標須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fpTar: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名(backup)、暫存資料夾改名就位(commit)、刪除移開之舊目標(cleanup，經fsDeleteFolderCore：不進入其內之連結，硬連結只移除名稱)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)
+ *
+ * 來源與目標相同或互相包含(含經連結、大小寫不同寫法等到達)回傳error說明字串'invalid fpTar: must not be the same as, inside, or contain fpSrc'(R-FS-OVERLAP-01)；來源任一層含連結回傳'invalid fpSrc: must not contain a link'(R-FS-COPY-LINK-01)；以上檢查皆先於任何寫入
+ *
+ * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不退回就地寫入
+ *
+ * 任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)
+ *
+ * 已知限制：目標是否為連結另以其上層之列舉(readdirSync之Dirent)核對(補指向同層之掛載點型目錄連結)，上層無法列舉者回傳error；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查目標不存在之後、就位之前目標才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs Github}
+ * @memberOf wsemi
+ * @param {String} fpSrc 輸入來源資料夾路徑非空字串，必須給定，須為既存之實體資料夾
+ * @param {String} fpTar 輸入目的資料夾路徑非空字串，必須給定(尾端之分隔字元不影響)；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可)
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、readdirSync、copyFileSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)、mkdirSync、renameSync、rmSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
+ * @param {Object} opt.path 輸入注入之path模組，必須給定，須提供dirname、resolve；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing dirname, resolve'
+ * @param {Boolean} [opt.overwrite=false] 輸入目標已存在時是否整份取代布林值，只有原始布林true才啟用('true'、1、new Boolean(true)等皆視為未給)，預設false
+ * @param {Number} [opt.retries=3] 輸入各步rename與刪除遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(暫存資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標或暫存資料夾))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、來源非資料夾、重疊、目標已存在或種類不合、來源含連結、上層資料夾無法建立)、'copy'(建立暫存資料夾或複製失敗)、'backup'(舊目標無法移開)、'rename'(就位失敗而舊目標已移回或原不存在)、'restore'(就位與移回皆失敗))
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFolder)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；有殘留時另帶leftovers為[{ fp, error }]
+ * @example
+ * need test in nodejs.
+ *
+ * //see fsCopyFolderSafe
+ *
+ */
+function fsCopyFolderSafeCore(fpSrc, fpTar, opt = {}) {
+    let st = newState()
+    let res = null
+
+    //work, 全部讀取與操作置於同一try內: 注入之fs可拋錯、opt可不可讀, 於try外即成同步拋錯
+    try {
+        res = work(fpSrc, fpTar, opt, st)
+    }
+    catch (err) {
+        res = {
+            error: toResultError(err), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+        }
+    }
+
+    //finish, 清除尚未就位之暫存資料夾, 通知done
+    return finish(res, st)
+}
+
+
+export default fsCopyFolderSafeCore

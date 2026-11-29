@@ -1,0 +1,74 @@
+import path from 'path'
+import fs from 'fs'
+import fsRenameFolderSafeCore from './fsRenameFolderSafeCore.mjs'
+import toResultError from './_toResultError.mjs'
+
+
+/**
+ * 後端nodejs重新命名資料夾(rename)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾
+ *
+ * 新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時整份取代既存之實體資料夾(舊目標先改名移開、原資料夾改名就位、刪除舊目標；就位失敗則移回舊目標)，目標為檔案、連結或特殊項目者回傳'invalid fdNew: must be a folder or not exist'。新舊路徑相同或互相包含者回傳'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入
+ *
+ * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原資料夾不刪除、目標維持原內容；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFolderSafeCore
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs Github}
+ * @memberOf wsemi
+ * @param {String} fdOld 輸入資料夾原本路徑非空字串，必須給定，須為既存之實體資料夾
+ * @param {String} fdNew 輸入資料夾更名路徑非空字串，必須給定；上層資料夾不存在時自動建立
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Boolean} [opt.overwrite=false] 輸入新路徑已存在時是否整份取代布林值，只有原始布林true才啟用，預設false
+ * @param {Number} [opt.retries=3] 輸入各步rename與刪除遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsRenameFolderSafeCore，預設null
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fdNew>'(同fsRenameFolder)；提供鍵error代表錯誤訊息(說明字串或Error物件，不帶輸入值)；有殘留時另帶leftovers為[{ fp, error }]
+ * @example
+ * need test in nodejs.
+ *
+ * let test = () => {
+ *     let ms = []
+ *
+ *     let fdt = './_test_fsRenameFolderSafe'
+ *     fsCreateFolder(`${fdt}/a`)
+ *     fs.writeFileSync(`${fdt}/a/x.txt`, 'new', 'utf8')
+ *     fsCreateFolder(`${fdt}/b`)
+ *     fs.writeFileSync(`${fdt}/b/old.txt`, 'old', 'utf8')
+ *
+ *     let r1 = fsRenameFolderSafe(`${fdt}/a`, `${fdt}/b`, { overwrite: true }) //整份取代
+ *     ms.push({ 'overwrite': r1 })
+ *     ms.push({ 'b': fs.readdirSync(`${fdt}/b`) })
+ *     ms.push({ 'root': fs.readdirSync(fdt) })
+ *
+ *     let r2 = fsRenameFolderSafe(`${fdt}/b`, `${fdt}/b/c`) //新路徑在原資料夾內
+ *     ms.push({ 'inside': r2 })
+ *
+ *     fsDeleteFolder(fdt)
+ *
+ *     console.log('ms', ms)
+ *     return ms
+ * }
+ * test()
+ * // => ms [
+ * //   { overwrite: { success: 'done: ./_test_fsRenameFolderSafe/b' } },
+ * //   { b: [ 'x.txt' ] },
+ * //   { root: [ 'b' ] },
+ * //   {
+ * //     inside: { error: 'invalid fdNew: must not be the same as, inside, or contain fdOld' }
+ * //   }
+ * // ]
+ *
+ */
+function fsRenameFolderSafe(fdOld, fdNew, opt = {}) {
+    try {
+        return fsRenameFolderSafeCore(fdOld, fdNew, { ...opt, fs, path }) //固定使用內建fs與path
+    }
+    catch (err) {
+        //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出
+        return {
+            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
+        }
+    }
+}
+
+
+export default fsRenameFolderSafe

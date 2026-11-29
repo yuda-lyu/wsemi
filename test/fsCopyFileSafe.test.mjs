@@ -1,0 +1,392 @@
+import fs from 'fs'
+import path from 'path'
+import assert from 'assert'
+import fsCopyFileSafe from '../src/fsCopyFileSafe.mjs'
+import fsCopyFileSafeCore from '../src/fsCopyFileSafeCore.mjs'
+import fsCopyFileCore from '../src/fsCopyFileCore.mjs'
+import getOptReader from '../src/getOptReader.mjs'
+import chkFsResult from '../src/chkFsResult.mjs'
+import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
+import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkErr, thrower, counted, mkRig, evOf } from './tools/fsSafeKit.mjs'
+
+
+//規格: src/fsCopyFileSafeCore.mjs、src/fsCopyFileSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-ATOMIC-01規則1、2(上層建立、占用類重試)、R-FS-SAMEFILE-01規則6、R-FS-HARDLINK-01(改名只取代目錄項)、R-FS-ERRMSG-01
+describe(`fsCopyFileSafe`, function() {
+
+    this.timeout(60000)
+    let NAME = 'copyFile'
+    let root = ''
+    let nCase = 0
+    let dir = () => {
+        nCase++
+        let d = path.join(root, `c${nCase}`)
+        fs.mkdirSync(d, { recursive: true })
+        return d
+    }
+    let rd = (fp) => fs.readFileSync(fp, 'utf8')
+    let core = (a, b, o = {}) => fsCopyFileSafeCore(a, b, { fs, path, ...o })
+
+    before(function() {
+        root = mkRoot(NAME)
+    })
+
+    after(function() {
+        rmRoot(NAME)
+    })
+
+    describe(`正常路徑`, function() {
+
+        it(`should copy to a missing target, create missing parent folders and leave no temp file (規格: 上層資料夾不存在時自動建立; 成功回'done: <fpTar>')`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'new' })
+            let fpTar = path.join(d, 'x', 'y', 't.txt')
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), fpTar)
+            assert.deepStrictEqual(r, { success: 'done: ' + fpTar }) //成功訊息同fsCopyFile
+            assert.strictEqual(rd(fpTar), 'new')
+            assert.deepStrictEqual(tmpsIn(path.dirname(fpTar)), []) //不留暫存檔
+        })
+
+        it(`should replace an existing file target with the full new content (規格: 既存之一般檔案被取代)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'new-content', 't.txt': 'old' })
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 't.txt'))
+            assert.strictEqual(r.success, 'done: ' + path.join(d, 't.txt'))
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'new-content')
+            assert.strictEqual(rd(path.join(d, 's.txt')), 'new-content') //來源不變
+            assert.deepStrictEqual(tmpsIn(d), [])
+        })
+
+        it(`should give the same tree and success text as fsCopyFileCore for missing and existing targets (新舊對拍: 共同定義域內結果相同)`, function() {
+            for (let pre of [null, 'old']) {
+                let d1 = dir()
+                let d2 = dir()
+                for (let d of [d1, d2]) {
+                    put(d, { 's.txt': 'abc\n中文' })
+                    if (pre !== null) {
+                        put(d, { 'sub/t.txt': pre })
+                    }
+                }
+                let r1 = fsCopyFileSafe(path.join(d1, 's.txt'), path.join(d1, 'sub', 't.txt'))
+                let r2 = fsCopyFileCore(path.join(d2, 's.txt'), path.join(d2, 'sub', 't.txt'), { fs, path })
+                assert.strictEqual(r1.success.replace(d1, '<d>'), r2.success.replace(d2, '<d>'))
+                assert.deepStrictEqual(tree(d1), tree(d2))
+            }
+        })
+
+        it(`should copy a bare file name relative to the working folder (規格: 純檔名為本進程工作目錄, 不建上層)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'bare' })
+            let cwd = process.cwd()
+            process.chdir(d)
+            let r = null
+            try {
+                r = fsCopyFileSafe('s.txt', 't.txt')
+            }
+            finally {
+                process.chdir(cwd)
+            }
+            assert.deepStrictEqual(r, { success: 'done: t.txt' })
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'bare')
+        })
+
+        it(`should report the same result with and without onTrace (規格: 未傳回調時行為不變, P3)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 'a.txt': 'o', 'b.txt': 'o' })
+            let ev = []
+            let r1 = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'a.txt'), { onTrace: (e) => ev.push(evOf(e)) })
+            let r2 = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'b.txt'))
+            assert.strictEqual(r1.success.replace('a.txt', 'X'), r2.success.replace('b.txt', 'X'))
+            assert.deepStrictEqual(ev, ['attempt:commit:1', 'done:true:renamed']) //事件: 一次commit嘗試、done
+        })
+
+    })
+
+    describe(`目標之種類`, function() {
+
+        it(`should reject a folder target and write nothing (規格: 目標為資料夾回'invalid fpTar: must be a file or not exist')`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 'tar/keep.txt': 'k' })
+            let before = tree(d)
+            let ev = []
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'tar'), { onTrace: (e) => ev.push(evOf(e)) })
+            assert.deepStrictEqual(r, { error: 'invalid fpTar: must be a file or not exist' })
+            assert.deepStrictEqual(tree(d), before)
+            assert.deepStrictEqual(ev, ['done:false:prepare']) //未嘗試rename(Windows之資料夾目標回EPERM, 不得被當占用類重試)
+        })
+
+        it(`should reject a junction target and leave the linked folder unchanged (規格: 連結不經之寫入, 亦不取代連結本身)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 'outside/keep.txt': 'k' })
+            makeLink(path.join(d, 'outside'), path.join(d, 'j'))
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'j'))
+            assert.deepStrictEqual(r, { error: 'invalid fpTar: must be a file or not exist' })
+            assert.ok(fs.lstatSync(path.join(d, 'j')).isSymbolicLink()) //連結仍在
+            assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
+            assert.deepStrictEqual(tmpsIn(d), [])
+        })
+
+        it(`should reject a mount-point junction target (lstat reports a folder; R-FS-REALDIR-01)`, function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let d = dir()
+            put(d, { 's.txt': 'n', 'outside/keep.txt': 'k' })
+            assert.ok(makeMountLink(path.join(d, 'outside'), path.join(d, 'm')), 'mount-point junction must be created')
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'm'))
+            assert.deepStrictEqual(r, { error: 'invalid fpTar: must be a file or not exist' })
+            assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
+        })
+
+        it(`should reject a symbolic-link target without writing through it (injected lstat reports a link)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 'victim.txt': 'v' })
+            let fpLink = path.join(d, 'l.txt')
+            fs.copyFileSync(path.join(d, 'victim.txt'), fpLink)
+            let lfs = { ...fs, lstatSync: (p, ...a) => (p === fpLink ? Object.assign(fs.lstatSync(p, ...a), { isSymbolicLink: () => true, isFile: () => false }) : fs.lstatSync(p, ...a)) }
+            let r = core(path.join(d, 's.txt'), fpLink, { fs: lfs })
+            assert.deepStrictEqual(r, { error: 'invalid fpTar: must be a file or not exist' })
+            assert.strictEqual(rd(path.join(d, 'victim.txt')), 'v')
+        })
+
+        it(`should replace a hard-linked target by name and keep the other hard link's old content (R-FS-HARDLINK-01: 改名只取代目錄項)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'new', 'victim.txt': 'old' })
+            fs.linkSync(path.join(d, 'victim.txt'), path.join(d, 't.txt'))
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 't.txt'))
+            assert.strictEqual(r.success, 'done: ' + path.join(d, 't.txt'))
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'new')
+            assert.strictEqual(rd(path.join(d, 'victim.txt')), 'old') //其他硬連結不變
+            assert.strictEqual(fs.statSync(path.join(d, 'victim.txt')).nlink, 1)
+        })
+
+        it(`should not write when the target is the source itself: same string or a hard link of it (R-FS-SAMEFILE-01規則6)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'same' })
+            fs.linkSync(path.join(d, 's.txt'), path.join(d, 'h.txt'))
+            let cnt = { n: 0 }
+            let cfs = { ...fs, copyFileSync: counted(fs.copyFileSync, cnt), renameSync: counted(fs.renameSync, cnt) }
+            for (let t of ['s.txt', 'h.txt']) {
+                let ev = []
+                let r = core(path.join(d, 's.txt'), path.join(d, t), { fs: cfs, onTrace: (e) => ev.push(evOf(e)) })
+                assert.deepStrictEqual(r, { success: 'done: ' + path.join(d, t) })
+                assert.deepStrictEqual(ev, ['done:true:same'])
+            }
+            assert.strictEqual(cnt.n, 0) //不複製、不改名
+            assert.strictEqual(fs.statSync(path.join(d, 's.txt')).nlink, 2)
+        })
+
+        it(`should reject a source that is not a regular file, including a junction (同fsCopyFileCore之訊息)`, function() {
+            let d = dir()
+            put(d, { 'sd/a.txt': 'a' })
+            makeLink(path.join(d, 'sd'), path.join(d, 'j'))
+            for (let s of ['nope.txt', 'sd', 'j']) {
+                let r = fsCopyFileSafe(path.join(d, s), path.join(d, 't.txt'))
+                assert.deepStrictEqual(r, { error: 'invalid fpSrc: must be an existing file' })
+            }
+            assert.ok(!fs.existsSync(path.join(d, 't.txt')))
+        })
+
+    })
+
+    describe(`占用類錯誤之重試(注入fs)`, function() {
+
+        for (let code of ['EPERM', 'EBUSY', 'EACCES']) {
+            it(`should retry rename on ${code} with 50/100/150 ms steps and succeed on the 4th attempt (規格: 占用類重試至多retries次, 間隔依序50、100、150)`, function() {
+                let d = dir()
+                put(d, { 's.txt': 'new', 't.txt': 'old' })
+                let rig = mkRig({ commit: { codes: [code, code, code] } })
+                let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rig.fs, onTrace: rig.onTrace })
+                assert.strictEqual(r.success, 'done: ' + path.join(d, 't.txt'))
+                assert.deepStrictEqual(rig.events.map(evOf), [
+                    'attempt:commit:1', `retry:commit:2:50:${code}`, 'attempt:commit:2', `retry:commit:3:100:${code}`, 'attempt:commit:3', `retry:commit:4:150:${code}`, 'attempt:commit:4', 'done:true:renamed',
+                ])
+                assert.strictEqual(rd(path.join(d, 't.txt')), 'new')
+                assert.deepStrictEqual(tmpsIn(d), [])
+            })
+        }
+
+        it(`should give up after retries+1 attempts, keep the old target and remove the temp file (規格: 用盡即回error, 不退回就地覆寫)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'new', 't.txt': 'old' })
+            let rig = mkRig({ commit: { always: 'EBUSY' } })
+            let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rig.fs, onTrace: rig.onTrace, retries: 2 })
+            assert.ok(r.error instanceof Error)
+            assert.strictEqual(r.error.message, 'operation failed (code EBUSY)') //R-FS-ERRMSG-01: 固定詞彙加錯誤碼, 不帶路徑
+            assert.strictEqual(r.error.code, 'EBUSY')
+            assert.strictEqual(rig.events.filter((e) => e.type === 'attempt' && e.step === 'commit').length, 3)
+            assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:rename')
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'old')
+            assert.deepStrictEqual(tmpsIn(d), [])
+            assert.ok(!rig.calls.some((c) => c.method === 'copyFileSync' && c.args[1] === path.join(d, 't.txt'))) //未就地覆寫目標
+        })
+
+        it(`should really wait between attempts (lower bound only; 規格: 同步阻塞等待)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'new', 't.txt': 'old' })
+            let rig = mkRig({ commit: { always: 'EBUSY' } })
+            let t0 = Date.now()
+            core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rig.fs, onTrace: rig.onTrace, retries: 2 })
+            assert.ok(Date.now() - t0 >= 145, 'two retries wait 50+100 ms')
+        })
+
+        it(`should stop immediately on non-busy codes (ENOENT, EXDEV, EIO), no code, a non-string code and a code getter that throws (規格: 非占用類立即停止)`, function() {
+            let bads = [mkErr('ENOENT'), mkErr('EXDEV'), mkErr('EIO'), new Error('nocode'), Object.assign(new Error('x'), { code: 5 }), Object.defineProperty(new Error('g'), 'code', { get: thrower(new Error('boom')) })]
+            for (let bad of bads) {
+                let d = dir()
+                put(d, { 's.txt': 'new', 't.txt': 'old' })
+                let ev = []
+                let rfs = { ...fs, renameSync: thrower(bad) }
+                let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rfs, onTrace: (e) => ev.push(e) })
+                assert.ok(r.error)
+                assert.strictEqual(ev.filter((e) => e.type === 'attempt' && e.step === 'commit').length, 1)
+                assert.strictEqual(rd(path.join(d, 't.txt')), 'old')
+                assert.deepStrictEqual(tmpsIn(d), [])
+            }
+        })
+
+        it(`should honor retries 0 and numeric strings, and use 3 for unexpected values (K3、K4)`, function() {
+            let cases = [[0, 1], ['2', 3], [1, 2], [-1, 4], [1.5, 4], ['x', 4], [null, 4], [new Number(1), 4], [Infinity, 4]] // eslint-disable-line no-new-wrappers
+            for (let [retries, attempts] of cases) {
+                let d = dir()
+                put(d, { 's.txt': 'new', 't.txt': 'old' })
+                let rig = mkRig({ commit: { always: 'EPERM' } })
+                core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rig.fs, onTrace: rig.onTrace, retries })
+                assert.strictEqual(rig.events.filter((e) => e.type === 'attempt' && e.step === 'commit').length, attempts, `retries=${String(retries)}`)
+            }
+        })
+
+        it(`should warn once through opt.funLog when debug is true and retries is unexpected (K3、K9: 固定詞彙不含輸入值)`, function() {
+            getOptReader.resetWarned()
+            let d = dir()
+            put(d, { 's.txt': 'n' })
+            let logs = []
+            for (let i = 0; i < 2; i++) {
+                fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, `t${i}.txt`), { retries: 'secret-x', debug: true, funLog: (msg) => logs.push(msg) })
+            }
+            assert.deepStrictEqual(logs, ['[wsemi fsCopyFileSafe] invalid opt.retries: must be a non-negative integer, using default 3'])
+            getOptReader.resetWarned()
+        })
+
+    })
+
+    describe(`複製暫存檔之失敗與清除(注入fs)`, function() {
+
+        it(`should remove a partially copied temp file and keep the old target (規格: 任何失敗路徑清除暫存檔)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'new', 't.txt': 'old' })
+            let rig = mkRig({ copyFail: { nth: 1, code: 'ENOSPC', partial: true } })
+            let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rig.fs, onTrace: rig.onTrace })
+            assert.strictEqual(r.error.code, 'ENOSPC')
+            assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:copy')
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'old')
+            assert.deepStrictEqual(tmpsIn(d), [])
+        })
+
+        it(`should create the temp file exclusively and not remove an entry it did not create (EEXIST)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'new', 't.txt': 'old' })
+            let rig = mkRig({ copyExist: true })
+            let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rig.fs })
+            assert.strictEqual(r.error.code, 'EEXIST')
+            let cp = rig.calls.find((c) => c.method === 'copyFileSync')
+            assert.strictEqual(cp.args[2], fs.constants.COPYFILE_EXCL) //排他建立
+            assert.deepStrictEqual(tmpsIn(d).map((n) => rd(path.join(d, n))), ['FOREIGN']) //他方之項目未被刪除
+            assert.ok(!rig.calls.some((c) => c.method === 'unlinkSync'))
+            fs.unlinkSync(path.join(d, tmpsIn(d)[0]))
+        })
+
+        it(`should report leftovers when the temp file can not be removed, still with the error (規格: 無法清除者附leftovers)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'new', 't.txt': 'old' })
+            let rig = mkRig({ commit: { always: 'EIO' }, cleanup: { always: 'EBUSY' } })
+            let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rig.fs, onTrace: rig.onTrace, retries: 1 })
+            assert.strictEqual(r.error.code, 'EIO') //回報原錯誤, 不被清除之錯誤遮蔽
+            assert.strictEqual(r.leftovers.length, 1)
+            assert.strictEqual(path.dirname(r.leftovers[0].fp), d)
+            assert.strictEqual(r.leftovers[0].error.message, 'operation failed (code EBUSY)')
+            assert.ok(rig.events.map(evOf).includes('leftover:cleanup:EBUSY'))
+            assert.strictEqual(rig.events.filter((e) => e.type === 'attempt' && e.step === 'cleanup').length, 2) //清除亦重試
+            fs.unlinkSync(r.leftovers[0].fp)
+        })
+
+    })
+
+    describe(`輸入與opt`, function() {
+
+        it(`should return { error } for an unreadable opt and for injected fs throwing non-Error values (不同步拋錯)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 't.txt': 'o' })
+            let p = Proxy.revocable({}, {})
+            p.revoke()
+            assert.ok(fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 't.txt'), p.proxy).error)
+            assert.ok(fsCopyFileSafeCore(path.join(d, 's.txt'), path.join(d, 't.txt'), p.proxy).error)
+            for (let v of [null, undefined, 'str', { a: 1 }]) {
+                let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: { ...fs, renameSync: thrower(v) } })
+                assert.ok(r.error)
+            }
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
+            assert.deepStrictEqual(tmpsIn(d), [])
+        })
+
+        it(`should give results that chkFsResult converts: success text returned, failure thrown with the system code (R-FS-RESULT-THROW-01)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 't.txt': 'o' })
+            assert.strictEqual(chkFsResult(fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'a.txt')), 'copy failed'), 'done: ' + path.join(d, 'a.txt'))
+            let rig = mkRig({ commit: { always: 'EBUSY' } })
+            let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rig.fs, onTrace: rig.onTrace, retries: 0 })
+            assert.throws(() => chkFsResult(r, 'copy failed'), (err) => err.message === 'copy failed' && err.code === 'EBUSY')
+        })
+
+        it(`should ignore opt.fs and opt.path given to the public function (固定內建fs與path)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n' })
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: {}, path: {} })
+            assert.strictEqual(r.success, 'done: ' + path.join(d, 't.txt'))
+        })
+
+    })
+
+    describe(`Windows真實占用: 子行程以openSync開著目標檔`, function() {
+
+        it(`(win32) should retry while the target is open and succeed after the holder releases it`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let d = dir()
+            put(d, { 's.txt': 'new', 't.txt': 'old' })
+            let h = await holdOpen(path.join(d, 't.txt'), path.join(root, `flag${nCase}`))
+            let ev = []
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 't.txt'), {
+                retries: 14,
+                onTrace: (e) => {
+                    ev.push(e)
+                    if (e.type === 'retry' && ev.filter((x) => x.type === 'retry').length === 1) {
+                        h.release() //第一次重試時放開(被測函數同步阻塞, 子行程自行偵測旗標)
+                    }
+                },
+            })
+            await h.exited
+            assert.strictEqual(r.success, 'done: ' + path.join(d, 't.txt'))
+            assert.strictEqual(ev.find((e) => e.type === 'retry').code, 'EPERM') //實測: 被開著之目標改名取代回EPERM
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'new')
+            assert.deepStrictEqual(tmpsIn(d), [])
+        })
+
+        it(`(win32) should give up while the target stays open, keep the old content and leave no temp file`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let d = dir()
+            put(d, { 's.txt': 'new', 't.txt': 'old' })
+            let h = await holdOpen(path.join(d, 't.txt'), path.join(root, `flag${nCase}`))
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 't.txt'), { retries: 1 })
+            h.release()
+            await h.exited
+            assert.strictEqual(r.error.code, 'EPERM')
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'old')
+            assert.deepStrictEqual(tmpsIn(d), [])
+        })
+
+    })
+
+})

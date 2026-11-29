@@ -261,3 +261,19 @@
 - **讓事件檔「無法讀取」之實體作法**: Windows 以 `icacls <檔> /deny <使用者>:(RD)` 只拒讀取資料(不拒讀取屬性,監看之 stat 照常),寫出事件檔後同步執行(監看之回呼尚未執行,無競態),清除前 `/remove:d` 還原;其他平台 `chmod 000`.使取代失敗(原子寫入之更名)用 Windows 之唯讀屬性.
 - **無來源之寫入站點**: 單一路徑就地覆寫(`writeFileSync`、輸出之 `createWriteStream`、原子寫入之退回覆寫)共用 `_fsLink.detachTarget`;原子寫入之正常路徑以更名取代目錄項,本即不改到其他硬連結(以對照案鎖住).經 `fsWriteTextCore` 寫檔之 `fsWriteJson` 一併受影響,盤下游時要含它.
 - **嚴格讀取之代價要寫明**: 紀錄檔內容損毀原被視為無紀錄而自癒(重派全部並覆寫),改為回報後每輪皆報且不派發,須呼叫端處理;寫入破壞性變更紀錄.
+
+## ws741 輪(2026-11-29;排程第 741 項,原子複製與改名之 4 個新函數)
+
+- **掛載點型目錄連結指向同層者,`isRedirectDir` 判不出**: 測試以 `makeMountLink(同層之 outside, m)` 建目標,首跑時被判為實體資料夾而被整份取代(R-FS-REALDIR-01 規則 3 之已知缺口在「取代」時即成實害).取代類操作對目標本身另以上層列舉之 Dirent(`isSymbolicLink`)核對.寫連結類測試時,連結之指向刻意放在同層與他層各一,才測得到此缺口.
+- **依觀察回調之步驟注入失敗**: `attempt` 事件帶 `step` 與 `n`,替身 fs 依當前步驟決定拋什麼碼(`test/tools/fsSafeKit.mjs` 之 `mkRig`),backup／commit／restore／cleanup 之每一步失敗皆可單獨重現,不必猜呼叫次序;計數斷言須限定 `step`(失敗後之清除亦有 `attempt`).
+- **真實占用之放開時點**: 被測函數以 `Atomics.wait` 同步阻塞,事件迴圈不跑;於第一個 `retry` 事件內同步寫旗標檔,持檔子行程自行輪詢旗標後關檔,不以延時同步.
+- **測試以 `path.join` 組 `..` 會被正規化**: 要傳原樣之 `'.'`／`'..'` 末段須以字串串接(首次寫成 `path.join(d, 'p', 'q', '..')` 實際傳入 `p`,被正常取代而誤判).
+- **變異找出冗餘之防線**: `tmpPathOf` 與 Core 各去一次尾端分隔,拿掉任一者變異皆存活;刪去冗餘之一處後,另一處之變異才有鑑別力.
+- **Node 無法匯入 `src/index.mjs`**(含瀏覽器用之 css 相依,`ERR_UNKNOWN_FILE_EXTENSION`): 對拍匯出時改以文字比對 `export { default as X } from './X.mjs'` 列.
+
+## ws741b 輪(2026-11-30;第 741 項之裁定〔單一實作、`opt.debug`〕與第 742 項)
+
+- **改經 `getOptReader` 前先 Grep 既有測試之「讀取拋錯」案**: `getOptReader` 把存取器拋錯視為未給,而 `fsWriteTextAtomicCore` 之既有測試釘住「`retries`、`fallbackOverwrite` 之存取器拋錯回 `{ error }`」;改為先以 `get` 讀原值(拋錯照舊),再把值放進檢視物件(`_fsSafe` 之 `optView`,其 `debug`、`funLog` 為安全讀取之存取器)交 `getOptReader` 檢測、取預設與警告——既有斷言不改而全綠.
+- **共用之重試迴圈要保留呼叫端之事件形狀**: `retryBusy` 未給 `step` 時不輸出該欄位;以凍結事件做 `deepStrictEqual` 之既有測試即守住此點(變異「恆帶 step」使之轉紅).
+- **包裝 `getOptReader` 時不要再包一層 try**: 其讀鍵(`readKey`)本即把存取器拋錯視為未給;檢視物件之存取器內另包 try 為冗餘,「改為拋出」之變異因而存活,刪去冗餘後變異改植於他處.
+- **「工作目錄在他槽」之重現**: 以 `subst W: <本庫上層>` 使本庫出現在 `W:\wsemi`,以 `quiet-run --cwd W:/wsemi` 跑原測試即重現(用畢 `subst W: /D` 並回驗);不需複製整個 repo.`path.win32.resolve('/f')` 依真實工作目錄之磁碟,記憶體 fs 之夾具須含該磁碟根.

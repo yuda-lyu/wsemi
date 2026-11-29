@@ -6,6 +6,15 @@
 
 ## 索引(哪類查哪檔)
 
+### ws741b 收尾輪(2026-11-30,排程第 741 項之裁定與第 742 項;與 ws741 同一次發布;package.json version 1.9.86 之工作樹,未提交未發布)之現況:
+
+- `sgud/state/state_檔案原子複製與改名.md`(更新): 主控之裁定、`fsWriteTextAtomicCore` 改用 `_fsSafe` 之單一實作與 `opt.debug`(R-FS-ATOMIC-01 規則 2、6;R-FS-SAFE-01).
+- 第 742 項(使用端,Gitea #246): `test/fsParentDir.test.mjs` 之磁碟根案之記憶體 fs 另含工作目錄所在之磁碟根(只改測試;R-FS-PARENT-01 之測試,`sgud/rule/rulebook_fssync.md`).
+
+### ws741 修正輪(2026-11-29,排程第 741 項;package.json version 1.9.86 之工作樹,未提交未發布)之現況:
+
+- `sgud/state/state_檔案原子複製與改名.md`(新增): 新增 `fsCopyFileSafe`、`fsRenameFileSafe`、`fsCopyFolderSafe`、`fsRenameFolderSafe`(各含 Core)與共用之 `_fsSafe`(R-FS-SAFE-01,`sgud/rule/rulebook_fssafe.md`);測試檔與已知缺口見該檔.
+
 ### ws725 修正輪與收尾輪 ws725b(2026-11-29,排程第 725、728、731 項;ws725b 補 `fsTask`／`fsEvem` 之讀寫回報與 `fsWriteText`／`fsMergeFiles` 之硬連結目標;package.json version 1.9.85 之工作樹,未提交未發布)之現況:
 
 - `sgud/state/state_檔案判定與紀錄.md`(新增): `fsTaskCp` 紀錄檔之讀寫回報與無原型鍵表、`fsExists`／`fsIsFile`／`fsIsFolder` 之項目種類、lstat 為資料夾而實際位於他處者之第二道、`fsCopyFile` 之硬連結目標與 `fsDownloadFile` 之暫存檔、新增 `isFileName`／`isPathInside`／`chkFsResult`(R-FS-ENTRY-01、R-FS-REALDIR-01、R-FS-RECORD-01、R-FS-NAME-01、R-FS-INSIDE-01、R-FS-RESULT-THROW-01);已知缺口見該檔.

@@ -1,0 +1,72 @@
+import path from 'path'
+import fs from 'fs'
+import fsCopyFolderSafeCore from './fsCopyFolderSafeCore.mjs'
+import toResultError from './_toResultError.mjs'
+
+
+/**
+ * 後端nodejs原子複製資料夾(先整份複製至同層之暫存資料夾，再以rename就位)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾
+ *
+ * 複製中途中止或失敗時，目標不會是新舊混雜或複製一半之資料夾(fsCopyFolder逐檔寫入目標，失敗時已寫入之檔保留)。目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(本函數不合併)；opt.overwrite為true時整份取代既存之實體資料夾(舊目標先改名移開、新資料夾改名就位、刪除舊目標；就位失敗則移回舊目標)，目標為檔案、連結或特殊項目者回傳'invalid fpTar: must be a folder or not exist'。來源與目標相同或互相包含、來源含連結者皆於寫入前拒收(同fsCopyFolder之訊息)
+ *
+ * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；重試用盡即回傳error，目標維持原內容。任何失敗路徑皆清除暫存資料夾；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsCopyFolderSafeCore
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs Github}
+ * @memberOf wsemi
+ * @param {String} fpSrc 輸入來源資料夾路徑非空字串，必須給定，須為既存之實體資料夾
+ * @param {String} fpTar 輸入目的資料夾路徑非空字串，必須給定；上層資料夾不存在時自動建立
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Boolean} [opt.overwrite=false] 輸入目標已存在時是否整份取代布林值，只有原始布林true才啟用，預設false
+ * @param {Number} [opt.retries=3] 輸入各步rename與刪除遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsCopyFolderSafeCore，預設null
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFolder)；提供鍵error代表錯誤訊息(說明字串或Error物件，不帶輸入值)；有殘留時另帶leftovers為[{ fp, error }]
+ * @example
+ * need test in nodejs.
+ *
+ * let test = () => {
+ *     let ms = []
+ *
+ *     let fdt = './_test_fsCopyFolderSafe'
+ *     fsCreateFolder(`${fdt}/src/sub`)
+ *     fs.writeFileSync(`${fdt}/src/sub/a.txt`, 'new', 'utf8')
+ *     fsCreateFolder(`${fdt}/tar`)
+ *     fs.writeFileSync(`${fdt}/tar/old.txt`, 'old', 'utf8')
+ *
+ *     let r1 = fsCopyFolderSafe(`${fdt}/src`, `${fdt}/tar`) //目標已存在且未同意取代
+ *     ms.push({ 'exists': r1 })
+ *
+ *     let r2 = fsCopyFolderSafe(`${fdt}/src`, `${fdt}/tar`, { overwrite: true }) //整份取代
+ *     ms.push({ 'overwrite': r2 })
+ *     ms.push({ 'tar': fs.readdirSync(`${fdt}/tar`) })
+ *     ms.push({ 'root': fs.readdirSync(fdt) }) //不留暫存資料夾與舊目標
+ *
+ *     fsDeleteFolder(fdt)
+ *
+ *     console.log('ms', ms)
+ *     return ms
+ * }
+ * test()
+ * // => ms [
+ * //   { exists: { error: 'invalid fpTar: must not already exist' } },
+ * //   { overwrite: { success: 'done: ./_test_fsCopyFolderSafe/tar' } },
+ * //   { tar: [ 'sub' ] },
+ * //   { root: [ 'src', 'tar' ] }
+ * // ]
+ *
+ */
+function fsCopyFolderSafe(fpSrc, fpTar, opt = {}) {
+    try {
+        return fsCopyFolderSafeCore(fpSrc, fpTar, { ...opt, fs, path }) //固定使用內建fs與path
+    }
+    catch (err) {
+        //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出
+        return {
+            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
+        }
+    }
+}
+
+
+export default fsCopyFolderSafe

@@ -19,6 +19,8 @@ import toResultError from './_toResultError.mjs'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數，非預期輸入視為未給，預設3
  * @param {Boolean} [opt.fallbackOverwrite=false] 輸入重試用盡且最後錯誤為占用類時，是否退回直接覆寫目標檔，只有原始布林true才啟用(此旗標放棄原子性)，其餘視為未給，預設false
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.fallbackOverwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsWriteTextAtomicCore，預設null
  * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串(同fsWriteText)，退回直接覆寫成功時另帶overwritten為true；提供鍵error代表錯誤訊息(輸入無效時為說明字串，其餘為建資料夾、寫檔或rename之Error物件)
  * @example
