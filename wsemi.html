@@ -54339,7 +54339,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 <p>來源與目標相同或互相包含(含經連結、大小寫不同寫法等到達)回傳error說明字串'invalid fpTar: must not be the same as, inside, or contain fpSrc'(R-FS-OVERLAP-01)；來源任一層含連結回傳'invalid fpSrc: must not contain a link'(R-FS-COPY-LINK-01)；以上檢查皆先於任何寫入</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不退回就地寫入</p>
 <p>任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a>。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)</p>
-<p>已知限制：目標是否為連結另以其上層之列舉(readdirSync之Dirent)核對(補指向同層之掛載點型目錄連結)，上層無法列舉者回傳error；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查目標不存在之後、就位之前目標才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
+<p>已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查目標不存在之後、就位之前目標才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -70550,7 +70550,7 @@ await test()
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs判斷是否為資料夾</p>
-<p>只認實體資料夾本身(R-FS-ENTRY-01、R-FS-REALDIR-01)：連結(含指向資料夾者與懸空連結)、檔案、其他特殊項目(具名管道、socket、裝置檔)，與lstat回報為資料夾而實際位於他處者(Windows之掛載點型目錄連結)皆回傳false；詳見fsIsFolderCore</p>
+<p>只認實體資料夾本身(R-FS-ENTRY-01、R-FS-REALDIR-01)：連結(含指向資料夾者與懸空連結)、檔案、其他特殊項目(具名管道、socket、裝置檔)，與lstat回報為資料夾而實際位於他處者(Windows之掛載點型目錄連結，含指向同一上層資料夾內他項者)皆回傳false；UNC分享根下一層之實體資料夾為true；詳見fsIsFolderCore</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsIsFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -70716,7 +70716,7 @@ await test()
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs判斷是否為資料夾</p>
 <p>只認實體資料夾本身(R-FS-ENTRY-01)：以lstatSync(不跟進連結)之isDirectory()判定，連結(符號連結、junction，含指向資料夾者與懸空連結)、檔案與其他特殊項目(posix之具名管道FIFO、socket、裝置檔)皆回傳false；Windows具名管道路徑不取其狀態，回傳false；lstatSync拋出不存在(ENOENT)或上層不是資料夾(ENOTDIR)者回傳false，拋出其他錯誤者：statSync亦拋錯者回傳false，statSync可取得者照拋lstatSync之錯誤(無法判定型別，同前版)</p>
-<p>第二道(R-FS-REALDIR-01)：opt.fs提供realpathSync時(有native者用之)，lstat為資料夾且實際路徑為Windows形式(磁碟代號或UNC起首)者另核對其實際位置之上層等於其上層之實際位置，不等者(Windows之掛載點型目錄連結：junction指向磁碟區GUID路徑者，lstat回報為資料夾而非連結)回傳false；實際路徑取不到者亦回傳false；路徑最末段為'.'、'..'或為根者，與posix形式之實際路徑(此類連結只在Windows)不做此核對。只判定最末段，路徑中間經過連結者不論</p>
+<p>第二道(R-FS-REALDIR-01)：opt.fs提供realpathSync時(有native者用之)，lstat為資料夾且實際路徑為Windows形式(磁碟代號或UNC起首)者另核對其實際位置之上層等於其上層之實際位置(兩側去尾端分隔字元後比較，UNC分享根下一層之實體資料夾為資料夾)，不等者(Windows之掛載點型目錄連結：junction指向磁碟區GUID路徑者，lstat回報為資料夾而非連結)回傳false；上層相同而實際路徑之最末段與路徑之最末段不同(只不分大小寫，尾端點與空白照字面比較，同Node之fs)者，另以opt.fs.readdirSync列舉上層一次，該名稱之目錄項為連結(指向同一上層資料夾內他項之掛載點型目錄連結)者回傳false，一般資料夾不列舉；實際路徑取不到或列舉拋錯者亦回傳false；路徑最末段為'.'、'..'或為根者，與posix形式之實際路徑(此類連結只在Windows)不做此核對。只判定最末段，路徑中間經過連結者不論；以8.3短名指定之掛載點型目錄連結判不出(列舉只有長名稱)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsIsFolderCore.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -70886,7 +70886,7 @@ await test()
 
             
 
-            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync，選配realpathSync(供第二道核對，未提供者不核對)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'，不帶輸入值)，不回傳false</p></td>
+            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync，選配realpathSync(供第二道核對，未提供者不核對)與readdirSync(第二道之同層列舉，以{ withFileTypes: true }呼叫，未提供者不做列舉之核對)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'，不帶輸入值)，不回傳false</p></td>
         </tr>
 
     
@@ -74950,7 +74950,7 @@ await test()
 <p>新舊路徑相同或互相包含(含經連結、大小寫不同寫法等到達；新路徑尚不存在者以其最近之既存上層判定)回傳error說明字串'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入(不先建立位於原資料夾內之上層)</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒)；非占用類錯誤(含跨磁碟之EXDEV，不退回複製加刪除)立即停止不重試。重試用盡即回傳error</p>
 <p>任何失敗路徑皆不刪除原資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a></p>
-<p>已知限制：取代時目標是否為連結另以其上層之列舉(readdirSync之Dirent)核對(補指向同層之掛載點型目錄連結)，上層無法列舉者回傳error；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查新路徑不存在之後、rename之前才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；只改大小寫之改名(Windows)以重疊拒收(fsRenameFolder以已存在拒收)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
+<p>已知限制：取代時目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查新路徑不存在之後、rename之前才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；只改大小寫之改名(Windows)以重疊拒收(fsRenameFolder以已存在拒收)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -91354,6 +91354,7 @@ heic之acp為image/heic，heif之acp為image/heif</p>
 <li>每個鍵每次讀取只讀一次；opt.debug與opt.funLog於本函數呼叫時讀一次(funLog只於debug為true時才讀)</li>
 <li>opt.debug須恰為true才輸出警告(非布林或'true'視為false)：非預期之輸入(含未通過check者)於讀取函數內另輸出一則警告，格式為'[tag] invalid opt.key: must be desc, using default defDesc'，只含程式常數(tag、key、desc、defDesc)，不含傳入之值(K9)；出口為opt.funLog(函數，以(msg, { fn, reason, key })呼叫，fn為tag、reason恆為'invalid'，其拋錯與回傳之rejection皆忽略)，未給則console.warn；同一tag、同一key每個行程只警告一次(去重表與wsemi內部之opt警告共用，上限256筆)</li>
 <li>警告之訊息與去重不含輸入值，故不需經getDiag之遮罩</li>
+<li>通過檢測之值原樣回傳(陣列、物件以參照回傳，不複製)：陣列型之鍵要使用「檢測當下之副本」者(檢測之後陣列被改寫、元素為存取器或經Proxy而每次讀取可能不同)，於check內先複製、檢測副本，通過時把副本存於外部變數並回傳true，其後只用該副本(見範例)；複製拋錯同check拋錯，視為非預期而取預設</li>
 </ol>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/getOptReader.test.mjs">Github</a></p></li></ul></dd>
     
@@ -91361,7 +91362,7 @@ heic之acp為image/heic，heif之acp為image/heif</p>
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="getOptReader.mjs.html">getOptReader.mjs</a>, <a href="getOptReader.mjs.html#line67">line 67</a>
+        <a href="getOptReader.mjs.html">getOptReader.mjs</a>, <a href="getOptReader.mjs.html#line84">line 84</a>
     </li></ul></dd>
     
 
@@ -91425,7 +91426,23 @@ console.log(rd.read('name'), rd.debug)
 let p = Proxy.revocable({}, {})
 p.revoke()
 console.log(getOptReader('w-demo run', p.proxy)('useCache', false, isbol, 'a boolean', 'false'))
-// => false</code></pre>
+// => false
+
+//陣列型之鍵取「檢測當下之副本」: 於check內複製並檢測副本, 通過才採用副本
+let names = []
+let okNames = (v) => {
+    let c = Array.isArray(v) ? [...v] : null
+    if (c === null || c.length > 32 || !c.every((s) => typeof s === 'string' &amp;&amp; s !== '')) {
+        return false
+    }
+    names = c
+    return true
+}
+let src = ['a', 'b']
+getOptReader('w-demo run', { names: src })('names', [], okNames, 'an array of at most 32 non-empty strings', '[]')
+src.push('')
+console.log(names)
+// => [ 'a', 'b' ]</code></pre>
 
 
 
@@ -96727,15 +96744,16 @@ console.log(isFileName(123))
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs判斷路徑是否嚴格位於基準資料夾內(不含基準資料夾本身)</p>
-<p>以path.relative自基準資料夾起算分段判定(不以字串前綴比對)：結果為空字串(同一路徑)、'..'、以'..'加path.sep起首(上層或他處)，或為絕對路徑(Windows之另一磁碟機、UNC)皆為false；只有名稱以'..'起首者(如'..a'、'...')仍在其內。相對路徑依執行行程之工作目錄解析。只判斷路徑字串，不存取檔案系統：不解析符號連結、junction、8.3短名，亦不檢查是否存在</p>
+    <dd class="tag-description"><ul class="dummy"><li><p>判斷路徑是否嚴格位於基準資料夾內(不含基準資料夾本身)</p>
+<p>兩路徑之根不同者一律為false：根依path之平台語意取得(同path.parse之root)，Windows之另一磁碟機、UNC之伺服器或分享不同(含伺服器名寫成磁碟代號形者，如'\\C:\x')、相對路徑對絕對路徑、磁碟代號之有無分隔字元('C:'對'C:\')皆為不同之根；Windows之'/'與反斜線、大小寫、UNC根之尾端分隔字元不影響根之比對。根相同者以path.relative自基準資料夾起算分段判定(不以字串前綴比對)：結果為空字串(同一路徑)、'..'、以'..'加path.sep起首(上層或他處)，或為絕對路徑皆為false；只有名稱以'..'起首者(如'..a'、'...')仍在其內。兩者皆為相對路徑者依執行行程之工作目錄解析。只判斷路徑字串，不存取檔案系統：不解析符號連結、junction、8.3短名，亦不檢查是否存在</p>
+<p>不於模組頂層匯入Node內建模組：未給opt.path時於呼叫時取執行平台之path(Node 20.16、22.3起之process.getBuiltinModule)；瀏覽器或取不到者須給opt.path(如打包之path-browserify)，否則回傳false</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/isPathInside.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="isPathInside.mjs.html">isPathInside.mjs</a>, <a href="isPathInside.mjs.html#line46">line 46</a>
+        <a href="isPathInside.mjs.html">isPathInside.mjs</a>, <a href="isPathInside.mjs.html#line73">line 73</a>
     </li></ul></dd>
     
 
@@ -96805,7 +96823,10 @@ console.log(isPathInside('/base', '/base/sub/a', { path: path.posix }))
 // => true
 
 console.log(isPathInside('/base', '/base2/a', { path: path.posix }))
-// => false</code></pre>
+// => false
+
+console.log(isPathInside('C:\\x', '\\\\C:\\x\\y', { path: path.win32 }))
+// => false (UNC之根'\\\\C:\\x\\'與磁碟根'C:\\'不同)</code></pre>
 
 
 
@@ -96999,7 +97020,7 @@ console.log(isPathInside('/base', '/base2/a', { path: path.posix }))
 
             
 
-            <td class="description last"><p>輸入path實作，可給path.win32或path.posix以指定平台語意，須提供relative、isAbsolute函數與非空字串sep；未給或不合者使用執行平台之path(判斷函數不拋錯)</p></td>
+            <td class="description last"><p>輸入path實作，可給path.win32或path.posix以指定平台語意(sep為反斜線者依Windows之根、其餘依posix之根)，須提供relative、isAbsolute函數與非空字串sep；未給或不合者使用執行平台之path(判斷函數不拋錯)，執行平台之path亦取不到者回傳false</p></td>
         </tr>
 
     
@@ -150608,7 +150629,7 @@ console.log(u8arr2u16arr('abc', { returnWithStateAndMsg: true }))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Nov 30 2026 01:26:02 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Nov 30 2026 07:14:30 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
