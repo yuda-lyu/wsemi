@@ -112,10 +112,10 @@
 - `R-FS-SAFE-01` → `rulebook_fssafe.md`: R-FS-SAFE-01 原子複製與改名: 暫存或移開後以 rename 就位、占用類有上限重試、用盡即失敗不退回就地寫入、任何失敗路徑清除暫存
 - `R-FS-EVEM-NAME-01` → `rulebook_fs.md`: R-FS-EVEM-NAME-01 fsEvem 之事件名稱即事件檔案檔名: 須為單一安全檔名,寫入不得離開事件資料夾,含 `.` 之名稱原樣送達
 - `R-FS-ENTRY-01` → `rulebook_fsentry.md`: R-FS-ENTRY-01 判定函數之項目種類: `fsExists` 以 lstat 判有項目(含懸空連結),`fsIsFile` 只認一般檔案本身,`fsIsFolder` 只認實體資料夾本身;Windows 具名管道不取狀態;刪除與建立類依同一判定
-- `R-FS-REALDIR-01` → `rulebook_fsentry.md`: R-FS-REALDIR-01 lstat 為資料夾而實際位於他處者(Windows 之掛載點型目錄連結)以 `realpathSync.native` 比對後視同連結: 判定函數、複製與同步之各連結站點、清空只移除其本身
+- `R-FS-REALDIR-01` → `rulebook_fsentry.md`: R-FS-REALDIR-01 lstat 為資料夾而實際位於他處者(Windows 之掛載點型目錄連結)以 `realpathSync.native` 比對後視同連結: 判定函數、複製與同步之各連結站點、清空只移除其本身;上層比較去尾端分隔字元(UNC 分享根下一層)、指向同層他項者以最末段不同時列舉上層之 Dirent 判出(ws745,Safe 系同一實作)
 - `R-FS-RECORD-01` → `rulebook_fsentry.md`: R-FS-RECORD-01 任務紀錄檔之讀寫失敗一律回報(固定訊息、系統錯誤碼設 code)、原子寫入、鍵表為無原型物件(`fsTaskCp`、`fsTask`;`fsEvem` 收取端之讀取失敗以 `error` 事件通報;ws725b 起)
 - `R-FS-NAME-01` → `rulebook_fsentry.md`: R-FS-NAME-01 單一名稱判定 `isFileName`(基本規則、Windows 規則、選配 `win32Strict`)
-- `R-FS-INSIDE-01` → `rulebook_fsentry.md`: R-FS-INSIDE-01 路徑嚴格位於基準夾內 `isPathInside`(單一擁有者 `_isPathInside`,`path` 可注入)
+- `R-FS-INSIDE-01` → `rulebook_fsentry.md`: R-FS-INSIDE-01 路徑嚴格位於基準夾內 `isPathInside`(單一擁有者 `_isPathInside`,`path` 可注入;根不同者一律為外、不於頂層匯入 Node 內建模組,ws745)
 - `R-FS-RESULT-THROW-01` → `rulebook_fsentry.md`: R-FS-RESULT-THROW-01 wsemi fs 結果物件之失敗轉拋錯 `chkFsResult`(固定訊息、保留系統錯誤碼、回 `success`)
 - `R-FS-SYNC-LINK-01` → `rulebook_fssync.md`: R-FS-SYNC-LINK-01 資料夾同步之刪除與寫入不經過目標資料夾內之連結(逐段 `lstatSync`,目標資料夾本身除外);整份複製分支另拒收含連結之來源;皆先於任何刪除與寫入,不合即 reject 固定訊息
 - `R-FS-SYNC-PATH-01` → `rulebook_fssync.md`: R-FS-SYNC-PATH-01 差異同步之反斜線只在 `path.sep` 為反斜線時換成 `/`;刪除與寫入之目標以 `path.relative`／`isAbsolute` 核對須嚴格位於目標資料夾內,先於任何刪除與寫入,不合即 reject 固定訊息

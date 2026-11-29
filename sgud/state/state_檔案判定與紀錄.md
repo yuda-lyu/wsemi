@@ -2,6 +2,16 @@
 
 本檔記 R-FS-ENTRY-01、R-FS-REALDIR-01、R-FS-RECORD-01、R-FS-NAME-01、R-FS-INSIDE-01、R-FS-RESULT-THROW-01 與 R-FS-HARDLINK-01 之單一路徑寫入之現況;規則見 `sgud/rule/rulebook_fsentry.md`.索引見 `sgud/state/state.md`.
 
+## 同層他項之掛載點型連結、UNC 分享根下一層、`isPathInside` 之根與匯入(排程第 745、747 項;ws745,2026-11-30;收尾輪 ws745b 同日依主控更正改補判之比較鍵;package.json version 1.9.87 之工作樹,未提交未發布)
+
+- 現況:
+  - R-FS-REALDIR-01 規則 1: 上層之比較兩側去尾端分隔字元(UNC 分享根下一層之實體資料夾為資料夾).規則 3: 指向同一上層資料夾內他項之掛載點型連結判為連結——實際路徑之最末段與名稱不同(只不分大小寫,尾端點與空白照字面;ws745b 依主控更正)才列舉上層一次,以 Dirent 判定;一般資料夾(含大小寫不同之寫法)不列舉.單一實作 `src/_fsLink.mjs` 之 `isRedirectDir`(`isListedLink` 自 `_fsSafe` 移入);判定、建立、刪除、清空、複製、同步、樹之走訪與 Safe 系皆經之.
+  - R-FS-INSIDE-01: 兩路徑之根(依注入 `path.sep` 之平台語意,`_fsParentDir` 之 `rootWin32`)不同者為 `false`;`isPathInside.mjs` 不於頂層匯入 `path`,呼叫時以 `process.getBuiltinModule` 取得,取不到回 `false`.
+  - `getOptReader` 之 JSDoc 規則 6(陣列型之鍵之副本作法,不新增輔助);R-MSG-V19-01 詞彙表收 `an array of at most <N> …`.
+- 測試: `test/fsRealDirSibling.test.mjs`(新,29 案〔ws745b 增 11: 名稱只差尾端點或空白之同層他項〕;實體 fs 只在 Windows,UNC 以本機回送之系統管理分享唯讀)、`test/isPathInside.test.mjs`(增 25 案)、`test/getOptReader.test.mjs`(增 3 案);工具 `test/tools/memPathFs.mjs` 之 `readdirSync` 支援 `withFileTypes`.
+- 驗證(2026-11-30): 見 ws745 報告(修前紅、變異 14 項全殺、新舊對拍、全套).
+- 已知缺口: ①以 8.3 短名指定之同層掛載點型連結判不出(列舉只有長名稱);②posix 語意之注入 fs 不核對(實際之 posix 系統無此類項目);③路徑中間段為掛載點型連結者仍只由複製與同步之逐段核對處理;④區分大小寫之資料夾(Windows 之目錄屬性)內,連結與其指向之同層他項名稱只差大小寫者判不出(比較鍵不分大小寫;啟用該屬性需系統管理員,未實測).
+
 ## 任務紀錄之讀寫回報、判定函數之項目種類、掛載點型目錄連結、單一路徑寫入、三個共用判定(排程第 725、728、731 項;ws725,2026-11-29;package.json version 1.9.85 之工作樹,未提交未發布)
 
 - 現況:
@@ -17,5 +27,5 @@
 - 已知缺口:
   - ① (ws725b 已處置)`fsTask`、`fsEvem` 之讀寫回報.`fsEvem` 之「事件檔於通知後已不存在」分支無決定性之測試(競態,見 ws725b 報告之變異表).
   - ② (ws725b 已處置,硬連結)`fsWriteTextCore`、`fsMergeFilesCore` 與原子寫入之退回覆寫;目標為符號連結者照舊經之寫入(主控裁定維持).
-  - ③ 第二道只判最末段;路徑中間段為掛載點型連結者不論(複製與同步另逐段核對);指向同一上層資料夾內他項之掛載點型連結不判出(寫刪仍在基準夾內).判定函數之 Core 於注入 fs 未提供 `realpathSync` 時不核對.`fsDeleteFolderCore` 之資料夾內部依 Node 之 `rmSync`(本機 Node 24 實測不進入指向處).
+  - ③ 第二道只判最末段;路徑中間段為掛載點型連結者不論(複製與同步另逐段核對);指向同一上層資料夾內他項之掛載點型連結(ws745 已處置,見上節).判定函數之 Core 於注入 fs 未提供 `realpathSync` 時不核對.`fsDeleteFolderCore` 之資料夾內部依 Node 之 `rmSync`(本機 Node 24 實測不進入指向處).
   - ④ 判定與操作之間他行程改動之情形不涵蓋(同 R-FS-SYNC-LINK-01).

@@ -189,7 +189,7 @@ function makeMemFs(p, init = {}) {
         statSync: (fp, opt) => statOf(real(fp, true), true, opt),
         lstatSync: lstat,
         realpathSync: realpath,
-        readdirSync: (fd) => {
+        readdirSync: (fd, opt) => {
             let r = real(fd)
             if (!dirs.has(r)) {
                 throw err('ENOTDIR')
@@ -198,6 +198,19 @@ function makeMemFs(p, init = {}) {
             if (listExtra.has(r)) {
                 ns = ns.concat(listExtra.get(r))
                 listExtra.delete(r)
+            }
+            if (opt && opt.withFileTypes === true) {
+                //Dirent: 連結(含掛載點型, 同libuv對全部重解析點)為isSymbolicLink, 其餘依資料夾或檔案
+                return ns.map((n) => {
+                    let k = p.join(r, n)
+                    let isLink = links.has(k)
+                    return {
+                        name: n,
+                        isSymbolicLink: () => isLink,
+                        isDirectory: () => !isLink && dirs.has(k),
+                        isFile: () => !isLink && files.has(k),
+                    }
+                })
             }
             return ns
         },

@@ -5,7 +5,7 @@ import fsIsFolderCore from './fsIsFolderCore.mjs'
 /**
  * 後端nodejs判斷是否為資料夾
  *
- * 只認實體資料夾本身(R-FS-ENTRY-01、R-FS-REALDIR-01)：連結(含指向資料夾者與懸空連結)、檔案、其他特殊項目(具名管道、socket、裝置檔)，與lstat回報為資料夾而實際位於他處者(Windows之掛載點型目錄連結)皆回傳false；詳見fsIsFolderCore
+ * 只認實體資料夾本身(R-FS-ENTRY-01、R-FS-REALDIR-01)：連結(含指向資料夾者與懸空連結)、檔案、其他特殊項目(具名管道、socket、裝置檔)，與lstat回報為資料夾而實際位於他處者(Windows之掛載點型目錄連結，含指向同一上層資料夾內他項者)皆回傳false；UNC分享根下一層之實體資料夾為true；詳見fsIsFolderCore
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsIsFolder.test.mjs Github}
  * @memberOf wsemi

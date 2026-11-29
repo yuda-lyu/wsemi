@@ -76,6 +76,19 @@ function rootOfWin32(fp) {
 }
 
 
+//rootWin32, 路徑之根, 判定同Node之path.win32.parse之root: UNC根(\\server\share\)、磁碟代號('C:'、'C:\')、單一分隔字元, 無根為''
+function rootWin32(fp) {
+    if (fp.length === 1) {
+        return isSep(fp) ? fp : ''
+    }
+    let rootEnd = rootOfWin32(fp)
+    if (rootEnd === null) {
+        return fp
+    }
+    return rootEnd === -1 ? '' : fp.slice(0, rootEnd)
+}
+
+
 //dirnameWin32, 判定同Node之path.win32.dirname
 function dirnameWin32(fp) {
     let len = fp.length
@@ -210,5 +223,5 @@ function fsSplitEntry(fp, opt = {}) {
 }
 
 
-export { dirnamePosix, dirnameWin32, fsSplitEntry }
+export { dirnamePosix, dirnameWin32, rootWin32, fsSplitEntry }
 export default fsParentDir

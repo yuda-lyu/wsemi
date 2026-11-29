@@ -6,6 +6,11 @@
 
 ## 索引(哪類查哪檔)
 
+### ws745 修正輪與收尾輪 ws745b(2026-11-30,排程第 745、747 項併第 737 項下游之回報;ws745b 依主控更正把補判之比較鍵改為只不分大小寫;package.json version 1.9.87 之工作樹,未提交未發布)之現況:
+
+- `sgud/state/state_檔案判定與紀錄.md`(置於該檔最前): 指向同層他項之掛載點型連結與 UNC 分享根下一層之判定(R-FS-REALDIR-01 規則 1、3)、`isPathInside` 之根不同與不於頂層匯入 Node 模組(R-FS-INSIDE-01)、`getOptReader` 陣列型之鍵之文件、詞彙表.
+- `sgud/state/state_檔案原子複製與改名.md`(更新): 已知缺口③已處置(Safe 系改用同一判定).
+
 ### ws741b 收尾輪(2026-11-30,排程第 741 項之裁定與第 742 項;與 ws741 同一次發布;package.json version 1.9.86 之工作樹,未提交未發布)之現況:
 
 - `sgud/state/state_檔案原子複製與改名.md`(更新): 主控之裁定、`fsWriteTextAtomicCore` 改用 `_fsSafe` 之單一實作與 `opt.debug`(R-FS-ATOMIC-01 規則 2、6;R-FS-SAFE-01).

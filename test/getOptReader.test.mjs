@@ -286,4 +286,58 @@ describe(`getOptReader`, function() {
 
     })
 
+    //規格: getOptReader之JSDoc規則6(第747項②): 通過檢測之值原樣回傳(陣列以參照回傳); 檢測當下之副本以check內複製並檢測副本之作法取得, 複製拋錯視為非預期而取預設
+    describe(`陣列型之鍵: 參照回傳與檢測當下之副本(規則6)`, function() {
+
+        let snapReader = () => {
+            let st = { names: [] }
+            let ok = (v) => {
+                let c = Array.isArray(v) ? [...v] : null
+                if (c === null || c.length > 3 || !c.every((s) => typeof s === 'string' && s !== '')) {
+                    return false
+                }
+                st.names = c
+                return true
+            }
+            return { st, ok }
+        }
+
+        it(`the value that passed check is returned as is (the same array, not a copy)`, function() {
+            let src = ['a', 'b']
+            let { ok } = snapReader()
+            assert.strict.strictEqual(getOptReader('t', { names: src })('names', [], ok, 'an array of at most 3 non-empty strings', '[]'), src)
+        })
+
+        it(`copying inside check gives the snapshot taken at the check, unaffected by later changes of the given array`, function() {
+            let src = ['a', 'b']
+            let { st, ok } = snapReader()
+            getOptReader('t', { names: src })('names', [], ok, 'an array of at most 3 non-empty strings', '[]')
+            src.push('')
+            src[0] = 'z'
+            assert.strict.deepStrictEqual(st.names, ['a', 'b'])
+        })
+
+        it(`each element is read once (by the copy), and a copy that throws (revoked Proxy) falls back to the default without throwing`, function() {
+            let reads = 0
+            let arr = new Proxy(['a', 'b'], {
+                get(t, k, r) {
+                    if (k === '0' || k === '1') {
+                        reads++
+                    }
+                    return Reflect.get(t, k, r)
+                },
+            })
+            let { st, ok } = snapReader()
+            getOptReader('t', { names: arr })('names', [], ok, 'an array of at most 3 non-empty strings', '[]')
+            assert.strict.deepStrictEqual(st.names, ['a', 'b'])
+            assert.strict.strictEqual(reads, 2)
+            let p = Proxy.revocable([], {})
+            p.revoke()
+            let s2 = snapReader()
+            assert.strict.deepStrictEqual(getOptReader('t', { names: p.proxy })('names', [], s2.ok, 'an array of at most 3 non-empty strings', '[]'), [])
+            assert.strict.deepStrictEqual(s2.st.names, [])
+        })
+
+    })
+
 })

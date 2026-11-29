@@ -53,10 +53,54 @@ function realFn(fs) {
 }
 
 
-//isRedirectDir, lstat判為資料夾之項目是否實際位於他處(第二道, R-FS-REALDIR-01): 其實際位置之上層不等於其上層之實際位置者為true
-//  Windows之掛載點型目錄連結(junction指向磁碟區GUID路徑者)lstat回報為資料夾而非連結, 只有realpathSync.native解出其指向
-//  只於實際路徑為Windows形式(磁碟代號或UNC起首)時核對, 以Windows之dirname語意比較: 此類連結只在Windows出現; posix之實際路徑(以'/'起首, 含於Windows上以posix語意注入之fs)不核對, lstat為資料夾者即實體資料夾
-//  名稱(去尾端分隔字元後之最末段)為空、'.'、'..'(根或無法定位之目錄項)者不核對回false; fs未提供realpathSync者無從核對回false; 實際路徑取不到(拋錯)者無法證明位於原處, 回true
+//trimTailSep, 去除尾端之分隔字元('/'與反斜線): 上層之兩種取法於根之尾端分隔字元不一(dirname回'\\srv\share\'、realpathSync.native對分享根回'\\srv\share'), 比較前兩側皆去除
+function trimTailSep(s) {
+    let i = s.length
+    while (i > 0 && (s[i - 1] === '/' || s[i - 1] === '\\')) {
+        i--
+    }
+    return s.slice(0, i)
+}
+
+
+//nameKey, Windows目錄項名稱之比較鍵: 只轉大寫(不分大小寫, 同fsSplitEntry); 尾端點與空白照字面保留: Node之fs照字面處理('t'與't.'為兩個目錄項), 去除即把指向同層't.'之連結't'判為同名而漏判
+function nameKey(s) {
+    return s.toUpperCase()
+}
+
+
+//baseWin32, Windows路徑去尾端分隔字元後之最末段
+function baseWin32(s) {
+    let t = trimTailSep(s)
+    let j = t.length
+    while (j > 0 && t[j - 1] !== '/' && t[j - 1] !== '\\') {
+        j--
+    }
+    return t.slice(j)
+}
+
+
+//isListedLink, 目錄項於其上層之列舉中是否為連結(Dirent之isSymbolicLink: libuv對全部重解析點皆是, 含lstat回報為資料夾之掛載點型目錄連結); 名稱以nameKey比對, 列舉中找不到(如以8.3短名指定)者為false; fs未提供readdirSync者不核對回false; 列舉拋錯照拋(由呼叫端視為無法證明位於原處)
+function isListedLink(fd, name, { fs }) {
+    let rd = get(fs, 'readdirSync')
+    if (typeof rd !== 'function') {
+        return false
+    }
+    let k = nameKey(name)
+    for (let ent of rd.call(fs, fd, { withFileTypes: true })) {
+        if (ent && typeof ent.name === 'string' && nameKey(ent.name) === k) {
+            return typeof ent.isSymbolicLink === 'function' && ent.isSymbolicLink() === true
+        }
+    }
+    return false
+}
+
+
+//isRedirectDir, lstat判為資料夾之項目是否實際位於他處(第二道, R-FS-REALDIR-01): 其實際位置之上層不等於其上層之實際位置者為true, 上層相同而實際路徑之最末段與名稱不同者另以上層之列舉核對(其Dirent為連結者為true)
+//  Windows之掛載點型目錄連結(junction指向磁碟區GUID路徑者)lstat回報為資料夾而非連結, 只有realpathSync.native解出其指向; 指向同一上層資料夾內他項者實際上層相同, 只有最末段不同(規則3)
+//  只於實際路徑為Windows形式(磁碟代號或UNC起首)時核對, 以Windows之dirname語意比較(兩側去尾端分隔字元): 此類連結只在Windows出現; posix之實際路徑(以'/'起首, 含於Windows上以posix語意注入之fs)不核對, lstat為資料夾者即實體資料夾
+//  最末段之比較: 只不分大小寫(尾端點與空白照字面); 相同者(一般資料夾, 含大小寫不同之寫法)不列舉, 不同者(同層他項之連結, 或以8.3短名指定者)才列舉上層一次
+//  名稱(去尾端分隔字元後之最末段)為空、'.'、'..'(根或無法定位之目錄項)者不核對回false; fs未提供realpathSync者無從核對回false(未提供readdirSync者不做列舉之核對); 實際路徑取不到或列舉拋錯者無法證明位於原處, 回true
 let reWinReal = /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/
 function isRedirectDir(fp, { fs }) {
     let rp = realFn(fs)
@@ -83,8 +127,15 @@ function isRedirectDir(fp, { fs }) {
         if (typeof real !== 'string' || !reWinReal.test(real)) {
             return false
         }
-        let realParent = rp(dirnameWin32(fp))
-        return dirnameWin32(real) !== realParent
+        let fdParent = dirnameWin32(fp)
+        let realParent = rp(fdParent)
+        if (typeof realParent !== 'string' || trimTailSep(dirnameWin32(real)) !== trimTailSep(realParent)) {
+            return true
+        }
+        if (nameKey(baseWin32(real)) === nameKey(name)) {
+            return false
+        }
+        return isListedLink(fdParent, name, { fs })
     }
     catch (err) {
         return true

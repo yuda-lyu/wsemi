@@ -131,26 +131,7 @@ function readSafeOpt(fn, opt, withOverwrite) {
 }
 
 
-//isListedLink, 目標於其上層之列舉中是否為連結(Dirent之isSymbolicLink: libuv對全部重解析點皆是, 含lstat回報為資料夾之掛載點型目錄連結)
-//  補R-FS-REALDIR-01規則3之缺口(指向同一上層資料夾內他項之掛載點型目錄連結, 實際上層相同而判不出): 取代目標前只判此一目錄項, 每次至多多一次列舉; 名稱依平台比對(Windows不分大小寫), 列舉中找不到(如8.3短名)者依lstat與實際路徑之判定; fs未提供readdirSync者不核對
-function isListedLink(fp, { fs, opt }) {
-    if (typeof fs.readdirSync !== 'function') {
-        return false
-    }
-    let { dir, name } = fsSplitEntry(fp, opt)
-    if (name === '' || name === '.' || name === '..') {
-        return false
-    }
-    for (let ent of fs.readdirSync(dir, { withFileTypes: true })) {
-        if (ent && typeof ent.name === 'string' && fsSplitEntry(ent.name, opt).name === name) {
-            return typeof ent.isSymbolicLink === 'function' && ent.isSymbolicLink() === true
-        }
-    }
-    return false
-}
-
-
-//targetKind, 寫入目標之種類(不跟進連結): 'none'(不存在)、'file'(一般檔案, 含硬連結)、'dir'(實體資料夾)、'link'(符號連結、junction、lstat為資料夾而實際位於他處者, R-FS-REALDIR-01, 及其上層之列舉回報為連結者)、'other'(FIFO、socket、裝置檔; Windows具名管道不取狀態亦歸此類; 既存而最末段為''、'.'、'..'者(根、磁碟根、目前或上層資料夾)亦歸此類: 不得被移開或取代); 判定之ENOENT、ENOTDIR以外之錯誤照拋
+//targetKind, 寫入目標之種類(不跟進連結): 'none'(不存在)、'file'(一般檔案, 含硬連結)、'dir'(實體資料夾)、'link'(符號連結、junction、lstat為資料夾而實際位於他處者, 含指向同一上層資料夾內他項之掛載點型目錄連結: R-FS-REALDIR-01之單一判定, 於_fsLink之kindByLstat)、'other'(FIFO、socket、裝置檔; Windows具名管道不取狀態亦歸此類; 既存而最末段為''、'.'、'..'者(根、磁碟根、目前或上層資料夾)亦歸此類: 不得被移開或取代); 判定之ENOENT、ENOTDIR以外之錯誤照拋
 function targetKind(fp, { fs, opt }) {
     if (rePipe.test(fp)) {
         return 'other'
@@ -164,9 +145,6 @@ function targetKind(fp, { fs, opt }) {
     }
     if (k === 'other') {
         return fsIsFileCore(fp, { fs }) ? 'file' : 'other'
-    }
-    if (k === 'dir' && isListedLink(fp, { fs, opt })) {
-        return 'link'
     }
     return k
 }
