@@ -13,7 +13,7 @@ import errToStr from './_errToStr.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { statFollowOrNull, isSameFileFollow } from './_fsLink.mjs'
+import { statFollowOrNull, isSameFileFollow, detachTarget } from './_fsLink.mjs'
 
 
 let MSG_MERGE_SAME = 'invalid fpOut: must not be the same file as any of fpsIn'
@@ -43,7 +43,7 @@ function isPartAtOut(fpsIn, fpOut, { fs }, opt) {
  * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列
  * @param {String} fpOut 輸入合併後檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
+ * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
  * @param {String} [opt.fnOut=getFileName(fpOut)] 輸入合併後檔案名稱字串，僅回傳時會使用，預設getFileName(fpOut)
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'
@@ -148,6 +148,9 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         if (isPartAtOut(fpsIn, fpOut, { fs }, opt)) {
             return Promise.reject(MSG_MERGE_SAME)
         }
+
+        //detachTarget, 輸出已存在且為他檔之硬連結者先移除該名稱再寫(R-FS-HARDLINK-01; 與切片同一檔者已於上方拒收), 其他名稱之內容不變; 符號連結照舊經之寫入
+        detachTarget(fpOut, { fs })
 
         //streamWrite
         streamWrite = fs.createWriteStream(fpOut)

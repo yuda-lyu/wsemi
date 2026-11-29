@@ -352,11 +352,7 @@ describe(`fsTaskCp`, function() {
                 }, {
                     del: [{ fp: 'old.txt', hash: 'h9' }], add: [{ fp: 'd.txt', hash: 'h3' }], same: [{ fp: 'a.txt', hash: 'h1' }], diff: [{ fp: 'b/c.txt', hash: 'h2' }],
                 }],
-                ['G 偵測端紀錄檔內容為null(j2o得null)時視為無紀錄', {
-                    tarRaw: 'null', srcKp: { 'a.txt': 'h1' },
-                }, {
-                    del: [], add: [{ fp: 'a.txt', hash: 'h1' }], same: [], diff: [],
-                }],
+                //G(偵測端紀錄檔內容為null)已改為讀取失敗之通報(R-FS-RECORD-01), 見test/fsTaskCpRecord.test.mjs
                 ['H length 為字串數字(非陣列樣)仍為一般鍵', {
                     tarRaw: '{"length":"3"}', srcKp: { 'length': '4', 'a.txt': 'h1' },
                 }, {

@@ -5,6 +5,8 @@ import fsWriteTextCore from './fsWriteTextCore.mjs'
 /**
  * 後端nodejs寫入utf-8文字至檔案
  *
+ * 目標已存在且為他檔之硬連結(連結數大於1)時，先移除目標此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)；目標為符號連結者照舊經之寫入其指向。詳見fsWriteTextCore
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsWriteText.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入檔案名稱

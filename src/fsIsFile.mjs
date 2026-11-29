@@ -5,6 +5,8 @@ import fsIsFileCore from './fsIsFileCore.mjs'
 /**
  * 後端nodejs判斷是否為檔案
  *
+ * 只認一般檔案本身(R-FS-ENTRY-01)：連結(含懸空連結)、資料夾與其他特殊項目(具名管道、socket、裝置檔)皆回傳false；詳見fsIsFileCore
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsIsFile.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入路徑字串

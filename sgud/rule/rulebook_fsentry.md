@@ -1,0 +1,83 @@
+# 規則帳本(fs 判定函數之項目種類、實際位置之第二道、任務紀錄之讀寫、共用之名稱與路徑判定)
+
+本檔收排程第 725、728、731 項(ws725,2026-11-29;收尾輪 ws725b 同日依主控裁定補 `fsTask`、`fsEvem` 之讀寫回報與 `fsWriteText`、`fsMergeFiles` 之硬連結目標,與 ws725 同一次發布)之處置規則.索引見 `sgud/rule/rulebook.md`〈索引〉.依據: 專案原則 1(預設拒絕)、4(所有入口一致)、14(自有套件不做舊版相容),R-FS-DEPS-01,dspec〈wsemi收錄原則〉(判準 1 多套件共用)與〈診斷輸出與遮罩〉(固定詞彙、不帶輸入值).需求出處: 使用端回報(第 725 項;任務狀態位置被占用時各項照列成功、`__proto__` 鍵不儲存),第 728、731 項(使用端之同類判定與複審實測).
+
+## R-FS-ENTRY-01 判定函數之項目種類: 存在＝有項目(不跟進連結),檔案＝一般檔案本身,資料夾＝實體資料夾本身
+
+- **規則**:
+  1. `fsExistsCore`: 以 `lstatSync` 判定;連結本身即為項目(懸空連結亦 `true`),其他特殊項目(FIFO、socket、裝置檔)亦 `true`.`lstatSync` 拋 `ENOENT`／`ENOTDIR` 為 `false`;拋其他錯誤者改以 `statSync` 判定(亦拋錯為 `false`).
+  2. `fsIsFileCore`: `lstatSync` 之 `isFile()`;`fsIsFolderCore`: `lstatSync` 之 `isDirectory()` 且通過 R-FS-REALDIR-01 之第二道.連結、特殊項目皆非檔案亦非資料夾.`lstatSync` 拋 `ENOENT`／`ENOTDIR` 為 `false`;拋其他錯誤者 `statSync` 亦拋錯為 `false`,`statSync` 可取得者照拋 `lstatSync` 之錯誤(無法判定型別;同前版先 `statSync` 判存在、再 `lstatSync` 判型別之結果,前置檢查拋錯回報之契約 R-FS-REJECT-01 不變).
+  3. Windows 具名管道路徑(`\\.\pipe\`、`\\?\pipe\`,分隔字元不拘、大小寫不分)不交給 fs(取狀態即連上管道並耗用一個連線,且回報為檔案),三者皆 `false`.單一擁有者 `src/_fsLink.mjs` 之 `rePipe`.
+  4. 相依: 三個 Core 皆須 `statSync`、`lstatSync`(`fsExistsCore` 原只需 `statSync`);`realpathSync` 為 `fsIsFolderCore` 之選配(第二道).
+  5. 刪除與建立類依同一判定: 路徑有項目而非資料夾(檔案)者,`fsDeleteFolder`、`fsCreateFolder`、`fsCleanFolder` 回 `'invalid fd: must be a folder or not exist'`,`fsDeleteFile` 回 `'invalid fp: must be a file or not exist'`(懸空連結原分別回「不存在」之成功而連結仍在、`operation failed (code EEXIST)` 類之錯誤).
+- **站點全集**(2026-11-29;盤點指令: Grep `src/` 之 `fsExistsCore\(|fsIsFileCore\(|fsIsFolderCore\(`,共 50 處): 三個 Core 為單一實作,對外 `fsExists`／`fsIsFile`／`fsIsFolder` 與 fs 系各 Core(刪除、建立、清空、複製、同步、列舉、雜湊、合併、更名、寫入、下載)皆經之,不另判.`_execSpawnError`、`execCliCore`、`execJsCode`、`fsGetBinManifestEntry`、`fsDownloadFileVerifyCore`、`fsEnsureBinsCore`、`fsTask` 之 `statSync` 判定刻意不套(判斷可執行檔、清單檔、紀錄資料夾等跟進連結之用途,另有其規則).
+- **測試**: `test/fsEntryKind.test.mjs`(實體 fs: 檔、資料夾、目錄連結、懸空連結、`.`／`..`／根／相對路徑、Windows 具名管道與連線計數;注入 fs: FIFO、socket、裝置檔、錯誤碼分支、管道路徑不呼叫 fs;刪除與建立類對懸空連結之回傳)、`test/fsDepsFailClosed.test.mjs`(相依訊息).指令: `npx mocha --no-parallel test/fsEntryKind.test.mjs test/fsDepsFailClosed.test.mjs --timeout 180000`.
+- **行為改變**: 見破壞性變更紀錄第 90 項.
+
+## R-FS-REALDIR-01 lstat 為資料夾而實際位於他處者視同連結(第二道)
+
+- **規則**:
+  1. **判定**(`src/_fsLink.mjs` 之 `isRedirectDir`): `lstatSync` 為資料夾之項目,以 `realpathSync.native`(無 native 者 `realpathSync`)取其實際路徑;實際路徑為 Windows 形式(磁碟代號或 UNC 起首)者,以 Windows 之 `dirname` 比較「其實際位置之上層」與「其上層之實際位置」,不等即視為連結.用途: Windows 之掛載點型目錄連結(junction 指向磁碟區 GUID 路徑者,不需系統管理員即可建立)Node 之 `lstatSync` 回報為資料夾、與指向處同 `ino`,只有 `realpathSync.native` 解得出(JS 版之 `realpathSync` 解不出;readdir 之 Dirent 回報為連結).
+  2. 名稱(去尾端分隔字元後之最末段)為空、`.`、`..`(根或無法定位之目錄項)者不核對;實際路徑為 posix 形式者不核對(此類連結只在 Windows;含於 Windows 上以 posix 語意注入之 fs);fs 未提供 `realpathSync` 者不核對(判定函數之 Core 為選配,複製與同步之 Core 本為必要,R-FS-OVERLAP-01);實際路徑取不到(拋錯)者視為連結(無法證明位於原處).
+  3. 與「實際位置仍在基準夾內」之關係: 複製與同步自基準夾之下逐段核對,任一段之實際位置在基準夾外者其實際上層必不同而被判出;指向基準夾內他層者亦判出(較嚴,與第一道之「連結一律拒收」一致);**指向同一上層資料夾內之他項者不判出**(實際上層相同;其寫刪仍在基準夾內).以名稱比對補此缺口會把最末段為 8.3 短名或大小寫不同之實體資料夾誤判,以列舉上層之 Dirent 補則每次判定多一次列舉,皆未採.
+  4. **各站點**: `fsIsFolderCore`(非資料夾);`_fsLink` 之 `kindOf`(經 `kindByLstat` 與 `chkCopyTree`: 差異同步之目標逐段核對 `crossesLink`、差異同步之來源核對、整份複製之事前走訪之來源與目標、複製期間之 `guardTar`)為 `'link'`;`fsCopyFolderCore` 複製期間之來源項目(`isSrcLink`);`fsCleanFolderCore` 之資料夾內項目以 `rmdirSync` 只移除其本身(`unlinkSync` 對其回 `EPERM`;不以 `rmSync` 遞迴: 依 Node 版本可能進入指向處),`rmdirSync` 用到時才檢查.
+  5. 只判定最末段;路徑中間經過此類連結者不論(同第一道).`fsDeleteFolderCore` 之資料夾內部交 `rmSync`(本機 Node 24 實測只移除該連結本身,不進入指向處).
+- **站點全集**(2026-11-29;盤點指令: Grep `src/` 之 `kindByLstat|kindOf\(|chkCopyTree|isSymbolicLink\(\)|isRedirectDir`): `fsIsFolderCore` 已套;`fsSyncFolderCore`(`crossesLink`、來源核對)、`fsCopyFolderCore`(`chkBeforeCopy`→`chkCopyTree`、`guardTar`、同步與非同步之 `isSrcLink`)已套;`fsCleanFolderCore` 已套;`_fsLink` 之 `detachHardLink`(目標為資料夾者不處理)刻意不套;`fsEnsureBinsCore` 之 `isSymbolicLink`(快取檔之判定,檔案)刻意不套.
+- **實測**(本機,Windows 11、Node 24.22.1,夾具於 `./tmp`): 指向 `\\?\Volume{GUID}\<夾具路徑>` 之 junction,`lstatSync` 為資料夾非連結、`realpathSync.native` 回指向處、`realpathSync` 回字面路徑、Dirent 為連結、`unlinkSync` 回 `EPERM`、`rmdirSync` 只移除連結;修前之差異同步經之刪除並寫入指向處之內容、資料夾複製經之寫入,`fsIsFolder` 回 `true`、`fsDeleteFolder` 回成功而移除連結;Node 之 `rmSync`、修前之清空與刪除不進入指向處.
+- **測試**: `test/fsRealDir.test.mjs`(實體 fs 之掛載點型 junction〔`test/tools/linkSandbox.mjs` 之 `makeMountLink`,以 `mountvol` 取磁碟區 GUID;Windows 才建,建不出即失敗〕與記憶體 fs〔`test/tools/memPathFs.mjs` 之 `init.mounts`／`setMount`,`path.win32` 語意,與平台無關〕;複製期間才出現之目標與來源、中間段之掛載點、未提供 `realpathSync` 與 posix 語意之不核對).指令: `npx mocha --no-parallel test/fsRealDir.test.mjs --timeout 180000`.
+- **行為改變**: 見破壞性變更紀錄第 90 項.
+
+## R-FS-RECORD-01 任務紀錄檔之讀寫失敗一律回報;鍵表為無原型物件
+
+- **規則**:
+  1. 讀取: 不存在(`ENOENT`)為空紀錄;其他讀取錯誤拋 `'failed to read task record'`;內容不是 JSON 物件(含空檔、陣列、`null`、無法解析)拋 `'invalid task record: must be a JSON object'`.
+  2. 寫入: 經 `fsWriteTextAtomic`(暫存檔再更名;讀取端不讀到寫一半之內容,否則嚴格讀取會把寫入中之空檔誤報為失敗);失敗拋 `'failed to write task record'`;`writeKp` 之 `kp` 不是一般物件拋 `'invalid kp: must be an object'`.
+  3. 訊息不帶路徑與原錯誤之訊息;原錯誤為系統錯誤者其代碼設於 `code`(經 `getDiagBriefErr` 之允許集合).
+  4. 鍵表為無原型物件(`Object.create(null)`),鍵照字面儲存與取得(`__proto__`、`constructor`、含 `.` 者);`get` 只取自有鍵(不經 lodash `get` 之路徑解析).
+  5. `fsTaskCp`: 建立時 `fdSrc`／`fdTar` 無法建立或使用為資料夾(經 `statSync` 跟隨連結為資料夾,其內 `fpHash.json` 已存在者須為檔案)同步拋 `'fsTaskCp: <名稱> can not be created or used as a folder'`(同 `fsTask` 之 `opt.fdStorage`);兩端之 `set`、`get`、`remove`、`readKp`、`writeKp` 同步拋出上列錯誤,`set`、`remove` 失敗不派發事件;偵測端於偵測時讀取失敗不派發 `change`、任務成功後寫入失敗不更新紀錄,以 `error` 事件 `{ fun: 'readKp' | 'writeKp', msg }` 回報,無 `error` 監聽者經 `getDiag`(同一快照之 `opt.logDetail`、`opt.funLog`)輸出,`opt.onTrace` 另通知 `'fail'`(含 `fun`).
+- **單一擁有者**: `src/_fsRecord.mjs`(`readRecord`、`writeRecord`、`mkErr`、`toKp`;內部,不進 index).
+- **站點全集**(2026-11-29;盤點指令: Grep `src/fs{Task,TaskCp,Evem}.mjs` 之 `readFileSync|writeFileSync` 與其後之 `catch (err) {}`):
+
+| 站點 | 判定 |
+|---|---|
+| `fsTaskCp` 之 `_readKpOb`、`_writeKpOb`、`_getOb`、`_setOb`、`_removeOb` | 已套 |
+| `fsTask` 之 `readObHash`、`writeObHash`、`readObResult`、`writeObResult` | 已套(ws725b,主控裁定 (a)): `getResult`、`setResult`、`getAndEliminateResult` 同步拋 `'failed to read task result record'`、`'failed to write task result record'`、`'invalid task result record: must be a JSON object'`;掃描迴圈之 `fpHash.json` 讀取失敗本輪不比對不派發、任務成功後寫入失敗不更新紀錄,以 `error` 事件 `{ fun: 'readHash' \| 'writeHash', msg }` 回報(訊息 `'failed to read task record'` 等),無監聽者以 `console.error` 輸出固定詞彙與安全摘要(本函數之 `opt.funLog` 為格式不同之警告輸出,不轉用);`opt.onTrace` 之 `'fail'` 含 `fun`;結果之取得只取自有鍵 |
+| `fsEvem` 收取端讀事件檔 | 已套(ws725b): 讀取失敗(已不存在除外)不派發,於本程序派發 `error` 事件 `{ fun: 'readEvent', name, msg: Error('failed to read event file') }`(經原生 `emit`,不寫檔廣播),無監聽者經 `getDiag`(同一快照之 `opt.logDetail`、`opt.funLog`);內容非物件者照舊略過(寫入端就地覆寫,讀到寫一半者由其後之 `change` 送達) |
+
+- **測試**: `test/fsTaskCpRecord.test.mjs`(建立時之占用、執行時兩端之讀寫失敗與 `code`、異常內容、不存在、`writeKp` 之非物件、原子寫入無暫存殘留、`__proto__` 等鍵、偵測端之 `error` 事件與診斷輸出、對照案)、`test/fsTaskCp.test.mjs`;ws725b 增 `test/fsTaskRecordFail.test.mjs`(`fsTask` 之 `fpHash.json` 被資料夾占用、任務期間被占用、無監聽者之輸出、`fpResult.json` 為資料夾與無法取代、鍵照字面之對照;`fsEvem` 之事件檔無法讀取〔Windows 以 `icacls` 拒絕讀取資料,其他平台 `chmod 000`〕、無監聽者之 `opt.funLog`、對照),`test/fsTask.test.mjs` 之異常內容案改為回報.指令: `npx mocha --no-parallel test/fsTaskCpRecord.test.mjs test/fsTaskCp.test.mjs test/fsTaskRecordFail.test.mjs test/fsTask.test.mjs --timeout 180000`.
+- **行為改變**: 見破壞性變更紀錄第 90 項.
+
+## R-FS-NAME-01 單一名稱判定 `isFileName`
+
+- **規則**: 字串原樣、有限數字與 bigint 字串化,其餘型別 `false`;非空、非 `.`／`..`(以 `..` 起首之一般名稱可用),不含 `/`、反斜線、NUL;`opt.platform`(預設 `process.platform`,取不到 `process` 時套用 Windows 規則)恰為 `'win32'` 時另拒冒號與 `< > " | ? *`、控制字元 0x01~0x1F;`opt.win32Strict === true` 且為 Windows 規則時另拒尾端點或空白與保留裝置名(CON、PRN、AUX、NUL、CONIN$、CONOUT$、COM0~9、LPT0~9 與上標數字者,比對第一個點之前去尾端空白之部分,大小寫不分).不拋錯(`opt` 不可讀視為未給).不檢查長度.
+- **收錄依據**(dspec〈wsemi收錄原則〉判準 1): 使用端之單一名稱判定(基本規則同、Windows 另拒冒號)見本輪報告之使用端清單;尾端點／空白與保留裝置名: 使用端以 Node 操作者經實測照字面處理、主控已裁定不另拒,下載後要給其他程式開啟者另拒,故以 `opt.win32Strict` 選配.
+- **測試**: `test/isFileName.test.mjs`(各平台之基本規則、字串化、各禁用字元、`win32Strict` 之裝置名與尾端、平台注入與預設).
+
+## R-FS-INSIDE-01 路徑嚴格位於基準夾內 `isPathInside`
+
+- **規則**: 單一擁有者 `src/_isPathInside.mjs`(R-FS-SYNC-PATH-01 規則 2 之判定);對外 `isPathInside(fdBase, fp, opt)` 檢查兩路徑為非空字串且不含 NUL(否則 `false`),`opt.path` 須提供 `relative`、`isAbsolute` 與非空字串 `sep`,不合者用執行平台之 `path`;注入之 `path` 拋錯為 `false`.基準夾本身為 `false`.只判斷字串,不存取檔案系統.
+- **收錄依據**: 判準 1,使用端之嚴格版判定式(基準夾本身為外)見本輪報告之使用端清單.
+- **測試**: `test/isPathInside.test.mjs`(win32、posix 表列,相對路徑,無效輸入,注入之 path).
+
+## R-FS-RESULT-THROW-01 wsemi fs 結果物件之失敗轉拋錯 `chkFsResult`
+
+- **規則**: `msg` 須為非空字串(否則先拋 `'invalid msg: must be a non-empty string'`);`r` 為物件且 `error` 為假值者回 `r.success`;`error` 為真值、`r` 不是物件或讀取拋錯者拋 `new Error(msg)`,原錯誤之系統錯誤碼(`getDiagBriefErr` 之 `errCode`)設於 `code`.
+- **收錄依據**: 判準 1,使用端 3 套件之逐字相同複本(見本輪報告);直接以 `new Error(r.error)` 轉拋之寫法(帶出原訊息、丟失 `code`)不收,建議改用本函數.
+- **測試**: `test/chkFsResult.test.mjs`.
+
+## R-FS-HARDLINK-01 之單一路徑寫入(本輪擴充;規則本文見 `rulebook_fssync.md`)
+
+- `fsCopyFileCore`(同步、非同步): 同一檔判定(R-FS-SAMEFILE-01)之後,目標為他檔之硬連結者經 `detachHardLink` 先移除該名稱再寫;缺 `unlinkSync` 回相依訊息而不寫.目標本身為符號連結者照舊經連結寫入其指向(呼叫端給定之路徑).
+- `fsDownloadFileCore` 之暫存檔 `${fpOut}.download`: 既存者(殘留、連結、硬連結)以 `lstatSync` 判定後移除該名稱本身(為資料夾者不動),再以 `flags: 'wx'` 排他建立;最後之 `renameSync` 取代目錄項,不經 `fpOut` 之連結或硬連結寫入.
+- **單一路徑寫入函數之盤點**(2026-11-29;盤點指令: Grep `src/fs*Core.mjs` 之 `writeFileSync\(|createWriteStream\(|copyFileSync\(|openSync\(`):
+
+| 站點 | 判定 |
+|---|---|
+| `fsCopyFileCore` 同步之 `copyFileSync`、非同步之 `createWriteStream` | 已套(本輪) |
+| `fsDownloadFileCore` 之暫存檔 | 已套(本輪) |
+| `fsDownloadFileVerifyCore`、`fsEnsureBinsCore` 之暫存檔 | 已符合(`openSync(…, 'wx')` 排他建立且名稱含 pid 與亂數;最後更名) |
+| `fsWriteTextAtomicCore` | 正常路徑已符合(暫存檔名含 pid、時間與亂數,最後更名取代目錄項);暫存檔未以排他建立(名稱不可預測,未改);`opt.fallbackOverwrite` 之退回就地覆寫已套(ws725b,`detachTarget`;`lstatSync` 用到時才檢查) |
+| `fsWriteTextCore` 之 `writeFileSync`(`fsWriteText`、`fsWriteJson` 經之)、`fsMergeFilesCore` 之輸出 `createWriteStream` | 已套(ws725b,主控裁定 (a)): 寫入前經 `src/_fsLink.mjs` 之 `detachTarget`(無來源者之去硬連結: 非資料夾、非連結且連結數大於 1 者先移除該名稱;符號連結照舊經之寫入;Windows 具名管道不取狀態;`unlinkSync` 用到時才檢查);`fsMergeFilesCore` 之輸出與切片同一檔者仍先依 R-FS-SAMEFILE-01 拒收 |
+| `fsCreateFileCore`(目標須不存在) | 刻意不套(既存即拒) |
+
+- **測試**: `test/fsSingleWriteLink.test.mjs`(實體 fs 之硬連結、殘留、資料夾、移除後被再建之排他建立;記憶體 fs 之符號連結與缺 `unlinkSync`;ws725b 增 `fsWriteText`、`fsWriteTextCore`、`fsWriteTextAtomic`〔正常路徑為對照〕、`fsWriteTextAtomicCore` 之退回覆寫〔`renameSync` 恆回 `EBUSY` 之記憶體 fs〕與缺 `lstatSync`、`fsMergeFiles` 之硬連結輸出、符號連結照舊之對照、寫入 Windows 具名管道路徑時只連一次)、`test/fsSameFileSingle.test.mjs`.

@@ -8,10 +8,7 @@ import evEmit from './evEmit.mjs'
 import genPm from './genPm.mjs'
 import isestr from './isestr.mjs'
 import isarr from './isarr.mjs'
-import isobj from './isobj.mjs'
 import optVal from './_optVal.mjs'
-import j2o from './j2o.mjs'
-import o2j from './o2j.mjs'
 import sep from './sep.mjs'
 import getFileName from './getFileName.mjs'
 import ltdtDiffByKey from './ltdtDiffByKey.mjs'
@@ -21,6 +18,8 @@ import fsGetFilesWithHashInFolder from './fsGetFilesWithHashInFolder.mjs'
 import getTrace from './getTrace.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkHashType from './_chkHashType.mjs'
+import getDiag from './getDiag.mjs'
+import { readRecord, writeRecord } from './_fsRecord.mjs'
 
 
 //levelLimit: opt類參數, 有效整數且為個數(iseint, use: 'count', min: 1), 非預期(含0、負數、小數、Infinity、'0x10'、包裝物件等)視為未給、改用預設1, 不報錯
@@ -43,8 +42,8 @@ let RULE_TIME_INTERVAL = { fn: 'fsTask', name: 'opt.timeInterval', kind: 'enum',
  * @param {Number} [opt.timeInterval=60000] 輸入定時器偵測時長數字，單位為毫秒ms，須為大於0至2147483647(計時器上限)之有效數字(可帶小數、數字字串，小數直接使用不四捨五入)，非預期之輸入(0、負數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給而改用預設，不報錯、不夾至上限，預設60000，為1分鐘
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit、opt.timeInterval為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'tick'時為定時器到期一次(含busy為上一輪掃描是否仍在進行，為true時本次到期略過)，'skip'時為因上一個change之pm尚未settle(lock)而本輪不掃描(含reason為'lock')，'scan'時為一輪掃描開始或結束(含phase為'start'或'end'，結束時另含files為掃描到之檔案數、records為紀錄檔之筆數)，'compare'時為新舊比對結果(含add、del、diff、same為各類件數)，'emit'時為即將派發一個change事件(含kind為'add'、'del'或'diff'，fp為檔案路徑字串)，'settle'時為該change之pm已settle而即將據以處理(含kind、fp、ok為任務是否成功)，'record'時為任務成功後紀錄檔fpHash.json已更新(含kind、fp)，'fail'時為一輪掃描因列舉檔案或計算雜湊失敗而中止，'clear'時為已呼叫clear；clear後不再通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，預設null
- * @returns {Object} 回傳事件物件，建立後即以timeInterval定時偵測，on可進行監聽change事件，clear為停止偵測函數，另提供setResult與getAndEliminateResult紀錄與取得任務關聯結果。每輪偵測只派發一個變更檔並等待其msg.pm settle後才進行下一個(嚴格順序)，任務失敗(pm被reject)不更新紀錄故下輪會重試同一檔，持續失敗之檔會阻塞其後之檔(既有設計，呼叫端須自行決定重試上限或以resolve略過)。事件物件為原生EventEmitter(eventemitter3)。本模組於派發處以try攔截監聽器之同步拋錯故其不會使行程崩潰；惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫。async監聽器之reject不被攔截(規範上emit不觀察監聽器回傳值)，須由監聽器自行處理，否則為unhandledRejection。change監聽器同步拋錯時會先reject該次msg.pm(視為任務失敗、不更新紀錄檔並解鎖)再以error事件回報{ fun: 'listener', name, msg, args }，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'tick'時為定時器到期一次(含busy為上一輪掃描是否仍在進行，為true時本次到期略過)，'skip'時為因上一個change之pm尚未settle(lock)而本輪不掃描(含reason為'lock')，'scan'時為一輪掃描開始或結束(含phase為'start'或'end'，結束時另含files為掃描到之檔案數、records為紀錄檔之筆數)，'compare'時為新舊比對結果(含add、del、diff、same為各類件數)，'emit'時為即將派發一個change事件(含kind為'add'、'del'或'diff'，fp為檔案路徑字串)，'settle'時為該change之pm已settle而即將據以處理(含kind、fp、ok為任務是否成功)，'record'時為任務成功後紀錄檔fpHash.json已更新(含kind、fp)，'fail'時為一輪掃描因列舉檔案或計算雜湊失敗而中止，或紀錄檔fpHash.json讀寫失敗而即將通報(後者含fun為'readHash'或'writeHash'；讀取失敗者本輪不比對不派發，寫入失敗者不通知record)，'clear'時為已呼叫clear；clear後不再通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，預設null
+ * @returns {Object} 回傳事件物件，建立後即以timeInterval定時偵測，on可進行監聽change事件，clear為停止偵測函數，另提供setResult與getAndEliminateResult紀錄與取得任務關聯結果。每輪偵測只派發一個變更檔並等待其msg.pm settle後才進行下一個(嚴格順序)，任務失敗(pm被reject)不更新紀錄故下輪會重試同一檔，持續失敗之檔會阻塞其後之檔(既有設計，呼叫端須自行決定重試上限或以resolve略過)。事件物件為原生EventEmitter(eventemitter3)。本模組於派發處以try攔截監聽器之同步拋錯故其不會使行程崩潰；惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫。async監聽器之reject不被攔截(規範上emit不觀察監聽器回傳值)，須由監聽器自行處理，否則為unhandledRejection。change監聽器同步拋錯時會先reject該次msg.pm(視為任務失敗、不更新紀錄檔並解鎖)再以error事件回報{ fun: 'listener', name, msg, args }，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)。紀錄檔之讀寫失敗一律回報不靜默(R-FS-RECORD-01，同fsTaskCp)：getResult、setResult、getAndEliminateResult遇fpResult.json讀取失敗(不存在除外，視為無紀錄)同步拋出Error('failed to read task result record')，內容不是JSON物件拋出Error('invalid task result record: must be a JSON object')，寫入失敗拋出Error('failed to write task result record')；掃描時fpHash.json讀取失敗(訊息'failed to read task record'或'invalid task record: must be a JSON object')本輪不比對不派發，任務成功後寫入失敗('failed to write task record')不更新紀錄(下輪再派發同一檔)，兩者皆以error事件回報{ fun: 'readHash'或'writeHash', msg: 上述Error }，無error監聽者時以console.error輸出固定詞彙與安全摘要；訊息皆不帶路徑與原錯誤之訊息，原錯誤為系統錯誤者其代碼設於code；紀錄檔以原子寫入更新，鍵表為無原型物件(鍵照字面取得，不經lodash get之路徑解析)
  * @example
  * //need test in nodejs
  *
@@ -265,24 +264,30 @@ function fsTask(fd, opt = {}) {
     // let fpState = `${fdStorage}/fpState.json`
     let fpResult = `${fdStorage}/fpResult.json`
 
-    //readObHash
+    //readObHash, 讀取失敗(不存在除外, 視為無紀錄)與內容非JSON物件皆拋出固定訊息之Error(R-FS-RECORD-01, 同fsTaskCp); 回傳無原型物件
     let readObHash = () => {
-        let r = {} //儲存格式為物件
-        try {
-            let j = fs.readFileSync(fpHash, 'utf8')
-            r = j2o(j)
-        }
-        catch (err) {}
-        return isobj(r) ? r : {} //檔案來源, 可能被竄改或損毀, 非一般物件(陣列、字串、數字、null、布林)視為無紀錄(R-OBJ-ITER-01)
+        return readRecord(fpHash, 'task record')
     }
 
-    //writeObHash
+    //writeObHash, 原子寫入, 失敗拋出固定訊息之Error(R-FS-RECORD-01)
     let writeObHash = (r) => {
-        try {
-            let j = o2j(r)
-            fs.writeFileSync(fpHash, j, 'utf8')
+        writeRecord(fpHash, r, 'task record')
+    }
+
+    //report, 掃描迴圈之紀錄檔讀寫失敗之通報(R-FS-RECORD-01, 同fsTaskCp): 有error監聽者以error事件交出{ fun, msg }(fun為'readHash'或'writeHash', msg為固定訊息之Error), 無監聽者經getDiag輸出固定詞彙與安全摘要(本函數之opt.funLog為警告輸出, 格式不同, 不轉用), 二擇一不重複; 通報本身不拋錯
+    let report = (fun, err) => {
+        if (trace) {
+            trace('fail', { fun })
         }
-        catch (err) {}
+        try {
+            if (ev.listenerCount('error') > 0) {
+                evEmit(ev, 'error', [{ fun, msg: err }], { tag: 'fsTask' })
+                return
+            }
+            let diag = getDiag({})
+            diag(`[wsemi fsTask] can not ${fun === 'readHash' ? 'read' : 'write'} task record`, diag.brief(err), () => ({ err }), 'error')
+        }
+        catch (err2) {}
     }
 
     //calcHash
@@ -325,9 +330,15 @@ function fsTask(fd, opt = {}) {
             trace('scan', { phase: 'start' })
         }
 
-        //kpHashsOld
-        let kpHashsOld = readObHash()
-        // console.log('kpHashsOld', kpHashsOld)
+        //kpHashsOld, 讀取失敗即通報且本輪不比對不派發(否則以空紀錄比對而各檔照列為新增)
+        let kpHashsOld = null
+        try {
+            kpHashsOld = readObHash()
+        }
+        catch (err) {
+            report('readHash', err)
+            return
+        }
 
         //kpHashNew
         let kpHashNew = await calcHash()
@@ -441,8 +452,14 @@ function fsTask(fd, opt = {}) {
                     //update
                     kpHashsModify[fp] = kpHashNew[fp]
 
-                    //writeObHash
-                    writeObHash(kpHashsModify)
+                    //writeObHash, 紀錄寫不出即通報且不通知record(下輪會再派發同一檔)
+                    try {
+                        writeObHash(kpHashsModify)
+                    }
+                    catch (err) {
+                        report('writeHash', err)
+                        return
+                    }
 
                     //trace
                     if (trace) {
@@ -574,24 +591,19 @@ function fsTask(fd, opt = {}) {
     // //writeObState
     // writeObState({}) //一啟動就清空fpState
 
-    //readObResult
+    //readObResult, 讀寫失敗同步拋出固定訊息之Error(R-FS-RECORD-01, 同fsTaskCp): getResult、setResult、getAndEliminateResult之呼叫端收到拋錯; 回傳無原型物件
     let readObResult = () => {
-        let r = {} //儲存格式為物件
-        try {
-            let j = fs.readFileSync(fpResult, 'utf8')
-            r = j2o(j)
-        }
-        catch (err) {}
-        return isobj(r) ? r : {} //檔案來源, 非一般物件視為無紀錄(R-OBJ-ITER-01)
+        return readRecord(fpResult, 'task result record')
     }
 
-    //writeObResult
-    let writeObResult = (r = {}) => {
-        try {
-            let j = o2j(r)
-            fs.writeFileSync(fpResult, j, 'utf8')
-        }
-        catch (err) {}
+    //writeObResult, 原子寫入
+    let writeObResult = (r) => {
+        writeRecord(fpResult, r, 'task result record')
+    }
+
+    //ownOr, 只取自有鍵(鍵含'.'者不經lodash get之路徑解析)
+    let ownOr = (kp, key, def) => {
+        return Object.prototype.hasOwnProperty.call(kp, key) ? kp[key] : def
     }
 
     //getObResult
@@ -605,7 +617,7 @@ function fsTask(fd, opt = {}) {
         // console.log('kpResult', kpResult)
 
         //result
-        let result = get(kpResult, key, [])
+        let result = ownOr(kpResult, key, [])
         // console.log(key, 'result', result)
 
         //check
@@ -618,7 +630,7 @@ function fsTask(fd, opt = {}) {
 
     //eliminateObResult
     let eliminateObResult = (kpResult, fp) => {
-        let kp = {}
+        let kp = Object.create(null) //無原型物件(R-FS-RECORD-01)
         for (let key of Object.keys(kpResult)) { //紀錄檔為檔案來源, 只依自有可列舉鍵迭代(R-OBJ-ITER-01)
             let rs = kpResult[key]
             let s = sep(key, '|')
@@ -642,7 +654,7 @@ function fsTask(fd, opt = {}) {
         // console.log('kpResult', kpResult)
 
         //result
-        let result = get(kpResult, key, [])
+        let result = ownOr(kpResult, key, [])
         // console.log(key, 'result', result)
 
         //check

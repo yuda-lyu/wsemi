@@ -104,7 +104,7 @@ describe(`同一檔: fsCopyFile不寫到來源本身(R-FS-SAMEFILE-01)`, functio
             assert.deepStrictEqual(m.ops, [])
         })
 
-        it(`useSync=${useSync}: 取不到ino: 字串相同仍不寫, 硬連結目標照原行為寫入(規則3)`, async function() {
+        it(`useSync=${useSync}: 取不到ino: 字串相同仍不寫, 硬連結目標先移除該名稱再寫(規則3; R-FS-HARDLINK-01之單一路徑寫入, 來源不變)`, async function() {
             let strip = (m) => {
                 let cut = (s) => ({ ...s, ino: undefined })
                 return { ...m.fs, statSync: (fp, o) => cut(m.fs.statSync(fp, o)), lstatSync: (fp, o) => cut(m.fs.lstatSync(fp, o)) }
@@ -113,7 +113,9 @@ describe(`同一檔: fsCopyFile不寫到來源本身(R-FS-SAMEFILE-01)`, functio
             assert.deepStrictEqual(await fsCopyFileCore('/r/a', '/r/a', { fs: strip(m), path: path.posix, useSync }), ok('/r/a'))
             assert.deepStrictEqual(m.ops, [])
             assert.deepStrictEqual(await fsCopyFileCore('/r/a', '/r/b', { fs: strip(m), path: path.posix, useSync }), ok('/r/b'))
-            assert.deepStrictEqual(m.ops, ['write /r/b'])
+            assert.deepStrictEqual(m.ops, ['unlink /r/b', 'write /r/b'])
+            assert.strictEqual(m.read('/r/a'), 'A')
+            assert.strictEqual(m.read('/r/b'), 'A')
         })
 
         it(`useSync=${useSync}: 判定目標時讀取出錯(非ENOENT、ENOTDIR): 回錯誤且不寫; 來源不存在而字串相同仍回來源錯誤(規則3)`, async function() {

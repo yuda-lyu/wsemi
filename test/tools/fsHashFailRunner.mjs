@@ -332,6 +332,7 @@ async function main() {
             ...fs,
             statSync: () => ({ isDirectory: () => true }),
             lstatSync: () => ({ isDirectory: () => true, isSymbolicLink: () => false, isFile: () => false }),
+            realpathSync: undefined, //替身之資料夾不在實體檔案系統上, 不做實際位置之核對(R-FS-REALDIR-01為選配之第二道)
             ...ext,
         }
     }

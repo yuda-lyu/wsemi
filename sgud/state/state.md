@@ -6,6 +6,10 @@
 
 ## 索引(哪類查哪檔)
 
+### ws725 修正輪與收尾輪 ws725b(2026-11-29,排程第 725、728、731 項;ws725b 補 `fsTask`／`fsEvem` 之讀寫回報與 `fsWriteText`／`fsMergeFiles` 之硬連結目標;package.json version 1.9.85 之工作樹,未提交未發布)之現況:
+
+- `sgud/state/state_檔案判定與紀錄.md`(新增): `fsTaskCp` 紀錄檔之讀寫回報與無原型鍵表、`fsExists`／`fsIsFile`／`fsIsFolder` 之項目種類、lstat 為資料夾而實際位於他處者之第二道、`fsCopyFile` 之硬連結目標與 `fsDownloadFile` 之暫存檔、新增 `isFileName`／`isPathInside`／`chkFsResult`(R-FS-ENTRY-01、R-FS-REALDIR-01、R-FS-RECORD-01、R-FS-NAME-01、R-FS-INSIDE-01、R-FS-RESULT-THROW-01);已知缺口見該檔.
+
 ### ws722、ws722b、ws722c 修正輪(2026-11-29,排程第 721、722 項;package.json version 1.9.84 之工作樹,未提交未發布)之現況:
 
 - `sgud/state/state_檔案同步.md` 首節: 差異同步拒收含連結之來源、`fsCopyFolder` 系之連結處置、資料夾來源與目標重疊拒收、與來源為同一檔之目標不覆寫不刪除(含 `fsCopyFile` 系同一檔不寫、`fsMergeFiles` 系輸出即切片拒收)、硬連結覆寫先移除、寫入類 Core 之上層資料夾依平台推導(磁碟根不建立)與 `getClearPathName` 系之 UNC／尾端分隔(R-FS-SYNC-LINK-01 規則 5、R-FS-COPY-LINK-01、R-FS-OVERLAP-01、R-FS-SAMEFILE-01、R-FS-HARDLINK-01、R-FS-PARENT-01);已知缺口見該節.

@@ -57,11 +57,16 @@ function mkFake(op, plan, o = {}) {
             }
             return {}
         },
-        lstatSync: () => ({
-            isDirectory: () => (isFolder ? !wrongKind : wrongKind),
-            isFile: () => (isFolder ? wrongKind : !wrongKind),
-            isSymbolicLink: () => false,
-        }),
+        lstatSync: () => {
+            if (!st.exists) { //與statSync一致: 已刪除者不存在(fsExistsCore以lstat判定, R-FS-ENTRY-01)
+                throw mkErr('ENOENT', 'lstat ENOENT')
+            }
+            return {
+                isDirectory: () => (isFolder ? !wrongKind : wrongKind),
+                isFile: () => (isFolder ? wrongKind : !wrongKind),
+                isSymbolicLink: () => false,
+            }
+        },
     }
     fs[op] = () => {
         st.calls++

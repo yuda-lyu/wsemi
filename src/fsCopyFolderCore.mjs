@@ -7,7 +7,7 @@ import fsCreateFolderCore from './fsCreateFolderCore.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, kindByLstat, chkCopyTree, detachHardLink } from './_fsLink.mjs'
+import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, isRedirectDir, kindByLstat, chkCopyTree, detachHardLink } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
 
 
@@ -30,11 +30,17 @@ function chkBeforeCopy(fpSrc, fpTar, { fs, path, join }) {
 }
 
 
-//guardTar, 每次建資料夾與寫檔之前再核對fpTar以下至該項目(chain為其間之目標資料夾)之各段不是連結: 檢查之值即使用之值, 事前走訪之後目標內才出現之連結(他行程改動)亦拒收
+//guardTar, 每次建資料夾與寫檔之前再核對fpTar以下至該項目(chain為其間之目標資料夾)之各段不是連結(含lstat為資料夾而實際位於他處者, R-FS-REALDIR-01): 檢查之值即使用之值, 事前走訪之後目標內才出現之連結(他行程改動)亦拒收
 function guardTar(chain, fp, { fs }) {
     if ([...chain, fp].some((v) => kindByLstat(v, { fs }) === 'link')) {
         throw MSG_COPY_TAR_LINK
     }
+}
+
+
+//isSrcLink, 來源項目為連結(含lstat為資料夾而實際位於他處者)
+function isSrcLink(current, fp, { fs }) {
+    return current.isSymbolicLink() || (current.isDirectory() && isRedirectDir(fp, { fs }))
 }
 
 
@@ -76,7 +82,13 @@ function fsCopyFolderCoreSync(fpSrc, fpTar, opt = {}, chain = null) {
             let current = fs.lstatSync(fpSrcTemp)
 
             //proc
-            if (current.isDirectory()) {
+            if (isSrcLink(current, fpSrcTemp, { fs })) {
+
+                //事前核對之後才出現之來源連結: 不把連結建到目標
+                throw MSG_COPY_SRC_LINK
+
+            }
+            else if (current.isDirectory()) {
 
                 guardTar(chain, fpTarTemp, { fs })
 
@@ -88,12 +100,6 @@ function fsCopyFolderCoreSync(fpSrc, fpTar, opt = {}, chain = null) {
                 if (rSub.error) {
                     throw rSub.error
                 }
-
-            }
-            else if (current.isSymbolicLink()) {
-
-                //事前核對之後才出現之來源連結: 不把連結建到目標
-                throw MSG_COPY_SRC_LINK
 
             }
             else {
@@ -179,7 +185,13 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
             // console.log('current', current)
 
             //遍歷
-            if (current.isDirectory()) {
+            if (isSrcLink(current, fpSrcTemp, { fs })) {
+
+                //事前核對之後才出現之來源連結: 不把連結建到目標
+                throw MSG_COPY_SRC_LINK
+
+            }
+            else if (current.isDirectory()) {
 
                 guardTar(chain, fpTarTemp, { fs })
 
@@ -188,12 +200,6 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
 
                 //fsCopyFolderCoreAsyncCore, 遞迴複製子資料夾
                 await fsCopyFolderCoreAsyncCore(fpSrcTemp, fpTarTemp, [...chain, fpTarTemp])
-
-            }
-            else if (current.isSymbolicLink()) {
-
-                //事前核對之後才出現之來源連結: 不把連結建到目標
-                throw MSG_COPY_SRC_LINK
 
             }
             else {

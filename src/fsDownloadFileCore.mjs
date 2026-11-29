@@ -8,12 +8,13 @@ import fsCreateFolderCore from './fsCreateFolderCore.mjs'
 import fsErrMsg, { fsErrMsgNet } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import { statOrNull } from './_fsLink.mjs'
 
 
 /**
  * 後端nodejs下載網址成為檔案
  *
- * 下載內容先寫入暫存檔`${fpOut}.download`，傳輸完成後才改名為fpOut，故中途失敗時fpOut不會殘留截斷檔。回應帶content-length且未經內容編碼與分塊傳輸時，改名前核對暫存檔大小。任何失敗(非2xx回應、連線被拒、下載中途斷線、大小不符、寫檔錯誤)皆reject字串`failed to download: 原因`並清除暫存檔(訊息不帶網址與檔案路徑，原因為回應狀態、大小核對結果，或Node原生錯誤之固定詞彙加錯誤碼如'operation failed (code ENOENT)'、網路錯誤之'TypeError: fetch failed (code ECONNREFUSED)')；輸入檢查不通過(urlIn、fpOut非有效字串、未給opt.pipeline)時reject說明字串。同一fpOut之併發下載由呼叫端自行避免
+ * 下載內容先寫入暫存檔`${fpOut}.download`，傳輸完成後才改名為fpOut，故中途失敗時fpOut不會殘留截斷檔。暫存檔名已存在者(前次中斷之殘留、連結或他檔之硬連結)先移除該名稱本身(不跟進連結)再以排他方式(flags 'wx')建立，不經既存之連結寫到他檔；暫存檔名為資料夾者不動而reject(R-FS-HARDLINK-01)。回應帶content-length且未經內容編碼與分塊傳輸時，改名前核對暫存檔大小。任何失敗(非2xx回應、連線被拒、下載中途斷線、大小不符、寫檔錯誤)皆reject字串`failed to download: 原因`並清除暫存檔(訊息不帶網址與檔案路徑，原因為回應狀態、大小核對結果，或Node原生錯誤之固定詞彙加錯誤碼如'operation failed (code ENOENT)'、網路錯誤之'TypeError: fetch failed (code ECONNREFUSED)')；輸入檢查不通過(urlIn、fpOut非有效字串、未給opt.pipeline)時reject說明字串。同一fpOut之併發下載由呼叫端自行避免
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDownloadFile.test.mjs Github}
  * @memberOf wsemi
@@ -141,9 +142,20 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
             sizeExpected = Number(cl.trim())
         }
 
+        //fpTemp既存者(前次中斷之殘留, 或為連結、他檔之硬連結)先移除該名稱本身(不跟進連結; 為資料夾者不動, 由下方之排他建立回報), 再以排他方式建立(flags 'wx'): 不經既存之連結寫到他檔(R-FS-HARDLINK-01)
+        let sTemp = statOrNull(fpTemp, { fs })
+        if (sTemp !== null && !sTemp.isDirectory()) {
+            let msgRm = chkFsDeps({ fs }, { fs: ['unlinkSync'] })
+            if (msgRm) {
+                fail(msgRm)
+                return pm
+            }
+            fs.unlinkSync(fpTemp)
+        }
+
         //pipeline, 讀取端與寫入端任一錯誤皆reject並銷毀兩端串流
         //  不用pipe, 因pipe不會把來源錯誤傳給目的端, 下載中途斷線時來源之error事件無人監聽, 呼叫端未掛uncaughtException即崩潰, 掛了則Promise永久pending
-        await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(fpTemp))
+        await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(fpTemp, { flags: 'wx' }))
 
         //check size
         if (sizeExpected !== null) {

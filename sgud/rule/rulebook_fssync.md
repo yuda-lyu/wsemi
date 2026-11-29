@@ -106,7 +106,7 @@
   3. `unlinkSync` 在 `fsSyncFolderCore` 本為必要方法;`fsCopyFolderCore` 只在須覆寫硬連結檔時需要,事前走訪發現而缺少者於任何寫入前回相依訊息(R-FS-DEPS-01),複製期間才出現者於該次寫入前回報.
   4. `nlink` 為 1 且與來源非同一檔者照舊就地覆寫.
 - **單一擁有者**: `src/_fsLink.mjs` 之 `detachHardLink`(事前偵測在 `chkCopyTree`).
-- **站點全集**: `fsCopyFolderCore` 同步與非同步之寫檔、`fsSyncFolderCore` 差異同步之寫檔與整份複製分支(經 `fsCopyFolderCore`)已套;`fsCopyFile` 系與其他寫入呼叫端給定之單一路徑者(同一檔依 R-FS-SAMEFILE-01;他處硬連結之就地覆寫)另案評估(交主控).
+- **站點全集**: `fsCopyFolderCore` 同步與非同步之寫檔、`fsSyncFolderCore` 差異同步之寫檔與整份複製分支(經 `fsCopyFolderCore`)已套;`fsCopyFile` 系與 `fsDownloadFile` 系之暫存檔於 ws725(2026-11-29)已套,其他單一路徑寫入函數之盤點見 `rulebook_fsentry.md`〈R-FS-HARDLINK-01 之單一路徑寫入〉.
 - **測試**: `test/fsHardLink.test.mjs`(實體檔案系統之硬連結與記憶體 fs).指令: `npx mocha --no-parallel test/fsHardLink.test.mjs --timeout 180000`.
 - **行為改變**: 見破壞性變更紀錄第 89 項.
 

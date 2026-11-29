@@ -334,11 +334,12 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             assert.strictEqual(fs.readFileSync(R('dst/d10/sub/y.txt'), 'utf8'), 'yy')
         })
 
-        it(`判斷類缺lstatSync(statSync仍在): 拋出且訊息為'statSync, lstatSync'; fsExistsCore只需statSync`, function() {
+        it(`判斷類缺lstatSync(statSync仍在): 拋出且訊息為'statSync, lstatSync'(fsExistsCore亦同: 以lstatSync判定項目, R-FS-ENTRY-01)`, function() {
             let fsx = { statSync: fs.statSync }
             assert.throws(() => fsIsFolderCore(R('d'), { fs: fsx }), /^Error: invalid opt\.fs: must be an object providing statSync, lstatSync$/)
             assert.throws(() => fsIsFileCore(R('a.txt'), { fs: fsx }), /^Error: invalid opt\.fs: must be an object providing statSync, lstatSync$/)
-            assert.strictEqual(fsExistsCore(R('a.txt'), { fs: fsx }), true)
+            assert.throws(() => fsExistsCore(R('a.txt'), { fs: fsx }), /^Error: invalid opt\.fs: must be an object providing statSync, lstatSync$/)
+            assert.strictEqual(fsExistsCore(R('a.txt'), { fs: { statSync: fs.statSync, lstatSync: fs.lstatSync } }), true)
         })
 
         it(`檔案雜湊類缺lstatSync(statSync仍在): reject純說明字串(無'Error: '前綴), 清單為'statSync, lstatSync'`, async function() {
@@ -545,7 +546,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
 
         it(`不存在之字串路徑為false且有注入fs缺漏時仍拋錯(相依無效不被當成不存在)`, function() {
             assert.strictEqual(fsExistsCore(R('nope.txt'), { fs }), false)
-            assert.throws(() => fsExistsCore(R('a.txt'), {}), /^Error: invalid opt\.fs: must be an object providing statSync$/)
+            assert.throws(() => fsExistsCore(R('a.txt'), {}), /^Error: invalid opt\.fs: must be an object providing statSync, lstatSync$/)
             assert.throws(() => fsIsFileCore(R('a.txt'), { fs: { statSync: fs.statSync } }), /^Error: invalid opt\.fs: must be an object providing statSync, lstatSync$/)
         })
     })

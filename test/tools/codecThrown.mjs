@@ -25,7 +25,7 @@ let thrownCases = [
 function mkFsReadStub(createReadStream) {
     return {
         statSync: () => ({}),
-        lstatSync: () => ({ isDirectory: () => false, isSymbolicLink: () => false }),
+        lstatSync: () => ({ isDirectory: () => false, isSymbolicLink: () => false, isFile: () => true }), //一般檔案(fsIsFileCore以lstat之isFile判定, R-FS-ENTRY-01)
         createReadStream,
     }
 }

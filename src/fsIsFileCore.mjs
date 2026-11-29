@@ -1,11 +1,13 @@
 import get from 'lodash-es/get.js'
-import fsExistsCore from './fsExistsCore.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import { rePipe, lstatOrFalse } from './_fsLink.mjs'
 
 
 /**
  * 後端nodejs判斷是否為檔案
+ *
+ * 只認一般檔案本身(R-FS-ENTRY-01)：以lstatSync(不跟進連結)之isFile()判定，連結(含指向檔案者與懸空連結)、資料夾與其他特殊項目(posix之具名管道FIFO、socket、裝置檔)皆回傳false；Windows具名管道路徑(以\\.\pipe\或\\?\pipe\起首)不取其狀態(取狀態即連上管道並耗用一個連線，且回報為檔案)，回傳false；lstatSync拋出不存在(ENOENT)或上層不是資料夾(ENOTDIR)者回傳false，拋出其他錯誤者：statSync亦拋錯者回傳false，statSync可取得者照拋lstatSync之錯誤(無法判定型別，同前版)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsIsFileCore.test.mjs Github}
  * @memberOf wsemi
@@ -35,20 +37,18 @@ function fsIsFileCore(fp, opt = {}) {
         throw new Error(msgDeps)
     }
 
-    //check
-    if (!fsExistsCore(fp, { fs })) {
+    //Windows具名管道不取狀態(R-FS-ENTRY-01)
+    if (rePipe.test(fp)) {
         return false
     }
 
-    //check
-    if (fs.lstatSync(fp).isDirectory()) {
-        return false
-    }
-    if (fs.lstatSync(fp).isSymbolicLink()) {
+    //lstat, 只認一般檔案本身
+    let s = lstatOrFalse(fp, { fs })
+    if (s === false) {
         return false
     }
 
-    return true
+    return s.isFile() === true
 }
 
 

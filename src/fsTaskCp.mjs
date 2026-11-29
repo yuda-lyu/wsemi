@@ -1,20 +1,17 @@
 import fs from 'fs'
-import get from 'lodash-es/get.js'
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import genPm from './genPm.mjs'
-import iseobj from './iseobj.mjs'
-import haskey from './haskey.mjs'
-import j2o from './j2o.mjs'
-import o2j from './o2j.mjs'
 import debounce from './debounce.mjs'
 import ltdtDiffByKey from './ltdtDiffByKey.mjs'
 import fsIsFolder from './fsIsFolder.mjs'
 import fsCreateFolder from './fsCreateFolder.mjs'
 import fsWatchFile from './fsWatchFile.mjs'
 import getTrace from './getTrace.mjs'
+import getDiag from './getDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
+import { mkErr, readRecord, writeRecord } from './_fsRecord.mjs'
 
 
 /**
@@ -25,10 +22,10 @@ import pickDiagOpt from './pickDiagOpt.mjs'
  * @param {String} fdSrc 輸入來源端更新紀錄之資料夾路徑字串
  * @param {String} fdTar 輸入偵測端已紀錄之資料夾路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，供buildTar所建立之偵測端使用，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'recv'時為收到來源端紀錄檔之變更(含kind為檔案監看事件種類'add'、'change'或'unlink'，隨後排入300ms之debounce)，'run'時為debounce到期而開始偵測，'skip'時為來源端無紀錄(紀錄檔不存在、內容為空物件或非物件)而不偵測(含reason為'no src')，'emit'時為即將派發change事件(含add、del、diff、same為kpCmp各類件數)，'settle'時為change之pm已settle而即將據以處理(含ok為任務是否成功)，'record'時為任務成功後偵測端紀錄檔已更新，'clear'時為已呼叫偵測端之clear；clear後不再通知(已排入debounce者仍會偵測與派發change，但不再通知)；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，供buildTar所建立之偵測端使用，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'recv'時為收到來源端紀錄檔之變更(含kind為檔案監看事件種類'add'、'change'或'unlink'，隨後排入300ms之debounce)，'run'時為debounce到期而開始偵測，'skip'時為來源端無紀錄(紀錄檔不存在或內容為空物件)而不偵測(含reason為'no src')，'fail'時為紀錄檔讀寫失敗而即將通報(含fun為'readKp'或'writeKp'；讀取失敗者不偵測、不派發change，寫入失敗者不通知record)，'emit'時為即將派發change事件(含add、del、diff、same為kpCmp各類件數)，'settle'時為change之pm已settle而即將據以處理(含ok為任務是否成功)，'record'時為任務成功後偵測端紀錄檔已更新，'clear'時為已呼叫偵測端之clear；clear後不再通知(已排入debounce者仍會偵測與派發change，但不再通知)；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，預設null
  * @param {Boolean} [opt.logDetail=false] 輸入診斷是否於console輸出遮罩後之細節，須為true才生效，建立時讀一次，用於偵測端內部監看(buildTar內部之fsWatchFile，轉傳)之停止監看錯誤之記錄與其監聽器拋錯之通報，以及本函數自身派發set、remove、change事件時之監聽器拋錯通報(同一快照)，預設false(只輸出安全摘要)
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，須為函數才生效，建立時讀一次(同一快照)，給予時偵測端內部監看之停止監看錯誤之記錄與監聽器拋錯之通報、本函數自身派發set、remove、change事件時之監聽器拋錯通報(無error監聽者時)皆只交給它而不寫console，預設null
- * @returns {Object} 回傳物件，包含buildSrc與buildTar函數，buildSrc回傳監聽事件物件ev, 可使用ev.set進行紀錄變更，buildTar回傳監聽事件物件，可監聽change事件，並使用接收事件資訊msg內的pm做為回傳執行成功與否狀態。兩事件物件皆為事件物件為原生EventEmitter(eventemitter3)。本模組於派發處以try攔截監聽器之同步拋錯故其不會使行程崩潰；惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫。async監聽器之reject不被攔截(規範上emit不觀察監聽器回傳值)，須由監聽器自行處理，否則為unhandledRejection。change監聽器同步拋錯時會先reject該次msg.pm(視為執行失敗、不更新紀錄檔)再以error事件回報{ fun: 'listener', name, msg, args }，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
+ * @returns {Object} 回傳物件，包含buildSrc與buildTar函數，buildSrc回傳監聽事件物件ev, 可使用ev.set進行紀錄變更，buildTar回傳監聽事件物件，可監聽change事件，並使用接收事件資訊msg內的pm做為回傳執行成功與否狀態。兩事件物件皆為事件物件為原生EventEmitter(eventemitter3)。本模組於派發處以try攔截監聽器之同步拋錯故其不會使行程崩潰；惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫。async監聽器之reject不被攔截(規範上emit不觀察監聽器回傳值)，須由監聽器自行處理，否則為unhandledRejection。change監聽器同步拋錯時會先reject該次msg.pm(視為執行失敗、不更新紀錄檔)再以error事件回報{ fun: 'listener', name, msg, args }，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)。紀錄檔之讀寫失敗一律回報不靜默(R-FS-RECORD-01)：fdSrc或fdTar無法建立或使用為資料夾(如該路徑已是檔案)、或其內fpHash.json已存在而不是檔案者，建立時同步拋出Error('fsTaskCp: fdSrc can not be created or used as a folder'或fdTar者)；兩端之set、get、remove、readKp、writeKp遇紀錄檔讀取失敗(不存在除外，視為無紀錄)同步拋出Error('failed to read task record')，紀錄檔內容不是JSON物件(含空檔、陣列、null)拋出Error('invalid task record: must be a JSON object')，寫入失敗拋出Error('failed to write task record')，writeKp之kp不是一般物件拋出Error('invalid kp: must be an object')，訊息皆不帶路徑與原錯誤之訊息，原錯誤為系統錯誤者其代碼設於code(如ENOTDIR、EISDIR、EPERM)；set、remove失敗時不派發set、remove事件。偵測端於偵測時讀取失敗不派發change，於任務成功後寫入失敗不更新紀錄(下次偵測再列出同一批)，兩者皆以error事件回報{ fun: 'readKp'或'writeKp', msg: 上述Error }，無error監聽者時經診斷輸出(同opt.logDetail、opt.funLog之快照，預設以console.error輸出固定詞彙與安全摘要)。紀錄檔以原子寫入(暫存檔再更名)更新，讀取端不會讀到寫一半之內容；紀錄之鍵表為無原型物件，鍵為'__proto__'、'constructor'、含'.'者皆照字面儲存與取得，readKp回傳及change之kpSrc、kpTar亦為無原型物件(無hasOwnProperty等繼承方法，請用Object.prototype.hasOwnProperty.call或Object.keys)
  * @example
  * //need test in nodejs
  *
@@ -203,58 +200,54 @@ function fsTaskCp(fdSrc, fdTar, opt = {}) {
     //optDiag, 診斷之兩鍵(opt.logDetail須===true、opt.funLog須為函數, 其餘視為未給; 建立時讀一次), 轉傳給偵測端內部之fsWatchFile
     let optDiag = pickDiagOpt(opt)
 
-    //check fdSrc
-    // let fdSrc = get(opt, 'fdSrc', '')
-    // if (!isestr(fdSrc)) {
-    //     fdSrc = './_taskcpSrc'
-    // }
-    if (!fsIsFolder(fdSrc)) {
-        fsCreateFolder(fdSrc)
+    //chkFolder, 紀錄資料夾無法建立或使用時同步拋錯(R-FS-RECORD-01, 同fsTask之opt.fdStorage): 否則紀錄讀寫皆失敗而各項照列成功
+    //  可用判定同fsTask: 該路徑經stat(跟隨連結)為資料夾(指向資料夾之連結雖使fsCreateFolder回{ error }, 仍可正常讀寫, 不拒), 且紀錄檔位置若已存在須為一般檔案
+    let chkFolder = (fd, name) => {
+        if (!fsIsFolder(fd)) {
+            fsCreateFolder(fd)
+        }
+        let ok = false
+        let e = null
+        try {
+            ok = fs.statSync(fd).isDirectory()
+            if (ok && fs.existsSync(`${fd}/fpHash.json`) && !fs.statSync(`${fd}/fpHash.json`).isFile()) {
+                ok = false
+            }
+        }
+        catch (err) {
+            ok = false
+            e = err
+        }
+        if (!ok) {
+            throw mkErr(`fsTaskCp: ${name} can not be created or used as a folder`, e)
+        }
     }
-
-    //check fdTar
-    // let fdTar = get(opt, 'fdTar', '')
-    // if (!isestr(fdTar)) {
-    //     fdTar = './_taskcpTar'
-    // }
-    if (!fsIsFolder(fdTar)) {
-        fsCreateFolder(fdTar)
-    }
+    chkFolder(fdSrc, 'fdSrc')
+    chkFolder(fdTar, 'fdTar')
 
     //fpHashSrc, fpHashTar
     let fpHashSrc = `${fdSrc}/fpHash.json`
     let fpHashTar = `${fdTar}/fpHash.json`
 
-    //_readKpOb
+    //_readKpOb, 讀取失敗(不存在除外)與內容非JSON物件皆拋出固定訊息之Error(R-FS-RECORD-01); 回傳無原型物件(鍵__proto__為一般鍵)
     let _readKpOb = (fpHash) => {
-        let r = {} //儲存格式為物件
-        try {
-            let j = fs.readFileSync(fpHash, 'utf8')
-            r = j2o(j)
-        }
-        catch (err) {}
-        return r
+        return readRecord(fpHash, 'task record')
     }
 
-    //_writeKpOb
+    //_writeKpOb, 原子寫入, 失敗拋出固定訊息之Error(R-FS-RECORD-01)
     let _writeKpOb = (fpHash, kp) => {
-        try {
-            let j = o2j(kp)
-            fs.writeFileSync(fpHash, j, 'utf8')
-        }
-        catch (err) {}
+        writeRecord(fpHash, kp, 'task record')
     }
 
-    //_getOb
+    //_getOb, 只取自有鍵(鍵不經lodash get之路徑解析, 'a.b'、'constructor'等照字面)
     let _getOb = (fpHash, fp) => {
 
         //_readKpOb
         let kpOb = _readKpOb(fpHash)
-        // console.log('kpOb', kpOb)
 
         //r
-        let r = get(kpOb, fp, '')
-        // console.log(fp, r)
+        let k = String(fp)
+        let r = Object.prototype.hasOwnProperty.call(kpOb, k) ? kpOb[k] : ''
 
         return r
     }
@@ -266,8 +259,8 @@ function fsTaskCp(fdSrc, fdTar, opt = {}) {
         let kpOb = _readKpOb(fpHash)
         // console.log('kpOb', kpOb)
 
-        //save
-        kpOb[fp] = hash
+        //save, 無原型物件: 鍵__proto__以一般鍵寫入
+        kpOb[String(fp)] = hash
 
         //_writeKpOb
         _writeKpOb(fpHash, kpOb)
@@ -282,8 +275,9 @@ function fsTaskCp(fdSrc, fdTar, opt = {}) {
         // console.log('kpOb', kpOb)
 
         //delete
-        if (haskey(kpOb, fp)) {
-            delete kpOb[fp]
+        let k = String(fp)
+        if (Object.prototype.hasOwnProperty.call(kpOb, k)) {
+            delete kpOb[k]
         }
 
         //_writeKpOb
@@ -376,24 +370,46 @@ function fsTaskCp(fdSrc, fdTar, opt = {}) {
         //trace, 觀察回調(opt.onTrace), 未給時為null; 偵測端clear後設為null不再通知
         let trace = getTrace(opt)
 
-        //core, 回傳pmm(外部任務執行狀態), 來源無紀錄則回傳'no src'; 原碼另建一個永不settle之外層pm回傳, 無人await故無害但為死碼, 已移除
+        //report, 紀錄檔讀寫失敗之通報(R-FS-RECORD-01): 有error監聽者以error事件交出{ fun, msg }(fun為'readKp'或'writeKp', msg為固定訊息之Error), 無監聽者經getDiag(同一快照之opt.logDetail、opt.funLog)輸出, 二擇一不重複; 通報本身不拋錯
+        let report = (fun, err) => {
+            if (trace) {
+                trace('fail', { fun })
+            }
+            try {
+                if (ev.listenerCount('error') > 0) {
+                    evEmit(ev, 'error', [{ fun, msg: err }], { tag: 'fsTaskCp', ...optDiag })
+                    return
+                }
+                let diag = getDiag(optDiag)
+                diag(`[wsemi fsTaskCp] can not ${fun === 'readKp' ? 'read' : 'write'} task record`, diag.brief(err), () => ({ err }), 'error')
+            }
+            catch (err2) {}
+        }
+
+        //core, 回傳pmm(外部任務執行狀態), 來源無紀錄則回傳'no src', 紀錄檔讀取失敗則回傳'read failed'(已通報, 不派發change); 原碼另建一個永不settle之外層pm回傳, 無人await故無害但為死碼, 已移除
         let core = async (msg) => {
             // console.log('core', msg)
 
-            //kpSrc
-            let kpSrc = readKpObSrc()
+            //kpSrc, kpTar, 讀取失敗即通報且不派發(否則以空紀錄比對而各項照列為新增)
+            let kpSrc = null
+            let kpTar = null
+            try {
+                kpSrc = readKpObSrc()
+                kpTar = readKpObTar()
+            }
+            catch (err) {
+                report('readKp', err)
+                return 'read failed'
+            }
 
             //check
-            if (!iseobj(kpSrc)) {
-                //來源無紀錄檔案, 故不偵測
+            if (Object.keys(kpSrc).length === 0) {
+                //來源無紀錄檔案或紀錄為空物件, 故不偵測
                 if (trace) {
                     trace('skip', { reason: 'no src' })
                 }
                 return 'no src'
             }
-
-            //kpTar
-            let kpTar = readKpObTar()
 
             //ltdtSrc, ltdtTar
             let ltdtSrc = cvKpToLtdt(kpSrc)
@@ -413,7 +429,13 @@ function fsTaskCp(fdSrc, fdTar, opt = {}) {
                     if (trace) {
                         trace('settle', { ok: true })
                     }
-                    writeKpObTar(kpSrc)
+                    try {
+                        writeKpObTar(kpSrc)
+                    }
+                    catch (err) {
+                        report('writeKp', err) //紀錄寫不出即通報(下次偵測會再列出同一批)
+                        return
+                    }
                     if (trace) {
                         trace('record', {})
                     }

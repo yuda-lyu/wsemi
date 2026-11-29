@@ -5,6 +5,7 @@ import getTrace from './getTrace.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import { detachTarget } from './_fsLink.mjs'
 
 
 //占用類錯誤碼: Windows下防毒、同步軟體或編輯器開著目標檔時, rename會暫時被占用
@@ -118,6 +119,7 @@ function work(fp, c, opt, st) {
             trace('fallback', { code: codeOf(errLast) })
         }
         st.why = 'fallback'
+        detachTarget(fp, { fs }) //就地覆寫: 目標為他檔之硬連結者先移除該名稱再寫(R-FS-HARDLINK-01); 正常路徑之renameSync取代目錄項, 本即不改到其他名稱
         fs.writeFileSync(fp, c, 'utf8')
         st.why = 'overwritten'
         return { success: fp, overwritten: true }
@@ -144,7 +146,7 @@ function work(fp, c, opt, st) {
  * @param {Object} opt.fs 輸入注入之fs模組(需提供mkdirSync、writeFileSync、renameSync、unlinkSync，供測試與替身)，必須給定
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數，非預期輸入視為未給，預設3
- * @param {Boolean} [opt.fallbackOverwrite=false] 輸入重試用盡且最後錯誤為占用類時，是否退回直接覆寫目標檔，只有原始布林true才啟用(此旗標放棄原子性，故不收'true'、1、new Boolean(true)等)，其餘視為未給，預設false
+ * @param {Boolean} [opt.fallbackOverwrite=false] 輸入重試用盡且最後錯誤為占用類時，是否退回直接覆寫目標檔，只有原始布林true才啟用(此旗標放棄原子性，故不收'true'、1、new Boolean(true)等)，其餘視為未給，預設false；退回覆寫時目標為他檔之硬連結(連結數大於1)者先移除該名稱再寫入新檔(R-FS-HARDLINK-01；判定用lstatSync、移除用unlinkSync，lstatSync用到時才檢查，缺者回傳error而不寫入)，正常路徑之更名本即取代目錄項而不改到其他硬連結
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次rename嘗試(含n，由1起算)，'retry'時為rename遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含n、ms、code：n由2起算，ms即實際間隔，code為上次錯誤碼字串)，'fallback'時為重試用盡而即將退回直接覆寫(含code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(rename成功)或'overwritten'(退回覆寫成功)，失敗為'prepare'(輸入無效或上層資料夾無法建立)、'write'(暫存檔寫入失敗)、'rename'(非占用類錯誤，或占用類用盡且未退回覆寫)、'fallback'(退回覆寫失敗))
  * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串(同fsWriteText)，退回直接覆寫成功時另帶overwritten為true；提供鍵error代表錯誤訊息(輸入無效時為說明字串，其餘為寫檔或rename之Error物件，注入之fs拋出非Error之值時為其字串)
  * @example

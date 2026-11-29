@@ -3,7 +3,9 @@ import fsExistsCore from './fsExistsCore.mjs'
 
 
 /**
- * 後端nodejs判斷是否為檔案
+ * 後端nodejs判斷路徑是否有項目(檔案、資料夾、連結或其他特殊項目)
+ *
+ * 以lstat(不跟進連結)判定(R-FS-ENTRY-01)：連結本身即為項目，指向已不存在之懸空連結亦回傳true；Windows具名管道路徑不取其狀態而回傳false；詳見fsExistsCore
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsExists.test.mjs Github}
  * @memberOf wsemi

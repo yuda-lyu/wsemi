@@ -15,7 +15,7 @@ let __dirname = dirname(fileURLToPath(import.meta.url))
 
 describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`, function() {
 
-    //fpHash.json、fpResult.json 讀自檔案(可能被竄改或損毀), 須視為一般物件之字典: length 為一般鍵, 非一般物件者視為無紀錄
+    //fpHash.json、fpResult.json 讀自檔案(可能被竄改或損毀), 須視為一般物件之字典: length 為一般鍵; 非一般物件者為異常紀錄而回報(R-FS-RECORD-01, ws725b 起; 原視為無紀錄)
     let root = join(__dirname, '_tmp', 'fsTaskRecord')
     let wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     let item = (p) => [{ type: 'file', path: p }]
@@ -158,24 +158,40 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
         ])
     })
 
+    //紀錄檔內容不是JSON物件(含空檔、無法解析)者為異常紀錄而回報(R-FS-RECORD-01, 同fsTaskCp; 原視為無紀錄, ws725b改), 本輪不比對不派發, 紀錄檔不被覆寫
     let notObjs = ['["a","b"]', '"abc"', '123', 'null', 'true', '{bad', '']
     for (let content of notObjs) {
-        it(`should treat fpHash.json as no record when it is not a plain object (${JSON.stringify(content)}): no event for an empty folder`, async function() {
+        it(`should not dispatch when fpHash.json is not a plain object (${JSON.stringify(content)}): no event for an empty folder`, async function() {
             let c = mk('hash-notobj', { hash: content })
             let events = await watch(c, 300)
             assert.strict.deepStrictEqual(events, [])
         })
 
-        it(`should dispatch add once for a new file and record it when fpHash.json is not a plain object (${JSON.stringify(content)})`, async function() {
+        it(`should report error { fun: 'readHash' } with 'invalid task record: must be a JSON object', dispatch nothing and keep the record when fpHash.json is not a plain object (${JSON.stringify(content)})`, async function() {
             let c = mk('hash-notobj-file', { hash: content, files: { 'f.txt': 'abc' } })
-            let { events, tr } = await watchUntil(c, 3)
-            assert.strict.deepStrictEqual(events.map((v) => [v.type, v.fn]), [['add', 'f.txt']])
-            assert.strict.deepStrictEqual(Object.keys(readJson(c, 'fpHash.json')), [events[0].fp])
-            //非一般物件視為無紀錄(records=0): 第1輪add派發並寫入紀錄檔, 第2輪為無變更之比對
-            assert.strict.deepStrictEqual(seq(tr), [
-                'scan:start', 'scan:end files=1 records=0', 'compare +1 -0 ~0 =0', 'emit add', 'settle add ok', 'record add',
-                'scan:start', 'scan:end files=1 records=1', 'compare +0 -0 ~0 =1', 'clear',
-            ])
+            let tr = traceRec()
+            let errs = []
+            let events = []
+            let ev = fsTask(c.fd, { fdStorage: c.st, timeInterval: 40, onTrace: tr.on })
+            ev.on('error', (m) => errs.push(m))
+            ev.on('change', (msg) => {
+                events.push(msg.type)
+                msg.pm.resolve()
+            })
+            try {
+                await tr.wait((e) => e.type === 'fail')
+            }
+            finally {
+                ev.clear()
+            }
+            assert.strict.deepStrictEqual(events, [])
+            assert.ok(errs.length >= 1)
+            assert.strict.strictEqual(errs[0].fun, 'readHash')
+            assert.ok(errs[0].msg instanceof Error)
+            assert.strict.strictEqual(errs[0].msg.message, 'invalid task record: must be a JSON object')
+            assert.ok(tr.events.some((e) => e.type === 'fail' && e.fun === 'readHash'))
+            assert.ok(!tr.events.some((e) => e.type === 'compare' || e.type === 'emit'))
+            assert.strict.strictEqual(fs.readFileSync(join(c.st, 'fpHash.json'), 'utf8'), content)
         })
     }
 
@@ -205,17 +221,15 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
     })
 
     for (let content of notObjs) {
-        it(`should treat fpResult.json as no record when it is not a plain object (${JSON.stringify(content)}): setResult does not throw and results can be taken`, function() {
-            //修前: 字串/數字/null/布林使 setResult 拋 TypeError, 字串被展開寫成 {"0":"a",...}
+        it(`should throw 'invalid task result record: must be a JSON object' from getResult, setResult and getAndEliminateResult and keep the record when fpResult.json is not a plain object (${JSON.stringify(content)})`, function() {
+            //R-FS-RECORD-01(ws725b): 原視為無紀錄(其前之修前: 字串/數字/null/布林使 setResult 拋 TypeError); 現為異常紀錄而同步拋固定訊息
             let c = mk('result-notobj', { result: content })
             let ev = fsTask(c.fd, { fdStorage: c.st, timeInterval: 100000 })
             try {
-                assert.strict.deepStrictEqual(ev.getAndEliminateResult('x', 'y'), [])
-                assert.strict.deepStrictEqual(readJson(c, 'fpResult.json'), {})
-                ev.setResult('f', 'h', item('p'))
-                assert.strict.deepStrictEqual(readJson(c, 'fpResult.json'), { 'f|h': item('p') })
-                assert.strict.deepStrictEqual(ev.getAndEliminateResult('f', 'h'), item('p'))
-                assert.strict.deepStrictEqual(readJson(c, 'fpResult.json'), {})
+                for (let fn of [() => ev.getResult('x', 'y'), () => ev.getAndEliminateResult('x', 'y'), () => ev.setResult('f', 'h', item('p'))]) {
+                    assert.throws(fn, (err) => err instanceof Error && err.message === 'invalid task result record: must be a JSON object')
+                }
+                assert.strict.strictEqual(fs.readFileSync(join(c.st, 'fpResult.json'), 'utf8'), content)
             }
             finally {
                 ev.clear()

@@ -8,6 +8,8 @@ import mergeInject from './_mergeInject.mjs'
 /**
  * 後端nodejs合併多檔案
  *
+ * 輸出已存在且為他檔之硬連結(連結數大於1)時，先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)；輸出為符號連結者照舊經之寫入其指向。詳見fsMergeFilesCore
+ *
  * 輸出與任一切片為同一檔時reject說明字串'invalid fpOut: must not be the same file as any of fpsIn'(不帶輸入值)，不建立輸出、不刪除任何切片(細節見fsMergeFilesCore)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFiles.test.mjs Github}

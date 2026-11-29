@@ -1,0 +1,78 @@
+import getDiagBriefErr from './getDiagBriefErr.mjs'
+
+
+/**
+ * 檢查wsemi檔案函數之結果物件，失敗時以呼叫端給定之固定訊息拋出Error
+ *
+ * wsemi之檔案函數(fsCopyFile、fsCleanFolder、fsDeleteFolder、fsWriteTextAtomic等)失敗時回傳{ error }而不拋錯，本函數供呼叫端於「失敗即中止」之流程一行檢查：結果物件之error為真值時拋出new Error(msg)，訊息只為msg(不帶路徑與原錯誤之訊息)；原錯誤為系統錯誤(如EPERM、EBUSY、ENOSPC、ENOENT)時，其代碼設於拋出之Error之code(依getDiagBriefErr之errCode，只取允許集合內之代碼)
+ *
+ * 結果物件不是物件(含null、undefined)或讀取其error即拋錯(已撤銷之Proxy等)者，無法證明成功，同樣拋出new Error(msg)(無code)；error為假值者視為成功，回傳其success(未提供者為undefined)
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/chkFsResult.test.mjs Github}
+ * @memberOf wsemi
+ * @param {Object} r 輸入wsemi檔案函數之結果物件{ success }或{ error }
+ * @param {String} msg 輸入失敗時之訊息字串，須為非空字串(呼叫端之固定詞彙，勿帶路徑或輸入值)；非字串或空字串時同步拋出Error('invalid msg: must be a non-empty string')，先於檢查r
+ * @returns {*} 回傳結果物件之success
+ * @example
+ *
+ * console.log(chkFsResult({ success: 'done' }, 'failed to copy'))
+ * // => 'done'
+ *
+ * try {
+ *     chkFsResult({ error: Object.assign(new Error('operation failed (code EPERM)'), { code: 'EPERM' }) }, 'failed to copy')
+ * }
+ * catch (err) {
+ *     console.log(err.message, err.code)
+ *     // => failed to copy EPERM
+ * }
+ *
+ * try {
+ *     chkFsResult({ error: 'invalid fd: must be a folder or not exist' }, 'failed to delete result folder')
+ * }
+ * catch (err) {
+ *     console.log(err.message, err.code)
+ *     // => failed to delete result folder undefined
+ * }
+ *
+ */
+function chkFsResult(r, msg) {
+
+    //check msg, 呼叫端之固定訊息須為非空字串, 先於檢查r
+    if (typeof msg !== 'string' || msg === '') {
+        throw new Error('invalid msg: must be a non-empty string')
+    }
+
+    //error, success, 結果物件不是物件或讀取拋錯者無法證明成功
+    let error = null
+    let success
+    let ok = false
+    try {
+        if (r !== null && typeof r === 'object') {
+            error = r.error
+            if (!error) {
+                success = r.success
+                ok = true
+            }
+        }
+    }
+    catch (err) {
+        ok = false
+        error = null
+    }
+    if (ok) {
+        return success
+    }
+
+    //err, 固定訊息; 原錯誤之系統錯誤碼設於code
+    let err = new Error(msg)
+    if (error) {
+        let code = getDiagBriefErr(error).errCode
+        if (code !== undefined) {
+            err.code = code
+        }
+    }
+    throw err
+}
+
+
+export default chkFsResult

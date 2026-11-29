@@ -1,5 +1,6 @@
 import get from 'lodash-es/get.js'
 import chkFsDeps from './_chkFsDeps.mjs'
+import { dirnameWin32 } from './_fsParentDir.mjs'
 
 
 //複製、同步與合併之連結、同一檔、硬連結判定, 內部共用不對外(R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-SAMEFILE-01、R-FS-HARDLINK-01); 資料夾內之項目一律以注入之lstatSync(不跟進連結)判定, 單一檔之寫入目標以statSync(跟進連結)判定
@@ -14,9 +15,15 @@ let MSG_COPY_SRC_LINK = 'invalid fpSrc: must not contain a link'
 let MSG_COPY_SRC_FILE = 'invalid fpSrc: must be an existing file'
 
 
-//isMissing, 錯誤代表路徑不存在(ENOENT)或上層不是資料夾(ENOTDIR)
+//isMissing, 錯誤代表路徑不存在(ENOENT)或上層不是資料夾(ENOTDIR); 讀取code拋錯者(已撤銷之Proxy等拋出值)為false, 不拋錯
 function isMissing(err) {
-    let code = get(err, 'code')
+    let code = null
+    try {
+        code = get(err, 'code')
+    }
+    catch (e) {
+        return false
+    }
     return code === 'ENOENT' || code === 'ENOTDIR'
 }
 
@@ -35,21 +42,94 @@ function statOrNull(fp, { fs }, ...args) {
 }
 
 
-//kindOf, 狀態之種類: 'link'(符號連結、Windows之junction)、'dir'、'other', 無狀態(不存在)為'none'
-function kindOf(s) {
+//realFn, 注入之fs之實際路徑函數: realpathSync.native優先(Windows之掛載點型目錄連結只有native解得出), 無native者realpathSync, 皆無者null
+function realFn(fs) {
+    let f = get(fs, 'realpathSync')
+    if (typeof f !== 'function') {
+        return null
+    }
+    let fn = get(f, 'native')
+    return typeof fn === 'function' ? fn : f
+}
+
+
+//isRedirectDir, lstat判為資料夾之項目是否實際位於他處(第二道, R-FS-REALDIR-01): 其實際位置之上層不等於其上層之實際位置者為true
+//  Windows之掛載點型目錄連結(junction指向磁碟區GUID路徑者)lstat回報為資料夾而非連結, 只有realpathSync.native解出其指向
+//  只於實際路徑為Windows形式(磁碟代號或UNC起首)時核對, 以Windows之dirname語意比較: 此類連結只在Windows出現; posix之實際路徑(以'/'起首, 含於Windows上以posix語意注入之fs)不核對, lstat為資料夾者即實體資料夾
+//  名稱(去尾端分隔字元後之最末段)為空、'.'、'..'(根或無法定位之目錄項)者不核對回false; fs未提供realpathSync者無從核對回false; 實際路徑取不到(拋錯)者無法證明位於原處, 回true
+let reWinReal = /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/
+function isRedirectDir(fp, { fs }) {
+    let rp = realFn(fs)
+    if (rp === null) {
+        return false
+    }
+    let i = fp.length
+    while (i > 0 && (fp[i - 1] === '/' || fp[i - 1] === '\\')) {
+        i--
+    }
+    let j = i
+    while (j > 0 && fp[j - 1] !== '/' && fp[j - 1] !== '\\') {
+        j--
+    }
+    let name = fp.slice(j, i)
+    if (j === 0) {
+        name = name.replace(/^[A-Za-z]:/, '') //'C:'、'C:x': 磁碟代號不屬名稱
+    }
+    if (name === '' || name === '.' || name === '..') {
+        return false
+    }
+    try {
+        let real = rp(fp)
+        if (typeof real !== 'string' || !reWinReal.test(real)) {
+            return false
+        }
+        let realParent = rp(dirnameWin32(fp))
+        return dirnameWin32(real) !== realParent
+    }
+    catch (err) {
+        return true
+    }
+}
+
+
+//lstatOrFalse, 判定函數(fsIsFileCore、fsIsFolderCore)之lstatSync: 不存在(ENOENT)或上層不是資料夾(ENOTDIR)回false; 其他錯誤者statSync亦拋錯回false, statSync可取得者照拋lstatSync之錯誤(無法判定型別; 同前版先以statSync判存在、再以lstatSync判型別之結果)
+function lstatOrFalse(fp, { fs }) {
+    try {
+        return fs.lstatSync(fp)
+    }
+    catch (err) {
+        if (isMissing(err)) {
+            return false
+        }
+        try {
+            fs.statSync(fp)
+        }
+        catch (err2) {
+            return false
+        }
+        throw err
+    }
+}
+
+
+//kindOf, 狀態之種類: 'link'(符號連結、Windows之junction, 及lstat為資料夾而實際位於他處者)、'dir'、'other', 無狀態(不存在)為'none'
+function kindOf(s, fp, { fs }) {
     if (s === null) {
         return 'none'
     }
     if (s.isSymbolicLink()) {
         return 'link'
     }
-    return s.isDirectory() ? 'dir' : 'other'
+    if (s.isDirectory()) {
+        return isRedirectDir(fp, { fs }) ? 'link' : 'dir'
+    }
+    return 'other'
 }
 
 
 //kindByLstat, 路徑之種類(不跟進連結), 錯誤處置同statOrNull
 function kindByLstat(fp, { fs }) {
-    return kindOf(statOrNull(fp, { fs }))
+    return kindOf(statOrNull(fp, { fs }), fp, { fs })
 }
 
 
@@ -114,12 +194,12 @@ function chkCopyTree(fdSrc, fdTar, { fs, join }) {
         for (let name of fs.readdirSync(fdFrom)) {
             let fpFrom = join(fdFrom, name)
             let s = fs.lstatSync(fpFrom)
-            if (s.isSymbolicLink()) {
+            if (kindOf(s, fpFrom, { fs }) === 'link') {
                 return 'src'
             }
             let fpTo = join(fdTo, name)
             let sTo = bTo ? statOrNull(fpTo, { fs }) : null
-            let kind = kindOf(sTo)
+            let kind = kindOf(sTo, fpTo, { fs })
             if (kind === 'link') {
                 return 'tar'
             }
@@ -175,6 +255,31 @@ function detachHardLink(fpSrc, fpTar, { fs }) {
 }
 
 
+//detachTarget, 單一路徑就地覆寫之前(無來源者: fsWriteTextCore、fsWriteTextAtomicCore之退回覆寫、fsMergeFilesCore之輸出; R-FS-HARDLINK-01):
+//  目標為非資料夾、非連結且連結數大於1者先移除該名稱(只移除此一名稱, 其他硬連結之內容與屬性不變), 其後之寫入建立新檔, 回true;
+//  不存在、為資料夾或連結(符號連結照舊經之寫入)、連結數為1者不處理回false; Windows具名管道不取狀態回false
+//  判定需lstatSync、移除需unlinkSync, 用到時才檢查, 缺漏拋說明字串(呼叫端不得寫入); 判定之ENOENT、ENOTDIR以外之錯誤照拋
+function detachTarget(fpTar, { fs }) {
+    if (rePipe.test(fpTar)) {
+        return false
+    }
+    let msg = chkFsDeps({ fs }, { fs: ['lstatSync'] })
+    if (msg) {
+        throw msg
+    }
+    let t = statOrNull(fpTar, { fs }, { bigint: true })
+    if (t === null || t.isDirectory() || t.isSymbolicLink() || !(t.nlink > 1)) {
+        return false
+    }
+    msg = chkFsDeps({ fs }, { fs: ['unlinkSync'] })
+    if (msg) {
+        throw msg
+    }
+    fs.unlinkSync(fpTar)
+    return true
+}
+
+
 export {
     MSG_SYNC_TAR_LINK,
     MSG_SYNC_SRC_LINK,
@@ -183,9 +288,14 @@ export {
     isMissing,
     statOrNull,
     statFollowOrNull,
+    rePipe,
+    lstatOrFalse,
+    realFn,
+    isRedirectDir,
     kindByLstat,
     fileId,
     isSameFileFollow,
     chkCopyTree,
-    detachHardLink
+    detachHardLink,
+    detachTarget
 }

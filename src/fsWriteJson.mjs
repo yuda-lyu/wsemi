@@ -10,6 +10,8 @@ import toResultError from './_toResultError.mjs'
 /**
  * 後端nodejs將物件或陣列轉成JSON格式文字再儲存至檔案
  *
+ * 寫檔經fsWriteTextCore：目標已存在且為他檔之硬連結(連結數大於1)時，先移除目標此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)；目標為符號連結者照舊經之寫入其指向
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsWriteJson.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入檔案名稱

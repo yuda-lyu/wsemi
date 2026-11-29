@@ -5,6 +5,7 @@ import fsCreateFolderCore from './fsCreateFolderCore.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import { isRedirectDir } from './_fsLink.mjs'
 
 
 /**
@@ -14,7 +15,7 @@ import chkFsDeps from './_chkFsDeps.mjs'
  * @memberOf wsemi
  * @param {String} fd 輸入欲清空資料夾路徑字串
  * @param {Object} opt 輸入設定物件，Core不自行匯入fs、path，須由呼叫端注入
- * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync、readdirSync、rmSync、unlinkSync(逐項刪除，缺其一會使先刪之項目已消失而後項失敗，故先於刪除齊備；資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, rmSync, unlinkSync'(不帶輸入值)
+ * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync、readdirSync、rmSync、unlinkSync(逐項刪除，缺其一會使先刪之項目已消失而後項失敗，故先於刪除齊備；資料夾不存在時另用mkdirSync，用到時才檢查；選配realpathSync(有native者用之)供核對資料夾內各資料夾項目之實際位置，lstat為資料夾而實際位於他處者(Windows之掛載點型目錄連結)以rmdirSync只移除該項目本身，用到時才檢查rmdirSync)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, rmSync, unlinkSync'(不帶輸入值)
  * @param {Object} opt.path 輸入path物件，須提供join；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing join'
  * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)；資料夾不存在時自動建立；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標本身為連結時不清空並回傳error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @example
@@ -77,8 +78,18 @@ function fsCleanFolderCore(fd, opt = {}) {
             //以lstatSync判型別(不跟隨連結): 資料夾以rmSync遞迴刪除, 檔案與連結(符號連結、junction, 含目標已不存在之懸空連結)以unlinkSync只移除本身
             //  原以statSync判型別, statSync會跟隨連結, 懸空連結即拋ENOENT而中止清空, 其後之項目亦未刪
             //  檔案不改用rmSync: Windows下rmSync之錯誤訊息帶\\?\前綴且非ASCII路徑成亂碼(如檔案被占用之EPERM), unlinkSync之訊息正常
+            //  lstat為資料夾而實際位於他處者(Windows之掛載點型目錄連結, R-FS-REALDIR-01)只移除該項目本身(rmdirSync, 不進入指向處; unlinkSync對其回EPERM), 不以rmSync遞迴(依Node版本可能進入指向處而刪到基準夾外)
             let st = fs.lstatSync(curPath)
-            if (st.isDirectory()) {
+            if (st.isDirectory() && isRedirectDir(curPath, { fs })) {
+                let msgRm = chkFsDeps({ fs }, { fs: ['rmdirSync'] })
+                if (msgRm) {
+                    return {
+                        error: msgRm,
+                    }
+                }
+                fs.rmdirSync(curPath)
+            }
+            else if (st.isDirectory()) {
                 fs.rmSync(curPath, { recursive: true, force: true })
             }
             else {

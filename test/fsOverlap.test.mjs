@@ -264,14 +264,14 @@ describe(`重疊: 記憶體fs(R-FS-OVERLAP-01)`, function() {
     it(`整份複製分支於事前判定之後才重疊(由複製端發現): 以同步之訊息reject(規則1)`, async function() {
         let m = makeMemFs(px, { files: { '/r/src/x': 'X' } })
         let late = false
-        //事前判定只讀目標之實際路徑; 之後判斷目標是否為資料夾(statSync)起, 讓目標之實際路徑變為來源
+        //事前判定只讀目標之實際路徑; 之後判斷目標是否為資料夾(fsIsFolderCore以lstatSync判定, R-FS-ENTRY-01)起, 讓目標之實際路徑變為來源
         let fsx = {
             ...m.fs,
-            statSync: (v, o) => {
+            lstatSync: (v, o) => {
                 if (v === '/r/tar') {
                     late = true
                 }
-                return m.fs.statSync(v, o)
+                return m.fs.lstatSync(v, o)
             },
             realpathSync: (v) => (late && v === '/r/tar' ? '/r/src' : m.fs.realpathSync(v)),
         }

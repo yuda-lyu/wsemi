@@ -1,17 +1,21 @@
 import get from 'lodash-es/get.js'
-import fsExistsCore from './fsExistsCore.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import { rePipe, lstatOrFalse, isRedirectDir } from './_fsLink.mjs'
 
 
 /**
  * 後端nodejs判斷是否為資料夾
  *
+ * 只認實體資料夾本身(R-FS-ENTRY-01)：以lstatSync(不跟進連結)之isDirectory()判定，連結(符號連結、junction，含指向資料夾者與懸空連結)、檔案與其他特殊項目(posix之具名管道FIFO、socket、裝置檔)皆回傳false；Windows具名管道路徑不取其狀態，回傳false；lstatSync拋出不存在(ENOENT)或上層不是資料夾(ENOTDIR)者回傳false，拋出其他錯誤者：statSync亦拋錯者回傳false，statSync可取得者照拋lstatSync之錯誤(無法判定型別，同前版)
+ *
+ * 第二道(R-FS-REALDIR-01)：opt.fs提供realpathSync時(有native者用之)，lstat為資料夾且實際路徑為Windows形式(磁碟代號或UNC起首)者另核對其實際位置之上層等於其上層之實際位置，不等者(Windows之掛載點型目錄連結：junction指向磁碟區GUID路徑者，lstat回報為資料夾而非連結)回傳false；實際路徑取不到者亦回傳false；路徑最末段為'.'、'..'或為根者，與posix形式之實際路徑(此類連結只在Windows)不做此核對。只判定最末段，路徑中間經過連結者不論
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsIsFolderCore.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fd 輸入路徑字串，須為非空字串且不含NUL字元；非字串(含Buffer、Uint8Array、URL、包裝String物件)、空字串、含NUL字元者皆為無效路徑，回傳false(不走到fs，與路徑不存在同為false)
  * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入
- * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'，不帶輸入值)，不回傳false
+ * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync，選配realpathSync(供第二道核對，未提供者不核對)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'，不帶輸入值)，不回傳false
  * @returns {Boolean} 回傳是否布林值
  * @example
  * need test in nodejs.
@@ -35,17 +39,19 @@ function fsIsFolderCore(fd, opt = {}) {
         throw new Error(msgDeps)
     }
 
-    //check
-    if (!fsExistsCore(fd, { fs })) {
+    //Windows具名管道不取狀態(R-FS-ENTRY-01)
+    if (rePipe.test(fd)) {
         return false
     }
 
-    //check
-    let s = fs.lstatSync(fd)
-    if (s.isFile()) {
+    //lstat, 只認實體資料夾本身
+    let s = lstatOrFalse(fd, { fs })
+    if (s === false || s.isDirectory() !== true) {
         return false
     }
-    if (s.isSymbolicLink()) {
+
+    //第二道, 實際位於他處者不是實體資料夾(R-FS-REALDIR-01)
+    if (isRedirectDir(fd, { fs })) {
         return false
     }
 

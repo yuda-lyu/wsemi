@@ -17,6 +17,7 @@ import { Readable, Writable } from 'stream'
  * @param {Object} [init.listExtra={}] 輸入列舉時額外回傳之名稱, 鍵為資料夾絕對路徑, 值為名稱陣列; 只於該資料夾第一次列舉時回傳(模擬自訂fs回傳不合平台檔名規則之名稱, 如解析回自身時不致無窮遞迴)
  * @param {Object} [init.hardLinks={}] 輸入初始硬連結, 鍵為新名稱絕對路徑, 值為既有檔案絕對路徑(init.files所給者)
  * @param {Boolean} [init.rootMkdirError=false] 輸入是否對磁碟根(path之root)之mkdirSync拋錯
+ * @param {Object} [init.mounts={}] 輸入初始掛載點型目錄連結(Windows之junction指向磁碟區GUID路徑者), 鍵為連結絕對路徑, 值為指向之資料夾絕對路徑; lstat回報為其指向之資料夾, realpathSync解出指向, unlinkSync回EPERM, rmdirSync、rmSync只移除連結本身
  * @returns {Object} 回傳{ fs, ops, snapshot, outsideOf, has, read, isLink, setLink }
  */
 function makeMemFs(p, init = {}) {
@@ -27,6 +28,7 @@ function makeMemFs(p, init = {}) {
     let dirs = new Set()
     let dirInos = new Map() //資料夾路徑 -> ino
     let links = new Map()
+    let mounts = new Set() //掛載點型目錄連結(Windows之junction指向磁碟區GUID路徑者): lstat回報為其指向之資料夾(非連結), realpathSync解出指向, unlinkSync回EPERM, rmdirSync與rmSync只移除連結本身
     let ops = []
     let listExtra = new Map(Object.entries(init.listExtra || {}).map(([fd, ns]) => [p.resolve(fd), ns]))
     let key = (fp) => p.resolve(fp)
@@ -60,6 +62,10 @@ function makeMemFs(p, init = {}) {
     }
     for (let [fp, to] of Object.entries(init.links || {})) {
         addLink(fp, to)
+    }
+    for (let [fp, to] of Object.entries(init.mounts || {})) {
+        addLink(fp, to)
+        mounts.add(key(fp))
     }
     for (let [fp, from] of Object.entries(init.hardLinks || {})) {
         let k = key(fp)
@@ -166,6 +172,9 @@ function makeMemFs(p, init = {}) {
     //lstat, posix語意下路徑以分隔字元結尾者跟進最後一段之連結(同POSIX路徑解析)
     let lstat = (fp, opt) => {
         let follow = p.sep === '/' && fp.length > 1 && fp.endsWith('/')
+        if (!follow && mounts.has(real(fp, false))) { //掛載點型: 回報其指向之狀態(同libuv對其重新以跟進方式取狀態)
+            follow = true
+        }
         return statOf(real(fp, follow), follow, opt)
     }
 
@@ -308,15 +317,36 @@ function makeMemFs(p, init = {}) {
         },
         unlinkSync: (fp) => {
             let k = real(fp, false)
+            if (mounts.has(k)) { //同libuv: 非符號連結之重解析點不以unlink移除
+                throw err('EPERM')
+            }
             ops.push(`unlink ${k}`)
             if (!files.delete(k) && !links.delete(k)) {
                 throw err('ENOENT')
             }
         },
+        rmdirSync: (fp) => {
+            let k = real(fp, false)
+            if (links.has(k)) { //連結(含掛載點型)只移除連結本身
+                ops.push(`rmdir ${k}`)
+                links.delete(k)
+                mounts.delete(k)
+                return
+            }
+            if (!dirs.has(k)) {
+                throw err(files.has(k) ? 'ENOTDIR' : 'ENOENT')
+            }
+            if ([...files.keys(), ...dirs, ...links.keys()].some((v) => under(v, k))) {
+                throw err('ENOTEMPTY')
+            }
+            ops.push(`rmdir ${k}`)
+            dirs.delete(k)
+        },
         rmSync: (fp) => {
             let k = real(fp, false)
             ops.push(`rm ${k}`)
             if (links.delete(k)) {
+                mounts.delete(k)
                 return
             }
             removeTree(k)
@@ -373,6 +403,11 @@ function makeMemFs(p, init = {}) {
         setLink: (fp, to) => { //將fp(含其下)換成指向to之連結, 模擬列舉後被置換
             removeTree(key(fp))
             addLink(fp, to)
+        },
+        setMount: (fp, to) => { //將fp(含其下)換成指向to之掛載點型目錄連結
+            removeTree(key(fp))
+            addLink(fp, to)
+            mounts.add(key(fp))
         },
     }
 }

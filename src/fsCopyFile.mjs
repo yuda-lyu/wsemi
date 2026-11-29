@@ -12,6 +12,8 @@ import mergeInject from './_mergeInject.mjs'
  *
  * 目標與來源為同一檔(兩路徑字串相同，或跟進連結後dev與ino相同；含目標經連結、硬連結或其他寫法到達來源者)時回成功而不寫入。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫(細節見fsCopyFileCore)
  *
+ * 目標已存在且為他檔之硬連結(連結數大於1，與來源非同一檔)時，先移除目標此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)；目標本身為符號連結者照舊經連結寫入其指向。詳見fsCopyFileCore
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFile.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fpSrc 輸入來源檔案路徑字串

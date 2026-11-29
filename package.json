@@ -1,6 +1,6 @@
 {
   "name": "wsemi",
-  "version": "1.9.85",
+  "version": "1.9.86",
   "main": "dist/wsemi.umd.js",
   "dependencies": {
     "@zumer/snapdom": "^3.8.2",

@@ -87,7 +87,7 @@ function crossesLink(root, fps, { path, fs }) {
         for (let seg of path.relative(root, fp).split(path.sep)) {
             cur = path.join(cur, seg)
             if (!kinds.has(cur)) {
-                kinds.set(cur, kindByLstat(cur, { fs }))
+                kinds.set(cur, kindByLstat(cur, { fs })) //含lstat為資料夾而實際位於他處者(R-FS-REALDIR-01, 於_fsLink之kindOf)
             }
             let kind = kinds.get(cur)
             if (kind === 'link') {
@@ -232,7 +232,7 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
 
     //vfpsSrc, 列舉來源全部層級(不給opt.levelLimit即窮舉全部, R-LEVEL-LIMIT-02)後先核對各項目不是連結(R-FS-SYNC-LINK-01), 於雜湊、刪除與寫入之前拒收, 與整份複製一致: 目錄連結不被進入而呈現為空資料夾, 目標同名資料夾內之檔案會被視為多出而刪除; 核對之清單即據以刪寫之清單
     let vfpsSrc = fsTreeFolderCore(fdSrc, { path, fs })
-    if (vfpsSrc.some((v) => kindByLstat(v.path, { fs }) === 'link')) {
+    if (vfpsSrc.some((v) => kindByLstat(v.path, { fs }) === 'link')) { //含lstat為資料夾而實際位於他處者(R-FS-REALDIR-01, 於_fsLink之kindOf)
         return Promise.reject(MSG_SYNC_SRC_LINK)
     }
     vfpsSrc = await pmSeries(vfpsSrc, async(v) => {

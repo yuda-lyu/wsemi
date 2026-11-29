@@ -20,6 +20,9 @@ import optVal from './_optVal.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
+import getDiag from './getDiag.mjs'
+import { isMissing } from './_fsLink.mjs'
+import { mkErr } from './_fsRecord.mjs'
 
 
 //timeInterval、timeBinaryInterval: opt類參數, 有效整數且為正數計時毫秒(iseint, use: 'timer', min: 1; 交給chokidar, 其interval／binaryInterval經fs.watchFile須為uint32整數, 小數會使每個檔案回報ERR_OUT_OF_RANGE, 故小數亦屬非預期), 非預期改用預設(100、300)
@@ -77,8 +80,8 @@ function checkEvName(evName) {
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeInterval或opt.timeBinaryInterval為非預期之輸入而改用預設時輸出警告，非布林視為false，警告為固定詞彙(不含傳入之值)，同一參數每個行程只警告一次，預設false
  * @param {Boolean} [opt.logDetail=false] 輸入診斷是否於console輸出遮罩後之細節，須為true才生效，建立時讀一次，用於內部監看(fsWatchFolder，轉傳)之停止監看錯誤之記錄與其監聽器拋錯之通報，以及本函數自身派發給使用端監聽器時之拋錯通報(同一快照)，預設false(只輸出安全摘要)
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，未給則用console.warn；另建立時讀一次(同一快照)，內部監看(fsWatchFolder，轉傳)之停止監看錯誤之記錄與監聽器拋錯之通報、本函數自身派發給使用端監聽器時之拋錯通報(無error監聽者時)皆以(label, { errType, errCode? }, detail)呼叫而不寫console，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'write'時為emit已寫出事件檔案(含evName為事件名稱，即檔名)，'ready'時為內部監看事件檔案資料夾之watcher已就緒(初始掃描完成，此後寫入之事件檔案才經穩定期後確實被接收；僅傳了onTrace才監聽，不影響原行為，且不轉傳內部fsWatchFolder之事件流)，'skip'時為監看到檔案事件但略過(含reason為略過原因，'kind'代表事件種類非add與change如資料夾本身之addDir或事件檔之unlink，'content'代表檔案內容無法解析為非空物件；kind為監看事件之種類；evName為由檔名推得之事件名稱)，'emit'時為即將對本程序之監聽器派發一個事件(含evName為事件名稱；不含事件內容)，'clear'時為clear被呼叫(僅首次)；clear後不再通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響事件傳遞，預設null
- * @returns {Object} 回傳事件物件，包含on、emit、clear函數，on可進行監聽指定事件，emit為跨程序發布事件(寫入事件檔案後由各程序之watcher接收再於本地派發)，clear為停止全部監聽，不須輸入。事件物件為原生EventEmitter(eventemitter3)。本模組於派發處以try攔截監聽器之同步拋錯故其不會使行程崩潰；惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫。async監聽器之reject不被攔截(規範上emit不觀察監聽器回傳值)，須由監聽器自行處理，否則為unhandledRejection，監聽器出錯會改於本程序派發error事件{ fun: 'listener', name, msg, args }(僅本地不寫檔廣播)，無error監聽者則經opt.funLog(給予時只交給它)，否則console.error'[wsemi fsEvem] listener threw'與安全摘要(opt.logDetail為true時輸出遮罩後之細節)；故事件名稱請避免使用'error'。emit之事件名稱不合法(見上，如非字串、空字串、含路徑分隔字元、'..')時不寫出任何檔案並同步拋出Error物件(訊息如'invalid evName: must be a string'，不帶事件名稱)，寫入事件檔案失敗(如資料夾無法寫入)時亦同步拋出Error物件(Node原生錯誤之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留其code)，呼叫端須自行try
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'write'時為emit已寫出事件檔案(含evName為事件名稱，即檔名)，'ready'時為內部監看事件檔案資料夾之watcher已就緒(初始掃描完成，此後寫入之事件檔案才經穩定期後確實被接收；僅傳了onTrace才監聽，不影響原行為，且不轉傳內部fsWatchFolder之事件流)，'fail'時為收取端讀事件檔失敗(已不存在者除外)而即將通報(含fun為'readEvent'、evName；不派發)，'skip'時為監看到檔案事件但略過(含reason為略過原因，'kind'代表事件種類非add與change如資料夾本身之addDir或事件檔之unlink，'content'代表檔案內容無法解析為非空物件；kind為監看事件之種類；evName為由檔名推得之事件名稱)，'emit'時為即將對本程序之監聽器派發一個事件(含evName為事件名稱；不含事件內容)，'clear'時為clear被呼叫(僅首次)；clear後不再通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響事件傳遞，預設null
+ * @returns {Object} 回傳事件物件，包含on、emit、clear函數，on可進行監聽指定事件，emit為跨程序發布事件(寫入事件檔案後由各程序之watcher接收再於本地派發)，clear為停止全部監聽，不須輸入。事件物件為原生EventEmitter(eventemitter3)。本模組於派發處以try攔截監聽器之同步拋錯故其不會使行程崩潰；惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫。async監聽器之reject不被攔截(規範上emit不觀察監聽器回傳值)，須由監聽器自行處理，否則為unhandledRejection，監聽器出錯會改於本程序派發error事件{ fun: 'listener', name, msg, args }(僅本地不寫檔廣播)，無error監聽者則經opt.funLog(給予時只交給它)，否則console.error'[wsemi fsEvem] listener threw'與安全摘要(opt.logDetail為true時輸出遮罩後之細節)；故事件名稱請避免使用'error'。emit之事件名稱不合法(見上，如非字串、空字串、含路徑分隔字元、'..')時不寫出任何檔案並同步拋出Error物件(訊息如'invalid evName: must be a string'，不帶事件名稱)，寫入事件檔案失敗(如資料夾無法寫入)時亦同步拋出Error物件(Node原生錯誤之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留其code)，呼叫端須自行try。收取端讀事件檔失敗(無權限、被占用等；事件檔於通知後已不存在者照舊略過)不派發該事件，改於本程序派發error事件{ fun: 'readEvent', name: 事件名稱, msg: Error('failed to read event file') }(不寫檔廣播；訊息不帶路徑與原錯誤之訊息，系統錯誤碼設於code)，無error監聽者則同上經opt.funLog或console.error輸出固定詞彙'[wsemi fsEvem] can not read event file'與安全摘要(R-FS-RECORD-01)；內容無法解析為非空物件者照舊略過(onTrace之skip)
  * @example
  * need test in nodejs.
  *
@@ -223,6 +226,29 @@ function fsEvem(opt = {}) {
         }
     }
 
+    //report, 收取端讀事件檔失敗之通報: 有error監聽者於本程序派發error事件{ fun: 'readEvent', name: 事件名稱, msg: Error('failed to read event file', 系統錯誤碼設code) }(經原生emit, 不寫檔廣播), 無監聽者經getDiag(同一快照之opt.logDetail、opt.funLog)輸出, 二擇一不重複; 通報本身不拋錯
+    let report = (evName, err) => {
+        if (trace && !cleared) {
+            trace('fail', { fun: 'readEvent', evName })
+        }
+        let e = mkErr('failed to read event file', err)
+        try {
+            if (ev.listenerCount('error') > 0) {
+                evEmit(ev, 'error', [{ fun: 'readEvent', name: evName, msg: e }], {
+                    tag: 'fsEvem',
+                    ...optDiag,
+                    funEmit: (nm, ...a) => {
+                        return emt.call(ev, nm, ...a)
+                    },
+                })
+                return
+            }
+            let diag = getDiag(optDiag)
+            diag('[wsemi fsEvem] can not read event file', diag.brief(e), () => ({ event: evName, err }), 'error')
+        }
+        catch (err2) {}
+    }
+
     //evl
     let evl = fsWatchFolder(fd, optWatch)
 
@@ -243,10 +269,23 @@ function fsEvem(opt = {}) {
         let evName = path.basename(msg.fp)
         // console.log('evName', evName)
 
-        //content
+        //content, 讀取失敗(已不存在除外: 事件檔於通知後被移除者略過)即通報且不派發(R-FS-RECORD-01, 同fsTaskCp之回報形態); 內容非物件者照舊略過(寫入端就地覆寫, 讀到寫一半之內容者由其後之change送達)
         let content = ''
+        let errRead = null
         try {
             content = fs.readFileSync(msg.fp, 'utf8')
+        }
+        catch (err) {
+            if (!isMissing(err)) {
+                errRead = err
+            }
+            content = ''
+        }
+        if (errRead !== null) {
+            report(evName, errRead)
+            return
+        }
+        try {
             content = j2o(content)
         }
         catch (err) {}
