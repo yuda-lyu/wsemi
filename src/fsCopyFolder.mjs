@@ -10,6 +10,9 @@ import mergeInject from './_mergeInject.mjs'
 /**
  * 後端nodejs複製資料夾
  *
+ * 任何寫入之前先以實際路徑判定來源與目標：兩者相同或互相包含(含經連結、大小寫不同寫法等到達；目標尚不存在者取其最近之既存上層)回傳error說明字串'invalid fpTar: must not be the same as, inside, or contain fpSrc'，不寫入任何項目
+ * 來源任一層含連結(符號連結、Windows之junction)回傳error說明字串'invalid fpSrc: must not contain a link'；寫入目標之對應路徑(fpTar本身除外)含連結回傳error說明字串'invalid copy target: must not be or cross a link inside fpTar'；兩者皆於任何寫入之前判定，不把連結建到目標。目標與來源為同一檔(dev與ino相同，不論連結數)者不寫入(視為已同步；磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫)；覆寫目標內連結數大於1之其他檔案(硬連結)時先移除該目標路徑再寫入，其他硬連結不受影響，該目標檔成為新檔(細節見fsCopyFolderCore)
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolder.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fpSrc 輸入來源資料夾路徑字串

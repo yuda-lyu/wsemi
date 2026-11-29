@@ -249,4 +249,48 @@ describe(`getClearPathName`, function() {
         assert.strict.deepStrictEqual(getClearPathName('C:\\temp\\'), { path: 'C:\\temp', isRoot: false }) //對照
     })
 
+    //R-FS-PARENT-01(sgud/rule/rulebook_fssync.md)規則4: UNC保留前置之兩個反斜線, 只有server或server與share者為根目錄並以反斜線結尾
+    it(`should keep the leading double backslash of a UNC path`, function() {
+        let cases = [
+            ['\\\\srv\\share\\dir\\f.txt', '\\\\srv\\share\\dir\\f.txt', false],
+            ['\\\\srv\\share\\\\dir//', '\\\\srv\\share\\dir', false],
+            ['\\\\\\\\srv\\share\\a', '\\\\srv\\share\\a', false],
+            ['\\\\srv\\share', '\\\\srv\\share\\', true],
+            ['\\\\srv\\share\\', '\\\\srv\\share\\', true],
+            ['\\\\srv/share/', '\\\\srv/share\\', true],
+            ['\\\\srv', '\\\\srv\\', true],
+            ['\\\\', '\\\\', true],
+            ['\\\\?\\C:', '\\\\?\\C:\\', true],
+            ['\\\\?\\C:\\a', '\\\\?\\C:\\a', false],
+            ['\\\\?\\UNC\\srv\\share', '\\\\?\\UNC\\srv\\share\\', true],
+            ['\\\\?\\UNC\\srv\\share\\a', '\\\\?\\UNC\\srv\\share\\a', false],
+            ['\\\\.\\pipe\\x', '\\\\.\\pipe\\x', false],
+            ['\\\\srv\\share\\a:', '\\\\srv\\share\\a:', false],
+        ]
+        for (let [fp, p, isRoot] of cases) {
+            assert.strict.deepStrictEqual(getClearPathName(fp), { path: p, isRoot }, JSON.stringify(fp))
+        }
+    })
+
+    //R-FS-PARENT-01規則4: 尾端分隔字元(含混用)一併去除, 根目錄保留; '//'起首者沿原結果(收合)
+    it(`should strip all trailing separators and keep root separators`, function() {
+        let cases = [
+            ['\\', '\\', true],
+            ['/\\', '/', true],
+            ['\\/', '\\', true],
+            ['C:/', 'C:/', true],
+            ['C://', 'C:/', true],
+            ['C:\\/', 'C:\\', true],
+            ['C:/\\', 'C:/', true],
+            ['a\\/', 'a', false],
+            ['/a/b/\\', '/a/b', false],
+            ['dir/x:/', 'dir/x:', false],
+            ['dir/x:\\', 'dir/x:\\', true],
+            ['//srv/share/a', '/srv/share/a', false],
+        ]
+        for (let [fp, p, isRoot] of cases) {
+            assert.strict.deepStrictEqual(getClearPathName(fp), { path: p, isRoot }, JSON.stringify(fp))
+        }
+    })
+
 })

@@ -7,6 +7,8 @@ import strdelright from './strdelright.mjs'
 /**
  * 由檔案或資料夾位置取得所在資料夾位置
  *
+ * 純字串推導，'/'與'\'皆視為分隔字元(清理規則見getClearPathName)，與執行平台無關；UNC路徑保留前置之兩個反斜線，推至共用根目錄('\\server\share\')為止；fs寫入類函數建立上層資料夾不使用本函數(依平台之dirname語意)
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getPathParent.test.mjs Github}
  * @memberOf wsemi
  * @param {string} str 輸入檔案位置字串
@@ -74,6 +76,18 @@ import strdelright from './strdelright.mjs'
  * c = '/'
  * console.log(getPathParent(c))
  * // => /
+ *
+ * c = '\\\\srv\\share\\temp\\myfile.html'
+ * console.log(getPathParent(c))
+ * // => \\\\srv\\share\\temp
+ *
+ * c = '\\\\srv\\share\\temp'
+ * console.log(getPathParent(c))
+ * // => \\\\srv\\share\\
+ *
+ * c = 'C:/temp'
+ * console.log(getPathParent(c))
+ * // => C:/
  *
  * c = '/foo/bar/baz/asdf/quux.html'
  * console.log(getPathParent(c))

@@ -10,28 +10,31 @@ import fsDeleteFileCore from './fsDeleteFileCore.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsCopyFolderCore from './fsCopyFolderCore.mjs'
 import fsDeleteFolderCore from './fsDeleteFolderCore.mjs'
+import fsTreeFolderCore from './fsTreeFolderCore.mjs'
 import fsTreeFolderWithHashCore from './fsTreeFolderWithHashCore.mjs'
+import fsGetFileBasicHashCore from './fsGetFileBasicHashCore.mjs'
 import fsErrMsg from './_fsErrMsg.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkHashType from './_chkHashType.mjs'
 import isPathInside from './_isPathInside.mjs'
-
-
-//目標路徑經過連結、整份複製之來源含連結之固定訊息(不帶路徑; R-FS-SYNC-LINK-01)
-let MSG_TAR_LINK = 'invalid sync target: must not be or cross a link inside fdTar'
-let MSG_SRC_LINK = 'invalid fdSrc: must not contain a link'
+import { MSG_SYNC_TAR_LINK, MSG_SYNC_SRC_LINK, MSG_COPY_TAR_LINK, MSG_COPY_SRC_LINK, statOrNull, kindByLstat, fileId, detachHardLink } from './_fsLink.mjs'
+import { MSG_SYNC_OVERLAP, MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
 
 
 /**
  * 後端nodejs針對新舊資料夾進行差異同步
  *
  * 比對之相對路徑僅於opt.path.sep為反斜線(Windows)時把反斜線換成'/'；其他平台之反斜線為合法之檔名字元，照原樣比對、刪除與寫入
+ * 任何刪除與寫入之前先以實際路徑(opt.fs.realpathSync.native，未提供native者用realpathSync；目標尚不存在者取其最近之既存上層)判定來源與目標：兩者相同或互相包含(含經連結、大小寫不同寫法等到達)即reject說明字串'invalid fdTar: must not be the same as, inside, or contain fdSrc'(不帶輸入值)；判定所需之讀取出錯(路徑不存在除外；上層資料夾屬性不可讀者改以實際路徑字串比對)即reject該錯誤
  * 目標資料夾存在而做差異同步時，將刪除與寫入之路徑字串須嚴格位於目標資料夾內(以opt.path.relative核對，不得為目標資料夾本身、其外或另一磁碟機)，任一不合即reject說明字串'invalid sync target: must be strictly inside fdTar'(不帶輸入值)，此次不做任何刪除與寫入
  * 寫入與刪除不經過目標資料夾內之連結：本次要刪除與寫入之各目標路徑，自目標資料夾之下一段起以opt.fs.lstatSync逐段判定，任一段(含目標本身)為連結(符號連結、Windows之junction)即reject說明字串'invalid sync target: must not be or cross a link inside fdTar'(不帶輸入值)，此次不做任何刪除與寫入；目標資料夾本身(使用者指定之路徑)為連結者允許，不在判定範圍
  * 目標不是資料夾(不存在、為檔案或本身為連結)時整份複製(不刪除目標多出之項目)：寫入前先走訪來源，來源任一層含連結即reject說明字串'invalid fdSrc: must not contain a link'，寫入目標之對應路徑(目標資料夾本身除外)含連結即reject同上之目標訊息，皆不做任何寫入；複製期間每次建資料夾與寫檔前再判定一次且不建立任何連結，此時才發現者亦reject(已寫入目標內之項目保留)
- * 差異同步之來源內含目錄連結者視為不含檔案之資料夾(不進入列舉)；任一端之檔案連結於列舉雜湊時reject
+ * 差異同步亦拒收含連結之來源：列舉來源後、雜湊與任何刪除寫入之前逐項判定，任一層含連結即reject同上之來源訊息
+ * 目標端之檔案連結沿列舉雜湊之既有行為reject
+ * 同一檔(以dev與ino比對，{ bigint: true })：覆寫既存目標檔之前，目標與來源為同一檔(不論連結數，含經不同路徑到達者)時不寫入，視為已同步(兩分支皆然)；差異同步列為多出而要刪除之目標項目，與來源資料夾本身或來源任一項目為同一檔者(含來源檔之硬連結)，及目標內含有該等項目之資料夾皆不刪除；差異同步不寫入之檔與不刪除之項目皆不計入回傳之是否同步(整份複製分支成功即回true)；注入之opt.fs取不到ino(未回傳或為0)者無法判定，照常寫入與刪除；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為不寫入、不刪除)。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫、不刪
+ * 覆寫目標內連結數(nlink)大於1之檔案(硬連結)時，先移除該目標路徑再寫入：其他硬連結之內容與屬性不變，該目標檔成為新檔(檔案識別碼、建立時間、權限、擁有者與ACL依新檔，唯讀屬性不保留舊值；原唯讀者亦被取代)
  * 連結之判定以opt.fs.lstatSync之isSymbolicLink()為準，判定回非'ENOENT'、'ENOTDIR'之錯誤即reject
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsSyncFolderCore.test.mjs Github}
@@ -39,7 +42,7 @@ let MSG_SRC_LINK = 'invalid fdSrc: must not contain a link'
  * @param {String} fdSrc 輸入來源資料夾字串
  * @param {String} fdTar 輸入目標資料夾字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、mkdirSync、readdirSync、createReadStream、createWriteStream、unlinkSync、rmSync(刪除目標多出之項目先於複製，故須於第一個刪除或複製之前齊備)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，先於任何複製與刪除)
+ * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、mkdirSync、readdirSync、createReadStream、createWriteStream、unlinkSync、rmSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)(刪除目標多出之項目先於複製，故須於第一個刪除或複製之前齊備)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，先於任何複製與刪除)
  * @param {Object} opt.path 輸入path物件，須提供resolve、dirname、join、basename、relative、isAbsolute與非空字串sep；缺漏同opt.fs，reject說明字串'invalid opt.path: must be an object providing …'
  * @param {Object} opt.crypto 輸入crypto物件，須提供createHash；缺漏同opt.fs，reject說明字串'invalid opt.crypto: must be an object providing createHash'
  * @param {String} [opt.type='md5'] 輸入計算HASH方法字串，預設'md5'；雜湊演算法屬安全相關opt，為opt類參數「非預期改用預設」之例外：未給(undefined、null)取預設，給了須為crypto.getHashes()之成員(原始字串，包裝物件、數字、空字串皆無效)，無效時reject說明字串'invalid opt.type: must be one of crypto.getHashes()'(不帶輸入值)，不改用預設；入口檢查先於任何複製與刪除，且目標資料夾不存在而整份複製(不經雜湊)時亦檢查，同一函數所有路徑一致
@@ -76,26 +79,6 @@ function resultFailed(rc) {
 }
 
 
-//kindByLstat, 以注入之lstatSync(不跟進連結)判定路徑: 'link'(符號連結、Windows之junction)、'dir'、'other'; 不存在(ENOENT)或上層不是資料夾(ENOTDIR)回'none'; 其他錯誤照拋(無法判定即不放行)
-function kindByLstat(fp, { fs }) {
-    let s = null
-    try {
-        s = fs.lstatSync(fp)
-    }
-    catch (err) {
-        let code = get(err, 'code')
-        if (code === 'ENOENT' || code === 'ENOTDIR') {
-            return 'none'
-        }
-        throw err
-    }
-    if (s.isSymbolicLink()) {
-        return 'link'
-    }
-    return s.isDirectory() ? 'dir' : 'other'
-}
-
-
 //crossesLink, 差異同步之連結核對: 各目標路徑自root(目標資料夾, 本身不查)之下一段起逐段判定, 任一段(含目標本身)為連結即回true; 遇不存在或非資料夾即止(其下沒有項目); 同一路徑只查一次
 function crossesLink(root, fps, { path, fs }) {
     let kinds = new Map()
@@ -119,63 +102,45 @@ function crossesLink(root, fps, { path, fs }) {
 }
 
 
-//chkCopyLinks, 整份複製之連結核對: 寫入前走訪全部來源(組路徑與遞迴之判定同fsCopyFolderCore: path.join、lstatSync), 來源任一項為連結回MSG_SRC_LINK, 其於fdTar內之對應路徑任一段(fdTar本身不查)為連結回MSG_TAR_LINK, 全部合格回null
-function chkCopyLinks(fdSrc, fdTar, { path, fs }) {
-
-    //walk, bTo為對應之目標資料夾是否可能存在項目(不存在或非資料夾者其下沒有項目, 不再判定目標)
-    let walk = (fdFrom, fdTo, bTo) => {
-        for (let name of fs.readdirSync(fdFrom)) {
-            let fpFrom = path.join(fdFrom, name)
-            let s = fs.lstatSync(fpFrom)
-            if (s.isSymbolicLink()) {
-                return MSG_SRC_LINK
-            }
-            let fpTo = path.join(fdTo, name)
-            let kind = bTo ? kindByLstat(fpTo, { fs }) : 'none'
-            if (kind === 'link') {
-                return MSG_TAR_LINK
-            }
-            if (s.isDirectory()) {
-                let msg = walk(fpFrom, fpTo, kind === 'dir')
-                if (msg) {
-                    return msg
-                }
-            }
-        }
-        return null
+//keptOfSource, 差異同步刪除前之同一檔保護(R-FS-SAMEFILE-01): 回傳要刪除之目標路徑中不得刪除者——與來源資料夾本身或其任一項目為同一檔(dev與ino相同)者, 及目標資料夾內含有該等項目之各層資料夾(來源與目標重疊, 或目標內有來源檔之硬連結時)
+function keptOfSource(fdSrc, fpsSrc, fpsDel, fdTarAbs, { path, fs }) {
+    let ids = new Set()
+    ids.add(fileId(fs.statSync(fdSrc, { bigint: true }))) //來源資料夾本身(跟進連結取其實際資料夾)
+    for (let fp of fpsSrc) {
+        ids.add(fileId(statOrNull(fp, { fs }, { bigint: true })))
     }
-
-    return walk(fdSrc, fdTar, true)
+    ids.delete(null)
+    let kept = new Set()
+    for (let fp of fpsDel) {
+        if (!ids.has(fileId(statOrNull(fp, { fs }, { bigint: true })))) {
+            continue
+        }
+        let cur = fp
+        while (cur !== fdTarAbs && !kept.has(cur)) {
+            kept.add(cur)
+            let up = path.dirname(cur)
+            if (up === cur) {
+                break
+            }
+            cur = up
+        }
+    }
+    return kept
 }
 
 
-//guardCopyFs, 整份複製(fsCopyFolderCore)所用之fs: 每次建資料夾與寫檔前以crossesLink再判定該目標路徑(來源與目標重疊時, 複製途中會列舉出事前走訪所沒有之路徑), 且不建立任何連結(同步不把來源之連結建到目標)
-function guardCopyFs(fdTar, { path, fs }) {
-    let root = path.resolve(fdTar)
-    let guard = (fp) => {
-        let fpAbs = path.resolve(fp)
-        if (isPathInside(root, fpAbs, { path }) && crossesLink(root, [fpAbs], { path, fs })) {
-            throw MSG_TAR_LINK
-        }
+//copyMsgToSync, 複製端(fsCopyFolderCore、detachHardLink)之連結拒收訊息改以本函數之參數名稱呼, 其他錯誤依fsErrMsg
+function copyMsgToSync(err) {
+    if (err === MSG_COPY_SRC_LINK) {
+        return MSG_SYNC_SRC_LINK
     }
-    return {
-        statSync: (...args) => fs.statSync(...args),
-        lstatSync: (...args) => fs.lstatSync(...args),
-        readdirSync: (...args) => fs.readdirSync(...args),
-        createReadStream: (...args) => fs.createReadStream(...args),
-        readlinkSync: (...args) => fs.readlinkSync(...args),
-        mkdirSync: (fp, ...args) => {
-            guard(fp)
-            return fs.mkdirSync(fp, ...args)
-        },
-        createWriteStream: (fp, ...args) => {
-            guard(fp)
-            return fs.createWriteStream(fp, ...args)
-        },
-        symlinkSync: () => {
-            throw MSG_SRC_LINK
-        },
+    if (err === MSG_COPY_TAR_LINK) {
+        return MSG_SYNC_TAR_LINK
     }
+    if (err === MSG_COPY_OVERLAP) {
+        return MSG_SYNC_OVERLAP
+    }
+    return fsErrMsg(err)
 }
 
 
@@ -190,7 +155,7 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
 
     //check, 注入之fs、path、crypto缺漏為相依無效(R-FS-DEPS-01), 先於任何判斷、複製與刪除, 以說明字串reject(不帶輸入值)
     let msgDeps = chkFsDeps({ fs, path, crypto }, {
-        fs: ['statSync', 'lstatSync', 'mkdirSync', 'readdirSync', 'createReadStream', 'createWriteStream', 'unlinkSync', 'rmSync'], //多步驟破壞性Core: 刪除目標多出之項目先於複製, 方法須於第一個破壞性動作前齊備
+        fs: ['statSync', 'lstatSync', 'mkdirSync', 'readdirSync', 'createReadStream', 'createWriteStream', 'unlinkSync', 'rmSync', 'realpathSync'], //多步驟破壞性Core: 刪除目標多出之項目先於複製, 方法須於第一個破壞性動作前齊備
         path: ['resolve', 'dirname', 'join', 'basename', 'relative', 'isAbsolute', 'sep:string'],
         crypto: ['createHash'],
     })
@@ -212,26 +177,21 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
         return Promise.reject('invalid fdSrc: must be an existing folder')
     }
 
+    //check, 來源與目標相同或互相包含(以實際路徑判定)即拒收(R-FS-OVERLAP-01), 先於任何刪除與寫入
+    if (isOverlap(fdSrc, fdTar, { fs, path })) {
+        return Promise.reject(MSG_SYNC_OVERLAP)
+    }
+
     //b
     let b = false
 
     //check
     if (!fsIsFolderCore(fdTar, { fs })) {
-        //連結核對(R-FS-SYNC-LINK-01), 整份複製會把來源之連結原樣建到目標、亦會寫過目標內既有之連結, 先於任何寫入拒收; 走訪之失敗與複製失敗同一轉換
-        let msgLink = null
-        try {
-            msgLink = chkCopyLinks(fdSrc, fdTar, { path, fs })
-        }
-        catch (err) {
-            return Promise.reject(fsErrMsg(toResultError(err)))
-        }
-        if (msgLink) {
-            return Promise.reject(msgLink)
-        }
-        let rc = await fsCopyFolderCore(fdSrc, fdTar, { path, fs: guardCopyFs(fdTar, { path, fs }), useSync: false })
+        //整份複製, 連結與硬連結之核對由fsCopyFolderCore於任何寫入前為之(R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-HARDLINK-01), 拒收訊息改以本函數之參數名稱呼
+        let rc = await fsCopyFolderCore(fdSrc, fdTar, { path, fs, useSync: false })
         if (resultFailed(rc)) {
             //原丟棄結果物件而恆回true(目標為既有檔案、上層為檔案等複製失敗時偽成功)
-            return Promise.reject(fsErrMsg(rc.error))
+            return Promise.reject(copyMsgToSync(rc.error))
         }
         b = true
         return b
@@ -270,8 +230,16 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
         return vs
     }
 
-    //vfpsSrc
-    let vfpsSrc = await fsTreeFolderWithHashCore(fdSrc, { path, fs, crypto, type, forFile: true, forFolder: false }) //全部層級: 不給opt.levelLimit即窮舉全部(R-LEVEL-LIMIT-02)
+    //vfpsSrc, 列舉來源全部層級(不給opt.levelLimit即窮舉全部, R-LEVEL-LIMIT-02)後先核對各項目不是連結(R-FS-SYNC-LINK-01), 於雜湊、刪除與寫入之前拒收, 與整份複製一致: 目錄連結不被進入而呈現為空資料夾, 目標同名資料夾內之檔案會被視為多出而刪除; 核對之清單即據以刪寫之清單
+    let vfpsSrc = fsTreeFolderCore(fdSrc, { path, fs })
+    if (vfpsSrc.some((v) => kindByLstat(v.path, { fs }) === 'link')) {
+        return Promise.reject(MSG_SYNC_SRC_LINK)
+    }
+    vfpsSrc = await pmSeries(vfpsSrc, async(v) => {
+        v.hash = v.isFolder ? '' : await fsGetFileBasicHashCore(v.path, { fs, crypto, type })
+        return v
+    })
+    let fpsSrc = map(vfpsSrc, (v) => v.path) //供刪除前之同一檔保護
     vfpsSrc = cvs(vfpsSrc, path.resolve(fdSrc))
     // console.log('vfpsSrc', vfpsSrc)
 
@@ -287,9 +255,6 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
     //   add: [ {...} ],
     //   same: [ {...} ],
     //   diff: [ {...} ],
-
-    //b, 有任一刪除, 新增或變更, 代表需進行同步
-    b = size(r.del) > 0 || size(r.add) > 0 || size(r.diff) > 0
 
     //vsDel, vsCopy, 將刪除(目標多出之資料夾與檔案)與寫入(新增、變更之檔案)之項目, 附上目標路徑
     let addFpTar = (vs) => map(vs, (v) => {
@@ -307,7 +272,13 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
 
     //連結核對(R-FS-SYNC-LINK-01), 目標資料夾內之連結使刪除與寫入落到目標資料夾外, 全部核對先於任何刪除與寫入
     if (crossesLink(fdTarAbs, fpTars, { path, fs })) {
-        return Promise.reject(MSG_TAR_LINK)
+        return Promise.reject(MSG_SYNC_TAR_LINK)
+    }
+
+    //同一檔保護(R-FS-SAMEFILE-01), 列為多出而與來源為同一檔之項目及含有它們之資料夾不刪除(視為已同步), 全部判定先於任何刪除
+    if (size(vsDel) > 0) {
+        let kept = keptOfSource(fdSrc, fpsSrc, map(vsDel, (v) => v.fpTar), fdTarAbs, { path, fs })
+        vsDel = vsDel.filter((v) => !kept.has(v.fpTar))
     }
 
     //先針對fdTar內刪除已消失之資料夾
@@ -337,16 +308,32 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
     })
 
     //再針對fdSrc內新增或變更的檔案進行複製過去fdTar
+    let nSame = 0 //目標即來源本身而不寫之檔數
     await pmSeries(vsCopy, async(v) => {
         let fpSrc = path.resolve(fdSrc, v.rpath)
         let fpTar = v.fpTar
         // console.log('copy file', fpSrc, fpTar)
+        //目標即來源本身者不寫(R-FS-SAMEFILE-01), 硬連結之目標檔先移除再寫(R-FS-HARDLINK-01)
+        let bSame = false
+        try {
+            bSame = detachHardLink(fpSrc, fpTar, { fs })
+        }
+        catch (err) {
+            return Promise.reject(copyMsgToSync(toResultError(err)))
+        }
+        if (bSame) {
+            nSame++
+            return
+        }
         let rc = await fsCopyFileCore(fpSrc, fpTar, { path, fs, useSync: false })
         if (resultFailed(rc)) {
             //原丟棄結果物件, 複製失敗仍回true
             return Promise.reject(fsErrMsg(rc.error))
         }
     })
+
+    //b, 有任一刪除, 新增或變更, 代表有進行同步; 目標即來源本身而不寫之檔視為已同步, 不計入(R-FS-SAMEFILE-01)
+    b = size(vsDel) > 0 || size(r.add) + size(r.diff) > nSame
 
     return b
 }

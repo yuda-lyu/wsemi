@@ -10,6 +10,8 @@ import mergeInject from './_mergeInject.mjs'
 /**
  * 後端nodejs複製檔案
  *
+ * 目標與來源為同一檔(兩路徑字串相同，或跟進連結後dev與ino相同；含目標經連結、硬連結或其他寫法到達來源者)時回成功而不寫入。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫(細節見fsCopyFileCore)
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFile.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fpSrc 輸入來源檔案路徑字串

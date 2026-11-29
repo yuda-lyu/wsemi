@@ -1,6 +1,6 @@
 // import fs from 'fs'
 import get from 'lodash-es/get.js'
-import getPathParent from './getPathParent.mjs'
+import fsParentDir from './_fsParentDir.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsCreateFolderCore from './fsCreateFolderCore.mjs'
 import toResultError from './_toResultError.mjs'
@@ -17,6 +17,7 @@ import chkFsDeps from './_chkFsDeps.mjs'
  * @param {String} c 輸入檔案內容utf-8字串，必須為字串(空字串為有效內容)；非字串(含Buffer、TypedArray、undefined、null、數字、物件等)為無效，回傳error為說明字串'invalid c: must be a string'(不帶輸入值)，於建立上層資料夾與寫檔之前判定(同fsWriteTextAtomicCore)
  * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync、writeFileSync(上層資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, writeFileSync'(不帶輸入值)
+ * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(寫檔或檢查上層資料夾之Error物件，注入之fs拋出非Error之值時為其字串)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @example
  * need test in nodejs.
@@ -56,8 +57,8 @@ function fsWriteTextCore(fp, c, opt = {}) {
             }
         }
 
-        //fd
-        let fd = getPathParent(fp)
+        //fd, 依平台推導上層資料夾(R-FS-PARENT-01)
+        let fd = fsParentDir(fp, opt)
 
         //check, 前置檢查置於try內: 注入之fs之lstatSync可拋錯, 於try外即成同步拋錯
         if (!fsIsFolderCore(fd, { fs })) {

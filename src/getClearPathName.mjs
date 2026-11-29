@@ -1,10 +1,51 @@
 import isestr from './isestr.mjs'
 import strright from './strright.mjs'
-import strdelright from './strdelright.mjs'
+
+
+//collapse, 收合重複之分隔字元
+function collapse(str) {
+    while (str.indexOf('\\\\') >= 0) {
+        str = str.replace('\\\\', '\\')
+    }
+    while (str.indexOf('//') >= 0) {
+        str = str.replace('//', '/')
+    }
+    return str
+}
+
+
+//trimTail, 去除尾端之全部分隔字元(含混用), 逐字元處理(長串分隔字元不回溯)
+function trimTail(str) {
+    let i = str.length
+    while (i > 0 && (str[i - 1] === '/' || str[i - 1] === '\\')) {
+        i--
+    }
+    return str.slice(0, i)
+}
+
+
+//clearUnc, UNC路徑(以兩個反斜線起首, 含\\?\與\\.\裝置路徑): 保留前置之兩個反斜線; 只有server或server與share(\\?\UNC\則含其後之server與share)者為根目錄, 根目錄以反斜線結尾
+function clearUnc(str) {
+    let r = trimTail(collapse(str.replace(/^[\\/]+/, '')))
+    let comps = r.split(/[\\/]/).filter((v) => v !== '')
+    let nRoot = (comps[0] === '?' && /^unc$/i.test(comps[1] || '')) ? 4 : 2
+    if (comps.length <= nRoot) {
+        return {
+            path: r === '' ? '\\\\' : `\\\\${r}\\`,
+            isRoot: true,
+        }
+    }
+    return {
+        path: `\\\\${r}`,
+        isRoot: false,
+    }
+}
 
 
 /**
  * 清理檔案或資料夾位置
+ *
+ * 收合重複之分隔字元('/'與'\'皆視為分隔字元)並去除尾端分隔字元；根目錄保留分隔字元('/'、'\'、'C:\'、'C:/'；'C:'補為'C:\')。以兩個反斜線起首之UNC路徑保留前置之兩個反斜線，只有server或server與share者為根目錄並以反斜線結尾(如'\\srv\share\')；以'//'起首者仍視為一般路徑而收合
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getClearPathName.test.mjs Github}
  * @memberOf wsemi
@@ -66,6 +107,18 @@ import strdelright from './strdelright.mjs'
  * console.log(getClearPathName(c))
  * // => { path: '/', isRoot: true }
  *
+ * c = 'C:/'
+ * console.log(getClearPathName(c))
+ * // => { path: 'C:/', isRoot: true }
+ *
+ * c = '\\\\srv\\share\\temp\\'
+ * console.log(getClearPathName(c))
+ * // => { path: '\\\\srv\\share\\temp', isRoot: false }
+ *
+ * c = '\\\\srv\\share'
+ * console.log(getClearPathName(c))
+ * // => { path: '\\\\srv\\share\\', isRoot: true }
+ *
  * c = '/foo/bar/baz/asdf/quux.html'
  * console.log(getClearPathName(c))
  * // => { path: '/foo/bar/baz/asdf/quux.html', isRoot: false }
@@ -89,13 +142,13 @@ function getClearPathName(str) {
         }
     }
 
+    //UNC
+    if (str.startsWith('\\\\')) {
+        return clearUnc(str)
+    }
+
     //replace
-    while (str.indexOf('\\\\') >= 0) {
-        str = str.replace('\\\\', '\\')
-    }
-    while (str.indexOf('//') >= 0) {
-        str = str.replace('//', '/')
-    }
+    str = collapse(str)
 
     if (strright(str, 1) === ':') { //若為windows根目錄
         return {
@@ -103,35 +156,30 @@ function getClearPathName(str) {
             isRoot: true,
         }
     }
-    if (strright(str, 1) === '\\') {
-        let r = strdelright(str, 1)
-        if (strright(r, 1) === ':') { //若為windows根目錄
-            return {
-                path: str,
-                isRoot: true,
-            }
-        }
+
+    //r, tail, 去除尾端之全部分隔字元(含混用)
+    let r = trimTail(str)
+    let tail = str.slice(r.length)
+    if (tail === '') {
         return {
-            path: r,
+            path: str,
             isRoot: false,
         }
     }
-    else if (strright(str, 1) === '/') {
-        let r = strdelright(str, 1)
-        //if (size(r) === 0) { //若為根目錄
-        if (r.length === 0) { //若為根目錄
-            return {
-                path: str,
-                isRoot: true,
-            }
-        }
+    if (r === '') { //若為根目錄('/'或'\')
         return {
-            path: r,
-            isRoot: false,
+            path: tail[0],
+            isRoot: true,
+        }
+    }
+    if (/^[A-Za-z]:$/.test(r) || (tail === '\\' && strright(r, 1) === ':')) { //若為windows根目錄
+        return {
+            path: `${r}${tail[0]}`,
+            isRoot: true,
         }
     }
     return {
-        path: str,
+        path: r,
         isRoot: false,
     }
 }

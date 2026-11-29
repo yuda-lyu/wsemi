@@ -409,7 +409,8 @@ describe(`fsSyncFolder 失敗回報(R-FS-REJECT-01)`, function() {
         //SY01、SY03: 不存在、不是資料夾/檔案之訊息固定且不帶路徑(V19、V20), 期望為固定字串(不含o.fdSrc、o.fpDangling)
         { id: 'SY01', when: '真實fs: 來源資料夾不存在', want: () => rejected('invalid fdSrc: must be an existing folder'), rule: RULE.r1pre },
         { id: 'SY02', when: '真實fs: 目標為既有檔案', want: (o) => rejected(o.errStr), rule: RULE.r4c },
-        { id: 'SY03', when: '真實fs: 目標存在, 來源含懸空junction', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r1pre },
+        //SY03: 差異同步拒收含連結之來源(R-FS-SYNC-LINK-01), 於雜湊之前以來源連結之固定訊息reject
+        { id: 'SY03', when: '真實fs: 目標存在, 來源含懸空junction', want: () => rejected('invalid fdSrc: must not contain a link'), rule: RULE.r1pre },
         { id: 'SY04', when: '真實fs: 目標之上層為檔案(ENOTDIR)', want: (o) => rejected(o.errStr), rule: RULE.r4c },
         { id: 'SY05', when: 'Core注入fs: 目標存在, 新增檔案複製時createWriteStream拋Error', want: () => rejected('Error: ws boom'), rule: RULE.r4c },
         { id: 'SY06', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('null'), rule: RULE.r2 },

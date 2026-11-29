@@ -10,10 +10,13 @@ import mergeInject from './_mergeInject.mjs'
  * 後端nodejs針對新舊資料夾進行差異同步
  *
  * 比對之相對路徑僅於Windows(path.sep為反斜線)把反斜線換成'/'；其他平台之反斜線為合法之檔名字元，照原樣比對、刪除與寫入
+ * 任何刪除與寫入之前先以實際路徑判定來源與目標：兩者相同或互相包含(含經連結、大小寫不同寫法等到達；目標尚不存在者取其最近之既存上層)即reject說明字串'invalid fdTar: must not be the same as, inside, or contain fdSrc'(不帶輸入值)
  * 目標資料夾存在而做差異同步時，將刪除與寫入之路徑字串須嚴格位於目標資料夾內，任一不合即reject說明字串'invalid sync target: must be strictly inside fdTar'(不帶輸入值)，此次不做任何刪除與寫入
  * 寫入與刪除不經過目標資料夾內之連結：本次要刪除與寫入之各目標路徑，自目標資料夾之下一段起逐段以lstatSync判定，任一段(含目標本身)為連結(符號連結、Windows之junction)即reject說明字串'invalid sync target: must not be or cross a link inside fdTar'(不帶輸入值)，此次不做任何刪除與寫入；目標資料夾本身(使用者指定之路徑)為連結者允許
  * 目標不是資料夾(不存在、為檔案或本身為連結)時整份複製(不刪除目標多出之項目)：來源任一層含連結即reject說明字串'invalid fdSrc: must not contain a link'，寫入目標之對應路徑(目標資料夾本身除外)含連結即reject同上之目標訊息，皆不做任何寫入；複製期間每次建資料夾與寫檔前再判定一次且不建立任何連結，此時才發現者亦reject(已寫入目標內之項目保留)
- * 差異同步之來源內含目錄連結者視為不含檔案之資料夾(不進入列舉)；任一端之檔案連結於列舉雜湊時reject
+ * 差異同步亦拒收含連結之來源：列舉來源後、雜湊與任何刪除寫入之前逐項判定，任一層含連結即reject同上之來源訊息；目標端之檔案連結沿列舉雜湊之既有行為reject
+ * 同一檔(以dev與ino比對)：覆寫既存目標檔之前，目標與來源為同一檔(不論連結數，含經不同路徑到達者)時不寫入，視為已同步(兩分支皆然)；差異同步列為多出而要刪除之目標項目，與來源資料夾本身或來源任一項目為同一檔者(含來源檔之硬連結)，及目標內含有該等項目之資料夾皆不刪除；差異同步不寫入之檔與不刪除之項目皆不計入回傳之是否同步(整份複製分支成功即回true)；取不到ino者無法判定，照常寫入與刪除。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫、不刪
+ * 覆寫目標內連結數(nlink)大於1之檔案(硬連結)時，先移除該目標路徑再寫入：其他硬連結之內容與屬性不變，該目標檔成為新檔(檔案識別碼、建立時間、權限、擁有者與ACL依新檔，唯讀屬性不保留舊值；原唯讀者亦被取代)
  * 連結之判定以lstatSync之isSymbolicLink()為準，判定回非'ENOENT'、'ENOTDIR'之錯誤即reject
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsSyncFolder.test.mjs Github}

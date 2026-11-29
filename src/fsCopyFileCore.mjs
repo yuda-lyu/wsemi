@@ -5,6 +5,7 @@ import fsCreateFolderCore from './fsCreateFolderCore.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import { isSameFileFollow } from './_fsLink.mjs'
 
 
 function fsCopyFileCoreSync(fpSrc, fpTar, opt = {}) {
@@ -23,11 +24,16 @@ function fsCopyFileCoreSync(fpSrc, fpTar, opt = {}) {
             }
         }
 
-        //fsCreateFolderCore
-        fsCreateFolderCore(path.dirname(fpTar), { fs })
+        //目標即來源本身者不寫(R-FS-SAMEFILE-01)
+        if (!isSameFileFollow(fpSrc, fpTar, { fs })) {
 
-        //copyFileSync
-        fs.copyFileSync(fpSrc, fpTar)
+            //fsCreateFolderCore
+            fsCreateFolderCore(path.dirname(fpTar), { fs })
+
+            //copyFileSync
+            fs.copyFileSync(fpSrc, fpTar)
+
+        }
 
     }
     catch (err) {
@@ -54,6 +60,11 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt = {}) {
         //check, 置於async內: 注入之fs之lstatSync拋錯時轉為結果物件, 不觸發reject
         if (!fsIsFileCore(fpSrc, { fs })) {
             return 'invalid fpSrc: must be an existing file'
+        }
+
+        //目標即來源本身者不寫(R-FS-SAMEFILE-01): 寫入串流開檔即截空目標
+        if (isSameFileFollow(fpSrc, fpTar, { fs })) {
+            return ''
         }
 
         //fsCreateFolderCore
@@ -131,6 +142,8 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt = {}) {
 
 /**
  * 後端nodejs複製檔案
+ *
+ * 目標與來源為同一檔(兩路徑字串相同，或跟進連結後以dev與ino({ bigint: true })相同；含目標經連結、硬連結或其他寫法到達來源者)時回成功而不寫入；注入之opt.fs之statSync對不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤(同Node)，判定之其他錯誤即回該錯誤；取不到ino(未回傳或為0)者只能判定字串相同之情形，其餘照常覆寫；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為不寫入)；Windows具名管道不取狀態。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFileCore.test.mjs Github}
  * @memberOf wsemi

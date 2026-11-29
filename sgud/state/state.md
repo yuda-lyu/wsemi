@@ -6,6 +6,10 @@
 
 ## 索引(哪類查哪檔)
 
+### ws722、ws722b、ws722c 修正輪(2026-11-29,排程第 721、722 項;package.json version 1.9.84 之工作樹,未提交未發布)之現況:
+
+- `sgud/state/state_檔案同步.md` 首節: 差異同步拒收含連結之來源、`fsCopyFolder` 系之連結處置、資料夾來源與目標重疊拒收、與來源為同一檔之目標不覆寫不刪除(含 `fsCopyFile` 系同一檔不寫、`fsMergeFiles` 系輸出即切片拒收)、硬連結覆寫先移除、寫入類 Core 之上層資料夾依平台推導(磁碟根不建立)與 `getClearPathName` 系之 UNC／尾端分隔(R-FS-SYNC-LINK-01 規則 5、R-FS-COPY-LINK-01、R-FS-OVERLAP-01、R-FS-SAMEFILE-01、R-FS-HARDLINK-01、R-FS-PARENT-01);已知缺口見該節.
+
 ### ws719 修正輪(2026-11-29,排程第 719 項;package.json version 1.9.83 之工作樹,未提交未發布)之現況:
 
 - `sgud/state/state_檔案同步.md`(新增): `fsSyncFolder` 之反斜線轉換依平台、差異同步之落點核對(R-FS-SYNC-PATH-01)、測試與對拍數字、已知缺口;接續輪 ws719b(同日,同一版發布)增目標內連結與整份複製來源連結之拒收(R-FS-SYNC-LINK-01).

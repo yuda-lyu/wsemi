@@ -242,4 +242,22 @@ describe(`getFileName`, function() {
         assert.strict.deepStrictEqual(r, cout[j])
     })
 
+    //R-FS-PARENT-01(sgud/rule/rulebook_fssync.md)規則4: UNC之共用根目錄與server仍回最末段(沿原結果); 根目錄回根目錄本身
+    it(`should return the last segment for UNC roots and the root itself for other roots`, function() {
+        let cases = [
+            ['\\\\srv\\share\\f.txt', 'f.txt'],
+            ['\\\\srv\\share', 'share'],
+            ['\\\\srv\\share\\', 'share'],
+            ['\\\\srv', 'srv'],
+            ['\\\\', ''],
+            ['\\\\?\\C:\\', '\\\\?\\C:\\'],
+            ['C:/', 'C:/'],
+            ['\\', '\\'],
+            ['/a/b/\\', 'b'],
+        ]
+        for (let [fp, want] of cases) {
+            assert.strict.deepStrictEqual(getFileName(fp), want, JSON.stringify(fp))
+        }
+    })
+
 })

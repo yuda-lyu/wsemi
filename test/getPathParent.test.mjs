@@ -242,4 +242,43 @@ describe(`getPathParent`, function() {
         assert.strict.deepStrictEqual(r, cout[j])
     })
 
+    //R-FS-PARENT-01(sgud/rule/rulebook_fssync.md)規則4: UNC保留前置之兩個反斜線, 推至共用根目錄('\\server\share\')為止
+    it(`should keep the leading double backslash of a UNC path and stop at the share root`, function() {
+        let cases = [
+            ['\\\\srv\\share\\dir\\f.txt', '\\\\srv\\share\\dir'],
+            ['\\\\srv\\share\\dir', '\\\\srv\\share\\'],
+            ['\\\\srv\\share\\dir\\', '\\\\srv\\share\\'],
+            ['\\\\srv\\share\\f.txt', '\\\\srv\\share\\'],
+            ['\\\\srv\\share', '\\\\srv\\share\\'],
+            ['\\\\srv\\share\\', '\\\\srv\\share\\'],
+            ['\\\\srv', '\\\\srv\\'],
+            ['\\\\\\\\srv\\\\share\\\\a\\\\b', '\\\\srv\\share\\a'],
+            ['\\\\?\\C:\\dir\\f', '\\\\?\\C:\\dir'],
+            ['\\\\?\\C:\\f', '\\\\?\\C:\\'],
+            ['\\\\?\\UNC\\srv\\share\\d\\f', '\\\\?\\UNC\\srv\\share\\d'],
+            ['\\\\?\\UNC\\srv\\share\\f', '\\\\?\\UNC\\srv\\share\\'],
+            ['\\\\?\\UNC\\srv\\share', '\\\\?\\UNC\\srv\\share\\'],
+        ]
+        for (let [fp, want] of cases) {
+            assert.strict.deepStrictEqual(getPathParent(fp), want, JSON.stringify(fp))
+        }
+    })
+
+    //R-FS-PARENT-01規則4: 尾端分隔字元(含混用)一併去除, 根目錄保留
+    it(`should treat trailing separators consistently and keep root separators`, function() {
+        let cases = [
+            ['C:/temp', 'C:/'],
+            ['C:/', 'C:/'],
+            ['C:/\\', 'C:/'],
+            ['\\temp', '\\'],
+            ['\\', '\\'],
+            ['/a/b/\\', '/a'],
+            ['a/b\\/', 'a'],
+            ['C:\\a\\\\/', 'C:\\'],
+        ]
+        for (let [fp, want] of cases) {
+            assert.strict.deepStrictEqual(getPathParent(fp), want, JSON.stringify(fp))
+        }
+    })
+
 })

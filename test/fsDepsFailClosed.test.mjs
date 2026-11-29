@@ -259,6 +259,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsCopyFileCore', fsCopyFileCore, [R('a.txt'), R('dst/a2.txt')], 'env', 'copyFileSync'],
             ['fsCopyFolderCore', fsCopyFolderCore, [R('d'), R('dst/d2')], 'env', 'readdirSync'],
             ['fsCopyFolderCore', fsCopyFolderCore, [R('d'), R('dst/d2')], 'env', 'copyFileSync'], //僅來源深層有檔時, 缺方法不得回成功
+            ['fsCopyFolderCore', fsCopyFolderCore, [R('d'), R('dst/d2')], 'env', 'realpathSync'], //缺實際路徑判定不得開始複製(R-FS-OVERLAP-01)
             ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', 'renameSync'],
             ['fsTreeFolderCore', wrap3(fsTreeFolderCore), [R('d'), 0], 'thr', 'readdirSync'],
             ['fsGetFilesWithHashInFolderCore', wrap3(fsGetFilesWithHashInFolderCore), [R('d'), 0], 'rej', 'readdirSync'],
@@ -270,6 +271,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsSyncFolderCore', fsSyncFolderCore, [R('d'), R('dst')], 'rej', 'createWriteStream'],
             ['fsSyncFolderCore', fsSyncFolderCore, [R('d'), R('dst')], 'rej', 'unlinkSync'],
             ['fsSyncFolderCore', fsSyncFolderCore, [R('d'), R('dst')], 'rej', 'rmSync'],
+            ['fsSyncFolderCore', fsSyncFolderCore, [R('d'), R('dst')], 'rej', 'realpathSync'],
             ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('a.txt')], 'rej', 'createReadStream'], //輸出檔已存在: 缺方法時不得先截斷
             ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('a.txt')], 'rej', 'createWriteStream'],
             ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('merged.txt')], 'rej', 'unlinkSync'], //缺切片刪除方法時不得合併後回成功而切片仍在
@@ -277,6 +279,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsCleanFolderCore', fsCleanFolderCore, [R('d')], 'env', 'unlinkSync'],
             ['fsCopyFolderCore(useSync=false)', fsCopyFolderCore, [R('d'), R('dst/d3')], 'envP', 'createReadStream', { useSync: false }],
             ['fsCopyFolderCore(useSync=false)', fsCopyFolderCore, [R('d'), R('dst/d3')], 'envP', 'createWriteStream', { useSync: false }],
+            ['fsCopyFolderCore(useSync=false)', fsCopyFolderCore, [R('d'), R('dst/d3')], 'envP', 'realpathSync', { useSync: false }],
             ['fsCopyFileCore(useSync=false)', fsCopyFileCore, [R('a.txt'), R('dst/a3.txt')], 'envP', 'createReadStream', { useSync: false }],
             ['fsCopyFileCore(useSync=false)', fsCopyFileCore, [R('a.txt'), R('dst/a3.txt')], 'envP', 'createWriteStream', { useSync: false }],
             ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', 'createWriteStream'],

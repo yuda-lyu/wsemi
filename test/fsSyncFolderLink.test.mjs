@@ -13,8 +13,10 @@ import { makeLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
 //  2. 目標不是資料夾(不存在、為檔案或本身為連結)而整份複製時, 來源含任何連結即reject固定訊息, 寫入目標之各對應路徑同第1點, 皆先於任何寫入
 //  3. lstat回ENOENT、ENOTDIR視為該段不存在, 其他錯誤reject
 //  4. 判定所需之lstatSync為必要方法(R-FS-DEPS-01), 缺者於任何刪寫前reject
+//  5. 差異同步亦拒收含連結之來源: 列舉來源後、雜湊與任何刪除寫入之前逐項判定, 任一層含連結即reject整份複製同一訊息; 目標端之檔案連結沿列舉雜湊之既有行為reject
 let MSG_TAR = 'invalid sync target: must not be or cross a link inside fdTar'
 let MSG_SRC = 'invalid fdSrc: must not contain a link'
+let MSG_OVERLAP = 'invalid fdTar: must not be the same as, inside, or contain fdSrc'
 
 //run, 呼叫並回報結果(resolve值或reject值), 不讓reject外拋
 let run = (pm) => pm.then((r) => ({ state: 'resolved', value: r }), (e) => ({ state: 'rejected', value: e }))
@@ -196,17 +198,17 @@ describe(`fsSyncFolder 實體檔案系統: 目標內之目錄連結與來源之�
         assert.deepStrictEqual(snapshot(J('outside')), ['f x=OUT'])
     })
 
-    it(`整份複製途中才出現經過目標內連結之路徑(來源位於目標指向處之內): 該次建立與寫入前reject, 指向處無任何寫入(規則2)`, async function() {
+    it(`來源位於目標指向處之內(原為整份複製途中才經過目標內連結): 事前以重疊拒收, 指向處無任何寫入(R-FS-OVERLAP-01)`, async function() {
         let J = box()
         w(J('outside', 'k'), 'k')
-        w(J('P', 's', 's', 'z', 'n', 'm', 'f'), 'FROM-SRC') //先複製之s寫入來源內之z, 使輪到z時出現n
+        w(J('P', 's', 's', 'z', 'n', 'm', 'f'), 'FROM-SRC')
         fs.mkdirSync(J('P', 's', 'z'))
         fs.mkdirSync(J('P', 'z'))
         makeLink(J('outside'), J('P', 'z', 'n'))
         makeLink(J('P'), J('tar'))
         let r = await run(fsSyncFolder(J('P', 's'), J('tar')))
-        assert.deepStrictEqual(r, rejected(MSG_TAR))
-        assert.deepStrictEqual(snapshot(J('outside')), ['f k=k']) //資料夾m與檔案f皆未建到指向處
+        assert.deepStrictEqual(r, rejected(MSG_OVERLAP))
+        assert.deepStrictEqual(snapshot(J('outside')), ['f k=k'])
     })
 
     //fsPriv, 模擬有建立符號連結權限之環境(Windows之symlinkSync未指定型別時需開發人員模式或系統管理員): 以junction代替
@@ -251,17 +253,51 @@ describe(`fsSyncFolder 實體檔案系統: 目標內之目錄連結與來源之�
         assert.deepStrictEqual(snapshot(J('outside')), ['f x=OUT'])
     })
 
-    it(`差異同步而來源含目錄連結(行為未改): 不寫入連結指向處, 指向處無變動`, async function() {
+    it(`差異同步而來源含目錄連結: reject來源訊息, 目標同名資料夾內之檔案不被當成多出而刪除, 不做任何寫入(規則5)`, async function() {
         let J = box()
         w(J('outside', 'x'), 'OUT')
         w(J('src', 'a'), 'a-new')
         makeLink(J('outside'), J('src', 'link'))
         w(J('tar', 'a'), 'a-old')
         w(J('tar', 'link', 'y'), 'y')
+        w(J('tar', 'extra'), 'extra')
+        let t = snapshot(J('tar'))
         let r = await run(fsSyncFolder(J('src'), J('tar')))
-        assert.deepStrictEqual(r, resolved(true))
-        assert.strictEqual(fs.readFileSync(J('tar', 'a'), 'utf8'), 'a-new')
+        assert.deepStrictEqual(r, rejected(MSG_SRC))
+        assert.deepStrictEqual(snapshot(J('tar')), t)
         assert.deepStrictEqual(snapshot(J('outside')), ['f x=OUT'])
+    })
+
+    it(`差異同步而來源深層含連結(目錄連結、懸空連結): reject來源訊息, 目標無任何變動(規則5)`, async function() {
+        for (let dangling of [false, true]) {
+            let J = box()
+            w(J('outside', 'x'), 'OUT')
+            w(J('src', 'a'), 'a-new')
+            fs.mkdirSync(J('src', 'p', 'q'), { recursive: true })
+            makeLink(J('outside'), J('src', 'p', 'q', 'zlink'))
+            if (dangling) {
+                fs.rmSync(J('outside'), { recursive: true })
+            }
+            w(J('tar', 'a'), 'a-old')
+            w(J('tar', 'p', 'q', 'zlink', 'y'), 'y')
+            let t = snapshot(J('tar'))
+            let r = await run(fsSyncFolder(J('src'), J('tar')))
+            assert.deepStrictEqual(r, rejected(MSG_SRC), `dangling=${dangling}`)
+            assert.deepStrictEqual(snapshot(J('tar')), t, `dangling=${dangling}`)
+        }
+    })
+
+    it(`差異同步而來源之連結位於目標沒有之處(原回true): 仍reject, 目標之多出項目不刪除(規則5)`, async function() {
+        let J = box()
+        w(J('outside', 'x'), 'OUT')
+        w(J('src', 'a'), 'a')
+        makeLink(J('outside'), J('src', 'only-src-link'))
+        w(J('tar', 'a'), 'a')
+        w(J('tar', 'extra'), 'extra')
+        let t = snapshot(J('tar'))
+        let r = await run(fsSyncFolder(J('src'), J('tar')))
+        assert.deepStrictEqual(r, rejected(MSG_SRC))
+        assert.deepStrictEqual(snapshot(J('tar')), t)
     })
 
     it(`判定連結時lstat回非不存在類之錯誤: reject固定詞彙加錯誤碼, 不做任何刪除與寫入(規則3)`, async function() {
@@ -351,11 +387,38 @@ describe(`fsSyncFolderCore posix(記憶體fs): 符號連結(R-FS-SYNC-LINK-01)`,
         assert.strictEqual(m.read('/r/outfile'), 'OUT')
     })
 
-    it(`任一端之檔案符號連結: 沿既有行為於列舉雜湊時reject, 無任何寫入與刪除(行為保持)`, async function() {
-        for (let links of [{ '/r/storage/f': '/r/outfile' }, { '/r/temp/f2': '/r/outfile' }]) {
-            let m = makeMemFs(px, { files: { '/r/outfile': 'OUT', '/r/temp/f': 'src-f', '/r/storage/extra': 'e' }, links })
-            await checkRejected(m, 'invalid fp: must be an existing file')
+    it(`目標端之檔案符號連結: 沿既有行為於列舉雜湊時reject, 無任何寫入與刪除(行為保持)`, async function() {
+        let m = makeMemFs(px, { files: { '/r/outfile': 'OUT', '/r/temp/f': 'src-f', '/r/storage/extra': 'e' }, links: { '/r/storage/f': '/r/outfile' } })
+        await checkRejected(m, 'invalid fp: must be an existing file')
+    })
+
+    it(`差異同步而來源含檔案或目錄符號連結(任一層、含懸空): reject來源訊息, 無任何寫入與刪除(規則5)`, async function() {
+        for (let [fp, to] of [['/r/temp/f2', '/r/outfile'], ['/r/temp/link', '/r/outside'], ['/r/temp/d/e/fl', '/r/outfile'], ['/r/temp/d/gone', '/r/nowhere']]) {
+            let m = makeMemFs(px, { files: { '/r/outfile': 'OUT', '/r/outside/x': 'OUT', '/r/temp/f': 'src-f', '/r/temp/d/e/b': 'b', '/r/storage/extra': 'e', '/r/storage/link/y': 'y' }, links: { [fp]: to } })
+            await checkRejected(m, MSG_SRC)
         }
+    })
+
+    it(`列舉後來源項目被換成指向外部之連結(雜湊期間): 依列舉清單據以刪寫前已判定, 不讀出連結指向處之內容`, async function() {
+        //列舉之各項目於雜湊之前即逐項判定; 判定之後才換成連結者屬判定與操作之間之並行改動, 此處驗判定之前(列舉當下已是連結者)一律拒收
+        let m = makeMemFs(px, { files: { '/r/outside/x': 'OUT', '/r/temp/d/f': 'src', '/r/storage/d/f': 'old', '/r/storage/extra': 'e' } })
+        let first = true
+        let fs2 = {
+            ...m.fs,
+            readdirSync: (fd) => {
+                let ns = m.fs.readdirSync(fd)
+                if (first && fd === '/r/temp') { //列舉來源根目錄之後、判定各項目之前換成連結
+                    first = false
+                    m.setLink('/r/temp/d', '/r/outside')
+                }
+                return ns
+            },
+        }
+        let s = m.snapshot()
+        let r = await run(fsSyncFolderCore(SRC, TAR, { path: px, fs: fs2, crypto }))
+        assert.deepStrictEqual(r, rejected(MSG_SRC))
+        assert.deepStrictEqual(m.ops, [])
+        assert.strictEqual(m.snapshot().filter((v) => v.includes('/r/storage')).join('|'), s.filter((v) => v.includes('/r/storage')).join('|'))
     })
 
     it(`相對指向之連結(storage/a/link -> ../../outside), 位於第二層: reject(規則1)`, async function() {
@@ -444,12 +507,11 @@ describe(`fsSyncFolderCore posix(記憶體fs): 符號連結(R-FS-SYNC-LINK-01)`,
         }
     })
 
-    it(`整份複製途中才出現經過目標內符號連結之寫檔(來源位於目標指向處之內): 寫檔前reject, 指向處無任何寫入(規則2)`, async function() {
-        //來源/r/P/s: 先複製s而寫入/r/P/s/z/n/f(來源內), 輪到z時列舉出n, 其目標/r/P/z/n為指向外部之連結
+    it(`來源位於目標指向處之內(原為整份複製途中才經過目標內符號連結): 事前以重疊拒收, 零操作(R-FS-OVERLAP-01)`, async function() {
         let m = makeMemFs(px, { files: { '/r/outside/k': 'k', '/r/P/s/s/z/n/f': 'FROM-SRC' }, dirs: ['/r/P/s/z', '/r/P/z'], links: { '/r/storage': '/r/P', '/r/P/z/n': '/r/outside' } })
         let r = await run(fsSyncFolderCore('/r/P/s', TAR, { path: px, fs: m.fs, crypto }))
-        assert.deepStrictEqual(r, rejected(MSG_TAR))
-        assert.deepStrictEqual(m.snapshot().filter((v) => /^[df] \/r\/outside/.test(v)), ['d /r/outside', 'f /r/outside/k=k'])
+        assert.deepStrictEqual(r, rejected(MSG_OVERLAP))
+        assert.deepStrictEqual(m.ops, [])
     })
 
     it(`整份複製途中來源項目變成符號連結: 不建到目標, reject來源訊息(規則2)`, async function() {

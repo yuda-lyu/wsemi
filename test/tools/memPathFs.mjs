@@ -1,6 +1,8 @@
-//記憶體fs: 以注入之path實作(path.posix或path.win32)解析路徑, 供fsSync系之落點與連結測試; 只在記憶體內操作, 不碰實體檔案系統
+//記憶體fs: 以注入之path實作(path.posix或path.win32)解析路徑, 供fsSync系之落點與連結測試與fs寫入類之上層資料夾測試; 只在記憶體內操作, 不碰實體檔案系統
 //  可依指定平台之路徑語意驗證寫入與刪除之落點(與執行測試之平台無關); 記錄每一次寫入與刪除之絕對路徑(ops, 經連結者記解析後之實際位置)
-//  支援符號連結: lstat不跟進最後一段, stat與讀寫跟進, 中間各段之連結一律跟進; 刪除最後一段為連結者只移除連結本身
+//  支援符號連結: lstat不跟進最後一段, stat、realpathSync與讀寫跟進, 中間各段之連結一律跟進; 刪除最後一段為連結者只移除連結本身
+//  支援硬連結: 多個路徑指向同一檔案節點, 覆寫(createWriteStream、writeFileSync、copyFileSync)改該節點而影響全部名稱, unlinkSync只移除該名稱; stat回傳nlink、ino、dev({ bigint: true }時為BigInt), 資料夾亦有各自之ino
+//  init.rootMkdirError為true時模擬Node於Windows對磁碟根呼叫mkdirSync之錯誤(存在者EPERM, 不存在者ENOENT)
 import { Readable, Writable } from 'stream'
 
 
@@ -13,11 +15,17 @@ import { Readable, Writable } from 'stream'
  * @param {Array} [init.dirs=[]] 輸入初始資料夾絕對路徑
  * @param {Object} [init.links={}] 輸入初始符號連結, 鍵為連結絕對路徑, 值為指向之路徑(相對者以連結所在資料夾解析)
  * @param {Object} [init.listExtra={}] 輸入列舉時額外回傳之名稱, 鍵為資料夾絕對路徑, 值為名稱陣列; 只於該資料夾第一次列舉時回傳(模擬自訂fs回傳不合平台檔名規則之名稱, 如解析回自身時不致無窮遞迴)
+ * @param {Object} [init.hardLinks={}] 輸入初始硬連結, 鍵為新名稱絕對路徑, 值為既有檔案絕對路徑(init.files所給者)
+ * @param {Boolean} [init.rootMkdirError=false] 輸入是否對磁碟根(path之root)之mkdirSync拋錯
  * @returns {Object} 回傳{ fs, ops, snapshot, outsideOf, has, read, isLink, setLink }
  */
 function makeMemFs(p, init = {}) {
-    let files = new Map()
+    let files = new Map() //路徑 -> 檔案節點{ data, ino }
+    let inoNext = 1
+    let newNode = (c) => ({ data: Buffer.from(c), ino: inoNext++ })
+    let nlinkOf = (node) => [...files.values()].filter((v) => v === node).length
     let dirs = new Set()
+    let dirInos = new Map() //資料夾路徑 -> ino
     let links = new Map()
     let ops = []
     let listExtra = new Map(Object.entries(init.listExtra || {}).map(([fd, ns]) => [p.resolve(fd), ns]))
@@ -26,6 +34,7 @@ function makeMemFs(p, init = {}) {
         let k = key(fd)
         while (!dirs.has(k)) {
             dirs.add(k)
+            dirInos.set(k, inoNext++)
             let up = p.dirname(k)
             if (up === k) {
                 break
@@ -36,7 +45,7 @@ function makeMemFs(p, init = {}) {
     let addFile = (fp, c) => {
         let k = key(fp)
         addDir(p.dirname(k))
-        files.set(k, Buffer.from(c))
+        files.set(k, newNode(c))
     }
     let addLink = (fp, to) => {
         let k = key(fp)
@@ -52,8 +61,22 @@ function makeMemFs(p, init = {}) {
     for (let [fp, to] of Object.entries(init.links || {})) {
         addLink(fp, to)
     }
+    for (let [fp, from] of Object.entries(init.hardLinks || {})) {
+        let k = key(fp)
+        addDir(p.dirname(k))
+        files.set(k, files.get(key(from)))
+    }
 
     let err = (code) => Object.assign(new Error(code), { code })
+
+    //chkGrow, 建資料夾與寫檔之上限(同實體檔案系統之路徑長度限制): 舊版或改壞之版本遞迴寫入自身時以錯誤結束, 不無止境耗用記憶體
+    let nGrow = 0
+    let chkGrow = (k) => {
+        nGrow++
+        if (k.length > 300 || nGrow > 1000) {
+            throw err('ENAMETOOLONG')
+        }
+    }
 
     //real, 解析路徑中之連結後之實際位置; followLast為false時最後一段為連結者不跟進; 超過40層回ELOOP
     let real = (fp, followLast = true, depth = 0) => {
@@ -86,19 +109,35 @@ function makeMemFs(p, init = {}) {
         return err('ENOENT')
     }
 
-    let statOf = (k, followed) => {
+    let statOf = (k, followed, opt) => {
         let isLink = !followed && links.has(k)
         let isDir = !isLink && dirs.has(k)
         if (!isLink && !isDir && !files.has(k)) {
             throw missing(k)
         }
+        let node = (isDir || isLink) ? null : files.get(k)
+        let num = (opt && opt.bigint) ? (v) => BigInt(v) : (v) => v
         return {
             isDirectory: () => isDir,
             isFile: () => !isDir && !isLink,
             isSymbolicLink: () => isLink,
-            size: (isDir || isLink) ? 0 : files.get(k).length,
+            size: node === null ? 0 : node.data.length,
+            nlink: num(node === null ? 1 : nlinkOf(node)),
+            ino: num(isDir ? dirInos.get(k) : (node === null ? 0 : node.ino)),
+            dev: num(1),
             mtime: new Date(0),
             mtimeMs: 0,
+        }
+    }
+
+    //writeNode, 覆寫既有名稱時改其節點(硬連結之各名稱一併改變), 新名稱建新節點
+    let writeNode = (k, buf) => {
+        let node = files.get(k)
+        if (node === undefined) {
+            files.set(k, newNode(buf))
+        }
+        else {
+            node.data = Buffer.from(buf)
         }
     }
 
@@ -125,14 +164,22 @@ function makeMemFs(p, init = {}) {
     }
 
     //lstat, posix語意下路徑以分隔字元結尾者跟進最後一段之連結(同POSIX路徑解析)
-    let lstat = (fp) => {
+    let lstat = (fp, opt) => {
         let follow = p.sep === '/' && fp.length > 1 && fp.endsWith('/')
-        return statOf(real(fp, follow), follow)
+        return statOf(real(fp, follow), follow, opt)
+    }
+
+    //realpath, 解析全部連結後之路徑, 不存在者拋錯(同Node之realpathSync)
+    let realpath = (fp) => {
+        let k = real(fp, true)
+        statOf(k, true)
+        return k
     }
 
     let fs = {
-        statSync: (fp) => statOf(real(fp, true), true),
+        statSync: (fp, opt) => statOf(real(fp, true), true, opt),
         lstatSync: lstat,
+        realpathSync: realpath,
         readdirSync: (fd) => {
             let r = real(fd)
             if (!dirs.has(r)) {
@@ -147,25 +194,39 @@ function makeMemFs(p, init = {}) {
         },
         mkdirSync: (fd) => {
             let k = real(fd)
+            if (init.rootMkdirError && p.parse(k).root === k) {
+                throw err(dirs.has(k) ? 'EPERM' : 'ENOENT')
+            }
             if (files.has(k)) {
                 throw err('EEXIST')
             }
             if (!dirs.has(k)) {
+                chkGrow(k)
                 ops.push(`mkdir ${k}`)
                 addDir(k)
             }
         },
         createReadStream: (fp) => {
-            let buf = files.get(real(fp))
-            if (buf === undefined) {
+            let node = files.get(real(fp))
+            if (node === undefined) {
                 let s = new Readable({ read() {} })
                 process.nextTick(() => s.destroy(err('ENOENT')))
                 return s
             }
-            return Readable.from([Buffer.from(buf)]) //資料與結束分兩次送出(fsGetFileBasicHashCore於第2次readable取得null後結算)
+            return Readable.from([Buffer.from(node.data)]) //資料與結束分兩次送出(fsGetFileBasicHashCore於第2次readable取得null後結算)
         },
         createWriteStream: (fp) => {
             let k = real(fp)
+            if (dirs.has(k)) { //寫入目標為資料夾
+                let e = new Writable({
+                    write(c, enc, cb) {
+                        cb()
+                    },
+                })
+                process.nextTick(() => e.destroy(err('EISDIR')))
+                return e
+            }
+            chkGrow(k)
             ops.push(`write ${k}`)
             let chunks = []
             let s = new Writable({
@@ -174,7 +235,7 @@ function makeMemFs(p, init = {}) {
                     cb()
                 },
                 final(cb) {
-                    files.set(k, Buffer.concat(chunks))
+                    writeNode(k, Buffer.concat(chunks))
                     cb()
                 },
             })
@@ -182,6 +243,68 @@ function makeMemFs(p, init = {}) {
                 process.nextTick(() => s.destroy(err('ENOENT')))
             }
             return s
+        },
+        writeFileSync: (fp, data) => {
+            let k = real(fp)
+            if (dirs.has(k)) {
+                throw err('EISDIR')
+            }
+            if (!dirs.has(p.dirname(k))) {
+                throw err('ENOENT')
+            }
+            chkGrow(k)
+            ops.push(`write ${k}`)
+            writeNode(k, data)
+        },
+        copyFileSync: (from, to) => {
+            let node = files.get(real(from))
+            if (node === undefined) {
+                throw err('ENOENT')
+            }
+            let k = real(to)
+            if (!dirs.has(p.dirname(k))) {
+                throw err('ENOENT')
+            }
+            chkGrow(k)
+            ops.push(`write ${k}`)
+            writeNode(k, node.data)
+        },
+        renameSync: (from, to) => {
+            let a = real(from, false)
+            let b = real(to, false)
+            if (!dirs.has(p.dirname(b))) {
+                throw err('ENOENT')
+            }
+            if (files.has(a) && dirs.has(b)) { //檔案不得蓋過資料夾(同posix之EISDIR; 不用EPERM, 原子寫入會把它當占用而同步重試)
+                throw err('EISDIR')
+            }
+            if (files.has(a)) {
+                ops.push(`rename ${a} -> ${b}`)
+                let node = files.get(a)
+                files.delete(a)
+                files.set(b, node)
+                return
+            }
+            if (!dirs.has(a)) {
+                throw err('ENOENT')
+            }
+            ops.push(`rename ${a} -> ${b}`)
+            for (let d of [...dirs]) {
+                if (d === a || under(d, a)) {
+                    dirs.delete(d)
+                    dirs.add(b + d.slice(a.length))
+                    dirInos.set(b + d.slice(a.length), dirInos.get(d))
+                }
+            }
+            for (let [f, node] of [...files]) {
+                if (under(f, a)) {
+                    files.delete(f)
+                    files.set(b + f.slice(a.length), node)
+                }
+            }
+        },
+        linkInto: (from, to) => { //測試用: 把to做成from之硬連結(模擬他行程於操作期間所建)
+            files.set(real(to), files.get(real(from)))
         },
         unlinkSync: (fp) => {
             let k = real(fp, false)
@@ -221,8 +344,8 @@ function makeMemFs(p, init = {}) {
     //snapshot, 全部內容(資料夾'd <路徑>'、檔案'f <路徑>=<內容>'、連結'l <路徑>=<指向>'), 排序後比對
     let snapshot = () => {
         let rs = [...dirs].map((d) => `d ${d}`)
-        for (let [f, c] of files) {
-            rs.push(`f ${f}=${c.toString()}`)
+        for (let [f, node] of files) {
+            rs.push(`f ${f}=${node.data.toString()}`)
         }
         for (let [l, to] of links) {
             rs.push(`l ${l}=${to}`)
@@ -245,7 +368,7 @@ function makeMemFs(p, init = {}) {
         snapshot,
         outsideOf,
         has: (fp) => files.has(key(fp)) || dirs.has(key(fp)) || links.has(key(fp)),
-        read: (fp) => (files.has(key(fp)) ? files.get(key(fp)).toString() : null),
+        read: (fp) => (files.has(key(fp)) ? files.get(key(fp)).data.toString() : null),
         isLink: (fp) => links.has(key(fp)),
         setLink: (fp, to) => { //將fp(含其下)換成指向to之連結, 模擬列舉後被置換
             removeTree(key(fp))

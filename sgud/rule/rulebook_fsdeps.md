@@ -33,7 +33,7 @@
 | `fsWriteTextAtomicCore` | env | `mkdirSync`、`writeFileSync`、`renameSync`、`unlinkSync` | — |
 | `fsCleanFolderCore` | env | `statSync`、`lstatSync`、`readdirSync`、`rmSync`、`unlinkSync` | `path.join` |
 | `fsCopyFileCore` | env／envP | `statSync`、`lstatSync`;同步另 `copyFileSync`,非同步另 `createReadStream`、`createWriteStream` | `path.dirname` |
-| `fsCopyFolderCore` | env／envP | `statSync`、`lstatSync`、`readdirSync`;同步另 `copyFileSync`,非同步另 `createReadStream`、`createWriteStream` | `path.dirname`、`resolve`(同步)／`join`(非同步) |
+| `fsCopyFolderCore` | env／envP | `statSync`、`lstatSync`、`readdirSync`、`realpathSync`(R-FS-OVERLAP-01,2026-11-29 ws722c 增列);同步另 `copyFileSync`,非同步另 `createReadStream`、`createWriteStream` | `path.dirname`、`resolve`(同步)／`join`(非同步) |
 | `fsTreeFolderCore`、`fsGetFilesInFolderCore`、`fsGetFoldersInFolderCore` | thr | `statSync`、`lstatSync`、`readdirSync` | `path.resolve`、`basename` |
 | `fsGetFileBasicHashCore` | rej | `statSync`、`lstatSync` | `crypto.createHash` |
 | `fsGetFileHashCore` | rej | `statSync`、`lstatSync` | `crypto.createHash`(`type` 為 `xxhash64` 時不需) |
@@ -41,7 +41,7 @@
 | `fsGetFilesWithHashInFolderCore` | rej | `statSync`、`lstatSync`、`readdirSync` | `path.resolve`、`basename`;`crypto.createHash`(`type` 為 `xxhash64` 時不需) |
 | `fsGetFolderBasicHashCore`、`fsTreeFolderWithHashCore` | rej | `statSync`、`lstatSync`、`readdirSync` | `path.resolve`、`basename`;`crypto.createHash` |
 | `fsMergeFilesCore` | rej | `statSync`、`lstatSync`、`createReadStream`、`createWriteStream`、`unlinkSync` | — |
-| `fsSyncFolderCore` | rej | `statSync`、`lstatSync`、`mkdirSync`、`readdirSync`、`createReadStream`、`createWriteStream`、`unlinkSync`、`rmSync` | `path.resolve`、`dirname`、`join`、`basename`、`relative`、`isAbsolute`、非空字串 `sep`;`crypto.createHash` |
+| `fsSyncFolderCore` | rej | `statSync`、`lstatSync`、`mkdirSync`、`readdirSync`、`createReadStream`、`createWriteStream`、`unlinkSync`、`rmSync`、`realpathSync`(R-FS-OVERLAP-01) | `path.resolve`、`dirname`、`join`、`basename`、`relative`、`isAbsolute`、非空字串 `sep`;`crypto.createHash` |
 | `fsDownloadFileCore` | rej | `statSync`、`lstatSync`、`createWriteStream`、`renameSync` | `Readable.fromWeb`、`pipeline`(函數) |
 | `fsDeleteFileSafeCore`、`fsDeleteFolderSafeCore`(既有,未改) | rej | `statSync`(其餘缺少時 `TypeError` 轉字串) | — |
 | `fsDownloadFileVerifyCore`、`fsEnsureBinsCore`(既有,未改) | rej(`E_ARG`) | 依其 `fnsFs` | `crypto`、`Readable`、`pipeline` 等 |

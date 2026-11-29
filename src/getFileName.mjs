@@ -102,6 +102,10 @@ function getFileName(str) {
 
     //check
     if (o.isRoot) {
+        //UNC之根(\\server、\\server\share): 檔名取最末段; 其餘根目錄(含\\?\C:\)回根目錄本身
+        if (o.path.startsWith('\\\\') && !o.path.endsWith(':\\')) {
+            return o.path.split(/[\\/]/).filter((v) => v !== '').pop() || ''
+        }
         return o.path
     }
 

@@ -3,7 +3,7 @@ import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import isearr from './isearr.mjs'
 import isestr from './isestr.mjs'
-import getPathParent from './getPathParent.mjs'
+import fsParentDir, { fsSplitEntry } from './_fsParentDir.mjs'
 import getFileName from './getFileName.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
@@ -13,10 +13,30 @@ import errToStr from './_errToStr.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import { statFollowOrNull, isSameFileFollow } from './_fsLink.mjs'
+
+
+let MSG_MERGE_SAME = 'invalid fpOut: must not be the same file as any of fpsIn'
+
+
+//isPartAtOut, 尚不存在之切片與輸出為同一目錄項(上層資料夾為同一者且名稱相同; 呼叫前輸出之上層已建立, 輸出既存者與之同一目錄項之切片必然既存): 寫入建立輸出後該切片即為輸出本身, 邊讀邊寫無止境增長(R-FS-SAMEFILE-01)
+function isPartAtOut(fpsIn, fpOut, { fs }, opt) {
+    let fpsNone = fpsIn.filter((fp) => statFollowOrNull(fp, { fs }) === null)
+    if (fpsNone.length === 0) {
+        return false
+    }
+    let out = fsSplitEntry(fpOut, opt)
+    return fpsNone.some((fp) => {
+        let part = fsSplitEntry(fp, opt)
+        return part.name === out.name && isSameFileFollow(part.dir, out.dir, { fs })
+    })
+}
 
 
 /**
  * 後端nodejs合併多檔案
+ *
+ * 開啟輸出與刪除任何切片之前核對輸出與各切片：任一切片與輸出為同一檔(兩路徑字串相同，或跟進連結後以dev與ino({ bigint: true })相同；輸出與切片皆尚不存在者以上層資料夾同一且名稱相同判定，Windows名稱不分大小寫)即reject說明字串'invalid fpOut: must not be the same file as any of fpsIn'(不帶輸入值)，不建立輸出、不刪除任何切片(僅尚不存在之情形，輸出之上層資料夾可能已建立)；合併途中某切片於讀取前判定即輸出本身者亦同訊息中止(已併入輸出者保留於輸出；此處之判定出錯視為無法判定)。注入之opt.fs之statSync對不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤(同Node)，事前核對之其他錯誤即reject；取不到ino(未回傳或為0)者只能判定字串相同(及上述不存在)之情形；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為拒收)；Windows具名管道不取狀態。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而拒收
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFilesCore.test.mjs Github}
  * @memberOf wsemi
@@ -25,6 +45,7 @@ import chkFsDeps from './_chkFsDeps.mjs'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
  * @param {String} [opt.fnOut=getFileName(fpOut)] 輸入合併後檔案名稱字串，僅回傳時會使用，預設getFileName(fpOut)
+ * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'
  * @example
  * //need test in nodejs
@@ -78,9 +99,6 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         return Promise.reject(msgPath)
     }
 
-    //getPathParent
-    let fdOut = getPathParent(fpOut)
-
     //pm
     let pm = genPm()
     pm.catch(() => {}) //寫入流之error監聽會於逐片await期間(本函數尚未return pm, 無人持有pm)即reject, 無此空catch即成為unhandledRejection; 呼叫端持有之async外層promise會adopt此rejection, 呼叫端未接時仍會被回報, 不會吞錯
@@ -113,9 +131,22 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             fnOut = getFileName(fpOut)
         }
 
+        //check, 輸出與任一切片為同一檔者, 於建立資料夾、開啟(截空)輸出與刪除任何切片之前拒收(R-FS-SAMEFILE-01); 判定之讀取錯誤由下方catch轉字串
+        if (fpsIn.some((fp) => isSameFileFollow(fp, fpOut, { fs }))) {
+            return Promise.reject(MSG_MERGE_SAME)
+        }
+
+        //fdOut, 依平台推導上層資料夾(R-FS-PARENT-01); 注入之path.dirname拋出者由下方catch轉字串
+        let fdOut = fsParentDir(fpOut, opt)
+
         //check, 置於try內: 注入之fs之lstatSync可拋出任意值, 於try外即以原值reject
         if (!fsIsFolderCore(fdOut, { fs })) {
             fsCreateFolderCore(fdOut, { fs })
+        }
+
+        //check, 尚不存在之切片與輸出為同一目錄項者, 於開啟輸出與刪除任何切片之前拒收(上層此時已存在, 各種寫法皆可比對)
+        if (isPartAtOut(fpsIn, fpOut, { fs }, opt)) {
+            return Promise.reject(MSG_MERGE_SAME)
         }
 
         //streamWrite
@@ -164,6 +195,16 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             //check
             if (!fsIsFileCore(fpIn, { fs })) {
                 throw new Error(`invalid fpsIn[${i}]: must be an existing file`)
+            }
+
+            //check, 本片即輸出本身者中止(事前核對未能判定之別名, 如不分大小寫之非Windows檔案系統上另一大小寫之寫法, 或事後成為輸出之別名): 邊讀邊寫無止境增長, 讀畢又刪除輸出; 此處判定出錯(如輸出建立後屬性不可讀)視為無法判定而照常合併
+            let bSelf = false
+            try {
+                bSelf = isSameFileFollow(fpIn, fpOut, { fs })
+            }
+            catch (err) {}
+            if (bSelf) {
+                throw new Error(MSG_MERGE_SAME)
             }
 
             //使用readFileSync會忽略背壓, 若寫入相對慢就會儲存至記憶體, 導致記憶體超量使用, 得要偵測與控制背壓

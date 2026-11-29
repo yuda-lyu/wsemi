@@ -2,7 +2,7 @@
 import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import isestr from './isestr.mjs'
-import getPathParent from './getPathParent.mjs'
+import fsParentDir from './_fsParentDir.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsCreateFolderCore from './fsCreateFolderCore.mjs'
 import fsErrMsg, { fsErrMsgNet } from './_fsErrMsg.mjs'
@@ -23,6 +23,7 @@ import chkFsDeps from './_chkFsDeps.mjs'
  * @param {Object} opt.fs 輸入fs，Core不自行匯入須由呼叫端注入，須提供statSync、lstatSync、createWriteStream、renameSync(資料夾之mkdirSync、失敗清理之unlinkSync於用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createWriteStream, renameSync'(不帶輸入值，先於建立資料夾、fetch與寫檔)
  * @param {Function} opt.Readable 輸入stream之Readable，須提供fromWeb；缺漏同opt.fs，reject說明字串'invalid opt.Readable: must be an object providing fromWeb'
  * @param {Function} opt.pipeline 輸入stream/promises之pipeline，須為函數；缺漏同opt.fs，reject說明字串'invalid opt.pipeline: must be a function'
+ * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @returns {Promise} 回傳Promise，resolve回傳下載後檔案路徑，reject回傳錯誤訊息字串
  * @example
  * //need test in nodejs
@@ -86,12 +87,12 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
         return Promise.reject(msgDeps)
     }
 
-    //getPathParent
-    let fdOut = getPathParent(fpOut)
-    // console.log('fdOut', fdOut)
-
-    //check, 注入之fs之lstatSync可拋出任意值, 於此轉字串reject(原以原值reject)
+    //check, 注入之fs之lstatSync可拋出任意值, 於此轉字串reject(原以原值reject); 注入之path.dirname拋出者同
     try {
+
+        //fdOut, 依平台推導上層資料夾(R-FS-PARENT-01)
+        let fdOut = fsParentDir(fpOut, opt)
+
         if (!fsIsFolderCore(fdOut, { fs })) {
             fsCreateFolderCore(fdOut, { fs })
         }

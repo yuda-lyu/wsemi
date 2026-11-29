@@ -8,6 +8,8 @@ import mergeInject from './_mergeInject.mjs'
 /**
  * 後端nodejs合併多檔案
  *
+ * 輸出與任一切片為同一檔時reject說明字串'invalid fpOut: must not be the same file as any of fpsIn'(不帶輸入值)，不建立輸出、不刪除任何切片(細節見fsMergeFilesCore)
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFiles.test.mjs Github}
  * @memberOf wsemi
  * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列
