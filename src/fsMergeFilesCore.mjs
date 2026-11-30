@@ -13,10 +13,21 @@ import errToStr from './_errToStr.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { statFollowOrNull, isSameFileFollow, detachTarget } from './_fsLink.mjs'
+import { rePipe, statFollowOrNull, isSameFileFollow, detachTarget, isProtectedFilePath } from './_fsLink.mjs'
 
 
 let MSG_MERGE_SAME = 'invalid fpOut: must not be the same file as any of fpsIn'
+let MSG_MERGE_OUT = 'invalid fpOut: must be a file or not exist'
+
+
+//isLocalPipeOut, 輸出為本機之Windows具名管道(R-FS-SAMEFILE-01規則3: 原即支援之輸出, 不取狀態而照常寫入): rePipe(\\.\pipe\、\\?\pipe\)起首, 且其後之管道名稱非空、不以分隔字元結尾、各段不為'.'或'..'(\\.\起首之路徑經Windows正規化, '..'可跳出管道命名空間而指向其他裝置)
+function isLocalPipeOut(fp) {
+    if (!rePipe.test(fp) || /[\\/]$/.test(fp)) {
+        return false
+    }
+    let name = fp.replace(rePipe, '')
+    return name !== '' && name.split(/[\\/]/).every((s) => s !== '.' && s !== '..')
+}
 
 
 //isPartAtOut, 尚不存在之切片與輸出為同一目錄項(上層資料夾為同一者且名稱相同; 呼叫前輸出之上層已建立, 輸出既存者與之同一目錄項之切片必然既存): 寫入建立輸出後該切片即為輸出本身, 邊讀邊寫無止境增長(R-FS-SAMEFILE-01)
@@ -46,7 +57,7 @@ function isPartAtOut(fpsIn, fpOut, { fs }, opt) {
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
  * @param {String} [opt.fnOut=getFileName(fpOut)] 輸入合併後檔案名稱字串，僅回傳時會使用，預設getFileName(fpOut)
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
- * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'
+ * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首之非磁碟非UNC形式(含具名管道)、遠端具名管道、最末段為'.'或'..'；R-FS-PROTECTED-01)與以分隔字元('/'或'\')結尾之路徑(Windows之開檔、讀取與刪除把'a.txt/'當成a.txt；同fsDeleteFileCore之判定，只依字面，'/'與'\'兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)：切片者reject說明字串'invalid fpsIn[i]: must be an existing file'，輸出者reject說明字串'invalid fpOut: must be a file or not exist'(皆不帶輸入值；輸出為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者不在此限，照常寫入；\\.\NUL、\\.\COM1等其他裝置路徑拒收)，於路徑之有效性檢查之後、不查狀態即拒收，先於讀取opt、建立資料夾、開啟輸出與刪除任何切片；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'
  * @example
  * //need test in nodejs
  *
@@ -84,8 +95,24 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         isArr = isearr(fpsIn)
         if (isArr) {
             msgPath = chkFsPath(fpOut, 'fpOut')
+            let parts = [] //入口所讀之各元素, 供下方之受保護判定(每個元素於入口只讀一次, 同原)
             for (let i = 0; msgPath === null && i < fpsIn.length; i++) {
-                msgPath = chkFsPath(fpsIn[i], `fpsIn[${i}]`)
+                let fp = fpsIn[i]
+                parts.push(fp)
+                msgPath = chkFsPath(fp, `fpsIn[${i}]`)
+            }
+
+            //check, 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath, 與fsDeleteFileCore同一判定)不查狀態即拒收, 先於讀取opt、建立資料夾、開啟輸出與刪除任何切片(fail-closed)
+            //  Windows之開檔、讀取與刪除皆把'a.txt/'當成a.txt: 輸出原寫入去除分隔字元後之檔; 切片原合併後由fsDeleteFileCore拒刪而留下(ws765d)
+            //  置於全部路徑之有效性檢查之後: 原已無效之輸入沿原訊息; 只依字面, 兩種分隔字元之解讀取聯集(posix名稱以反斜線結尾者亦拒收)
+            //  輸出為本機之Windows具名管道(isLocalPipeOut)者不在此限: 原即支援之輸出(R-FS-SAMEFILE-01規則3, 不取狀態而照常寫入), 不是檔案系統上之檔; 遠端具名管道、其他裝置(\\.\NUL、\\.\COM1等)與名稱含'.'或'..'段之管道路徑等其餘受保護路徑照拒
+            if (msgPath === null && isProtectedFilePath(fpOut) && !isLocalPipeOut(fpOut)) {
+                msgPath = MSG_MERGE_OUT
+            }
+            for (let i = 0; msgPath === null && i < parts.length; i++) {
+                if (isProtectedFilePath(parts[i])) {
+                    msgPath = `invalid fpsIn[${i}]: must be an existing file`
+                }
             }
         }
     }
@@ -195,8 +222,8 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             let fpIn = fpsIn[i]
             // console.log('fpIn', fpIn)
 
-            //check
-            if (!fsIsFileCore(fpIn, { fs })) {
+            //check, 以本片實際使用之值再判一次受保護路徑與以分隔字元結尾者(入口已判, 元素為getter而前後之值不同者於此攔下; fsIsFileCore為true者即有效之字串)
+            if (!fsIsFileCore(fpIn, { fs }) || isProtectedFilePath(fpIn)) {
                 throw new Error(`invalid fpsIn[${i}]: must be an existing file`)
             }
 

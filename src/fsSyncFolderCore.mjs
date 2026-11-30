@@ -286,7 +286,7 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
         if (v.isFolder) {
             let fpTar = v.fpTar
             // console.log('del folder', fpTar)
-            let rd = fsDeleteFolderCore(fpTar, { fs })
+            let rd = fsDeleteFolderCore(fpTar, { fs, path }) //path.join供其rmTree走訪(R-FS-REALDIR-01)
             if (resultFailed(rd)) {
                 //原丟棄結果物件, 刪除失敗(被占用、無權限等)仍回true而目標殘留多出之資料夾
                 return Promise.reject(fsErrMsg(rd.error))

@@ -80,3 +80,27 @@
    - **①`isPathInside` 之根比對**: 1.9.88 以未解析之原字串取根(相對路徑之根為 `''`、`\x` 為 `\`、`C:x` 為 `C:`),與絕對路徑之根不同而一律 `false` → 先以 `path.resolve` 解析兩路徑再比根,兩者之根皆完整而不同者(另一磁碟機、UNC 之伺服器或分享不同、伺服器名寫成磁碟代號形之 UNC)為 `false`;混用相對與絕對、`\x`、`C:x` 者依解析後之位置判定(與 1.9.87 同).新舊對拍(對 1.9.87): 差異只在解析後根皆完整而不同之組(磁碟對 UNC、`\` 對 UNC),混用相對與絕對之組 0 差.注入之 `path` 無 `resolve` 者以原字串取根,只在兩者之根皆完整時比對.
    - **②文件**(第 754 項併入,行為不變): JSDoc 與 README 載明未給 `opt.path` 時以 `process.getBuiltinModule` 取 `path`(Node 20.16／22.3 起),取不到者一律 `false`,Node 端呼叫者宜給 `{ path }`.
    - **第 91 項〈下游盤點建議〉之更正**: 該項「`isPathInside` 之使用端皆以絕對或同源路徑呼叫,不受 ④ 影響」只盤點了下游 `src/` 內之呼叫式,未涵蓋下游函數之呼叫端傳入相對路徑之情形;使用端之發布閘門以相對路徑之測試重現 1.9.88 之錯誤結果.1.9.89 起混用者回到 1.9.87 之結果,下游不需改.
+
+93.(2026-11-30,ws765b,第 765 項,使用端 Gitea #253、#255;1.9.89 之後;主控已定: 方案 §A ①～⑬ 全數同意、需裁示 1 → A、需裁示 2 → A;規則見 `rulebook_fssafe.md` R-FS-SAFE-01 規則 13 與 R-FS-PROTECTED-01)逐項舊 → 新:
+   - **①`fsDeleteFileSafe`／`fsDeleteFolderSafe` 與其 Core 之契約**: 回 Promise(resolve 字串、reject 字串)→ 同步回結果物件 `{ success }`／`{ error }`、不拋錯(`await` 取得物件無害;`.then`／`.catch`／`.finally`、`Promise.all`／`race` 之用法須改;等待改為同步阻塞事件迴圈).
+   - **②重試**: `opt.numRetry`(總嘗試數,預設 5;不再讀取,給了亦被忽略)、只 `EBUSY`、固定 300 ms(資料夾版非同步等待)→ `opt.retries`(重試數,預設 3)、`EPERM`／`EBUSY`／`EACCES`(資料夾另 `ENOTEMPTY`)、第 n 次重試前同步等待 `50*n` ms;`EMFILE`／`ENFILE`／`UNKNOWN` 等立即停止.舊資料夾版遇 `EPERM`(實際之持檔情形)不重試.
+   - **③不存在**: resolve `'file does not exist: <fp>'` → `{ success: 'file does not exist: <fp>', absent: true }`(資料夾版同);重試中被他方刪除者同.
+   - **④種類與連結**: 前置之 `fsIsFileCore`／`fsIsFolderCore` → 每次嘗試以單一 `lstat` 判種類;連結一律回種類錯誤;資料夾內之掛載點型目錄連結先以 `rmdirSync` 只移除該項目再 `rmSync`(`maxRetries: 0, retryDelay: 0`);檔案版以分隔字元結尾者拒收,資料夾版去除後刪除.
+   - **⑤受保護路徑**: 原會以 `.`、`..`、磁碟根、UNC 分享根呼叫遞迴之 `rmSync` → 不查狀態即回種類錯誤(R-FS-PROTECTED-01).**非 Safe 之 `fsDeleteFolder`／`fsDeleteFile` 與其 Core 同**(結果形狀不變,不加 `absent`).Safe 系複製與改名之目標為受保護路徑者歸特殊項目而拒收.
+   - **⑥對外函數**: `{ fs, ...opt }`(呼叫端之 `opt.fs` 可覆蓋,`null` 時 reject)→ `{ ...opt, fs, path }` 固定內建,忽略 `opt.fs`、`opt.path`(注入改傳 Core;資料夾 Core 另需 `opt.path.join` 與 `readdirSync`、`realpathSync`、`rmdirSync`).
+   - **⑦事件**: `attempt`{n}、`retry`{n,code,ms}、`done`{n}、`skip`、`giveup`、`fail` → `attempt`{step:'delete',n}、`retry`{step,n,ms,code}(n 為下一次之序號)、`done`{ok,reason} 恰一次.
+   - **⑧錯誤值**: reject 字串(原生錯誤為 `'operation failed (code X)'`)→ `{ error }` 之 Error 物件,message 同、只保留 `code`;說明字串(輸入、種類、相依)照舊為字串,相依之訊息改列全部必要方法.
+   - **⑨清除與清空**: Safe 系清除暫存與移開之舊目標改經同一刪除(資料夾亦重試 `ENOTEMPTY`、先拆其內連結);`fsCleanFolderCore` 之深層掛載點型目錄連結亦先以 `rmdirSync` 只移除(原只處理頂層).
+   - **⑩下游盤點建議**: 本庫外之使用者以 `.catch`／`.then` 串接、以 `opt.numRetry`、以舊事件名、以對外函數注入 `opt.fs` 者須改;以替換全域 `fs.rmSync`／`fs.unlinkSync` 模擬失敗之測試仍有效(實作於呼叫時才經 `fs` 取用,已以測試釘住).
+
+94.(2026-11-30,ws765c,第 765 項續輪,使用端 Gitea #253、#255;主控已定: ws765b 需裁示 1～3 → A、4 → A 接受現行;與第 93 項同版發布;規則見 `rulebook_fssafe.md` R-FS-PROTECTED-01、`rulebook_fsentry.md` R-FS-REALDIR-01 規則 4、`rulebook_fsdeps.md` 表)逐項舊 → 新:
+   - **①`fsDeleteFolder`／`fsDeleteFolderCore` 之刪除**: 直接 `rmSync(fd, { recursive: true, force: true })`(其內之掛載點型目錄連結依 Node 版本可能被進入)→ 經 `_fsLink.rmTree`(與 `fsDeleteFolderSafeCore` 同一實作): 其內各層之掛載點型目錄連結先以 `rmdirSync` 只移除,再 `rmSync(fd, { recursive: true, force: true, maxRetries: 0, retryDelay: 0 })`;結果物件形狀不變、不重試.**Core 之相依**: `statSync`、`lstatSync`、`rmSync` → `statSync`、`lstatSync`、`readdirSync`、`rmSync` 與 `opt.path.join`(訊息 `invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, rmSync`、`invalid opt.path: must be an object providing join`);`realpathSync` 選配、`rmdirSync` 用到時才檢查(同 `fsCleanFolderCore`).本庫內 `fsDeleteFolder`、`fsSyncFolderCore` 已改傳 `path`.
+   - **②`fsCleanFolder`／`fsCleanFolderCore` 之受保護路徑**: 會清空(或自動建立)`.`、`..`、磁碟根、UNC 分享根等 → 不查狀態即回 `invalid fd: must be a folder or not exist`(同函數既有之種類錯誤;不列舉、不刪除、不建立).
+   - **③`fsDeleteFile`／`fsDeleteFileCore` 之尾端分隔字元**: Windows 之 `lstat('a.txt/')` 回該檔而照刪、posix 回「不存在」之成功 → 以 `/` 或 `\` 結尾者不查狀態即回 `invalid fp: must be a file or not exist`(同 `fsDeleteFileSafe`;單一判定 `_fsLink.isProtectedFilePath`;`\` 於各平台皆拒收).
+   - **④下游盤點**: 各自有套件 `src/` 之 `fsCleanFolder`、`fsDeleteFile(`、`fsDeleteFolder(` 全部呼叫點之判讀見 ws765c 報告;本庫外無 `fsDeleteFolderCore`／`fsDeleteFileCore`／`fsCleanFolderCore` 之直接呼叫者(Grep 0 筆).本庫內 `fsMergeFilesCore` 合併後之刪切片不檢查結果: Windows 上以分隔字元結尾之切片路徑合併後切片不再被刪除(列需裁示;第 95 項處置).
+
+95.(2026-11-30,ws765d,第 765 項最末輪,使用端 Gitea #253、#255;主控已定: ws765c 需裁示 1 → A,同形狀之他函數只列不改;與第 93、94 項同版發布;規則見 `rulebook_fssafe.md` R-FS-PROTECTED-01 規則 ⑦⑧)逐項舊 → 新:
+   - **①`fsMergeFiles`／`fsMergeFilesCore` 之切片**: 受保護路徑於開啟(截空)輸出後才判「不是檔案」(之前之切片已合併並刪除);以分隔字元結尾者 Windows 上照常讀取合併、刪除時被 `fsDeleteFileCore` 拒而留下 → 入口(全部路徑之有效性檢查之後、讀取 opt 之前)不查狀態即 reject `invalid fpsIn[i]: must be an existing file`;逐片使用處以實際使用之值再判一次.
+   - **②同函數之輸出**: 以分隔字元結尾者 Windows 上寫入去除後之檔(posix 為 ENOTDIR／EISDIR 之原生錯誤);`.`、`..`、根等為 EISDIR 等原生錯誤;遠端具名管道與 `\\.\NUL`、`\\.\COM1` 等其他裝置路徑照常開啟寫入 → 入口 reject `invalid fpOut: must be a file or not exist`(新訊息,同 `fsCopyFileSafe` 之 `fpTar` 句型).**本機 Windows 具名管道(`\\.\pipe\<名稱>`、`\\?\pipe\<名稱>`;名稱非空、不以分隔字元結尾、各段不為 `.` 或 `..`)之輸出不變**(R-FS-SAMEFILE-01 規則 3);`\\.\pipe\..\…` 等經 Windows 正規化會跳出管道命名空間者拒收.
+   - **③連帶**: posix 名稱以 `\` 結尾之切片或輸出拒收(聯集判定,原照常);輸出以分隔字元結尾而又與尚不存在之切片同一目錄項者,訊息由 `invalid fpOut: must not be the same file as any of fpsIn` 改為 ② 之訊息(皆為拒收、零操作).
+   - **④下游盤點**: 各自有套件 `src/` 之 `fsMergeFiles(Core)(` 呼叫點只有 w-converhp `src/mergeSlices.mjs:31`(切片為 `path.resolve` 加 `<hash>_<i>`、輸出為 `<fp>.merging`,皆不可能以分隔字元結尾或為受保護路徑),不受影響.

@@ -62,8 +62,8 @@ add({ fn: 'fsRenameFileSafe', kind: 'env', params: [{ i: 0, name: 'fpOld', ctlMs
 add({ fn: 'fsRenameFolderSafe', kind: 'env', params: [{ i: 0, name: 'fdOld', ctlMsg: 'invalid fdOld: must be an existing folder' }, { i: 1, name: 'fdNew' }], args: (v, i) => (i === 0 ? [v, 'dn'] : [D, v]), ctl: 'nopedir' })
 
 //Promise
-add({ fn: 'fsDeleteFileSafe', kind: 'rej', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })
-add({ fn: 'fsDeleteFolderSafe', kind: 'rej', params: [{ i: 0, name: 'fd' }], args: (v) => [v], ctl: 'nopedir' })
+add({ fn: 'fsDeleteFileSafe', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })
+add({ fn: 'fsDeleteFolderSafe', kind: 'env', params: [{ i: 0, name: 'fd' }], args: (v) => [v], ctl: 'nopedir' })
 add({ fn: 'fsSyncFolder', kind: 'rej', params: [{ i: 0, name: 'fdSrc', ctlMsg: 'invalid fdSrc: must be an existing folder' }, { i: 1, name: 'fdTar' }], args: (v, i) => (i === 0 ? [v, T] : [D, v]), ctl: 'nopedir' })
 add({ fn: 'fsMergeFiles', kind: 'rej', params: [{ i: 1, name: 'fpOut' }], args: (v) => [[F, J], v], ctl: 'out.txt' })
 add({ fn: 'fsMergeFiles', kind: 'rej', tag: 'fpsIn[0]', params: [{ i: 0, name: 'fpsIn[0]' }], args: (v) => [[v, J], 'out.txt'], ctl: F })

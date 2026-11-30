@@ -161,8 +161,8 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsCreateFolderCore', fsCreateFolderCore, [R('newd/n2')], 'env', real],
         ['fsDeleteFileCore', fsDeleteFileCore, [R('a.txt')], 'env', real],
         ['fsDeleteFolderCore', fsDeleteFolderCore, [R('d')], 'env', real],
-        ['fsDeleteFileSafeCore', fsDeleteFileSafeCore, [R('a.txt')], 'rej', real],
-        ['fsDeleteFolderSafeCore', fsDeleteFolderSafeCore, [R('d')], 'rej', real],
+        ['fsDeleteFileSafeCore', fsDeleteFileSafeCore, [R('a.txt')], 'env', real], //ws765b起為Safe系之同步結果物件
+        ['fsDeleteFolderSafeCore', fsDeleteFolderSafeCore, [R('d')], 'env', real],
         ['fsExistsCore', fsExistsCore, [R('a.txt')], 'bool', real],
         ['fsIsFileCore', fsIsFileCore, [R('a.txt')], 'bool', real],
         ['fsIsFolderCore', fsIsFolderCore, [R('d')], 'bool', real],
@@ -241,10 +241,8 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
                     }
                     let msg = msgOf(r.kind === 'reject' || r.kind === 'throw' ? r.v : r.v)
 
-                    //R-FS-DEPS-01訊息: 新增檢測者以'invalid opt.fs: must be …'起頭, 既有之Safe/Verify/Ensure維持其原訊息, 皆不帶輸入值(fd路徑)
-                    if (!/^(fsDeleteFileSafeCore|fsDeleteFolderSafeCore)$/.test(name)) {
-                        assert.ok(msg.startsWith('invalid opt.fs: must be an object providing '), `${name}: message was ${msg}`)
-                    }
+                    //R-FS-DEPS-01訊息: 以'invalid opt.fs: must be …'起頭(ws765b起fsDeleteFileSafeCore、fsDeleteFolderSafeCore亦同, 不再例外), 不帶輸入值(fd路徑)
+                    assert.ok(msg.startsWith('invalid opt.fs: must be an object providing '), `${name}: message was ${msg}`)
                     assert.ok(!msg.includes(fd), `${name}: message must not echo the path`)
                     assert.strictEqual(snap(), before, `${name}: fixture must not change`)
                 })
@@ -264,6 +262,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsRenameFolderCore', fsRenameFolderCore, [R('d'), R('ren2/d-r')], 'env', 'renameSync'],
             ['fsDeleteFileCore', fsDeleteFileCore, [R('a.txt')], 'env', 'unlinkSync'],
             ['fsDeleteFolderCore', fsDeleteFolderCore, [R('d')], 'env', 'rmSync'],
+            ['fsDeleteFolderCore', fsDeleteFolderCore, [R('d')], 'env', 'readdirSync'], //ws765c: 經rmTree走訪其內, 缺方法時不得先刪除
             ['fsReadTextCore', fsReadTextCore, [R('a.txt')], 'env', 'readFileSync'],
             ['fsCleanFolderCore', fsCleanFolderCore, [R('d')], 'env', 'readdirSync'],
             ['fsCopyFileCore', fsCopyFileCore, [R('a.txt'), R('dst/a2.txt')], 'env', 'copyFileSync'],
@@ -393,6 +392,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
 
         let cases = [
             ['fsCleanFolderCore path', 'env', () => fsCleanFolderCore(R('d'), { fs }), 'invalid opt.path: must be an object providing join'],
+            ['fsDeleteFolderCore path', 'env', () => fsDeleteFolderCore(R('d'), { fs }), 'invalid opt.path: must be an object providing join'], //ws765c: rmTree以path.join組其內之路徑
             ['fsCopyFileCore path', 'env', () => fsCopyFileCore(R('a.txt'), R('dst/a2.txt'), { fs }), 'invalid opt.path: must be an object providing dirname'],
             ['fsCopyFolderCore path', 'env', () => fsCopyFolderCore(R('d'), R('dst/d2'), { fs }), 'invalid opt.path: must be an object providing dirname, resolve'],
             ['fsCopyFolderCore path(useSync=false)', 'envP', () => fsCopyFolderCore(R('d'), R('dst/d2'), { fs, useSync: false }), 'invalid opt.path: must be an object providing dirname, join'],
@@ -459,9 +459,9 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             reset()
             let r = fsDeleteFolderCore(R('d'))
             assert.strictEqual(r.success, undefined)
-            assert.strictEqual(r.error, 'invalid opt.fs: must be an object providing statSync, lstatSync, rmSync')
+            assert.strictEqual(r.error, 'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, rmSync') //ws765c: 經rmTree, 另需readdirSync
             assert.ok(fs.existsSync(R('d/x.txt')))
-            let r2 = fsDeleteFolderCore(R('d'), { fs })
+            let r2 = fsDeleteFolderCore(R('d'), { fs, path })
             assert.ok(String(r2.success).startsWith('done: '))
             assert.ok(!fs.existsSync(R('d')))
         })
@@ -474,7 +474,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         it(`真實不存在之路徑傳齊fs: 仍為'does not exist'成功(無效與不存在分開)`, function() {
             reset()
             assert.strictEqual(fsDeleteFileCore(R('nope.txt'), { fs }).success, `file does not exist: ${R('nope.txt')}`)
-            assert.strictEqual(fsDeleteFolderCore(R('nope'), { fs }).success, `folder does not exist: ${R('nope')}`)
+            assert.strictEqual(fsDeleteFolderCore(R('nope'), { fs, path }).success, `folder does not exist: ${R('nope')}`)
         })
     })
 
@@ -579,35 +579,21 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
     //======== C. W-10 對外函數之注入鍵undefined取預設, null與缺方法者reject ========
     describe(`對外函數注入鍵給undefined取Node內建, null與缺方法者reject`, function() {
 
-        it(`fsDeleteFileSafe {fs:undefined}: 取預設fs, 實際刪除`, async function() {
-            reset()
-            let r = await fsDeleteFileSafe(R('a.txt'), { fs: undefined })
-            assert.ok(String(r).startsWith('done: '), String(r))
-            assert.ok(!fs.existsSync(R('a.txt')))
-        })
-
-        it(`fsDeleteFileSafe {fs:null}、{fs:{}}: reject, 不視為不存在, 檔案仍在`, async function() {
-            reset()
-            for (let o of [{ fs: null }, { fs: {} }]) {
-                let m = await fsDeleteFileSafe(R('a.txt'), o).then(() => 'resolved', (e) => e)
-                assert.ok(String(m).startsWith('invalid opt.fs: '), String(m))
-                assert.ok(fs.existsSync(R('a.txt')))
-            }
-        })
-
-        it(`fsDeleteFolderSafe {fs:undefined}: 取預設fs, 實際刪除`, async function() {
-            reset()
-            let r = await fsDeleteFolderSafe(R('d'), { fs: undefined })
-            assert.ok(String(r).startsWith('done: '), String(r))
-            assert.ok(!fs.existsSync(R('d')))
-        })
-
-        it(`fsDeleteFolderSafe {fs:null}: reject, 資料夾仍在`, async function() {
-            reset()
-            let m = await fsDeleteFolderSafe(R('d'), { fs: null }).then(() => 'resolved', (e) => e)
-            assert.ok(String(m).startsWith('invalid opt.fs: '), String(m))
-            assert.ok(fs.existsSync(R('d/x.txt')))
-        })
+        //fsDeleteFileSafe、fsDeleteFolderSafe(ws765b起同Safe系): 對外函數固定使用內建fs與path, 呼叫端之opt.fs、opt.path(undefined、null、{}、壞替身)一律被忽略, 照常以內建fs刪除; 要注入fs者用Core
+        for (let [lab, o] of [['{fs:undefined}', { fs: undefined }], ['{fs:null}', { fs: null }], ['{fs:{}}', { fs: {} }], ['{fs:壞替身, path:null}', { fs: { statSync() {}, lstatSync() {}, unlinkSync() {}, rmSync() {} }, path: null }]]) {
+            it(`fsDeleteFileSafe ${lab}: opt.fs被忽略, 以內建fs實際刪除`, function() {
+                reset()
+                let r = fsDeleteFileSafe(R('a.txt'), o)
+                assert.deepStrictEqual(r, { success: 'done: ' + R('a.txt') })
+                assert.ok(!fs.existsSync(R('a.txt')))
+            })
+            it(`fsDeleteFolderSafe ${lab}: opt.fs被忽略, 以內建fs實際刪除`, function() {
+                reset()
+                let r = fsDeleteFolderSafe(R('d'), o)
+                assert.deepStrictEqual(r, { success: 'done: ' + R('d') })
+                assert.ok(!fs.existsSync(R('d')))
+            })
+        }
 
         it(`fsDownloadFileVerify 四個注入鍵皆undefined: 取預設, 越過參數檢查(連線被拒而非E_ARG)`, async function() {
             this.timeout(30000)
@@ -987,8 +973,8 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             assert.ok(fsWriteTextAtomicCore(R('p/wa.txt'), 'wa', { fs }).success)
             assert.ok(fsCleanFolderCore(R('p/q3'), { fs, path }).success)
             assert.ok(fsDeleteFileCore(R('p/w.txt'), { fs }).success)
-            assert.ok(fsDeleteFolderCore(R('p/q4'), { fs }).success)
-            assert.strictEqual(await fsDeleteFileSafeCore(R('p/wa.txt'), { fs }), `done: ${R('p/wa.txt')}`)
+            assert.ok(fsDeleteFolderCore(R('p/q4'), { fs, path }).success)
+            assert.deepStrictEqual(fsDeleteFileSafeCore(R('p/wa.txt'), { fs }), { success: `done: ${R('p/wa.txt')}` })
             assert.ok(fsExistsCore(R('p/c/g.txt'), { fs }))
         })
 

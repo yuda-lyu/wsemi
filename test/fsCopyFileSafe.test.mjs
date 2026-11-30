@@ -8,6 +8,7 @@ import getOptReader from '../src/getOptReader.mjs'
 import chkFsResult from '../src/chkFsResult.mjs'
 import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkErr, thrower, counted, mkRig, evOf } from './tools/fsSafeKit.mjs'
+import { recFs, PROTECTED } from './tools/fsDelSafeKit.mjs'
 
 
 //規格: src/fsCopyFileSafeCore.mjs、src/fsCopyFileSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-ATOMIC-01規則1、2(上層建立、占用類重試)、R-FS-SAMEFILE-01規則6、R-FS-HARDLINK-01(改名只取代目錄項)、R-FS-ERRMSG-01
@@ -102,6 +103,15 @@ describe(`fsCopyFileSafe`, function() {
     })
 
     describe(`目標之種類`, function() {
+
+        it(`should reject a protected target path ('.', '..', drive root, UNC share root, …) before any copy or rename (R-FS-PROTECTED-01, ws765b; 只記錄之替身)`, function() {
+            //JSDoc: 目標為特殊項目者回'invalid fpTar: must be a file or not exist', 不寫入; 受保護路徑不論存在與否歸特殊項目
+            for (let p of PROTECTED) {
+                let rec = recFs('file')
+                let r = fsCopyFileSafeCore('C:\\w\\s.txt', p, { fs: rec.fs, path })
+                assert.deepStrictEqual({ p, r, ops: rec.calls.map((c) => c[0]).filter((m) => ['copyFileSync', 'renameSync', 'mkdirSync', 'unlinkSync'].includes(m)) }, { p, r: { error: 'invalid fpTar: must be a file or not exist' }, ops: [] })
+            }
+        })
 
         it(`should reject a folder target and write nothing (規格: 目標為資料夾回'invalid fpTar: must be a file or not exist')`, function() {
             let d = dir()

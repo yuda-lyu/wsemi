@@ -566,25 +566,6 @@ describe('optVal timer/flow functions (ws272a)', function() {
     })
 
 
-    //--- fsDeleteFileSafeCore、fsDeleteFolderSafeCore ---
-
-    for (let [fn, probe] of [['fsDeleteFileSafeCore', K.fsDeleteFileNumRetry], ['fsDeleteFolderSafeCore', K.fsDeleteFolderNumRetry]]) {
-        describe(fn, function() {
-
-            // numRetry: opt類(預設5), iseint(use: 'count', min: 1); Infinity舊版近乎無限重試(每次等300ms), 現用預設5
-            defineParam({
-                fn,
-                name: 'opt.numRetry',
-                def: 5,
-                probe,
-                valid: COUNT_VALID,
-                extraInvalid: COUNT_INVALID_EXTRA,
-            })
-
-        })
-    }
-
-
     //--- fsWatchFolder ---
 
     describe('fsWatchFolder', function() {

@@ -295,3 +295,23 @@
 - **「混用相對與絕對」以 `isAbsolute` 判定**: `\x` 在 Windows 之 `isAbsolute` 為 `true`(目前磁碟之根);以「原字串之根是否完整」分類會把 `\` 對 UNC 之真正不同根誤歸為混用.對拍工具之分類須先對已知案核對.
 - **下游影響之盤點不能只看 `src/` 之呼叫式**: ws745 之盤點判「下游 24 行皆以絕對路徑呼叫」,但下游函數之參數來自其呼叫端(含其測試),相對路徑仍會傳入;行為改變之盤點應以下游之測試(發布閘門)實跑為準,至少把「下游函數之對外參數可能為何」列入判斷.
 - **有 `resolve` 時,分隔字元與 UNC 根尾端之正規化為冗餘**: 解析後 Windows 之根已統一為反斜線且 UNC 根帶尾端分隔;拿掉兩處正規化之變異只在「注入之 path 無 `resolve`」之分支可觀察,須為該分支另備案(本輪補 2 案後才殺).
+
+## ws765b 輪(2026-11-30;第 765 項,刪除之 Safe 系改契約與受保護路徑)
+
+- **重現刪除之占用要以不共用之開啟**: Node 之 `openSync(fp, 'r')` 帶共用刪除,他行程之 `unlinkSync` 照常成功;改 `openSync(fp, O_RDONLY | 0x10000000)`(libuv 之 UV_FS_O_EXLOCK)即得 `unlinkSync` EBUSY、`rmSync` EPERM(同 CPython 之 `open()`).放開以「同步寫旗標 → 同步輪詢子行程寫出之已關閉標記」於觀察回調內完成,下一次嘗試必成功,不依等待時間(`test/tools/fsSafeKit.mjs` 之 `holdLocked`).
+- **受保護路徑之測試不得用真實 fs**: 變異拿掉保護時,`fsDeleteFolder('..')` 會真的遞迴刪除工作目錄之上層;一律交只記錄之替身並斷言 0 次呼叫,範例與 JSDoc 之示範亦不在測試內以真實 fs 執行.
+- **計數守門之語意**: `test/fsRealDirSibling.test.mjs` 以「`withFileTypes` 之列舉次數為 0」證明不列舉上層;新走訪若用 `withFileTypes` 即紅而與上層無關.`rmTree` 改以名稱列舉＋`isRedirectDir`(同 `fsCleanFolderCore` 頂層之既有判定)後通過,且單一判定不分兩種.
+- **Node 24 之 `rmSync` 失敗時之內層等待**: 即使 `maxRetries: 0` 仍等約 `retryDelay`(預設 100 ms);自行重試者明傳 `retryDelay: 0`,並以注入之 `rmSync` 記錄引數之案釘住(時間量測不穩).
+
+## ws765c 輪(2026-11-30;第 765 項續輪,非 Safe 之刪除與清空收嚴)
+
+- **「本機 Node 不進入連結」時,端到端不變式以模擬最壞版本之替身驗**: 本機 Node 24 之 `rmSync` 不進入掛載點型目錄連結,修前之實體 fs 案只能以呼叫順序分辨;另以記憶體 fs 包一層「遞迴刪除遇其內之連結即先刪其指向處」之 `rmSync`,斷言指向處不變,修前紅、修後綠,不依賴 Node 版本.
+- **變異之間會留夾具**: 部分舊測試把夾具建在工作目錄根(`./_test_fsDeleteFolder` 等),某項變異使其清除失敗後殘留於鏡像根,下一項變異之同一測試因「已存在」而假紅(首跑 C1e 被 C1d 之殘留殺死).變異腳本於每項之前清除鏡像根之 `_test_*` 與 `test/_tmp`(不跟進連結),並看殺死之首案是否與該項變異相關.
+- **收嚴刪除之連帶要追到不檢查結果之內部呼叫者**: `fsMergeFilesCore` 合併後以 `fsDeleteFileCore` 刪切片而不看結果,`fsDeleteFileCore` 拒收尾端分隔字元後,Windows 上 `p1.txt/`(`fsIsFileCore` 判為檔案、可讀)合併照常而切片留下;Grep 內部呼叫者並對前後兩版各跑一次探測才看得出.
+
+## ws765d 輪(2026-11-30;第 765 項最末輪,`fsMergeFilesCore` 之切片與輸出)
+
+- **Windows 上原生檔案呼叫一律把 `a.txt/`、`a.txt\` 當成 a.txt**(Node v24.22.1 夾具實測,`/` 與 `\` 皆然): `openSync(…, 'w')`、`writeFileSync`、`appendFileSync`、`createWriteStream`、`truncateSync` 寫入或截空該檔,不存在者建出去除後之名;`unlinkSync`、`rmSync` 刪除;`renameSync` 之來源被移走、目標被取代或建出;`copyFileSync` 之目標被覆寫;`createReadStream`、`statSync`、`lstatSync().isFile()`、`existsSync` 皆視同該檔.故「以檔案路徑為輸入」之函數,只要未在字面上拒收尾端分隔字元,在 Windows 上即作用於去除後之檔.
+- **把「受保護路徑」判定套到寫入目標前,先找該函數原即支援之特殊目標**: `isProtectedPath` 把 `\\.\` 起首者全列為受保護,但 `fsMergeFilesCore` 之輸出原即支援本機具名管道(R-FS-SAMEFILE-01 規則 3,`test/fsSameFileSingle.test.mjs` 以真實管道釘住);受影響測試首跑即紅 1 案.寫入目標之判定改為「同一判定、本機具名管道除外」,並以替身案釘住例外與遠端管道照拒.
+- **聯集判定套到寫入目標會改到 posix 之既有契約**: R-FS-PARENT-01 規則 1 以 posix 名稱 `a:\`、`\` 等驗「寫到該名稱」,`fsMergeFilesCore` 之輸出套 `isProtectedFilePath` 後改為拒收;改動前 Grep 測試目錄內帶尾端 `\\` 之寫入路徑即可先列出(`test/fsParentDir.test.mjs` 2 案、`test/fsSameFileSingle.test.mjs` 1 案).
+- **getter 元素之「檢查之值即使用之值」**: 入口判定讀一次元素、逐片使用時又讀一次;入口通過而使用處之值改為帶分隔字元者,須於使用處以實際之值再判.測試以「開啟輸出時才切換 getter 之回傳值」之替身決定性重現,修前紅(照常合併)、修後綠.

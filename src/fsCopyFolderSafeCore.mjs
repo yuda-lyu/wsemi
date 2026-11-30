@@ -18,6 +18,7 @@ function work(fpSrc, fpTar, opt, st) {
     let fs = get(opt, 'fs')
     let path = get(opt, 'path')
     st.fs = fs
+    st.join = (a, b) => path.resolve(a, b) //清除暫存資料夾與移開之舊目標時組其內之路徑(path之resolve已列為相依)
     st.trace = getTrace(opt)
     let { retries, overwrite } = readSafeOpt('fsCopyFolderSafe', opt, true)
     st.retries = retries
@@ -96,7 +97,7 @@ function work(fpSrc, fpTar, opt, st) {
  *
  * 先建立與目標同層之暫存資料夾「目標.行程pid-時間戳base36-隨機4碼.tmp」並整份複製至其內(經fsCopyFolderCore同步模式：來源含連結拒收、不把連結建到目標)，成功後才以rename就位，故複製中途中止或失敗時，目標不會是新舊混雜或複製一半之資料夾；不呼叫fsync，故不保證斷電後之耐久性
  *
- * 目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(與fsCopyFolder之合併寫入不同，本函數不合併)；opt.overwrite為true時，目標須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fpTar: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名(backup)、暫存資料夾改名就位(commit)、刪除移開之舊目標(cleanup，經fsDeleteFolderCore：不進入其內之連結，硬連結只移除名稱)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)
+ * 目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(與fsCopyFolder之合併寫入不同，本函數不合併)；opt.overwrite為true時，目標須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fpTar: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名(backup)、暫存資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)
  *
  * 來源與目標相同或互相包含(含經連結、大小寫不同寫法等到達)回傳error說明字串'invalid fpTar: must not be the same as, inside, or contain fpSrc'(R-FS-OVERLAP-01)；來源任一層含連結回傳'invalid fpSrc: must not contain a link'(R-FS-COPY-LINK-01)；以上檢查皆先於任何寫入
  *

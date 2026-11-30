@@ -6,6 +6,7 @@ import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import fsRenameFolderCore from '../src/fsRenameFolderCore.mjs'
 import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkRig, evOf } from './tools/fsSafeKit.mjs'
+import { recFs } from './tools/fsDelSafeKit.mjs'
 
 
 //規格: src/fsRenameFolderSafeCore.mjs、src/fsRenameFolderSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-OVERLAP-01之判定、R-FS-REALDIR-01、R-FS-ATOMIC-01規則1、2、R-FS-ERRMSG-01
@@ -128,6 +129,20 @@ describe(`fsRenameFolderSafe`, function() {
 
     })
 
+    describe(`受保護之目標路徑(R-FS-PROTECTED-01, ws765b)`, function() {
+
+        it(`should reject a protected fdNew ('..', drive root, UNC share root, …) even with overwrite, before any rename (只記錄之替身)`, function() {
+            //JSDoc: opt.overwrite為true時新路徑須為實體資料夾, 特殊項目回'invalid fdNew: must be a folder or not exist'; 受保護路徑不論存在與否歸特殊項目, 不得被移開或取代
+            let forms = ['C:\\', 'C:', '\\\\localhost\\C$', '\\\\localhost\\C$\\', '//localhost/C$', '\\\\?\\C:\\', '\\', '/', 'C:\\w\\..', 'C:\\w\\q\\.']
+            for (let p of forms) {
+                let rec = recFs('dir')
+                let r = fsRenameFolderSafeCore('D:\\w\\a', p, { fs: rec.fs, path: path.win32, overwrite: true }) //原資料夾在另一磁碟, 不與目標重疊(重疊之判定先於目標種類)
+                assert.deepStrictEqual({ p, r, ops: rec.calls.map((c) => c[0]).filter((m) => ['renameSync', 'rmSync', 'rmdirSync', 'mkdirSync'].includes(m)) }, { p, r: { error: 'invalid fdNew: must be a folder or not exist' }, ops: [] })
+            }
+        })
+
+    })
+
     describe(`重疊(先於任何寫入)`, function() {
 
         it(`should reject a new path inside the old folder without creating its parents there`, function() {
@@ -207,6 +222,16 @@ describe(`fsRenameFolderSafe`, function() {
             assert.deepStrictEqual(tree(path.join(d, 'b')), A_TREE)
             assert.deepStrictEqual(tree(r.leftovers[0].fp), ['f old.txt=O'])
             fs.rmSync(r.leftovers[0].fp, { recursive: true })
+        })
+
+        it(`should retry ENOTEMPTY when removing the old target (same delete rule as fsDeleteFolderSafe, ws765b) and leave no leftovers`, function() {
+            //JSDoc cleanup: 同fsDeleteFolderSafeCore之刪除, ENOTEMPTY亦重試(資料夾之可重試碼)
+            let d = setup()
+            let rig = mkRig({ cleanup: { codes: ['ENOTEMPTY'] } })
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: rig.onTrace, overwrite: true })
+            assert.deepStrictEqual({ r, cleanup: rig.events.filter((e) => e.type === 'attempt' && e.step === 'cleanup').length, retry: rig.events.filter((e) => e.type === 'retry' && e.step === 'cleanup').map((e) => e.code) }, { r: { success: 'done: ' + path.join(d, 'b') }, cleanup: 2, retry: ['ENOTEMPTY'] })
+            assert.deepStrictEqual(tree(path.join(d, 'b')), A_TREE)
+            assert.deepStrictEqual(tmpsIn(d), []) //移開之舊目標已刪除
         })
 
         it(`should require readdirSync and rmSync only when overwrite is true (R-FS-DEPS-01: 取代時才列舉核對與刪除)`, function() {

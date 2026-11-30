@@ -1,7 +1,7 @@
 //fsFailRunner.mjs: R-FS-REJECT-01(fs系Promise之拒絕值一律為字串、不同步拋出、不偽成功、不懸置、不殘留資源)與R-FS-RESULT-01之5、7(結果物件之error恆為truthy、不同步拋出)之子行程執行器
-//  範圍: fsDeleteFileSafe(Core)、fsDeleteFolderSafe(Core)、fsMergeFiles(Core)、fsDownloadFile(Core)、fsBuildWriteStreamText、fsCopyFile(Core)、fsCopyFolder(Core)、fsSrlog、fsWriteJson、fsReadTextCore、fsWriteTextCore、fsCreateFileCore、fsCreateFolderCore、fsDeleteFileCore、fsDeleteFolderCore、fsRenameFileCore、fsRenameFolderCore、fsCleanFolderCore
+//  範圍: fsMergeFiles(Core)、fsDownloadFile(Core)、fsBuildWriteStreamText、fsCopyFile(Core)、fsCopyFolder(Core)、fsSrlog、fsWriteJson、fsReadTextCore、fsWriteTextCore、fsCreateFileCore、fsCreateFolderCore、fsDeleteFileCore、fsDeleteFolderCore、fsRenameFileCore、fsRenameFolderCore、fsCleanFolderCore
 //  每個案例於獨立子行程執行(不污染mocha之worker), 預設掛unhandledRejection與uncaughtException記錄器與看門狗(settle逾時回{ s: 'pending' }, 整案逾時以watchdog結果行結束)
-//  被測實作固定為本檔往上兩層之src/(由本檔位置推得); 夾具一律建於本檔往上一層之_tmp/fsFail-<案名>/, 用到才建(mkFx), 結束(finally)先執行登記之清理(解除ACL拒絕、銷毀攔得之串流、殺子程序樹並以tasklist回驗)再刪除該案資料夾, 不動_tmp根目錄
+//  被測實作固定為本檔往上兩層之src/(由本檔位置推得); 夾具一律建於本檔往上一層之_tmp/fsFail-<案名>/, 用到才建(mkFx), 結束(finally)先執行登記之清理(解除ACL拒絕、銷毀攔得之串流)再刪除該案資料夾, 不動_tmp根目錄
 //  結果以一行'@@R@@'開頭之JSON({ out, unhandled, uncaught, cleanupError })輸出至stdout, 由test/tools/fsFailRun.mjs之runFsFail剖析
 //用法: node test/tools/fsFailRunner.mjs <caseName> [exitMode]
 //  exitMode=nohandler: 不掛記錄器; 未處理之rejection使行程以離開碼1結束(無結果行), 用於驗證fsSrlog之內部Promise不致無處理器之行程崩潰
@@ -9,10 +9,9 @@
 import fs from 'fs'
 import path from 'path'
 import { EventEmitter } from 'events'
-import { spawn, execFileSync } from 'child_process'
+import { execFileSync } from 'child_process'
 import { pathToFileURL, fileURLToPath } from 'url'
 import { safeStr, revoked, showValue } from './caseKit.mjs'
-import { expectRejectStr } from './fsErrExpect.mjs'
 
 let implDir = fileURLToPath(new URL('../../src/', import.meta.url))
 let fdTmp = fileURLToPath(new URL('../_tmp/', import.meta.url))
@@ -136,7 +135,7 @@ function thrower(v) {
     }
 }
 
-//清理登記: 案例於finally刪除夾具前依登記之逆序執行(解除ACL、銷毀串流、殺子程序樹), 失敗記入cleanupError
+//清理登記: 案例於finally刪除夾具前依登記之逆序執行(解除ACL、銷毀串流), 失敗記入cleanupError
 let cleanups = []
 function onCleanup(fn) {
     cleanups.push(fn)
@@ -161,73 +160,6 @@ function denyRD(p) {
     onCleanup(() => {
         execFileSync('icacls', [p, '/remove:d', user], { stdio: 'pipe' })
     })
-}
-
-//pidAlive, 以tasklist判定PID是否仍存在
-function pidAlive(pid) {
-    let s = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/NH', '/FO', 'CSV'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-    return s.includes(`"${pid}"`)
-}
-
-//waitFor, 輪詢至cond()成立(可為async), 每poll毫秒查一次(輪詢步調, 非等待時間); 以ms為防懸置上限(真實計時器), 逾時擲出可判讀之錯誤(由runFsFail轉為執行器出錯), 不讓案例靜默通過或懸置
-//  先查cond再查是否逾時, 使行程被拖慢時最後一次查詢仍有機會成立
-async function waitFor(cond, what, ms = 15000, poll = 20) {
-    let t0 = Date.now()
-    for (;;) {
-        if (await cond()) {
-            return
-        }
-        if (Date.now() - t0 > ms) {
-            throw new Error(`waitFor timeout (${ms}ms): ${what}`)
-        }
-        await sleep(poll)
-    }
-}
-
-//spawnHold, 起子程序持有資源(檔案或cwd)並登記: 殺樹(taskkill /T /F, 陣列參數免shell)後以tasklist回驗PID已消失
-//  ready(cp)為就緒條件(async), 須等到資源確已被持有才回傳, 不以固定毫秒猜測子程序何時就緒(啟動時間不定); 就緒前子程序已結束者擲出
-//  opt.stdout為true時子程序之stdout接為pipe, 供ready讀取子程序輸出之就緒標記(cp.out累積其內容)
-async function spawnHold(cmd, args, cwd, ready, opt = {}) {
-    let cp = spawn(cmd, args, { cwd, stdio: ['ignore', opt.stdout ? 'pipe' : 'ignore', 'ignore'], windowsHide: true })
-    cp.out = ''
-    cp.gone = null
-    if (opt.stdout) {
-        cp.stdout.on('data', (d) => {
-            cp.out += String(d)
-        })
-    }
-    cp.on('exit', (code) => {
-        cp.gone = code
-    })
-    onCleanup(async () => {
-        try {
-            execFileSync('taskkill', ['/pid', String(cp.pid), '/T', '/F'], { stdio: 'pipe' })
-        }
-        catch (e) {}
-        for (let i = 0; i < 30; i++) {
-            if (!pidAlive(cp.pid)) {
-                await sleep(200) //孫程序(ping)隨樹結束後釋放檔案控制代碼
-                return
-            }
-            await sleep(100)
-        }
-        throw new Error(`pid ${cp.pid} still alive after taskkill`)
-    })
-    await ready(cp)
-    return cp
-}
-
-//holdsLock, 檔案p是否已被他程序以不共享刪除之方式持有: 以rename探測(與unlink同需DELETE存取, 被持有時為共用違規EBUSY/EPERM), 非破壞(探測成功即還原, 視為尚未持有); p尚不存在亦視為尚未持有
-function holdsLock(p) {
-    let q = p + '.probe'
-    try {
-        fs.renameSync(p, q)
-    }
-    catch (e) {
-        return e.code === 'EBUSY' || e.code === 'EPERM'
-    }
-    fs.renameSync(q, p)
-    return false
 }
 
 //captureFs, 以fs代理攔截createReadStream、createWriteStream取得串流實例, 供斷言失敗後是否destroy(fd是否釋放, R-FS-REJECT-01之6); 清理時一律銷毀
@@ -300,49 +232,6 @@ function fakeErrStream(v, ms = 20) {
 //statFile, 使fsIsFileCore之前置檢查視為檔案之lstat結果
 let statFile = { isDirectory: () => false, isSymbolicLink: () => false, isFile: () => true }
 
-//busyErr, 回傳每次呼叫皆拋出code為EBUSY之Error('busy <第n次>')之函數與計數
-function busyErr() {
-    let st = { n: 0 }
-    st.fn = () => {
-        st.n++
-        let e = new Error('busy ' + st.n)
-        e.code = 'EBUSY'
-        throw e
-    }
-    return st
-}
-
-//seqOp, 依plan逐次決定注入之op(unlinkSync、rmSync)之行為並計數(外審 opus F18、F19: 重試中轉成功、EBUSY後非EBUSY、重試期間標的消失)
-//  plan之項: 'EBUSY'拋code為EBUSY之Error('busy <第n次>')、'EPERM'拋code為EPERM之Error('perm <第n次>')、'vanish'先以真實op刪除標的再拋EBUSY(模擬重試期間標的被他方刪除)、'real'呼叫真實op; plan用盡後一律'real'
-function seqOp(real, plan) {
-    let st = { n: 0 }
-    st.fn = (...a) => {
-        st.n++
-        let step = plan[st.n - 1] || 'real'
-        if (step === 'real') {
-            return real(...a)
-        }
-        if (step === 'vanish') {
-            real(...a)
-            step = 'EBUSY'
-        }
-        let e = new Error((step === 'EBUSY' ? 'busy ' : 'perm ') + st.n)
-        e.code = step
-        throw e
-    }
-    return st
-}
-
-//realErr, 取得真實fs之SystemError(ENOENT)
-function realErr() {
-    try {
-        fs.readFileSync(path.join(fdTmp, '__no_such_dir__', 'x.txt'))
-    }
-    catch (e) {
-        return e
-    }
-}
-
 //withFetch, 暫時替換globalThis.fetch
 async function withFetch(fake, f) {
     let orig = globalThis.fetch
@@ -361,153 +250,6 @@ function lstatBoom() {
 }
 
 let cases = {
-
-    //======== fsDeleteFileSafe(Core) ========
-    DF01: async () => {
-        let f = await imp('fsDeleteFileSafe')
-        let p = fxp('nope.txt')
-        return { p, res: await run(() => f(p)) }
-    },
-    DF02: async () => {
-        mkFx()
-        fs.mkdirSync(fxp('folderA'))
-        let f = await imp('fsDeleteFileSafe')
-        let p = fxp('folderA')
-        return { p, res: await run(() => f(p)) }
-    },
-    DF03: async () => {
-        mkFx()
-        let p = fxp('busy.txt')
-        //就緒: busy.txt已由cmd.exe建立並以不共享刪除之方式持有(探測見holdsLock), 才呼叫被測函數; 不以固定毫秒猜cmd.exe何時啟動
-        await spawnHold('cmd.exe', ['/d', '/c', 'ping -n 30 127.0.0.1 > busy.txt'], fx, async (cp) => {
-            await waitFor(() => {
-                if (cp.gone !== null) {
-                    throw new Error(`cmd.exe exited early: ${cp.gone}`)
-                }
-                return holdsLock(p)
-            }, 'busy.txt held by cmd.exe')
-        })
-        let f = await imp('fsDeleteFileSafe')
-        let res = await run(() => f(p, { numRetry: 2 }), 8000)
-        return { res, exists: fs.existsSync(p) }
-    },
-    DF04: async () => {
-        mkFx()
-        let p = fxp('a.txt')
-        fs.writeFileSync(p, 'a')
-        let e = realErr()
-        let f = await imp('fsDeleteFileSafeCore')
-        return { expect: expectRejectStr(e), res: await run(() => f(p, { fs: { ...fs, unlinkSync: thrower(e) } })) }
-    },
-    DF05: async () => {
-        mkFx()
-        let p = fxp('a.txt')
-        fs.writeFileSync(p, 'a')
-        let f = await imp('fsDeleteFileSafeCore')
-        return { res: await run(() => f(p, { fs: { ...fs, unlinkSync: thrower(null) } })) }
-    },
-    DF06: async () => {
-        mkFx()
-        let p = fxp('a.txt')
-        fs.writeFileSync(p, 'a')
-        let f = await imp('fsDeleteFileSafeCore')
-        return { res: await run(() => f(p, { fs: { ...fs, unlinkSync: thrower('str') } })) }
-    },
-    DF07: async () => {
-        mkFx()
-        let p = fxp('a.txt')
-        fs.writeFileSync(p, 'a')
-        let b = busyErr()
-        let f = await imp('fsDeleteFileSafeCore')
-        let res = await run(() => f(p, { numRetry: 2, fs: { ...fs, unlinkSync: b.fn } }))
-        return { res, calls: b.n, exists: fs.existsSync(p) }
-    },
-    DF08: async () => {
-        let f = await imp('fsDeleteFileSafe')
-        return { res: await run(() => f('x', { fs: lstatBoom() })) }
-    },
-    DF09: async () => {
-        mkFx()
-        let p = fxp('a.txt')
-        fs.writeFileSync(p, 'a')
-        let f = await imp('fsDeleteFileSafeCore')
-        return { res: await run(() => f(p, { fs: { ...fs, unlinkSync: thrower(revoked()) } })) }
-    },
-    //DF10~DF12: numRetry=3, unlinkSync依seqOp之plan: EBUSY後成功、EBUSY後EPERM、EBUSY期間標的被刪除(第2次真實unlinkSync得ENOENT)
-    DF10: () => safeSeqCase('fsDeleteFileSafeCore', 'unlinkSync', ['EBUSY']),
-    DF11: () => safeSeqCase('fsDeleteFileSafeCore', 'unlinkSync', ['EBUSY', 'EPERM']),
-    DF12: () => safeSeqCase('fsDeleteFileSafeCore', 'unlinkSync', ['vanish']),
-
-    //======== fsDeleteFolderSafe(Core) ========
-    DD01: async () => {
-        let f = await imp('fsDeleteFolderSafe')
-        let p = fxp('nopeDir')
-        return { p, res: await run(() => f(p)) }
-    },
-    DD02: async () => {
-        mkFx()
-        let p = fxp('file.txt')
-        fs.writeFileSync(p, 'a')
-        let f = await imp('fsDeleteFolderSafe')
-        return { p, res: await run(() => f(p)) }
-    },
-    DD03: async () => {
-        mkFx()
-        let b = fxp('busyDir')
-        fs.mkdirSync(b)
-        fs.writeFileSync(path.join(b, 'x.txt'), 'x')
-        //就緒: 子行程已啟動並於stdout輸出就緒標記(其cwd把手於行程啟動時即持有), 才呼叫被測函數; 不以固定毫秒猜子行程何時成為該資料夾之cwd
-        await spawnHold(process.execPath, ['-e', `process.stdout.write('ready');setTimeout(()=>{},30000)`], b, async (cp) => {
-            await waitFor(() => {
-                if (cp.gone !== null) {
-                    throw new Error(`holder exited early: ${cp.gone}`)
-                }
-                return cp.out.includes('ready')
-            }, 'holder process ready mark')
-        }, { stdout: true })
-        let f = await imp('fsDeleteFolderSafe')
-        let res = await run(() => f(b, { numRetry: 2 }), 8000)
-        return { res, exists: fs.existsSync(b) }
-    },
-    DD04: async () => {
-        mkFx()
-        let p = fxp('dir')
-        fs.mkdirSync(p)
-        let e = realErr()
-        let f = await imp('fsDeleteFolderSafeCore')
-        return { expect: expectRejectStr(e), res: await run(() => f(p, { fs: { ...fs, rmSync: thrower(e) } })) }
-    },
-    DD05: async () => {
-        mkFx()
-        let p = fxp('dir')
-        fs.mkdirSync(p)
-        let f = await imp('fsDeleteFolderSafeCore')
-        return { res: await run(() => f(p, { fs: { ...fs, rmSync: thrower(null) } })) }
-    },
-    DD06: async () => {
-        mkFx()
-        let p = fxp('dir')
-        fs.mkdirSync(p)
-        let b = busyErr()
-        let f = await imp('fsDeleteFolderSafeCore')
-        let res = await run(() => f(p, { numRetry: 2, fs: { ...fs, rmSync: b.fn } }))
-        return { res, calls: b.n, exists: fs.existsSync(p) }
-    },
-    DD07: async () => {
-        let f = await imp('fsDeleteFolderSafe')
-        return { res: await run(() => f('x', { fs: lstatBoom() })) }
-    },
-    DD08: async () => {
-        mkFx()
-        let p = fxp('dir')
-        fs.mkdirSync(p)
-        let f = await imp('fsDeleteFolderSafeCore')
-        return { res: await run(() => f(p, { fs: { ...fs, rmSync: thrower(revoked()) } })) }
-    },
-    //DD09~DD11: 同DF10~DF12之資料夾版(rmSync)
-    DD09: () => safeSeqCase('fsDeleteFolderSafeCore', 'rmSync', ['EBUSY']),
-    DD10: () => safeSeqCase('fsDeleteFolderSafeCore', 'rmSync', ['EBUSY', 'EPERM']),
-    DD11: () => safeSeqCase('fsDeleteFolderSafeCore', 'rmSync', ['vanish']),
 
     //======== fsMergeFiles(Core) ========
     MG01: async () => {
@@ -958,7 +700,7 @@ let cases = {
 
     //======== R-FS-RESULT-01之5補齊(fso2): 實際操作之fs函數拋出null、undefined、Error ========
     RO25: () => opThrowCase('fsDeleteFileCore', 'unlinkSync', (k) => [mkFile(k + '.txt')]),
-    RO26: () => opThrowCase('fsDeleteFolderCore', 'rmSync', (k) => [mkDir(k)]),
+    RO26: () => opThrowCase('fsDeleteFolderCore', 'rmSync', (k) => [mkDir(k)], true), //ws765c起另需opt.path(rmTree之join)
     RO27: () => opThrowCase('fsCreateFolderCore', 'mkdirSync', (k) => [fxp(k)]),
     RO28: () => opThrowCase('fsRenameFileCore', 'renameSync', (k) => [mkFile(k + '.txt'), fxp(k + '-new.txt')]),
     RO29: () => opThrowCase('fsRenameFolderCore', 'renameSync', (k) => [mkDir(k), fxp(k + '-new')]),
@@ -989,7 +731,7 @@ let cases = {
 
     //======== R-FS-RESULT-01之7(fso2): 前置檢查之lstatSync拋錯時不同步拋出而回{ error } ========
     RO31: () => lstatThrowCase('fsDeleteFileCore', (k) => [mkFile(k + '.txt')]),
-    RO32: () => lstatThrowCase('fsDeleteFolderCore', (k) => [mkDir(k)]),
+    RO32: () => lstatThrowCase('fsDeleteFolderCore', (k) => [mkDir(k)], true),
     RO33: () => lstatThrowCase('fsCreateFolderCore', (k) => [mkDir(k)]),
     RO34: () => lstatThrowCase('fsRenameFileCore', (k) => [mkFile(k + '.txt'), fxp(k + '-new.txt')]),
     RO35: () => lstatThrowCase('fsRenameFolderCore', (k) => [mkDir(k), fxp(k + '-new')]),
@@ -1008,23 +750,6 @@ function mkDir(name) {
     let p = fxp(name)
     fs.mkdirSync(p)
     return p
-}
-
-//safeSeqCase, fsDeleteFileSafeCore/fsDeleteFolderSafeCore(numRetry=3)之注入op依seqOp之plan動作: 標的為夾具內之檔案a.txt或內含檔案之資料夾d, 回傳結果、op呼叫次數與標的是否仍在
-async function safeSeqCase(name, op, plan) {
-    mkFx()
-    let p = null
-    if (op === 'unlinkSync') {
-        p = mkFile('a.txt')
-    }
-    else {
-        p = mkDir('d')
-        fs.writeFileSync(path.join(p, 'x.txt'), 'x')
-    }
-    let st = seqOp((...a) => fs[op](...a), plan)
-    let f = await imp(name)
-    let res = await run(() => f(p, { numRetry: 3, fs: { ...fs, [op]: st.fn } }))
-    return { p, res, calls: st.n, exists: fs.existsSync(p) }
 }
 
 //docFlowCase, fsBuildWriteStreamText依JSDoc範例之流程(create→write→write→end→await pm)整段包try呼叫(呼叫端之寫法: 任一步同步拋出即跳至catch而不再await pm)
@@ -1105,10 +830,6 @@ async function optUnreadableCase(name, prep, { key = 'fs', useSyncFalse = false 
 
 //OU-<函數>, 各函數之opt不可讀案例(prep與選項見optUnreadableCase)
 let ouSpecs = [
-    ['fsDeleteFileSafe', () => [fxp('nope.txt')]],
-    ['fsDeleteFileSafeCore', () => [fxp('nope.txt')]],
-    ['fsDeleteFolderSafe', () => [fxp('nopeDir')]],
-    ['fsDeleteFolderSafeCore', () => [fxp('nopeDir')]],
     ['fsMergeFiles', () => [[fxp('s0')], fxp('o.bin')]],
     ['fsMergeFilesCore', () => [[fxp('s0')], fxp('o.bin')]],
     ['fsDownloadFileCore', () => ['http://127.0.0.1:1/x', fxp('x.bin')]],

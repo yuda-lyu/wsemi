@@ -12,13 +12,15 @@ import mergeInject from './_mergeInject.mjs'
  *
  * 輸出與任一切片為同一檔時reject說明字串'invalid fpOut: must not be the same file as any of fpsIn'(不帶輸入值)，不建立輸出、不刪除任何切片(細節見fsMergeFilesCore)
  *
+ * 切片或輸出為受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等)或以分隔字元('/'或'\')結尾者(Windows之開檔與刪除把'a.txt/'當成a.txt)不查狀態即拒收：切片者reject說明字串'invalid fpsIn[i]: must be an existing file'，輸出者reject說明字串'invalid fpOut: must be a file or not exist'，不建立輸出、不刪除任何切片；輸出為本機之Windows具名管道者照常寫入(細節見fsMergeFilesCore)
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFiles.test.mjs Github}
  * @memberOf wsemi
  * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列
  * @param {String} fpOut 輸入合併後檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.fnOut=getFileName(fpOut)] 輸入合併後檔案名稱字串，僅回傳時會使用，預設getFileName(fpOut)
- * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'；opt.fs給undefined視為未給而取Node內建fs
+ * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；切片或輸出為受保護路徑或以分隔字元('/'或'\')結尾者，切片reject說明字串'invalid fpsIn[i]: must be an existing file'、輸出reject說明字串'invalid fpOut: must be a file or not exist'(不查狀態，先於建立資料夾、開啟輸出與刪除任何切片；輸出為本機之Windows具名管道者照常寫入，細節見fsMergeFilesCore)；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'；opt.fs給undefined視為未給而取Node內建fs
  * @example
  * //need test in nodejs
  *

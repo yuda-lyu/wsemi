@@ -290,11 +290,15 @@ describe('msgV19', function() {
             assert.throws(() => oc.getLuminance('rgba(0,0,0,0.5)'), { message: 'invalid color: must have an alpha of 1' })
         })
 
-        it('fsDeleteFileSafeCore / fsDeleteFolderSafeCore: an opt.fs without statSync rejects the exact V19 message that names only the checked function', async function() {
-            for (let f of [fsDeleteFileSafeCore, fsDeleteFolderSafeCore]) {
+        it('fsDeleteFileSafeCore / fsDeleteFolderSafeCore: an incomplete opt.fs returns { error } with the exact V19 message listing all required functions (ws765b: sync result object)', function() {
+            //JSDoc opt.fs: 缺漏為相依無效, error為說明字串'invalid opt.fs: must be an object providing …'(列出全部必要方法, 不帶輸入值)
+            let want = [
+                [fsDeleteFileSafeCore, 'invalid opt.fs: must be an object providing statSync, lstatSync, unlinkSync'],
+                [fsDeleteFolderSafeCore, 'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, realpathSync, rmdirSync, rmSync'],
+            ]
+            for (let [f, msg] of want) {
                 for (let fsx of [null, {}, { lstatSync() {} }]) {
-                    let r = await f('x', { fs: fsx }).then(() => 'resolved', (e) => e)
-                    assert.strict.deepStrictEqual(r, 'invalid opt.fs: must be an object providing statSync')
+                    assert.strict.deepStrictEqual(f('x', { fs: fsx, path: { join() {} } }), { error: msg })
                 }
             }
         })

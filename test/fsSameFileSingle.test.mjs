@@ -353,7 +353,10 @@ describe(`同一檔: fsMergeFiles拒收輸出即切片(R-FS-SAMEFILE-01)`, funct
         let m = makeMemFs(path.win32, { files: { 'C:\\r\\a': 'A' } })
         let cwd = path.win32.resolve('C:')
         let m2 = makeMemFs(path.win32, { files: { 'C:\\r\\a': 'A' }, dirs: [cwd] })
-        assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', 'C:\\r\\NEW'], 'C:\\r\\new\\', { fs: m.fs, path: path.win32 })), rejected(MSG))
+        assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', 'C:\\r\\NEW'], 'C:\\r\\new', { fs: m.fs, path: path.win32 })), rejected(MSG))
+        assert.deepStrictEqual(m.ops, [])
+        //輸出以分隔字元結尾者於入口先以R-FS-PROTECTED-01拒收(不查狀態; ws765d起, 原經上句之同一目錄項判定以MSG拒收), 同為零操作
+        assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', 'C:\\r\\NEW'], 'C:\\r\\new\\', { fs: m.fs, path: path.win32 })), rejected('invalid fpOut: must be a file or not exist'))
         assert.deepStrictEqual(m.ops, [])
         assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', 'C:new'], 'C:NEW', { fs: m2.fs, path: path.win32 })), rejected(MSG))
         assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', path.win32.join(cwd, 'new')], 'C:NEW', { fs: m2.fs, path: path.win32 })), rejected(MSG))

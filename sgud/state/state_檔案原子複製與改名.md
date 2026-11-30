@@ -1,6 +1,13 @@
-# 狀態: fs 之原子複製與改名(第 741 項)
+# 狀態: fs 之原子複製與改名、刪除之 Safe 系(第 741 項、第 765 項)
 
-只記現況;規則見 `sgud/rule/rulebook_fssafe.md` R-FS-SAFE-01.
+只記現況;規則見 `sgud/rule/rulebook_fssafe.md` R-FS-SAFE-01、R-FS-PROTECTED-01.
+
+## ws765b、ws765c、ws765d(2026-11-30;第 765 項,使用端 Gitea #253、#255;package.json version 1.9.89 之工作樹,未提交未發布;主控將發布為 1.9.90)
+
+- **功能**: `fsDeleteFileSafe`／`fsDeleteFolderSafe`(含 Core)改為本家族之同步結果物件契約(R-FS-SAFE-01 規則 13;單一實作 `_fsSafe.deleteSafe` → `removeEntry`;資料夾之遞迴刪除為 `_fsLink.rmTree`);受保護路徑 `_fsLink.isProtectedPath`(R-FS-PROTECTED-01)套於兩個刪除 Core、非 Safe 之 `fsDeleteFolderCore`、`fsCleanFolderCore`(ws765c)與 Safe 系之 `targetKind`;檔案之刪除標的另拒以分隔字元結尾者,單一判定 `_fsLink.isProtectedFilePath`(ws765c,`fsDeleteFileCore` 與 `fsDeleteFileSafeCore` 共用);Safe 系之清除改經 `removeEntry`;資料夾之遞迴刪除一律經 `rmTree`: `fsDeleteFolderSafeCore`、Safe 系之清除、`fsCleanFolderCore` 之實體子資料夾、非 Safe 之 `fsDeleteFolderCore`(ws765c;因此另需 `readdirSync` 與 `opt.path.join`,`fsDeleteFolder`、`fsSyncFolderCore` 已改傳 `path`).ws765d: `fsMergeFilesCore` 之切片與輸出於入口經 `isProtectedFilePath` 拒收(切片 `invalid fpsIn[i]: must be an existing file`、輸出 `invalid fpOut: must be a file or not exist`;本機 Windows 具名管道之輸出照常;逐片使用處再判).破壞性變更見 `rulebook_breaking_84on.md` 第 93、94、95 項與 README.
+- **測試**: `test/fsDeleteFileSafe.test.mjs`、`test/fsDeleteFolderSafe.test.mjs`(重寫;工具 `test/tools/fsDelSafeKit.mjs`、`fsSafeKit.holdLocked`)、`test/fsDeleteFile.test.mjs`(受保護路徑;ws765c 增以分隔字元結尾之替身案與實體檔案)、`test/fsDeleteFolder.test.mjs`(受保護路徑;ws765c 增經 `rmTree` 之記憶體 fs 案〔含模擬會進入連結之遞迴刪除〕與 Windows 實體掛載點型連結案)、`test/fsCopyFileSafe.test.mjs`、`test/fsRenameFolderSafe.test.mjs`(受保護之目標、清除之 `ENOTEMPTY`)、`test/fsCleanFolder.test.mjs`(深層連結;ws765c 增受保護路徑之替身案)、`test/fsSafeSharedRule.test.mjs`(7 個 Core 與刪除站點;ws765c 增 R-FS-PROTECTED-01 之站點全集〔`test/tools/safeRuleScan.mjs` 之 `countCalls`〕與 `fsDeleteFolderCore` 只經 `rmTree`)、`test/fsDepsFailClosed.test.mjs`(`fsDeleteFolderCore` 之 `readdirSync`、`opt.path`);`test/fsMergeFiles.test.mjs`(ws765d;受保護與尾端分隔字元之切片與輸出 6 案)、`test/fsSameFileSingle.test.mjs`、`test/fsParentDir.test.mjs`(ws765d 之連帶改寫);`test/tools/delTraceKit.mjs` 已刪除(舊事件專用).驗證數字(修前紅、變異、全套、dist)見 ws765b、ws765c、ws765d 報告.
+- **下游**: 唯一使用端 w-dwload-dlp 須於 wsemi 發布後同輪遷移(`.catch` 串接改同步呼叫、阻塞等待之取捨、其以替換全域 `fs.rmSync` 之測試仍有效、其 sgud 之敘述),由主控另派.ws765c 之 3 項收嚴之下游盤點(各自有套件 `src/` 之 `fsCleanFolder`、`fsDeleteFile(`、`fsDeleteFolder(` 全部呼叫點)見 ws765c 報告.
+- **已知缺口與待辦**: ①受保護路徑之聯集判定於 posix 誤擋 `//x/y`、`a:`、名稱以 `\` 結尾者(主控 ws765c 裁示 4 → 接受,R-FS-PROTECTED-01 已知限制);②(ws765d 已處置)`fsMergeFilesCore` 以分隔字元結尾之切片於入口拒收,合併後刪切片仍不檢查結果;③posix 實機、他版 Node、FAT／exFAT／SMB、符號連結(本機無權限)未實測;④同形狀(以檔案路徑為輸入、會覆寫或改名,Windows 上 `a.txt/` 當成 a.txt)而未拒收以分隔字元結尾者——會改動既有檔: `fsWriteTextCore`(含 `fsWriteText`、`fsWriteJson`)、`fsBuildWriteStreamText`、`fsCopyFileCore`(`fpTar`)、`fsRenameFileCore`(`fpOld`;`fpNew` 不存在時建出去除後之名)、`fsRenameFileSafeCore`(`fpOld`;`opt.overwrite` 時 `fpNew` 取代)、`downloadExcelFileFromData`(Node 分支,讀碼);只建新檔: `fsCreateFileCore`;先失敗而不改動既有檔(可能留下新建之上層資料夾): `fsWriteTextAtomicCore`、`fsCopyFileSafeCore`、`fsDownloadFileCore`(先下載才失敗)——ws765d 只列不改(主控裁示 2),全集、實測與建議見 ws765d 報告.
 
 ## ws741(2026-11-29;package.json version 1.9.86 之工作樹,未提交未發布)
 

@@ -89,7 +89,7 @@
   4. **回傳**: 差異同步之「是否同步」不計入保留之項目與不寫入之檔(只有它們時回 `false`);新增之資料夾項目照原判定計入.整份複製分支成功即回 `true`.
   5. 取不到 `ino`(未回傳或為 0,如記憶體 fs 或平台不支援)者無法判定,照常寫入與刪除;忽略 `{ bigint: true }` 而回 Number 者照樣比對(超過 2^53 之識別碼可能使不同檔被視為同一檔,結果為不寫入、不刪除,不毀檔);JSDoc 註明.判定時 `ENOENT`／`ENOTDIR` 以外之錯誤即失敗.
   6. **單一檔複製**(`fsCopyFile` 系): 寫入前以「兩路徑字串相同,或跟進連結(`statSync`)後同一檔」判定,同一檔回成功而不寫;取不到 `ino` 者只認字串相同.
-  7. **合併**(`fsMergeFiles` 系): 建立資料夾、開啟輸出與刪除任何切片之前,輸出與任一切片依規則 6 同一者,reject `invalid fpOut: must not be the same file as any of fpsIn`;尚不存在之切片與輸出為同一目錄項(輸出之上層建立後,上層同一且名稱相同;Windows 名稱依大寫比對)者於開啟輸出之前同訊息拒收;逐片讀取前再判定一次,此處判定出錯視為無法判定.
+  7. **合併**(`fsMergeFiles` 系): 建立資料夾、開啟輸出與刪除任何切片之前,輸出與任一切片依規則 6 同一者,reject `invalid fpOut: must not be the same file as any of fpsIn`;尚不存在之切片與輸出為同一目錄項(輸出之上層建立後,上層同一且名稱相同;Windows 名稱依大寫比對)者於開啟輸出之前同訊息拒收;逐片讀取前再判定一次,此處判定出錯視為無法判定.切片或輸出為受保護路徑或以分隔字元結尾者先於本規則以 R-FS-PROTECTED-01(`rulebook_fssafe.md`)拒收(ws765d;輸出帶尾端分隔字元而又與切片同一目錄項者得該規則之訊息),本機具名管道之輸出不在其列(規則 8).
   8. Windows 具名管道不是檔案,不取其狀態(取狀態即耗用連線).
 - **適用範圍(判準)**: 讀 A 寫 B 之 fs 函數(資料夾複製與同步之各寫檔站點與依列舉之刪除、單一檔複製、合併).刻意不套: `fsRenameFile`／`fsRenameFolder` 系(新路徑須不存在)、`fsDownloadFile`／`fsDownloadFileVerify` 系(來源為網路)、`fsEnsureBinsCore` 之分割檔串接(輸出以排他建立)、`fsWriteText` 系(寫給定內容);來源與目標巢狀重疊由 R-FS-OVERLAP-01 事前拒收.
 - **單一擁有者**: `src/_fsLink.mjs`(`isSameFile`、`fileId`、`isSameFileFollow`、`detachHardLink`、`chkCopyTree`);刪除側 `src/fsSyncFolderCore.mjs` 之 `keptOfSource`;合併 `src/fsMergeFilesCore.mjs` 之 `isPartAtOut`;目錄項比對 `src/_fsParentDir.mjs` 之 `fsSplitEntry`.
@@ -120,6 +120,6 @@
 - **適用範圍(判準)**: 為寫入、更名、下載、合併而推導上層資料夾並建立之 fs 函數.
 - **盤點指令**(Grep,範圍 `src/`): `getPathParent|fsParentDir`——`fs*Core.mjs` 內只得 `fsParentDir`.
 - **站點全集**(2026-11-29): 上列 7 個 Core 已套;第 741 項之 4 個 `fs*SafeCore` 亦只經 `fsParentDir`(未列入 `test/fsParentDir.test.mjs` 之記憶體 fs 平台語意案,見 R-FS-SAFE-01 已知限制⑥);`getPathParent` 之使用者只剩其自身、index 匯出與 `_fsParentDir`(冒號結尾之沿用);`fsMergeFilesCore` 之 `fnOut` 預設仍為 `getFileName`、`fsTask` 事件之檔名亦同,屬檔名標籤、不作檔案操作,刻意不套.
-- **測試**: `test/fsParentDir.test.mjs`(7 個 Core 以記憶體 fs 驗 posix 與 win32 語意,含 UNC;不連網路分享;磁碟根案之記憶體 fs 另含工作目錄所在之磁碟根——`'/f'`、`'\f'` 依執行行程之工作目錄解析,第 742 項〔使用端,Gitea #246〕: 工作目錄不在 C、D 槽時原 7 案紅,以 `subst` 之他槽為工作目錄重現與驗證)、`test/getClearPathName.test.mjs`、`test/getPathParent.test.mjs`、`test/getFileName.test.mjs`.指令: `npx mocha --no-parallel test/fsParentDir.test.mjs test/getClearPathName.test.mjs test/getPathParent.test.mjs test/getFileName.test.mjs --timeout 180000`.
+- **測試**: `test/fsParentDir.test.mjs`(7 個 Core 以記憶體 fs 驗 posix 與 win32 語意,含 UNC;不連網路分享;磁碟根案之記憶體 fs 另含工作目錄所在之磁碟根——`'/f'`、`'\f'` 依執行行程之工作目錄解析,第 742 項〔使用端,Gitea #246〕: 工作目錄不在 C、D 槽時原 7 案紅,以 `subst` 之他槽為工作目錄重現與驗證;`fsMergeFilesCore` 之輸出以 `\` 結尾者〔posix 名稱 `a:\`、`\` 等〕自 ws765d 起依 R-FS-PROTECTED-01 拒收零操作,以 `tailSepMsg` 標示)、`test/getClearPathName.test.mjs`、`test/getPathParent.test.mjs`、`test/getFileName.test.mjs`.指令: `npx mocha --no-parallel test/fsParentDir.test.mjs test/getClearPathName.test.mjs test/getPathParent.test.mjs test/getFileName.test.mjs --timeout 180000`.
 - **改此邏輯時**: 另跑新舊對拍(寫入類 7 個 Core、同步與複製;實體 fs 與記憶體 fs 之隨機路徑與隨機樹;不含連結、硬連結、UNC、posix 反斜線與冒號結尾檔名之輸入須與前版完全相同),並先以「少刪一項、多寫一夾、上層多建一夾」三種變體確認對拍工具抓得到.
 - **行為改變**: 見破壞性變更紀錄第 89 項.

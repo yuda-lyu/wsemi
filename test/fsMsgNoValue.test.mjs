@@ -126,8 +126,6 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
 
         let fp = fpNope
         let rejCases = [
-            ['fsDeleteFileSafe(為資料夾)', () => fsDeleteFileSafe(fdSub), 'invalid fp: must be a file or not exist'],
-            ['fsDeleteFolderSafe(為檔案)', () => fsDeleteFolderSafe(fpFile), 'invalid fd: must be a folder or not exist'],
             ['fsGetFileHash(不存在)', () => fsGetFileHash(fp), 'invalid fp: must be an existing file'],
             ['fsGetFileBasicHash(不存在)', () => fsGetFileBasicHash(fp), 'invalid fp: must be an existing file'],
             ['fsGetFileXxHash(不存在)', () => fsGetFileXxHash(fp), 'invalid fp: must be an existing file'],
@@ -152,6 +150,19 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
                 let r = await rej(f())
                 assert.strict.deepStrictEqual(r.err, msg)
                 noLeak(r.err, n)
+            })
+        }
+
+        //fsDeleteFileSafe、fsDeleteFolderSafe(ws765b起為同步結果物件, Safe系): 種類不合之error為固定說明字串, 不帶路徑
+        let resCases = [
+            ['fsDeleteFileSafe(為資料夾)', () => fsDeleteFileSafe(fdSub), 'invalid fp: must be a file or not exist'],
+            ['fsDeleteFolderSafe(為檔案)', () => fsDeleteFolderSafe(fpFile), 'invalid fd: must be a folder or not exist'],
+        ]
+        for (let [n, f, msg] of resCases) {
+            it(`${n} should return { error: '${msg}' } without the path`, function() {
+                let r = f()
+                assert.strict.deepStrictEqual(r, { error: msg })
+                noLeak(r.error, n)
             })
         }
 
@@ -306,13 +317,17 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
                 ['fsTreeFolderWithHash', () => fsTreeFolderWithHash(fdSub, opt)],
                 ['fsSyncFolder', () => fsSyncFolder(fdSub, path.join(fdT, 'sync-tar'), opt)],
                 ['fsMergeFiles', () => fsMergeFiles([fpFile], fpOut, opt)],
-                ['fsDeleteFileSafe', () => fsDeleteFileSafe(fpFile, opt)],
-                ['fsDeleteFolderSafe', () => fsDeleteFolderSafe(fdSub, opt)],
             ]
             for (let [n, f] of fns) {
                 let r = await rej(f())
                 assert.strict.deepStrictEqual([n, r.err], [n, 'operation failed (code ENOENT)'])
             }
+            //fsDeleteFileSafe、fsDeleteFolderSafe(ws765b起為同步結果物件): 展開opt之原生錯誤以{ error }回報, 其message為固定詞彙(R-FS-ERRMSG-01), 不同步拋出
+            for (let [n, f] of [['fsDeleteFileSafe', () => fsDeleteFileSafe(fpFile, opt)], ['fsDeleteFolderSafe', () => fsDeleteFolderSafe(fdSub, opt)]]) {
+                let r = f()
+                assert.strict.deepStrictEqual([n, r.error instanceof Error, r.error.message, r.error.code, r.success], [n, true, 'operation failed (code ENOENT)', 'ENOENT', undefined])
+            }
+            assert.ok(fs.existsSync(fpFile) && fs.existsSync(fdSub)) //未刪除
             //無code之錯誤(使用端自拋)維持原form: 以其message(fsMergeFiles)或'Error: 訊息'(其餘)reject
             let own = {
                 get fs() {
@@ -548,7 +563,7 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
             assert.strict.deepStrictEqual(fsCreateFile(fp, 'x'), { success: `done: ${fp}` })
             assert.strict.deepStrictEqual(fsDeleteFile(fp), { success: `done: ${fp}` })
             assert.strict.deepStrictEqual(fsDeleteFile(fp), { success: `file does not exist: ${fp}` })
-            assert.strict.deepStrictEqual(await fsDeleteFileSafe(fp), `file does not exist: ${fp}`)
+            assert.strict.deepStrictEqual(fsDeleteFileSafe(fp), { success: `file does not exist: ${fp}`, absent: true }) //ws765b: Safe系之同步結果物件, 不存在另帶absent
             assert.strict.deepStrictEqual(fsCreateFolder(path.join(fdT, 'ok')), { success: `input folder is already exists: ${path.join(fdT, 'ok')}` })
         })
 

@@ -68,12 +68,13 @@ describe('timer/flow Infinity input hang guards (child process)', function() {
         })
     })
 
-    describe('fsDeleteFileSafeCore, fsDeleteFolderSafeCore (numRetry default 5)', function() {
-        it('fsDeleteFile-numRetry-inf should give up after 5 attempts instead of retrying forever', function() {
-            assert.strict.deepStrictEqual(runIntInputHangG5('fsDeleteFile-numRetry-inf'), { r: 'rejected', calls: 5 })
+    describe('fsDeleteFileSafeCore, fsDeleteFolderSafeCore (retries default 3)', function() {
+        //JSDoc opt.retries: 非預期輸入(Infinity非整數)視為未給而用預設3, 占用類用盡即回傳error(同步結果物件)
+        it('fsDeleteFile-retries-inf should give up after 4 attempts (3 retries) instead of retrying forever', function() {
+            assert.strict.deepStrictEqual(runIntInputHangG5('fsDeleteFile-retries-inf'), { r: 'error', code: 'EBUSY', calls: 4 })
         })
-        it('fsDeleteFolder-numRetry-inf should give up after 5 attempts instead of retrying forever', function() {
-            assert.strict.deepStrictEqual(runIntInputHangG5('fsDeleteFolder-numRetry-inf'), { r: 'rejected', calls: 5 })
+        it('fsDeleteFolder-retries-inf should give up after 4 attempts (3 retries) instead of retrying forever', function() {
+            assert.strict.deepStrictEqual(runIntInputHangG5('fsDeleteFolder-retries-inf'), { r: 'error', code: 'EBUSY', calls: 4 })
         })
     })
 

@@ -208,6 +208,89 @@ function isSameFilePath(fpA, fpB, { fs }) {
 let rePipe = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
 
 
+//isProtectedPath, 不得被刪除、移開或取代之路徑(R-FS-PROTECTED-01; 只依字面判定, 不查狀態、不依opt.path: '/'與反斜線兩種分隔字元之解讀取聯集):
+//  空根('\'、'/')、磁碟根與磁碟相對之'C:'、'C:\'、'C:.'、'C:..'; UNC之\\srv與\\srv\share(含'/'寫法與尾端分隔字元); \\.\起首之裝置命名空間(含具名管道);
+//  \\?\起首者: 其後為磁碟('\\?\C:\…')或UNC('\\?\UNC\srv\share\…')者依其內層路徑判定, 其餘形式(\\?\Volume{…}\…等)一律受保護; 遠端具名管道\\srv\pipe\…; 最末段為'.'或'..'
+//  受保護者之絕對寫法(如'.'所在之資料夾以其絕對路徑表示)照常, 字面判定之限制
+function isProtectedPath(fp) {
+    let t = fp.replace(/[\\/]+$/, '')
+    if (t === '' || /^[A-Za-z]:(\.{1,2})?$/.test(t)) {
+        return true
+    }
+    let m = /^[\\/]{2}([.?])[\\/]+(.*)$/.exec(fp)
+    if (m) {
+        if (m[1] === '.') {
+            return true
+        }
+        let rest = m[2]
+        if (/^[A-Za-z]:([\\/]|$)/.test(rest)) {
+            return isProtectedPath(rest)
+        }
+        if (/^unc[\\/]/i.test(rest)) {
+            return isProtectedPath('\\\\' + rest.slice(4))
+        }
+        return true
+    }
+    if (/^[\\/]{2}[^\\/]/.test(t)) {
+        let segs = t.slice(2).split(/[\\/]+/)
+        if (segs.length <= 2 || segs[1].toLowerCase() === 'pipe') {
+            return true
+        }
+    }
+    let last = t.split(/[\\/]/).pop()
+    return last === '.' || last === '..'
+}
+
+
+//isProtectedFilePath, 檔案之刪除或覆寫標的之拒收判定(R-FS-PROTECTED-01; fsDeleteFileCore、fsDeleteFileSafeCore、fsMergeFilesCore之切片與輸出共用之單一實作): isProtectedPath, 或以'/'或反斜線結尾者
+//  Windows之lstat把'a.txt/'當成a.txt(照刪), posix之'link/'解析至指向處; 只依字面、兩種分隔字元之解讀取聯集(posix名稱以反斜線結尾之檔亦拒收)
+function isProtectedFilePath(fp) {
+    return isProtectedPath(fp) || /[\\/]$/.test(fp)
+}
+
+
+//rmTree, 遞迴刪除實體資料夾fd(R-FS-REALDIR-01之刪除端; fsDeleteFolderCore、fsDeleteFolderSafeCore、Safe系之清除、fsCleanFolderCore共用之單一實作):
+//  ①先走訪fd(不跟進連結): 其內lstat為資料夾而實際位於他處者(Windows之掛載點型目錄連結; 判定同isRedirectDir, 一般資料夾不列舉其上層)以rmdirSync只移除該項目、不進入, 其餘實體資料夾往下走; 檔案、符號連結與lstat為連結之junction留給rmSync(只移除連結本身)
+//  ②再以rmSync(recursive, force)刪除, 傳maxRetries 0、retryDelay 0: 重試由呼叫端負責(Node 24之rmSync失敗時即使maxRetries為0仍於內層等待retryDelay, 預設100毫秒)
+//  需readdirSync、lstatSync、rmSync與join; rmdirSync用到時才檢查(缺漏拋說明字串, 不進入亦不刪除); realpathSync為選配(無者無從核對, 同isRedirectDir); 列舉與狀態之錯誤照拋, 惟其內之項目或子資料夾於走訪中消失或被換成檔案(ENOENT、ENOTDIR)者略過而交rmSync(force)
+//  isRedirectDir取不到實際路徑者視為連結(fail-closed): 對非空之實體資料夾rmdirSync回ENOTEMPTY而失敗, 不會誤刪
+function rmTree(fd, { fs, join }) {
+    let drop = (d) => {
+        let names = []
+        try {
+            names = fs.readdirSync(d)
+        }
+        catch (err) {
+            if (d !== fd && isMissing(err)) {
+                return //子資料夾於走訪中被他方刪除或換成檔案
+            }
+            throw err
+        }
+        for (let name of names) {
+            if (typeof name !== 'string') {
+                continue
+            }
+            let p = join(d, name)
+            let s = statOrNull(p, { fs })
+            if (s === null || s.isSymbolicLink() || !s.isDirectory()) {
+                continue
+            }
+            if (!isRedirectDir(p, { fs })) {
+                drop(p)
+                continue
+            }
+            let msg = chkFsDeps({ fs }, { fs: ['rmdirSync'] })
+            if (msg) {
+                throw msg
+            }
+            fs.rmdirSync(p)
+        }
+    }
+    drop(fd)
+    fs.rmSync(fd, { recursive: true, force: true, maxRetries: 0, retryDelay: 0 })
+}
+
+
 //statFollowOrNull, 以注入之statSync(跟進連結)取得{ bigint: true }之狀態; 不存在(ENOENT)或上層不是資料夾(ENOTDIR)回null, Windows具名管道不取狀態回null; 其他錯誤照拋
 function statFollowOrNull(fp, { fs }) {
     if (rePipe.test(fp)) {
@@ -340,6 +423,9 @@ export {
     statOrNull,
     statFollowOrNull,
     rePipe,
+    isProtectedPath,
+    isProtectedFilePath,
+    rmTree,
     lstatOrFalse,
     realFn,
     isRedirectDir,

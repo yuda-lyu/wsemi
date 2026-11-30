@@ -4,12 +4,14 @@ import assert from 'assert'
 import fsWriteTextAtomic from '../src/fsWriteTextAtomic.mjs'
 import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
 import getOptReader from '../src/getOptReader.mjs'
-import { scanSafeRule, countKinds } from './tools/safeRuleScan.mjs'
+import { scanSafeRule, countKinds, countCalls } from './tools/safeRuleScan.mjs'
 import { mkRoot, rmRoot, mkErr } from './tools/fsSafeKit.mjs'
 
 
-//規則: R-FS-ATOMIC-01規則2與R-FS-SAFE-01(sgud/rule/rulebook_fs.md、sgud/rule/rulebook_fssafe.md)——占用類錯誤碼、重試間隔、同步等待、暫存檔名與retries之讀取之單一擁有者為src/_fsSafe.mjs, fsWriteTextAtomicCore與fs之Safe系4個Core皆經之(第741項收尾輪); fsWriteTextAtomic之opt.debug(固定詞彙之警告)
-let FAMILY = ['fsWriteTextAtomicCore', 'fsCopyFileSafeCore', 'fsRenameFileSafeCore', 'fsCopyFolderSafeCore', 'fsRenameFolderSafeCore']
+//規則: R-FS-ATOMIC-01規則2與R-FS-SAFE-01(sgud/rule/rulebook_fs.md、sgud/rule/rulebook_fssafe.md)——占用類錯誤碼(含資料夾刪除之ENOTEMPTY)、重試間隔、同步等待、暫存檔名、retries之讀取與「判種類＋刪除＋重試」之單一擁有者為src/_fsSafe.mjs, fsWriteTextAtomicCore與fs之Safe系6個Core皆經之(第741項收尾輪; 刪除之2個Core為ws765b); fsWriteTextAtomic之opt.debug(固定詞彙之警告)
+let FAMILY = ['fsWriteTextAtomicCore', 'fsCopyFileSafeCore', 'fsRenameFileSafeCore', 'fsCopyFolderSafeCore', 'fsRenameFolderSafeCore', 'fsDeleteFileSafeCore', 'fsDeleteFolderSafeCore']
+//FAMILY_KNOWN, 家族內已知之自有站點(檔 → 種類 → 數): fsWriteTextAtomicCore清除自己之暫存檔(單次unlinkSync, R-FS-ATOMIC-01之既有流程, 不屬刪除之重試規則)
+let FAMILY_KNOWN = { fsWriteTextAtomicCore: { remove: 1 } }
 let OWNER = '_fsSafe'
 let src = (n) => fs.readFileSync(path.resolve('./src', `${n}.mjs`), 'utf8')
 
@@ -31,6 +33,11 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
             ['x.retryBusy(() => fs.renameSync(a, b), {})', 'rename'],
             ['retryBusy({}, () => fs.renameSync(a, b))', 'rename'],
             ['iseint(v, { min: 0 })', 'iseint'],
+            [`let c = ['ENOTEMPTY']`, 'busy'],
+            ['fs.unlinkSync(a)', 'remove'],
+            [`fs['rmSync'](a, { recursive: true })`, 'remove'],
+            ['let { rmdirSync } = fs', 'remove'],
+            ['x.retryBusy(() => fs.rmSync(a), {})', 'remove'],
         ]
         for (let [code, kind] of cases) {
             let ks = scanSafeRule(code).map((r) => r.kind)
@@ -40,6 +47,8 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         let allowed = [
             'retryBusy(() => fs.renameSync(a, b), { retries, trace })',
             'retryBusy(function() { fs.renameSync(a, b) }, {})',
+            'retryBusy((n) => { fs.unlinkSync(a) }, { codes })',
+            `chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'unlinkSync'] })`,
             `import { BUSY_CODES } from './_fsSafe.mjs'; BUSY_CODES.includes(c)`,
             `let code = 'EEXIST'`,
         ]
@@ -48,30 +57,107 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         }
     })
 
-    it(`should pin the owner's sites in src/_fsSafe.mjs (known positive: Atomics 1, busy codes 3, '.tmp' name 1, iseint 2 incl. import)`, function() {
+    it(`should pin the owner's sites in src/_fsSafe.mjs (known positive: Atomics 1, busy codes 4 incl. ENOTEMPTY, '.tmp' name 1, iseint 2 incl. import; no delete outside retryBusy)`, function() {
         let c = countKinds(scanSafeRule(src(OWNER)))
-        assert.deepStrictEqual(c, { atomics: 1, busy: 3, tmp: 1, iseint: 2 }) //各種類恰此數: 新增或消失皆紅
+        assert.deepStrictEqual(c, { atomics: 1, busy: 4, tmp: 1, iseint: 2 }) //各種類恰此數: 新增或消失皆紅(刪除只在removeEntry之retryBusy內)
     })
 
-    it(`should find no own retry rule in the ${FAMILY.length} family Cores (no Atomics, busy codes, '.tmp' names, iseint, nor renameSync outside retryBusy)`, function() {
+    it(`should find no own retry or delete rule in the ${FAMILY.length} family Cores (no Atomics, busy codes, '.tmp' names, iseint, nor renameSync/unlinkSync/rmSync/rmdirSync outside retryBusy), except the pinned known sites`, function() {
         let scanned = 0
         for (let n of FAMILY) {
-            let rs = scanSafeRule(src(n))
+            let c = countKinds(scanSafeRule(src(n)))
             scanned++
-            assert.deepStrictEqual(rs, [], `${n}: ${JSON.stringify(rs)}`)
+            assert.deepStrictEqual(c, FAMILY_KNOWN[n] || {}, `${n}: ${JSON.stringify(c)}`)
         }
-        assert.strictEqual(scanned, 5) //掃描範圍: 5檔(範圍壞了即紅)
+        assert.strictEqual(scanned, 7) //掃描範圍: 7檔(範圍壞了即紅)
     })
 
-    it(`should import the shared retry from _fsSafe in every family Core (retryBusy or commitFolder; retries via readRetries or readSafeOpt)`, function() {
+    it(`should import the shared retry from _fsSafe in every family Core (retryBusy, commitFolder or deleteSafe; retries via readRetries or readSafeOpt, or inside deleteSafe)`, function() {
         for (let n of FAMILY) {
             let code = src(n)
             let m = /import \{([^}]*)\} from '\.\/_fsSafe\.mjs'/.exec(code)
             assert.ok(m, `${n} must import from ./_fsSafe.mjs`)
             let names = m[1].split(',').map((s) => s.trim())
+            if (names.includes('deleteSafe')) {
+                assert.deepStrictEqual(names, ['deleteSafe'], `${n}: the delete Cores delegate entirely to deleteSafe`)
+                continue
+            }
             assert.ok(names.includes('retryBusy') || names.includes('commitFolder'), `${n}: retryBusy or commitFolder`)
             assert.ok(names.includes('readRetries') || names.includes('readSafeOpt'), `${n}: readRetries or readSafeOpt`)
         }
+    })
+
+    it(`should route every delete of the Safe family (delete Cores and removeOwned) through removeEntry, and rmTree only from _fsLink (R-FS-REALDIR-01)`, function() {
+        let owner = src(OWNER)
+        //removeOwned與deleteSafe皆呼叫removeEntry; removeEntry內之資料夾刪除經rmTree
+        let fnBody = (name) => {
+            let i = owner.indexOf(`function ${name}(`)
+            assert.ok(i >= 0, name)
+            let j = owner.indexOf('\n}\n', i)
+            return owner.slice(i, j)
+        }
+        assert.ok(/removeEntry\(/.test(fnBody('removeOwned')), 'removeOwned must call removeEntry')
+        assert.ok(/removeEntry\(/.test(fnBody('deleteSafe')), 'deleteSafe must call removeEntry')
+        assert.ok(/rmTree\(/.test(fnBody('removeEntry')), 'removeEntry must call rmTree for folders')
+        assert.ok(!/^import [^\n]*fsDelete(File|Folder)Core/m.test(owner), '_fsSafe must not delete through the non-Safe Cores')
+        //rmTree之單一實作: 只在_fsLink定義, fsCleanFolderCore與_fsSafe皆匯入之
+        let defs = fs.readdirSync('./src').filter((f) => f.endsWith('.mjs') && /function rmTree\(/.test(fs.readFileSync(path.join('./src', f), 'utf8')))
+        assert.deepStrictEqual(defs, ['_fsLink.mjs'])
+        assert.ok(/import \{[^}]*\brmTree\b[^}]*\} from '\.\/_fsLink\.mjs'/.test(src('fsCleanFolderCore')))
+    })
+
+})
+
+
+describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(ws765c)`, function() {
+
+    let NAMES = ['isProtectedPath', 'isProtectedFilePath']
+
+    it(`scanner self test: countCalls should find direct, member, bracket and renamed-import calls, and ignore strings and comments`, function() {
+        let code = [
+            `import { isProtectedPath as ip, rmTree } from './_fsLink.mjs'`,
+            'ip(a)',
+            'x.isProtectedPath(b)',
+            `x['isProtectedFilePath'](c)`,
+            'isProtectedPath(d)',
+            `let s = 'isProtectedPath(e)' //isProtectedPath(f)`,
+            '/* isProtectedFilePath(g) */',
+        ].join('\n')
+        assert.deepStrictEqual(countCalls(code, NAMES), { isProtectedPath: 3, isProtectedFilePath: 1 })
+    })
+
+    it(`should pin the call sites of isProtectedPath and isProtectedFilePath in src/ per file (a new or vanished site turns red)`, function() {
+        //規則帳本R-FS-PROTECTED-01站點全集: _fsLink(定義內之遞迴2與isProtectedFilePath 1)、_fsSafe(targetKind、deleteSafe)、fsDeleteFolderCore、fsDeleteFileCore(經isProtectedFilePath)、fsCleanFolderCore(ws765c)、fsMergeFilesCore(經isProtectedFilePath: 入口之輸出與切片2、逐片使用處1, ws765d)
+        let all = fs.readdirSync('./src').filter((f) => f.endsWith('.mjs'))
+        let sites = {}
+        let parsed = 0
+        for (let f of all) {
+            let code = fs.readFileSync(path.join('./src', f), 'utf8')
+            if (!code.includes('isProtected')) {
+                continue
+            }
+            parsed++
+            let c = countCalls(code, NAMES)
+            if (Object.keys(c).length > 0) {
+                sites[f] = c
+            }
+        }
+        assert.ok(all.length > 500 && parsed > 0, `scan range: ${all.length} files, parsed ${parsed}`) //範圍壞了即紅(站點之增減由下句判定)
+        assert.deepStrictEqual(sites, {
+            '_fsLink.mjs': { isProtectedPath: 3 },
+            '_fsSafe.mjs': { isProtectedPath: 2, isProtectedFilePath: 1 },
+            'fsCleanFolderCore.mjs': { isProtectedPath: 1 },
+            'fsDeleteFileCore.mjs': { isProtectedFilePath: 1 },
+            'fsDeleteFolderCore.mjs': { isProtectedPath: 1 },
+            'fsMergeFilesCore.mjs': { isProtectedFilePath: 3 },
+        })
+    })
+
+    it(`should delete in fsDeleteFolderCore only through rmTree imported from _fsLink (no own rmSync, rmdirSync or unlinkSync; R-FS-REALDIR-01)`, function() {
+        let code = src('fsDeleteFolderCore')
+        assert.ok(/import \{[^}]*\brmTree\b[^}]*\} from '\.\/_fsLink\.mjs'/.test(code), 'fsDeleteFolderCore must import rmTree from _fsLink')
+        assert.deepStrictEqual(countCalls(code, ['rmTree']), { rmTree: 1 })
+        assert.deepStrictEqual(countKinds(scanSafeRule(code)), {}) //無自寫之刪除(remove)
     })
 
 })

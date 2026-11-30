@@ -27,7 +27,7 @@
 | `fsCreateFolderCore` | env | `statSync`、`lstatSync`、`mkdirSync` | — |
 | `fsCreateFileCore`、`fsWriteTextCore` | env | `statSync`、`lstatSync`、`writeFileSync` | — |
 | `fsDeleteFileCore` | env | `statSync`、`lstatSync`、`unlinkSync` | — |
-| `fsDeleteFolderCore` | env | `statSync`、`lstatSync`、`rmSync` | — |
+| `fsDeleteFolderCore` | env | `statSync`、`lstatSync`、`readdirSync`、`rmSync`(ws765c 起經 `rmTree`;`realpathSync` 選配、`rmdirSync` 用到時才檢查) | `path.join`(ws765c) |
 | `fsRenameFileCore`、`fsRenameFolderCore` | env | `statSync`、`lstatSync`、`renameSync` | — |
 | `fsReadTextCore` | env | `readFileSync` | — |
 | `fsWriteTextAtomicCore` | env | `mkdirSync`、`writeFileSync`、`renameSync`、`unlinkSync` | — |
@@ -43,7 +43,7 @@
 | `fsMergeFilesCore` | rej | `statSync`、`lstatSync`、`createReadStream`、`createWriteStream`、`unlinkSync` | — |
 | `fsSyncFolderCore` | rej | `statSync`、`lstatSync`、`mkdirSync`、`readdirSync`、`createReadStream`、`createWriteStream`、`unlinkSync`、`rmSync`、`realpathSync`(R-FS-OVERLAP-01) | `path.resolve`、`dirname`、`join`、`basename`、`relative`、`isAbsolute`、非空字串 `sep`;`crypto.createHash` |
 | `fsDownloadFileCore` | rej | `statSync`、`lstatSync`、`createWriteStream`、`renameSync` | `Readable.fromWeb`、`pipeline`(函數) |
-| `fsDeleteFileSafeCore`、`fsDeleteFolderSafeCore`(既有,未改) | rej | `statSync`(其餘缺少時 `TypeError` 轉字串) | — |
+| `fsDeleteFileSafeCore`、`fsDeleteFolderSafeCore`(2026-11-30 ws765b 改為 Safe 系之同步結果物件) | env | 檔案版 `statSync`、`lstatSync`、`unlinkSync`;資料夾版 `statSync`、`lstatSync`、`readdirSync`、`realpathSync`、`rmdirSync`、`rmSync` 與 `path.join`(一次檢查全部,先於任何查詢) | — |
 | `fsDownloadFileVerifyCore`、`fsEnsureBinsCore`(既有,未改) | rej(`E_ARG`) | 依其 `fnsFs` | `crypto`、`Readable`、`pipeline` 等 |
 
   完整性: 新增 `src/fs*Core.mjs` 時須列入上表與 `test/fsDepsFailClosed.test.mjs` 之 `cores` 表(該測試以 `Grep` 式清單對照 31 站).

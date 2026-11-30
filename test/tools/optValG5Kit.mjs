@@ -3,7 +3,7 @@
 //  觀察方式(皆不靠真實等待):
 //    交給計時器者(setTimeout/setInterval之毫秒): 以stubTimers/stubTimersAsync攔截呼叫之ms
 //    只與時間差比較者(debounce之ms、cache之timeExpired、cacheSt之timeExpire、alive之timeAlive): 以假Date.now與二分搜尋求「過了多久才算超過」之門檻, 門檻-1即採用之值
-//    個數類(waitFun之attemptNum、cacheBd之nMax與nTrigger、fsDelete*Core之numRetry、cacheSt之waitExist/waitNotExist之attemptNum): 以假計時器逐週期推進(tick), 讀其結束時之訊息或事件
+//    個數類(waitFun之attemptNum、cacheBd之nMax與nTrigger、cacheSt之waitExist/waitNotExist之attemptNum): 以假計時器逐週期推進(tick), 讀其結束時之訊息或事件
 //    並行上限(queue、pmQueue、pmMap之takeLimit): 推入12個任務, 數同時進行者(12個全進行者視為0=不限)
 import { mock } from 'node:test'
 import delay from '../../src/delay.mjs'
@@ -21,13 +21,10 @@ import pmQueue from '../../src/pmQueue.mjs'
 import pmMap from '../../src/pmMap.mjs'
 import execProcess from '../../src/execProcess.mjs'
 import kitPortPids from '../../src/_execPortPids.mjs'
-import fsDeleteFileSafeCore from '../../src/fsDeleteFileSafeCore.mjs'
-import fsDeleteFolderSafeCore from '../../src/fsDeleteFolderSafeCore.mjs'
 import fsWatchFolder from '../../src/fsWatchFolder.mjs'
 import domRipple from '../../src/domRipple.mjs'
-import { traceRec, useFakeClock } from './timeKit.mjs'
+import { traceRec } from './timeKit.mjs'
 import { fakeTimer, stubTimers, withFakeChokidarSync } from './optValG2fsexecKit.mjs'
-import { mkFake } from './delTraceKit.mjs'
 
 
 //真實setImmediate於模組載入時保存(假時鐘不影響), 供讓出一次使已可進行之microtask全數執行
@@ -486,41 +483,6 @@ async function portPidsTimeout(v, extra) {
 }
 
 
-//--- fsDeleteFileSafeCore、fsDeleteFolderSafeCore 之 numRetry: 以注入fs永遠EBUSY, 讀giveup事件之n(=採用之numRetry) ---
-
-function makeNumRetry(core, op) {
-    return async (v, extra) => {
-        let { fs } = mkFake(op, new Array(80).fill('EBUSY'))
-        let rec = traceRec()
-        let clock = useFakeClock()
-        try {
-            let st = { done: false }
-            let out = core('p', { fs, numRetry: v, onTrace: rec.on, ...extra }).then(() => 'resolve', () => 'reject')
-            out.then(() => {
-                st.done = true
-            })
-            for (let i = 0; i < 400 && !st.done; i++) {
-                await flush()
-                mock.timers.tick(300)
-            }
-            await flush()
-            if (!st.done) {
-                return 'unsettled'
-            }
-            await out
-            let e = rec.events.find((x) => x.type === 'giveup')
-            return e ? e.n : 'nogiveup'
-        }
-        finally {
-            clock.restore()
-        }
-    }
-}
-
-const fsDeleteFileNumRetry = makeNumRetry(fsDeleteFileSafeCore, 'unlinkSync')
-const fsDeleteFolderNumRetry = makeNumRetry(fsDeleteFolderSafeCore, 'rmSync')
-
-
 //--- fsWatchFolder 之 timeInterval、timeBinaryInterval(假計時器與假chokidar.watch, 手動輪詢一次建立假watcher) ---
 
 function observeFsWatchFolder(fd, o) {
@@ -625,8 +587,6 @@ export {
     execProcessTimeout,
     drainExec,
     portPidsTimeout,
-    fsDeleteFileNumRetry,
-    fsDeleteFolderNumRetry,
     observeFsWatchFolder,
     domRippleRun,
     domRippleDuration,

@@ -6,6 +6,8 @@
 
 ## 索引(哪類查哪檔)
 
+### ws765b 修正輪、ws765c 續輪、ws765d 最末輪(2026-11-30,排程第 765 項,使用端 Gitea #253、#255;package.json version 1.9.89 之工作樹,未提交未發布;主控將發布為 1.9.90)之現況: 見 `sgud/state/state_檔案原子複製與改名.md` 首節(`fsDeleteFileSafe`／`fsDeleteFolderSafe` 改為 Safe 系之同步結果物件、受保護路徑 R-FS-PROTECTED-01、清除與清空改經同一刪除;ws765c: 非 Safe 之 `fsDeleteFolderCore` 改經 `rmTree`、`fsCleanFolderCore` 套受保護路徑、`fsDeleteFileCore` 拒收以分隔字元結尾之路徑;ws765d: `fsMergeFilesCore` 之切片與輸出套同一判定,同形狀之他函數只列不改).
+
 ### ws745c 續輪(2026-11-30,修 1.9.88 之 `isPathInside` 根比對缺陷〔先解析再比根〕併第 754 項之文件;package.json version 1.9.88 之工作樹,未提交未發布)之現況: 見 `sgud/state/state_檔案判定與紀錄.md` 首節之 R-FS-INSIDE-01 一項.
 
 ### ws745 修正輪與收尾輪 ws745b(2026-11-30,排程第 745、747 項併第 737 項下游之回報;ws745b 依主控更正把補判之比較鍵改為只不分大小寫;隨 1.9.88 發布)之現況:

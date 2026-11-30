@@ -18,7 +18,7 @@ function expectErrCode(err) {
 }
 
 
-//expectRejectStr, 字串reject家族(fsDeleteFileSafe/FolderSafe等)之期望reject值: 原生錯誤為'operation failed (code <CODE>)'(不含'Error: '前綴與路徑), 其餘(無code之Error、非Error值)為String(err)
+//expectRejectStr, 字串reject家族之期望reject值: 原生錯誤為'operation failed (code <CODE>)'(不含'Error: '前綴與路徑), 其餘(無code之Error、非Error值)為String(err)
 function expectRejectStr(err) {
     let c = expectErrCode(err)
     if (c !== null) {

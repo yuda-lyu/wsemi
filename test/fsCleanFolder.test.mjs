@@ -8,7 +8,10 @@ import fsIsFile from '../src/fsIsFile.mjs'
 import fsIsFolder from '../src/fsIsFolder.mjs'
 import fsCleanFolder from '../src/fsCleanFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
+import fsCleanFolderCore from '../src/fsCleanFolderCore.mjs'
 import { runFsFail, ev, ev0, rErr, itOptUnreadable } from './tools/fsFailRun.mjs'
+import { makeMountLink } from './tools/linkSandbox.mjs'
+import { recFs, PROTECTED, NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
 
 
 describe(`fsCleanFolder`, function() {
@@ -188,6 +191,36 @@ describe(`fsCleanFolder 結果物件(R-FS-RESULT-01)`, function() {
         assert.strict.deepStrictEqual(fs.readFileSync(path.join(fdOut, 'sub', 'deep.txt'), 'utf8'), 'deep')
     })
 
+    it(`should remove a mount-point type link deep inside a sub folder with rmdirSync before rmSync, keeping its target (R-FS-REALDIR-01, ws765b: shared rmTree)`, function() {
+        //JSDoc opt.fs: lstat為資料夾而實際位於他處者(含其內各層之子資料夾內者)以rmdirSync只移除該項目本身, 不進入指向處
+        let fdBase = mkd('deep-mount-link')
+        let fdOut = path.join(fdBase, 'outside')
+        let fdD = path.join(fdBase, 'd')
+        fs.mkdirSync(fdOut, { recursive: true })
+        fs.writeFileSync(path.join(fdOut, 'keep.txt'), 'keep')
+        fs.mkdirSync(path.join(fdD, 'a', 'b'), { recursive: true })
+        let fpLnk = path.join(fdD, 'a', 'b', 'm')
+        if (!makeMountLink(fdOut, fpLnk)) {
+            this.skip() //非Windows或取不到磁碟區GUID: 無掛載點型目錄連結
+        }
+        let log = []
+        let fsRec = {
+            ...fs,
+            rmdirSync: (...a) => {
+                log.push(['rmdirSync', a[0]])
+                return fs.rmdirSync(...a)
+            },
+            rmSync: (...a) => {
+                log.push(['rmSync', a[0]])
+                return fs.rmSync(...a)
+            },
+        }
+        let r = fsCleanFolderCore(fdD, { fs: fsRec, path })
+        assert.strict.deepStrictEqual(r, { success: 'done: ' + fdD })
+        assert.strict.deepStrictEqual(log, [['rmdirSync', fpLnk], ['rmSync', path.join(fdD, 'a')]]) //先只移除深層之連結, 再遞迴刪除
+        assert.strict.deepStrictEqual([fs.readdirSync(fdD), fs.readFileSync(path.join(fdOut, 'keep.txt'), 'utf8')], [[], 'keep'])
+    })
+
     it(`should return { error: 'invalid fd: must be a folder or not exist' } and keep the pointed folder when the target itself is a junction [R-FS-RESULT-01]`, function() {
         //設計事實: 目標本身為連結(junction)時不經連結清空他處, 一律視為非資料夾
         let fdBase = mkd('target-is-junction')
@@ -287,5 +320,38 @@ describe(`fsCleanFolderCore 結果物件(R-FS-RESULT-01)`, function() {
 
     //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)(外審 opus F02; 斷言與規則句見itOptUnreadable: R-FS-RESULT-01 規則7); 對外fsCleanFolder不收opt
     itOptUnreadable('fsCleanFolderCore', 'result')
+
+})
+
+
+describe(`fsCleanFolderCore 受保護路徑(R-FS-PROTECTED-01, ws765c)`, function() {
+
+    //一律以只記錄之替身(recFs), 不以真實fs對根、UNC、'.'、'..'呼叫清空
+    it(`should reject every protected path form (root, drive root, UNC share root, '.', '..', …) without any fs call (no listing, no delete, no create), with the kind error of this function`, function() {
+        //JSDoc @returns: 受保護路徑不查狀態即回傳'invalid fd: must be a folder or not exist', 不清空亦不建立
+        for (let p of PROTECTED) {
+            for (let kind of ['dir', 'none']) {
+                let rec = recFs('dir')
+                if (kind === 'none') {
+                    //不存在者原會自動建立: 以lstatSync、statSync拋ENOENT模擬
+                    let e = Object.assign(new Error('fake ENOENT'), { code: 'ENOENT' })
+                    rec.fs.lstatSync = rec.fs.statSync = (q) => {
+                        rec.calls.push(['stat', q])
+                        throw e
+                    }
+                }
+                assert.strict.deepStrictEqual({ p, kind, r: fsCleanFolderCore(p, { fs: rec.fs, path }), calls: rec.calls }, { p, kind, r: { error: 'invalid fd: must be a folder or not exist' }, calls: [] })
+            }
+        }
+    })
+
+    it(`should still clean the ordinary paths of the same family (UNC sub folder, \\\\?\\ drive sub folder, names with dots) as a control`, function() {
+        //對照: 字面判定不得誤擋一般路徑(與fsDeleteFolderCore同一組NOT_PROTECTED)
+        for (let p of NOT_PROTECTED) {
+            let rec = recFs('dir')
+            let r = fsCleanFolderCore(p, { fs: rec.fs, path })
+            assert.strict.deepStrictEqual({ p, r, list: rec.calls.filter((c) => c[0] === 'readdirSync') }, { p, r: { success: 'done: ' + p }, list: [['readdirSync', p]] })
+        }
+    })
 
 })

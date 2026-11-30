@@ -72,6 +72,8 @@ let cores = [
         name: 'fsMergeFilesCore',
         pre: (root) => ({ [`${root}part1`]: 'c' }),
         call: (to, o, root) => fsMergeFilesCore([`${root}part1`], to, o),
+        //輸出以分隔字元結尾者不查狀態即拒收(R-FS-PROTECTED-01之isProtectedFilePath, ws765d): 兩種分隔字元之解讀取聯集, posix名稱以反斜線結尾者亦拒收(已知限制)
+        tailSepMsg: 'invalid fpOut: must be a file or not exist',
     },
 ]
 
@@ -126,6 +128,10 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
                 for (let name of ['a\\b', '..\\victim', 'sub\\\\x', '\\x', 'x:', 'a:\\']) {
                     let to = `/r/base/${name}`
                     let { m, r } = await run(px, '/r/', to, { opt: { path: px }, dirs: ['/r/base'] })
+                    if (c.tailSepMsg && /\\$/.test(name)) {
+                        assert.deepStrictEqual({ r, ops: m.ops }, { r: { ok: false, err: c.tailSepMsg }, ops: [] }, name)
+                        continue
+                    }
                     assert.deepStrictEqual(r, { ok: true }, name)
                     assert.deepStrictEqual(mkdirs(m), [], name)
                     assert.strictEqual(written(m, px, to), 'c', name)
@@ -136,6 +142,10 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
                 for (let name of ['\\', '\\\\', '\\\\\\\\']) {
                     let to = `/r/base/${name}`
                     let { m, r, before } = await run(px, '/r/', to, { opt: { path: px }, dirs: ['/r/base'] })
+                    if (c.tailSepMsg) {
+                        assert.deepStrictEqual({ r, ops: m.ops }, { r: { ok: false, err: c.tailSepMsg }, ops: [] }, name)
+                        continue
+                    }
                     assert.deepStrictEqual(r, { ok: true }, name)
                     assert.deepStrictEqual(mkdirs(m), [], name)
                     let outside = (s) => s.filter((v) => !v.includes('/r/base/') && !v.includes('/r/from') && !v.includes('/r/part'))

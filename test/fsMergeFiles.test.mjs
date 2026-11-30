@@ -1,4 +1,5 @@
 import fs from 'fs'
+import path from 'path'
 import assert from 'assert'
 import { Writable, Readable } from 'stream'
 import fsCreateFolder from '../src/fsCreateFolder.mjs'
@@ -8,6 +9,7 @@ import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 import { thrower, revoked } from './tools/codecThrown.mjs'
 import { settleShown } from './tools/caseKit.mjs'
 import { runFsFail, ev, ev0, itOptUnreadable } from './tools/fsFailRun.mjs'
+import { recFs, PROTECTED, NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
 
 
 describe(`fsMergeFiles`, function() {
@@ -449,5 +451,151 @@ describe(`fsMergeFiles 失敗回報(R-FS-REJECT-01)`, function() {
     //  對外之展開失敗不經Core, 依裁定(fsopt ⑦-1)與Core同格式: message為字串者取message, 否則_errToStr
     itOptUnreadable('fsMergeFiles', 'rejectMsg')
     itOptUnreadable('fsMergeFilesCore', 'rejectMsg')
+
+})
+
+
+describe(`fsMergeFilesCore 受保護路徑與以分隔字元結尾之切片與輸出(R-FS-PROTECTED-01, ws765d)`, function() {
+
+    //JSDoc @returns: 受保護路徑與以分隔字元('/'或'\')結尾之路徑, 切片者reject 'invalid fpsIn[i]: must be an existing file'、輸出者reject 'invalid fpOut: must be a file or not exist',
+    //  於路徑之有效性檢查之後、不查狀態即拒收, 先於讀取opt、建立資料夾、開啟輸出與刪除任何切片(同fsDeleteFileCore之判定; Windows之開檔、讀取與刪除把'a.txt/'當成a.txt)
+    //受保護與尾端分隔字元之案一律以只記錄之替身(mergeRec), 不以真實fs對根、UNC、'.'、'..'呼叫; 真實fs只在test/_tmp之夾具內
+    let MSG_OUT = 'invalid fpOut: must be a file or not exist'
+    let msgPart = (i) => `invalid fpsIn[${i}]: must be an existing file`
+    let TAIL = ['a.txt/', 'a.txt\\', 'C:\\w\\a.txt\\', 'C:/w/a.txt/', 'd/a.txt//', 'nope/', '\\\\localhost\\C$\\w\\a.txt\\']
+    let OUT = 'C:\\w\\out.bin'
+    let OK = 'C:\\w\\ok.bin'
+
+    //settleOf, 統一結果: { s: 'resolve'|'reject', v }
+    let settleOf = (p) => p.then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v }))
+
+    //mergeRec, 只記錄之替身(fsDelSafeKit之recFs: statSync、lstatSync皆回報為檔案, 不刪除任何東西)加串流: createReadStream回單一chunk('x')之可讀流, createWriteStream回不寫任何檔之可寫流(onOpen於其被呼叫時執行), 皆記入calls
+    let mergeRec = (onOpen = null) => {
+        let rec = recFs('file')
+        let f = {
+            ...rec.fs,
+            createReadStream: (p) => {
+                rec.calls.push(['createReadStream', p])
+                return Readable.from([Buffer.from('x')])
+            },
+            createWriteStream: (p) => {
+                rec.calls.push(['createWriteStream', p])
+                if (onOpen) {
+                    onOpen()
+                }
+                return new Writable({ write: (c, e, cb) => cb() })
+            },
+        }
+        return { fs: f, calls: rec.calls }
+    }
+
+    it(`should reject every protected or separator-ending slice path (first or later slice) with 'invalid fpsIn[i]: must be an existing file' without any fs call`, async function() {
+        for (let p of [...PROTECTED, ...TAIL]) {
+            for (let [arr, i] of [[[p], 0], [[OK, p], 1], [[OK, OK + '2', p], 2]]) {
+                let rec = mergeRec()
+                let r = await settleOf(fsMergeFilesCore(arr, OUT, { fs: rec.fs }))
+                assert.strict.deepStrictEqual({ p, i, r, calls: rec.calls }, { p, i, r: { s: 'reject', v: msgPart(i) }, calls: [] })
+            }
+        }
+    })
+
+    it(`should reject every protected or separator-ending output path with 'invalid fpOut: must be a file or not exist' without any fs call, except a local named pipe`, async function() {
+        //JSDoc: 輸出為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首, 其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者不在此限(R-FS-SAMEFILE-01規則3: 照常寫入); 遠端具名管道、其他裝置照拒
+        let reLocalPipe = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
+        assert.strict.deepStrictEqual(PROTECTED.filter((v) => reLocalPipe.test(v)), ['\\\\.\\pipe\\x']) //前提: 共用之PROTECTED只有此一項為合法之本機管道(該組增減本機管道寫法時須重審本案)
+        //管道前綴相符而不得豁免者: 含'..'或'.'段(\\.\之路徑經Windows正規化, 可跳出管道命名空間而指向其他裝置)、以分隔字元結尾、名稱為空; 其他裝置
+        let notPipe = ['\\\\.\\pipe\\..\\PhysicalDrive0', '\\\\.\\pipe\\a\\..\\..\\C:\\x', '//./pipe/./x', '\\\\?\\pipe\\..\\x', '\\\\.\\pipe\\x\\', '\\\\.\\pipe\\x/', '\\\\.\\pipe\\', '\\\\.\\NUL', '\\\\.\\COM1']
+        for (let p of [...PROTECTED, ...TAIL, ...notPipe].filter((v) => !(reLocalPipe.test(v) && !notPipe.includes(v)))) {
+            let rec = mergeRec()
+            let r = await settleOf(fsMergeFilesCore([OK], p, { fs: rec.fs }))
+            assert.strict.deepStrictEqual({ p, r, calls: rec.calls }, { p, r: { s: 'reject', v: MSG_OUT }, calls: [] })
+        }
+        //對照(修前亦綠): 合法之本機管道照常寫入
+        for (let p of ['\\\\.\\pipe\\x', '\\\\?\\pipe\\x', '//./PIPE/x', '\\\\.\\pipe\\a\\b']) {
+            let rec = mergeRec()
+            let r = await settleOf(fsMergeFilesCore([OK], p, { fs: rec.fs }))
+            let onPipe = rec.calls.filter((c) => c[1] === p).map((c) => c[0])
+            assert.strict.deepStrictEqual({ p, s: r.s, onPipe }, { p, s: 'resolve', onPipe: ['createWriteStream'] }) //不取管道之狀態, 只開啟一次
+        }
+    })
+
+    it(`should check the validity of every path first (messages of already-invalid input unchanged), then the output, then the slices in order`, async function() {
+        let cases = [
+            //前2案為對照(修前亦得同一訊息: 已無效之輸入沿原訊息), 其後為本規則之順序
+            [['a.txt/', 123], OUT, 'invalid fpsIn[1]: must be a non-empty string'],
+            [['a.txt/'], '', 'invalid fpOut: must be a non-empty string'],
+            [['a.txt/'], 'out/', MSG_OUT],
+            [[OK, 'b/', 'c/'], OUT, msgPart(1)],
+            [[OK, 'b.txt'], '.', MSG_OUT],
+        ]
+        for (let [arr, out, want] of cases) {
+            let rec = mergeRec()
+            let r = await settleOf(fsMergeFilesCore(arr, out, { fs: rec.fs }))
+            assert.strict.deepStrictEqual({ arr, out, r, calls: rec.calls }, { arr, out, r: { s: 'reject', v: want }, calls: [] })
+        }
+    })
+
+    it(`control: ordinary slice and output paths (NOT_PROTECTED) still merge, reading and deleting the slice and opening the output`, async function() {
+        //對照(修前亦綠): 字面判定不得誤擋一般路徑(與fsDeleteFileCore同一組NOT_PROTECTED)
+        for (let p of NOT_PROTECTED) {
+            let rec = mergeRec()
+            let r = await settleOf(fsMergeFilesCore([p], OUT, { fs: rec.fs }))
+            let has = (m, v) => rec.calls.some((c) => c[0] === m && c[1] === v)
+            assert.strict.deepStrictEqual({ p, s: r.s, read: has('createReadStream', p), unlink: has('unlinkSync', p), open: has('createWriteStream', OUT) }, { p, s: 'resolve', read: true, unlink: true, open: true })
+            let rec2 = mergeRec()
+            let r2 = await settleOf(fsMergeFilesCore([OK], p, { fs: rec2.fs }))
+            assert.strict.deepStrictEqual({ p, s: r2.s, open: rec2.calls.some((c) => c[0] === 'createWriteStream' && c[1] === p) }, { p, s: 'resolve', open: true })
+        }
+    })
+
+    it(`should reject a slice whose value read at use ends with a separator although the value checked at entry did not (getter element), without reading or deleting any slice`, async function() {
+        //以本片實際使用之值再判一次(檢查之值即使用之值): 開啟輸出後改回帶分隔字元之值
+        let bad = false
+        let arr = [null]
+        Object.defineProperty(arr, 0, { get: () => (bad ? OK + '/' : OK), enumerable: true, configurable: true })
+        let rec = mergeRec(() => {
+            bad = true
+        })
+        let r = await settleOf(fsMergeFilesCore(arr, OUT, { fs: rec.fs }))
+        assert.strict.deepStrictEqual({ r, open: rec.calls.filter((c) => c[0] === 'createWriteStream').length, read: rec.calls.filter((c) => c[0] === 'createReadStream'), unlink: rec.calls.filter((c) => c[0] === 'unlinkSync') }, { r: { s: 'reject', v: msgPart(0) }, open: 1, read: [], unlink: [] })
+    })
+
+    describe(`真實fs(test/_tmp夾具)`, function() {
+
+        let fdTmp = path.resolve('./test/_tmp/fsMergeFilesTailSep') //夾具, 測完即刪
+        let p1 = path.join(fdTmp, 'p1.txt')
+        let p2 = path.join(fdTmp, 'p2.txt')
+        let out = path.join(fdTmp, 'out.txt')
+
+        //state, 夾具內各檔之內容(依名稱排序)
+        let state = () => Object.fromEntries(fs.readdirSync(fdTmp).sort().map((n) => [n, fs.readFileSync(path.join(fdTmp, n), 'utf8')]))
+
+        before(function() {
+            fs.rmSync(fdTmp, { recursive: true, force: true })
+            fs.mkdirSync(fdTmp, { recursive: true })
+        })
+
+        after(function() {
+            fs.rmSync(fdTmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+        })
+
+        it(`should leave every file unchanged when fsMergeFiles or fsMergeFilesCore is given a slice or the output with a trailing '/' or '\\', and merge by the plain paths`, async function() {
+            //修前: Windows之切片'p1.txt/'被合併而留下(輸出被改寫)、輸出'out.txt/'即寫入out.txt; posix之切片於開啟(截空)輸出後才判不存在
+            fs.writeFileSync(p1, 'A')
+            fs.writeFileSync(p2, 'B')
+            fs.writeFileSync(out, 'OLD')
+            let fns = [['fsMergeFiles', (a, b) => fsMergeFiles(a, b)], ['fsMergeFilesCore', (a, b) => fsMergeFilesCore(a, b, { fs })]]
+            for (let tail of ['/', '\\']) {
+                for (let [name, fn] of fns) {
+                    let r1 = await settleOf(fn([p1 + tail, p2], out))
+                    let r2 = await settleOf(fn([p1, p2], out + tail))
+                    assert.strict.deepStrictEqual({ tail, name, r1, r2, st: state() }, { tail, name, r1: { s: 'reject', v: msgPart(0) }, r2: { s: 'reject', v: MSG_OUT }, st: { 'out.txt': 'OLD', 'p1.txt': 'A', 'p2.txt': 'B' } })
+                }
+            }
+            let r = await settleOf(fsMergeFiles([p1, p2], out))
+            assert.strict.deepStrictEqual({ r, st: state() }, { r: { s: 'resolve', v: { filename: 'out.txt', path: out } }, st: { 'out.txt': 'AB' } })
+        })
+
+    })
 
 })

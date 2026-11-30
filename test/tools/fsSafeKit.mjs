@@ -92,6 +92,50 @@ function holdOpen(fp, flag, capMs = 15000) {
 }
 
 
+//holdLocked, 起子行程以fs.openSync(fp, O_RDONLY | UV_FS_O_EXLOCK)開著fp(不共用存取, 含刪除; Windows之libuv旗標0x10000000), 收到'OPEN'後resolve; 用於重現刪除之占用(unlinkSync得EBUSY、rmSync得EPERM; holdOpen之openSync帶共用刪除而重現不出)
+//  回傳{ release, exited, child }: release()同步寫旗標檔並同步等待子行程寫出「已關閉」標記(輪詢之防懸置上限capMs), 返回true時檔案已關閉; 可於被測函數之觀察回調內呼叫(被測函數同步阻塞時子行程仍自行偵測), 不依等待時間猜測放開之時點
+//  旗標檔與標記檔建於dirSig(不得在被刪除之資料夾內); 子行程逾capMs亦自行關閉並結束; exited為子行程結束之Promise
+let nHold = 0
+function holdLocked(fp, dirSig, capMs = 15000) {
+    nHold++
+    let flag = path.join(dirSig, `hold${nHold}.flag`)
+    let closed = path.join(dirSig, `hold${nHold}.closed`)
+    let code = [
+        `const fs=require('fs');`,
+        `const h=fs.openSync(${JSON.stringify(fp)},fs.constants.O_RDONLY|0x10000000);`,
+        `process.stdout.write('OPEN\\n');`,
+        `const t=Date.now();`,
+        `const iv=setInterval(()=>{if(fs.existsSync(${JSON.stringify(flag)})||Date.now()-t>${capMs}){clearInterval(iv);fs.closeSync(h);fs.writeFileSync(${JSON.stringify(closed)},'');process.exit(0)}},5);`,
+    ].join('')
+    let c = spawn(process.execPath, ['-e', code], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let exited = new Promise((resolve) => {
+        c.on('exit', () => resolve())
+    })
+    let opened = new Promise((resolve, reject) => {
+        let buf = ''
+        c.stdout.on('data', (b) => {
+            buf += String(b)
+            if (buf.includes('OPEN')) {
+                resolve()
+            }
+        })
+        c.on('exit', () => reject(new Error('holder exited before OPEN')))
+    })
+    let release = () => {
+        fs.writeFileSync(flag, '')
+        let t = Date.now()
+        while (!fs.existsSync(closed)) {
+            if (Date.now() - t > capMs) {
+                return false
+            }
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5)
+        }
+        return true
+    }
+    return opened.then(() => ({ release, exited, child: c }))
+}
+
+
 //mkErr, 帶code之Error(同Node原生錯誤之形狀)
 function mkErr(code) {
     return Object.assign(new Error(`injected ${code}`), { code })
@@ -195,4 +239,4 @@ function evOf(e) {
 }
 
 
-export { fdBase, mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkErr, thrower, counted, mkRig, evOf }
+export { fdBase, mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, holdLocked, mkErr, thrower, counted, mkRig, evOf }

@@ -44,6 +44,15 @@ function mkBusyFs(op) {
             isSymbolicLink: () => false,
         }),
     }
+    if (isFolder) {
+        //fsDeleteFolderSafeCore之相依(ws765b): 列舉(空)、實際路徑(非Windows形式即不核對)、只移除連結
+        fs.readdirSync = () => []
+        fs.realpathSync = (p) => p
+        fs.rmdirSync = () => {}
+    }
+    else {
+        fs.unlinkSync = () => {}
+    }
     fs[op] = () => {
         st.calls++
         throw Object.assign(new Error('busy'), { code: 'EBUSY' })
@@ -186,16 +195,16 @@ let cases = {
         return { msg: ref.v, ticks: n }
     },
 
-    //fsDeleteFileSafeCore、fsDeleteFolderSafeCore: numRetry為Infinity, 修前近乎無限重試（每次等300毫秒）, 修後用預設5次
-    'fsDeleteFile-numRetry-inf': async () => {
+    //fsDeleteFileSafeCore、fsDeleteFolderSafeCore: retries為Infinity(非整數)視為未給而用預設3次重試(共4次嘗試), 不近乎無限重試(ws765b起為同步結果物件; 舊為numRetry預設5)
+    'fsDeleteFile-retries-inf': async () => {
         let { fs, st } = mkBusyFs('unlinkSync')
-        let r = await fsDeleteFileSafeCore('p', { fs, numRetry: Infinity }).then(() => 'resolved', (e) => String(e))
-        return { r: r === 'resolved' ? r : 'rejected', calls: st.calls }
+        let r = fsDeleteFileSafeCore('p', { fs, retries: Infinity })
+        return { r: r.error ? 'error' : 'success', code: r.error && r.error.code, calls: st.calls }
     },
-    'fsDeleteFolder-numRetry-inf': async () => {
+    'fsDeleteFolder-retries-inf': async () => {
         let { fs, st } = mkBusyFs('rmSync')
-        let r = await fsDeleteFolderSafeCore('p', { fs, numRetry: Infinity }).then(() => 'resolved', (e) => String(e))
-        return { r: r === 'resolved' ? r : 'rejected', calls: st.calls }
+        let r = fsDeleteFolderSafeCore('p', { fs, path: { join: (a, b) => a + '/' + b }, retries: Infinity })
+        return { r: r.error ? 'error' : 'success', code: r.error && r.error.code, calls: st.calls }
     },
 
     //fsWatchFolder: timeInterval為Infinity, 修前夾至24.8天而週期輪詢不建立watcher, 修後用預設100毫秒（以onTrace等watch事件）

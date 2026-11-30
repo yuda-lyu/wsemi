@@ -19,7 +19,7 @@
   3. **依失敗通道回報**(站點全集見下;單一出處 `test/tools/fsPathSites.mjs`):
      - `bool`(判斷類 `fsIsFile`、`fsIsFolder`、`fsExists` 及其 Core): 回 `false`,不拋錯(C2 判斷類回布林;「不是檔案」之判斷對無效路徑為真,不在本規則改動內,只以測試釘住).**2026-11-17(ws492c,W-18)起判斷類 Core 實際呼叫 `chkFsPath`**(原僅靠 `statSync` 拋錯偶然回 `false`,`Buffer`、`Uint8Array`、`URL` 路徑為 Node 所收而回 `true`),非字串一律 `false`;注入相依缺漏之處置見 `rulebook_fsdeps.md` R-FS-DEPS-01(同步拋錯,不回 `false`).
      - `env`(同步結果物件): 回 `{ error: <說明字串> }`(字串,非 Error 物件;R-FS-RESULT-01 規則 1 允許).
-     - `rej`(回傳 Promise): reject 該說明字串(R-FS-REJECT-01 規則 1);不同步拋出.`fsDeleteFileSafe`、`fsDeleteFolderSafe` 另發 `onTrace` 之 `fail`(`{ n: 0, code: null }`,同 `opt.fs` 無效之路徑).
+     - `rej`(回傳 Promise): reject 該說明字串(R-FS-REJECT-01 規則 1);不同步拋出.(2026-11-30 ws765b 起 `fsDeleteFileSafe`、`fsDeleteFolderSafe` 改屬 `env`,`onTrace` 之 `done` 為 `{ ok: false, reason: 'prepare' }`.)
      - `thr`(同步回陣列者與建構／監看類): 同步拋 `Error`(message 為該說明字串).`fsGetFilesInFolder`、`fsGetFoldersInFolder`、`fsTreeFolder`(R-FS-REJECT-01 規則 9 之同步拋出);`fsBuildReadStreamText`;`fsWatchFolder`、`fsWatchFile`、`fsTask`、`fsTaskCp`(輸入規格 C20 建構子與工廠:建構參數無效拋錯,不回傳一個永遠輪詢不存在路徑之物件).
      - `own`(既有專屬訊息,僅補 NUL): `fsDownloadFile(Core)` 之 `fpOut is not an effective string`、`fsDownloadFileVerify(Core)` 之 `fpOut is not an effective file path`(Error 物件,R-DL-VERIFY-01)、`fsGetBinManifestEntry` 之 `fp is not an effective string`(字串,`Error: …` 前綴),三者原已不回顯、且與網路失敗分開,訊息不改,含 NUL 之路徑改為同樣拒收(原走到連線並於訊息回顯).
   4. **無效於任何副作用之前回報**: 不建立資料夾或檔案、不刪除、不複製、不開 watcher、不建立 `_tkfs`.`fsMergeFiles` 於開檔與刪除任何切片之前檢查 `fpOut` 與 `fpsIn` 全部元素.

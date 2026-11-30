@@ -1,10 +1,14 @@
 import assert from 'assert'
+import fs from 'fs'
+import path from 'path'
 import fsIsFile from '../src/fsIsFile.mjs'
 import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsCreateFile from '../src/fsCreateFile.mjs'
 import fsDeleteFile from '../src/fsDeleteFile.mjs'
+import fsDeleteFileCore from '../src/fsDeleteFileCore.mjs'
 import { runFsFail, ev, ev0, rErr, itOptUnreadable } from './tools/fsFailRun.mjs'
+import { recFs, PROTECTED, NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
 
 
 describe(`fsDeleteFile`, function() {
@@ -89,5 +93,60 @@ describe(`fsDeleteFileCore 結果物件(R-FS-RESULT-01)`, function() {
 
     //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)(外審 opus F02; 斷言與規則句見itOptUnreadable: R-FS-RESULT-01 規則7); 對外fsDeleteFile不收opt
     itOptUnreadable('fsDeleteFileCore', 'result')
+
+})
+
+
+describe(`fsDeleteFileCore 受保護路徑(R-FS-PROTECTED-01, ws765b)`, function() {
+
+    it(`should reject every protected path form (root, drive root, UNC share root, pipes, '.', '..', …) without any fs call, keeping the result shape`, function() {
+        //JSDoc @returns: 受保護路徑不查狀態即回傳'invalid fp: must be a file or not exist', 不刪除(只記錄之替身)
+        for (let p of PROTECTED) {
+            let rec = recFs('file')
+            assert.strict.deepStrictEqual({ p, r: fsDeleteFileCore(p, { fs: rec.fs }), calls: rec.calls }, { p, r: { error: 'invalid fp: must be a file or not exist' }, calls: [] })
+        }
+        for (let p of NOT_PROTECTED) {
+            let rec = recFs('file')
+            let r = fsDeleteFileCore(p, { fs: rec.fs })
+            assert.strict.deepStrictEqual({ p, r, unlink: rec.calls.filter((c) => c[0] === 'unlinkSync').length }, { p, r: { success: 'done: ' + p }, unlink: 1 })
+        }
+    })
+
+})
+
+
+describe(`fsDeleteFileCore 以分隔字元結尾之路徑(R-FS-PROTECTED-01之檔案刪除, ws765c)`, function() {
+
+    //JSDoc @returns: 以分隔字元('/'或'\')結尾之路徑不查狀態即回傳'invalid fp: must be a file or not exist', 不刪除(同fsDeleteFileSafeCore; Windows之lstat把'a.txt/'當成a.txt)
+    let fdTmp = path.resolve('./test/_tmp/fsDeleteFileTailSep') //夾具, 測完即刪
+
+    before(function() {
+        fs.rmSync(fdTmp, { recursive: true, force: true })
+        fs.mkdirSync(fdTmp, { recursive: true })
+    })
+
+    after(function() {
+        fs.rmSync(fdTmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    })
+
+    it(`should reject paths ending with '/' or '\\' (existing or not) without any fs call`, function() {
+        for (let p of ['a.txt/', 'a.txt\\', 'C:\\w\\a.txt\\', 'C:/w/a.txt/', 'd/a.txt//', 'nope/', '\\\\localhost\\C$\\w\\a.txt\\']) {
+            let rec = recFs('file')
+            assert.strict.deepStrictEqual({ p, r: fsDeleteFileCore(p, { fs: rec.fs }), calls: rec.calls }, { p, r: { error: 'invalid fp: must be a file or not exist' }, calls: [] })
+        }
+    })
+
+    it(`should keep a real file when fsDeleteFileCore or fsDeleteFile is given its path with a trailing separator, and delete it by its plain path`, function() {
+        //Windows: 修前lstat('a.txt/')回報該檔而照刪; posix: 修前回「不存在」之成功; 兩者皆須為種類錯誤且檔案仍在
+        let fp = path.join(fdTmp, 'a.txt')
+        fs.writeFileSync(fp, 'a')
+        for (let tail of ['/', '\\']) {
+            assert.strict.deepStrictEqual(fsDeleteFileCore(fp + tail, { fs }), { error: 'invalid fp: must be a file or not exist' })
+            assert.strict.deepStrictEqual(fsDeleteFile(fp + tail), { error: 'invalid fp: must be a file or not exist' })
+            assert.strict.deepStrictEqual(fs.readFileSync(fp, 'utf8'), 'a')
+        }
+        assert.strict.deepStrictEqual(fsDeleteFile(fp), { success: 'done: ' + fp })
+        assert.strict.deepStrictEqual(fs.existsSync(fp), false)
+    })
 
 })
