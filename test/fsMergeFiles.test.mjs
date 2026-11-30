@@ -457,11 +457,11 @@ describe(`fsMergeFiles 失敗回報(R-FS-REJECT-01)`, function() {
 
 describe(`fsMergeFilesCore 受保護路徑與以分隔字元結尾之切片與輸出(R-FS-PROTECTED-01, ws765d)`, function() {
 
-    //JSDoc @returns: 受保護路徑與以分隔字元('/'或'\')結尾之路徑, 切片者reject 'invalid fpsIn[i]: must be an existing file'、輸出者reject 'invalid fpOut: must be a file or not exist',
+    //JSDoc @returns: 受保護路徑與以分隔字元('/'或'\')結尾之路徑, 切片者reject 'invalid fpsIn[i]: must be a file path'、輸出者reject 'invalid fpOut: must be a file path'(c774起, 原為種類句),
     //  於路徑之有效性檢查之後、不查狀態即拒收, 先於讀取opt、建立資料夾、開啟輸出與刪除任何切片(同fsDeleteFileCore之判定; Windows之開檔、讀取與刪除把'a.txt/'當成a.txt)
     //受保護與尾端分隔字元之案一律以只記錄之替身(mergeRec), 不以真實fs對根、UNC、'.'、'..'呼叫; 真實fs只在test/_tmp之夾具內
-    let MSG_OUT = 'invalid fpOut: must be a file or not exist'
-    let msgPart = (i) => `invalid fpsIn[${i}]: must be an existing file`
+    let MSG_OUT = 'invalid fpOut: must be a file path'
+    let msgPart = (i) => `invalid fpsIn[${i}]: must be a file path`
     let TAIL = ['a.txt/', 'a.txt\\', 'C:\\w\\a.txt\\', 'C:/w/a.txt/', 'd/a.txt//', 'nope/', '\\\\localhost\\C$\\w\\a.txt\\']
     let OUT = 'C:\\w\\out.bin'
     let OK = 'C:\\w\\ok.bin'
@@ -489,7 +489,7 @@ describe(`fsMergeFilesCore 受保護路徑與以分隔字元結尾之切片與�
         return { fs: f, calls: rec.calls }
     }
 
-    it(`should reject every protected or separator-ending slice path (first or later slice) with 'invalid fpsIn[i]: must be an existing file' without any fs call`, async function() {
+    it(`should reject every protected or separator-ending slice path (first or later slice) with 'invalid fpsIn[i]: must be a file path' without any fs call`, async function() {
         for (let p of [...PROTECTED, ...TAIL]) {
             for (let [arr, i] of [[[p], 0], [[OK, p], 1], [[OK, OK + '2', p], 2]]) {
                 let rec = mergeRec()
@@ -499,7 +499,7 @@ describe(`fsMergeFilesCore 受保護路徑與以分隔字元結尾之切片與�
         }
     })
 
-    it(`should reject every protected or separator-ending output path with 'invalid fpOut: must be a file or not exist' without any fs call, except a local named pipe`, async function() {
+    it(`should reject every protected or separator-ending output path with 'invalid fpOut: must be a file path' without any fs call, except a local named pipe`, async function() {
         //JSDoc: 輸出為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首, 其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者不在此限(R-FS-SAMEFILE-01規則3: 照常寫入); 遠端具名管道、其他裝置照拒
         let reLocalPipe = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
         assert.strict.deepStrictEqual(PROTECTED.filter((v) => reLocalPipe.test(v)), ['\\\\.\\pipe\\x']) //前提: 共用之PROTECTED只有此一項為合法之本機管道(該組增減本機管道寫法時須重審本案)

@@ -1,13 +1,12 @@
 import path from 'path'
 import fs from 'fs'
-import fsCopyFileSafeCore from './fsCopyFileSafeCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { runCore } from './fsCopyFileSafeCore.mjs'
 
 
 /**
  * 後端nodejs原子複製檔案(先以排他方式複製至同資料夾之暫存檔，再以rename取代目標檔)，占用類錯誤有上限重試
  *
- * 複製中途中止(行程被終止、當機)時，目標檔不會是複製到一半的半份，仍為原內容或完整新內容(fsCopyFile直接寫入目標檔，中止時會留下半份)。以rename取代目標之目錄項：目標原為他檔之硬連結者，其他硬連結維持舊內容。目標與來源為同一檔時回成功而不寫入(同fsCopyFile)；其餘目標須不存在或為一般檔案，為資料夾、連結或特殊項目者回傳error說明字串'invalid fpTar: must be a file or not exist'(fsCopyFile則經連結寫入其指向)
+ * 複製中途中止(行程被終止、當機)時，目標檔不會是複製到一半的半份，仍為原內容或完整新內容(fsCopyFile直接寫入目標檔，中止時會留下半份)。以rename取代目標之目錄項：目標原為他檔之硬連結者，其他硬連結維持舊內容。目標與來源為同一檔時回成功而不寫入(同fsCopyFile)；其餘目標須不存在或為一般檔案，為資料夾、連結或特殊項目者回傳error說明字串'invalid fpTar: must be a file or not exist'(fsCopyFile則經連結寫入其指向)。fpSrc、fpTar以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑(含Windows具名管道)或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'(不依存在與否)，不建立資料夾亦不複製
  *
  * Windows下目標檔被任何行程開著(即使只讀)時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒、14次5250毫秒)；重試用盡即回傳error，目標維持原內容，不退回就地覆寫。任何失敗路徑皆清除暫存檔，不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsCopyFileSafeCore
  *
@@ -55,15 +54,7 @@ import toResultError from './_toResultError.mjs'
  *
  */
 function fsCopyFileSafe(fpSrc, fpTar, opt = {}) {
-    try {
-        return fsCopyFileSafeCore(fpSrc, fpTar, { ...opt, fs, path }) //固定使用內建fs與path
-    }
-    catch (err) {
-        //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出
-        return {
-            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
-        }
-    }
+    return runCore(fpSrc, fpTar, opt, { fs, path }) //固定使用內建fs與path, 不展開opt(不讀opt.fs、opt.path; opt只讀一般物件之自有屬性, 不拋錯)
 }
 
 

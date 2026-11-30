@@ -30,7 +30,7 @@ import { deleteSafe } from './_fsSafe.mjs'
  *
  */
 function fsDeleteFolderSafeCore(fd, opt = {}) {
-    return deleteSafe(fd, opt, true) //判種類、刪除與重試之單一實作(R-FS-SAFE-01), 不拋錯
+    return deleteSafe(fd, opt, true, null) //判種類、刪除與重試之單一實作(R-FS-SAFE-01), 不拋錯
 }
 
 

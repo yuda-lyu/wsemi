@@ -1,12 +1,10 @@
-import get from 'lodash-es/get.js'
 import fsParentDir from './_fsParentDir.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
-import getTrace from './getTrace.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { isOverlap } from './_fsOverlap.mjs'
-import { trimSep, readSafeOpt, targetKind, commitFolder, finish, newState } from './_fsSafe.mjs'
+import { trimSep, readCoreOpt, targetKind, commitFolder, finish, newState } from './_fsSafe.mjs'
 
 
 //固定訊息(不帶路徑): 新舊路徑相同或互相包含
@@ -14,15 +12,13 @@ let MSG_RENAME_OVERLAP = 'invalid fdNew: must not be the same as, inside, or con
 
 
 //work, 改名主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsRenameFolderSafeCore統一轉為結果物件與收尾
-function work(fdOld, fdNew, opt, st) {
+function work(fdOld, fdNew, opt, st, fixed) {
 
-    //opt, 讀取置於try內(由呼叫端包覆): opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出
-    let fs = get(opt, 'fs')
-    let path = get(opt, 'path')
+    //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙; fixed為對外函數固定之{ fs, path }, Core為null)
+    let { fs, path, trace, retries, overwrite } = readCoreOpt('fsRenameFolderSafe', opt, fixed, true)
     st.fs = fs
     st.join = (a, b) => path.resolve(a, b) //清除移開之舊目標時組其內之路徑(path之resolve已列為相依)
-    st.trace = getTrace(opt)
-    let { retries, overwrite } = readSafeOpt('fsRenameFolderSafe', opt, true)
+    st.trace = trace
     st.retries = retries
 
     //check, fdOld與fdNew為必須參數, 無效以說明字串回報(不回顯輸入值, R-FS-INVALID-PATH-01)
@@ -52,7 +48,7 @@ function work(fdOld, fdNew, opt, st) {
     }
 
     //check, 新路徑已存在: 未同意取代者回錯(同fsRenameFolderCore); 同意取代者須為實體資料夾(連結不取代、不經之寫入, 檔案與特殊項目亦拒收: Windows之rename可把資料夾改名蓋掉既存之檔案)
-    let kind = targetKind(tar, { fs, opt })
+    let kind = targetKind(tar, { fs })
     if (kind !== 'none') {
         if (!overwrite) {
             return { error: 'invalid fdNew: must not already exist' }
@@ -63,7 +59,7 @@ function work(fdOld, fdNew, opt, st) {
     }
 
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(同R-FS-ATOMIC-01規則1)
-    let fd = fsParentDir(tar, opt)
+    let fd = fsParentDir(tar, { path })
     if (fd !== '') {
         fs.mkdirSync(fd, { recursive: true })
     }
@@ -108,12 +104,18 @@ function work(fdOld, fdNew, opt, st) {
  *
  */
 function fsRenameFolderSafeCore(fdOld, fdNew, opt = {}) {
+    return runCore(fdOld, fdNew, opt, null)
+}
+
+
+//runCore, fsRenameFolderSafeCore與fsRenameFolderSafe之本體(回傳結果物件, 不拋錯): fixed為對外函數固定之{ fs, path }(不讀opt之fs、path; Core為null)
+function runCore(fdOld, fdNew, opt, fixed) {
     let st = newState()
     let res = null
 
-    //work, 全部讀取與操作置於同一try內: 注入之fs可拋錯、opt可不可讀, 於try外即成同步拋錯
+    //work, 全部操作置於同一try內: 注入之fs可拋錯, 於try外即成同步拋錯
     try {
-        res = work(fdOld, fdNew, opt, st)
+        res = work(fdOld, fdNew, opt, st, fixed)
     }
     catch (err) {
         res = {
@@ -126,4 +128,5 @@ function fsRenameFolderSafeCore(fdOld, fdNew, opt = {}) {
 }
 
 
+export { runCore }
 export default fsRenameFolderSafeCore

@@ -1,7 +1,6 @@
 import path from 'path'
 import fs from 'fs'
-import fsDeleteFolderSafeCore from './fsDeleteFolderSafeCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { deleteSafe } from './_fsSafe.mjs'
 
 
 /**
@@ -51,15 +50,7 @@ import toResultError from './_toResultError.mjs'
  *
  */
 function fsDeleteFolderSafe(fd, opt = {}) {
-    try {
-        return fsDeleteFolderSafeCore(fd, { ...opt, fs, path }) //固定使用內建fs與path
-    }
-    catch (err) {
-        //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出
-        return {
-            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
-        }
-    }
+    return deleteSafe(fd, opt, true, { fs, path }) //固定使用內建fs與path, 不展開opt(不讀opt.fs、opt.path; opt只讀一般物件之自有屬性, 不拋錯)
 }
 
 

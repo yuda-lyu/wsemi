@@ -21,3 +21,8 @@
 
 - 依據: 2026-09-01 `cache()` 改版,選項命名走 `use*` 前綴(對齊既有 `useSync`、`useNormNewline`、`useKeyForError`),使用者退回 `useCacheError`(`cacheError` 不成名詞),定案 `useCacheWhenError`.
 - 處理: 新增開關類 opt 先對齊既有命名,名稱不看文件即能知道語意;判型一律以 `isbol` 判別,非 boolean 視為未指定(K3).
+
+## 5. 改動共用模組時,受影響之測試以反向相依之全集選取(不只以名稱比對)
+
+- 依據: 2026-12-01 774b 只以「測試檔或其工具含改動模組之名稱」選取受影響之測試(117 檔),漏了經內部模組間接使用原子寫入之 `_fsRecord` 之使用端(`fsTask` 之 `test/fsTaskRecordFail.test.mjs`),至主控之全套才紅 1 案;改以匯入圖之反向閉包求得 98 檔,含之.
+- 處理: ①改到 `src/_*.mjs` 或被多處匯入之模組時,執行 `node test/tools/revdepsTests.mjs <改動之模組名…>`(只讀;stdout 為測試檔清單,stderr 為摘要;依匯入圖求直接或間接匯入者,再找直接或經 `test/tools` 匯入其任一者之測試檔,另含以 `'./src'` 掃描整個 src 之守門);②與以名稱比對之清單取聯集後一次跑完(兩者之盲點不同:前者漏以其他寫法列舉 src 之守門與以命令列參數載入模組之子行程,後者漏間接使用者);③報告列所跑之清單與選取依據.

@@ -184,14 +184,16 @@ describe(`fsRenameFileSafe`, function() {
             getOptReader.resetWarned()
         })
 
-        it(`should return { error } for an unreadable opt (不同步拋錯)`, function() {
+        it(`should not throw for an unreadable opt: the Core gets no opt.fs (dependency invalid, nothing touched), the public function takes every key as not given and renames (V4丙, 774b)`, function() {
             let d = dir()
             put(d, { 'a.txt': 'A' })
             let p = Proxy.revocable({}, {})
             p.revoke()
-            assert.ok(fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), p.proxy).error)
-            assert.ok(fsRenameFileSafeCore(path.join(d, 'a.txt'), path.join(d, 'b.txt'), p.proxy).error)
+            let rc = fsRenameFileSafeCore(path.join(d, 'a.txt'), path.join(d, 'b.txt'), p.proxy)
+            assert.ok(/^invalid opt\.fs: must be an object providing /.test(rc.error), 'Core: opt.fs not readable')
             assert.deepStrictEqual(tree(d), ['f a.txt=A'])
+            assert.deepStrictEqual(fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), p.proxy), { success: 'done: ' + path.join(d, 'b.txt') })
+            assert.deepStrictEqual(tree(d), ['f b.txt=A'])
         })
 
     })

@@ -47,6 +47,7 @@ add({ fn: 'fsReadJson', kind: 'env', core: false, params: [{ i: 0, name: 'fp' }]
 add({ fn: 'fsWriteText', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v, 'c'], ctl: 'nope.txt' })
 add({ fn: 'fsWriteJson', kind: 'env', core: false, params: [{ i: 0, name: 'fp' }], args: (v) => [v, { a: 1 }], ctl: 'nope.json' })
 add({ fn: 'fsWriteTextAtomic', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v, 'c'], ctl: 'nope.txt' })
+add({ fn: 'fsWriteBufferAtomic', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v, new Uint8Array(1)], ctl: 'nope.bin' }) //R-FS-ATOMIC-02
 add({ fn: 'fsCreateFile', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v, 'c'], ctl: 'nope.txt' })
 add({ fn: 'fsCreateFolder', kind: 'env', params: [{ i: 0, name: 'fd' }], args: (v) => [v], ctl: 'nopedir' })
 add({ fn: 'fsDeleteFile', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })

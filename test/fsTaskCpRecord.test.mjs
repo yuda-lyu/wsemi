@@ -118,7 +118,7 @@ describe(`fsTaskCp 紀錄檔讀寫失敗之回報與鍵表(R-FS-RECORD-01)`, fun
                     let errW = thrownBy(() => ev.writeKp({ a: 'h1' }))
                     assert.ok(errW instanceof Error, 'writeKp must throw')
                     assert.strict.strictEqual(errW.message, 'failed to write task record')
-                    assert.ok(typeof errW.code === 'string' && /^E[A-Z]+$/.test(errW.code), `code=${errW.code}`)
+                    assert.ok(errW.code === undefined, `code=${errW.code}`) //774b: 紀錄檔位置為資料夾時, 原子寫入於建暫存檔前即以種類拒收(說明字串, 無系統錯誤碼; R-FS-ATOMIC-01), 原為rename之EPERM／EISDIR
                     assert.strict.deepStrictEqual(emitted, [])
                 }
                 finally {
@@ -296,7 +296,7 @@ describe(`fsTaskCp 紀錄檔讀寫失敗之回報與鍵表(R-FS-RECORD-01)`, fun
             assert.strict.strictEqual(errs.length, 1)
             assert.strict.strictEqual(errs[0].fun, 'writeKp')
             assert.strict.strictEqual(errs[0].msg.message, 'failed to write task record')
-            assert.ok(typeof errs[0].msg.code === 'string', `code=${errs[0].msg.code}`)
+            assert.ok(errs[0].msg.code === undefined, `code=${errs[0].msg.code}`) //774b: 原子寫入於建暫存檔前即以種類拒收資料夾目標(說明字串, 無系統錯誤碼; R-FS-ATOMIC-01), 原為rename之EPERM／EISDIR
             assert.ok(tr.events.some((e) => e.type === 'fail' && e.fun === 'writeKp'))
             assert.ok(!tr.events.some((e) => e.type === 'record'))
         })

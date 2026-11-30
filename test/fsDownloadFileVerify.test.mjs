@@ -1845,13 +1845,13 @@ describe(`fsDownloadFileVerify with a local server`, function() {
             Object.defineProperty(process, 'platform', { value: 'linux' })
             err = await catchErr(fsDownloadFileVerify(url('posixbs'), '/srv/app/my\\tool.bin', exp, { fs: fsx }))
             got.push('next')
-            err2 = await catchErr(fsDownloadFileVerify(url('posixbs'), '/srv/app/tool\\', exp, { fs: fsx })) //結尾為反斜線仍是檔名, 非資料夾
+            err2 = await catchErr(fsDownloadFileVerify(url('posixbs'), '/srv/app/tool\\', exp, { fs: fsx })) //結尾為反斜線: c774起依R-FS-PROTECTED-01之聯集判定拒收(已知限制, 原為檔名)
         }
         finally {
             Object.defineProperty(process, 'platform', desc)
         }
-        //資料夾為'/srv/app'(只以/切分), 'my\tool.bin'為檔名; 結尾反斜線者不被當成資料夾(不是E_ARG)
-        assert.strict.deepStrictEqual([err.code, err.step, got, err2.code, err2.step], ['E_FS', 'prepare', [['statSync', '/srv/app'], ['mkdirSync', '/srv/app'], 'next', ['statSync', '/srv/app'], ['mkdirSync', '/srv/app']], 'E_FS', 'prepare'])
+        //資料夾為'/srv/app'(只以/切分), 'my\tool.bin'為檔名; 結尾反斜線者不查狀態即E_ARG 'invalid fpOut: must be a file path'(isProtectedFilePath只依字面、兩種分隔字元之解讀取聯集, posix名稱以反斜線結尾者亦拒收; R-FS-PROTECTED-01已知限制)
+        assert.strict.deepStrictEqual([err.code, err.step, got, err2.code, err2.step, err2.message], ['E_FS', 'prepare', [['statSync', '/srv/app'], ['mkdirSync', '/srv/app'], 'next'], 'E_ARG', 'argument', 'invalid fpOut: must be a file path'])
     })
 
     it(`R15 should call supplied functions (expected function, fetch, pipeline, onRetry) without a receiver: this is not the internal context`, async function() {

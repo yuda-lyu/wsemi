@@ -32,7 +32,7 @@
 - **規則**:
   1. 讀取: 不存在(`ENOENT`)為空紀錄;其他讀取錯誤拋 `'failed to read task record'`;內容不是 JSON 物件(含空檔、陣列、`null`、無法解析)拋 `'invalid task record: must be a JSON object'`.
   2. 寫入: 經 `fsWriteTextAtomic`(暫存檔再更名;讀取端不讀到寫一半之內容,否則嚴格讀取會把寫入中之空檔誤報為失敗);失敗拋 `'failed to write task record'`;`writeKp` 之 `kp` 不是一般物件拋 `'invalid kp: must be an object'`.
-  3. 訊息不帶路徑與原錯誤之訊息;原錯誤為系統錯誤者其代碼設於 `code`(經 `getDiagBriefErr` 之允許集合).
+  3. 訊息不帶路徑與原錯誤之訊息;原錯誤為系統錯誤者其代碼設於 `code`(經 `getDiagBriefErr` 之允許集合:系統錯誤名、Node 內部碼等);原錯誤不是系統錯誤者不設 `code`,不另造代碼——774b 起寫入經原子寫入家族,紀錄檔之位置為資料夾、連結或特殊項目時於建暫存檔前即以說明字串 `invalid fp: must be a file or not exist` 拒收(R-FS-ATOMIC-01 規則 1,未呼叫系統),故此情形之 `failed to write task record` 無 `code`(原為 rename 之 `EPERM`／`EISDIR`;破壞性變更第 98 項⑪之二).測試: `test/fsTaskRecordFail.test.mjs`〈writeHash 之 error 事件〉、`test/fsTaskCpRecord.test.mjs`〈writeKp〉斷言無 `code`;系統錯誤之 `code` 由〈fpResult.json can not be replaced〉(唯讀檔之取代失敗)等案守住.
   4. 鍵表為無原型物件(`Object.create(null)`),鍵照字面儲存與取得(`__proto__`、`constructor`、含 `.` 者);`get` 只取自有鍵(不經 lodash `get` 之路徑解析).
   5. `fsTaskCp`: 建立時 `fdSrc`／`fdTar` 無法建立或使用為資料夾(經 `statSync` 跟隨連結為資料夾,其內 `fpHash.json` 已存在者須為檔案)同步拋 `'fsTaskCp: <名稱> can not be created or used as a folder'`(同 `fsTask` 之 `opt.fdStorage`);兩端之 `set`、`get`、`remove`、`readKp`、`writeKp` 同步拋出上列錯誤,`set`、`remove` 失敗不派發事件;偵測端於偵測時讀取失敗不派發 `change`、任務成功後寫入失敗不更新紀錄,以 `error` 事件 `{ fun: 'readKp' | 'writeKp', msg }` 回報,無 `error` 監聽者經 `getDiag`(同一快照之 `opt.logDetail`、`opt.funLog`)輸出,`opt.onTrace` 另通知 `'fail'`(含 `fun`).
 - **單一擁有者**: `src/_fsRecord.mjs`(`readRecord`、`writeRecord`、`mkErr`、`toKp`;內部,不進 index).
@@ -71,7 +71,7 @@
 ## R-FS-HARDLINK-01 之單一路徑寫入(本輪擴充;規則本文見 `rulebook_fssync.md`)
 
 - `fsCopyFileCore`(同步、非同步): 同一檔判定(R-FS-SAMEFILE-01)之後,目標為他檔之硬連結者經 `detachHardLink` 先移除該名稱再寫;缺 `unlinkSync` 回相依訊息而不寫.目標本身為符號連結者照舊經連結寫入其指向(呼叫端給定之路徑).
-- `fsDownloadFileCore` 之暫存檔 `${fpOut}.download`: 既存者(殘留、連結、硬連結)以 `lstatSync` 判定後移除該名稱本身(為資料夾者不動),再以 `flags: 'wx'` 排他建立;最後之 `renameSync` 取代目錄項,不經 `fpOut` 之連結或硬連結寫入.
+- `fsDownloadFileCore` 之暫存檔: c774 起為每次唯一之 `<fpOut>.<pid>-<時間>-<亂數>.tmp`(`_fsSafe.tmpPathOf`),以 `flags: 'wx'` 排他建立(同名項目已存在即 `EEXIST` 而 reject,不經之寫入亦不刪除之);失敗時只清除本次建立者(寫入流之 `open` 事件或 `pipeline` 完成為已建立);最後之 `renameSync` 取代目錄項,不經 `fpOut` 之連結或硬連結寫入.原固定名 `${fpOut}.download` 之既存者先移除再建立之作法已移除(第 96 項).774b(外審 sol R01、R14):注入之寫入流無 `on` 者照舊可用(以 `pipeline` 完成為已建立,`pipeline` 失敗時其暫存檔留下);「已建立」不比對檔案識別,開檔後暫存名被他方換掉者失敗時仍被刪除(已知限制,同路徑式操作之競態;原子寫入家族則以 `dev`／`ino` 比對,R-FS-ATOMIC-01).
 - **單一路徑寫入函數之盤點**(2026-11-29;盤點指令: Grep `src/fs*Core.mjs` 之 `writeFileSync\(|createWriteStream\(|copyFileSync\(|openSync\(`):
 
 | 站點 | 判定 |

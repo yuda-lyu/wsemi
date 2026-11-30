@@ -1,7 +1,6 @@
 import path from 'path'
 import fs from 'fs'
-import fsRenameFolderSafeCore from './fsRenameFolderSafeCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { runCore } from './fsRenameFolderSafeCore.mjs'
 
 
 /**
@@ -59,15 +58,7 @@ import toResultError from './_toResultError.mjs'
  *
  */
 function fsRenameFolderSafe(fdOld, fdNew, opt = {}) {
-    try {
-        return fsRenameFolderSafeCore(fdOld, fdNew, { ...opt, fs, path }) //固定使用內建fs與path
-    }
-    catch (err) {
-        //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出
-        return {
-            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
-        }
-    }
+    return runCore(fdOld, fdNew, opt, { fs, path }) //固定使用內建fs與path, 不展開opt(不讀opt.fs、opt.path; opt只讀一般物件之自有屬性, 不拋錯)
 }
 
 

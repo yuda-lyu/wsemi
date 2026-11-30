@@ -105,11 +105,11 @@ describe(`fsCopyFileSafe`, function() {
     describe(`目標之種類`, function() {
 
         it(`should reject a protected target path ('.', '..', drive root, UNC share root, …) before any copy or rename (R-FS-PROTECTED-01, ws765b; 只記錄之替身)`, function() {
-            //JSDoc: 目標為特殊項目者回'invalid fpTar: must be a file or not exist', 不寫入; 受保護路徑不論存在與否歸特殊項目
+            //JSDoc: 受保護路徑不論存在與否於入口不查狀態即回'invalid fpTar: must be a file path'(c774起; 原歸特殊項目回'invalid fpTar: must be a file or not exist'), 不寫入
             for (let p of PROTECTED) {
                 let rec = recFs('file')
                 let r = fsCopyFileSafeCore('C:\\w\\s.txt', p, { fs: rec.fs, path })
-                assert.deepStrictEqual({ p, r, ops: rec.calls.map((c) => c[0]).filter((m) => ['copyFileSync', 'renameSync', 'mkdirSync', 'unlinkSync'].includes(m)) }, { p, r: { error: 'invalid fpTar: must be a file or not exist' }, ops: [] })
+                assert.deepStrictEqual({ p, r, ops: rec.calls.map((c) => c[0]).filter((m) => ['copyFileSync', 'renameSync', 'mkdirSync', 'unlinkSync'].includes(m)) }, { p, r: { error: 'invalid fpTar: must be a file path' }, ops: [] })
             }
         })
 
@@ -323,19 +323,79 @@ describe(`fsCopyFileSafe`, function() {
 
     describe(`輸入與opt`, function() {
 
-        it(`should return { error } for an unreadable opt and for injected fs throwing non-Error values (不同步拋錯)`, function() {
+        it(`should not throw for an unreadable opt (Core: opt.fs not readable → dependency invalid; public: every key not given → copies, V4丙 774b) and return { error } for injected fs throwing non-Error values`, function() {
             let d = dir()
             put(d, { 's.txt': 'n', 't.txt': 'o' })
             let p = Proxy.revocable({}, {})
             p.revoke()
-            assert.ok(fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 't.txt'), p.proxy).error)
-            assert.ok(fsCopyFileSafeCore(path.join(d, 's.txt'), path.join(d, 't.txt'), p.proxy).error)
+            let rc = fsCopyFileSafeCore(path.join(d, 's.txt'), path.join(d, 't.txt'), p.proxy)
+            assert.ok(/^invalid opt\.fs: must be an object providing /.test(rc.error), 'Core: opt.fs not readable')
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
+            assert.deepStrictEqual(fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'u.txt'), p.proxy), { success: 'done: ' + path.join(d, 'u.txt') })
+            assert.strictEqual(rd(path.join(d, 'u.txt')), 'n')
             for (let v of [null, undefined, 'str', { a: 1 }]) {
                 let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: { ...fs, renameSync: thrower(v) } })
                 assert.ok(r.error)
             }
             assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
             assert.deepStrictEqual(tmpsIn(d), [])
+        })
+
+        //規格(R-FS-SAFE-01規則11, 774b; 外審B-R08): 以排他方式建立之暫存檔記其dev/ino, 清除前比對, 已被他方換掉者不刪而記入leftovers
+        it(`should not remove its temp file once another entry replaced it (dev/ino differ), listing it in leftovers with a fixed message (774b)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 't.txt': 'o', 'other.txt': 'OTHER' })
+            let nUnlink = 0
+            let fsx = {
+                ...fs,
+                renameSync: (a) => {
+                    fs.renameSync(path.join(d, 'other.txt'), a) //他方以他檔取代本次之暫存檔
+                    throw mkErr('EIO')
+                },
+                unlinkSync: (...a) => {
+                    nUnlink++
+                    return fs.unlinkSync(...a)
+                },
+            }
+            let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: fsx })
+            assert.strictEqual(r.error.code, 'EIO')
+            assert.deepStrictEqual(r.leftovers.map((v) => v.error), ['not removed: the temporary file was replaced by another entry'])
+            assert.strictEqual(nUnlink, 0)
+            let left = tmpsIn(d)
+            assert.ok(left.length === 1 && rd(path.join(d, left[0])) === 'OTHER', 'the foreign entry is kept')
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
+        })
+
+        //規格(R-FS-SAFE-01, 774b外審sol R11): 每次就位前重判目標種類與暫存檔之識別(commitTmp, 與原子寫入家族共用)
+        it(`should re-check before the rename: a target that became a folder is rejected with the kind message without retrying, and a temp file replaced by another entry is not committed (774b)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 't.txt': 'o' })
+            let tar = path.join(d, 't.txt')
+            let n = 0
+            let r = core(path.join(d, 's.txt'), tar, {
+                onTrace: (e) => {
+                    if (e.type === 'attempt' && e.step === 'commit') {
+                        n++
+                        fs.rmSync(tar)
+                        fs.mkdirSync(tar) //初檢之後目標被換成資料夾
+                    }
+                },
+            })
+            assert.deepStrictEqual([r, n], [{ error: 'invalid fpTar: must be a file or not exist' }, 1])
+            assert.ok(fs.statSync(tar).isDirectory())
+            assert.deepStrictEqual(tmpsIn(d), [])
+            let d2 = dir()
+            put(d2, { 's.txt': 'n', 't.txt': 'o', 'other.txt': 'OTHER' })
+            let r2 = core(path.join(d2, 's.txt'), path.join(d2, 't.txt'), {
+                onTrace: (e) => {
+                    if (e.type === 'attempt' && e.step === 'commit') {
+                        fs.renameSync(path.join(d2, 'other.txt'), path.join(d2, tmpsIn(d2)[0])) //他方於就位前換掉暫存檔
+                    }
+                },
+            })
+            assert.strictEqual(r2.error, 'not committed: the temporary file was replaced by another entry')
+            assert.deepStrictEqual(r2.leftovers.map((v) => v.error), ['not removed: the temporary file was replaced by another entry'])
+            assert.strictEqual(rd(path.join(d2, 't.txt')), 'o')
         })
 
         it(`should give results that chkFsResult converts: success text returned, failure thrown with the system code (R-FS-RESULT-THROW-01)`, function() {

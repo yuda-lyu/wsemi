@@ -5,7 +5,7 @@ import fsCreateFolderCore from './fsCreateFolderCore.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { isSameFileFollow, detachHardLink } from './_fsLink.mjs'
+import { isSameFileFollow, detachHardLink, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
 
 function fsCopyFileCoreSync(fpSrc, fpTar, opt = {}) {
@@ -155,7 +155,7 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt = {}) {
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync，useSync為true另需copyFileSync，為false另需createReadStream、createWriteStream(目的資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，useSync=false時以Promise resolve，不reject)
  * @param {Object} opt.path 輸入path物件，須提供dirname；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing dirname'
  * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，預設true
- * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是檔案時error為說明字串'invalid fpSrc: must be an existing file'；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path等屬性)；成功訊息'done: <fpTar>'維持
+ * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpSrc、fpTar須為檔案路徑：以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含遠端具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'(依fpSrc、fpTar序；不依存在與否)，於路徑之有效性檢查之後、相依檢查與任何讀寫之前判定，失敗通道同上；fpTar為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者照常寫入；來源不是檔案時error為說明字串'invalid fpSrc: must be an existing file'；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path等屬性)；成功訊息'done: <fpTar>'維持
  * @example
  * need test in nodejs.
  *
@@ -190,6 +190,15 @@ function fsCopyFileCore(fpSrc, fpTar, opt = {}) {
 
     //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
     let msgPath = chkFsPath(fpSrc, 'fpSrc') || chkFsPath(fpTar, 'fpTar')
+
+    //check, 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收, 於全部路徑之有效性檢查之後、相依檢查與任何讀寫之前(Windows之開檔把'a.txt/'當成a.txt); 失敗通道同上(useSync先讀)
+    //  目標為本機之Windows具名管道(isLocalPipeOut)者不在此限: 原即可寫入之輸出(不取狀態), 不是檔案系統上之檔(同fsMergeFilesCore之輸出); 來源之管道原即非檔案而拒收, 改得此訊息
+    if (!msgPath && isProtectedFilePath(fpSrc)) {
+        msgPath = 'invalid fpSrc: must be a file path'
+    }
+    if (!msgPath && isProtectedFilePath(fpTar) && !isLocalPipeOut(fpTar)) {
+        msgPath = 'invalid fpTar: must be a file path'
+    }
     if (msgPath) {
         let rErr = {
             error: msgPath,

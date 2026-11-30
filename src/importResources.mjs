@@ -7,20 +7,11 @@ import pmSeries from './pmSeries.mjs'
 import waitFun from './waitFun.mjs'
 import strright from './strright.mjs'
 import delay from './delay.mjs'
+import isPlainObj from './isPlainObj.mjs'
 
 
 let _paths = {}
 let _pathItems = {}
-
-
-//isPlainObj, 一般物件(O1): 原型為Object.prototype或null(跨realm之Object.prototype其原型亦為null), 其餘(陣列、類別實例、函數、null)為false
-function isPlainObj(v) {
-    if (v === null || typeof v !== 'object') {
-        return false
-    }
-    let p = Object.getPrototypeOf(v)
-    return p === null || Object.getPrototypeOf(p) === null
-}
 
 
 //readPathItem, 讀取並驗證單一資源項目(字串或物件), 回傳{ item }或{ err }; item為新建之{ path, type, func }(不改寫呼叫端之輸入), 每個屬性只讀一次, 讀取拋錯(存取器、已撤銷之Proxy)視為無效; 訊息為固定詞彙(只含名稱與種類描述, 不含輸入值)

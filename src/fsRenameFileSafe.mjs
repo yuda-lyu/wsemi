@@ -1,13 +1,12 @@
 import path from 'path'
 import fs from 'fs'
-import fsRenameFileSafeCore from './fsRenameFileSafeCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { runCore } from './fsRenameFileSafeCore.mjs'
 
 
 /**
  * 後端nodejs重新命名檔案(rename)，占用類錯誤有上限重試，可選擇取代既存之目標檔
  *
- * fpNew已存在時：opt.overwrite非true回傳error說明字串'invalid fpNew: must not already exist'(同fsRenameFile)；opt.overwrite為true時以rename取代既存之一般檔案(取代目錄項：目標原為他檔之硬連結者，其他硬連結維持舊內容)，目標為資料夾、連結或特殊項目者回傳'invalid fpNew: must be a file or not exist'，與fpOld為同一檔者回傳'invalid fpNew: must not be the same file as fpOld'
+ * fpNew已存在時：opt.overwrite非true回傳error說明字串'invalid fpNew: must not already exist'(同fsRenameFile)；opt.overwrite為true時以rename取代既存之一般檔案(取代目錄項：目標原為他檔之硬連結者，其他硬連結維持舊內容)，目標為資料夾、連結或特殊項目者回傳'invalid fpNew: must be a file or not exist'，與fpOld為同一檔者回傳'invalid fpNew: must not be the same file as fpOld'。fpOld、fpNew以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑(含Windows具名管道)或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fpOld: must be a file path'或'invalid fpNew: must be a file path'(不依存在與否、不依opt.overwrite)，不建立資料夾亦不改名
  *
  * Windows下rename遇占用類錯誤(EPERM、EBUSY、EACCES)時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原檔與目標檔皆不動。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFileSafeCore
  *
@@ -56,15 +55,7 @@ import toResultError from './_toResultError.mjs'
  *
  */
 function fsRenameFileSafe(fpOld, fpNew, opt = {}) {
-    try {
-        return fsRenameFileSafeCore(fpOld, fpNew, { ...opt, fs, path }) //固定使用內建fs與path
-    }
-    catch (err) {
-        //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出
-        return {
-            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
-        }
-    }
+    return runCore(fpOld, fpNew, opt, { fs, path }) //固定使用內建fs與path, 不展開opt(不讀opt.fs、opt.path; opt只讀一般物件之自有屬性, 不拋錯)
 }
 
 

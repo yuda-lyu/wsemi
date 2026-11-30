@@ -5,6 +5,8 @@ import isarr from './isarr.mjs'
 import isbol from './isbol.mjs'
 import fsWriteTextCore from './fsWriteTextCore.mjs'
 import toResultError from './_toResultError.mjs'
+import chkFsPath from './_chkFsPath.mjs'
+import { isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
 
 /**
@@ -18,7 +20,7 @@ import toResultError from './_toResultError.mjs'
  * @param {Object|Array} inp 輸入物件或陣列數據
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.useFormat=false] 輸入是否格式化(縮排2空白)布林值，預設false
- * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(inp非物件或陣列時為說明字串'invalid inp: must be an object or array'，序列化或寫檔失敗時為Error物件，寫檔之Node原生錯誤其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'，toJSON拋出非Error之值時為其字串)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
+ * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(inp非物件或陣列時為說明字串'invalid inp: must be an object or array'，序列化或寫檔失敗時為Error物件，寫檔之Node原生錯誤其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'，toJSON拋出非Error之值時為其字串)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fp: must be a file path'(本機之Windows具名管道照常寫入，同fsWriteTextCore)；路徑之檢查於inp之型別檢查之後、序列化(執行toJSON)之前
  * @example
  * need test in nodejs.
  *
@@ -85,6 +87,19 @@ function fsWriteJson(fp, inp, opt = {}) {
     if (!isobj(inp) && !isarr(inp)) {
         return {
             error: 'invalid inp: must be an object or array',
+        }
+    }
+
+    //check, 路徑先於序列化判定(序列化會執行toJSON與getter, 路徑無效者不得先執行之): 無效路徑同fsWriteTextCore之訊息(R-FS-INVALID-PATH-01); 受保護路徑與以分隔字元結尾者(R-FS-PROTECTED-01, 同fsWriteTextCore之判定與本機具名管道之例外)不查狀態即拒收
+    let msgFp = chkFsPath(fp, 'fp')
+    if (msgFp) {
+        return {
+            error: msgFp,
+        }
+    }
+    if (isProtectedFilePath(fp) && !isLocalPipeOut(fp)) {
+        return {
+            error: 'invalid fp: must be a file path',
         }
     }
 

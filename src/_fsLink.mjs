@@ -217,7 +217,7 @@ function isProtectedPath(fp) {
     if (t === '' || /^[A-Za-z]:(\.{1,2})?$/.test(t)) {
         return true
     }
-    let m = /^[\\/]{2}([.?])[\\/]+(.*)$/.exec(fp)
+    let m = /^[\\/]{2}([.?])[\\/]+([\s\S]*)$/.exec(fp) //後綴含換行等任何字元(.不匹配換行, 原寫法使含換行之裝置路徑落入一般UNC判定而漏判; 774b外審sol R08)
     if (m) {
         if (m[1] === '.') {
             return true
@@ -242,10 +242,21 @@ function isProtectedPath(fp) {
 }
 
 
-//isProtectedFilePath, 檔案之刪除或覆寫標的之拒收判定(R-FS-PROTECTED-01; fsDeleteFileCore、fsDeleteFileSafeCore、fsMergeFilesCore之切片與輸出共用之單一實作): isProtectedPath, 或以'/'或反斜線結尾者
-//  Windows之lstat把'a.txt/'當成a.txt(照刪), posix之'link/'解析至指向處; 只依字面、兩種分隔字元之解讀取聯集(posix名稱以反斜線結尾之檔亦拒收)
+//isProtectedFilePath, 以檔案路徑為輸入而會刪除、覆寫、建立、改名或讀取之函數於入口之拒收判定(R-FS-PROTECTED-01之單一實作; 站點全集見規則帳本): isProtectedPath, 或以'/'或反斜線結尾者
+//  Windows之lstat、開檔、讀取與刪除皆把'a.txt/'當成a.txt, posix之'link/'解析至指向處; 只依字面、兩種分隔字元之解讀取聯集(posix名稱以反斜線結尾之檔亦拒收)
+//  拒收訊息一律'invalid <參數名>: must be a file path'(不依存在與否、不依opt), 由各站點組出
 function isProtectedFilePath(fp) {
     return isProtectedPath(fp) || /[\\/]$/.test(fp)
+}
+
+
+//isLocalPipeOut, 輸出為本機之Windows具名管道(R-FS-PROTECTED-01規則⑧之例外; 原即支援之輸出, 不取狀態而照常寫入; fsMergeFilesCore之輸出、fsWriteTextCore與fsWriteJson、fsBuildWriteStreamText、fsCopyFileCore之目標共用): rePipe(\\.\pipe\、\\?\pipe\)起首, 且其後之管道名稱非空、不以分隔字元結尾、各段不為'.'或'..'(\\.\起首之路徑經Windows正規化, '..'可跳出管道命名空間而指向其他裝置)
+function isLocalPipeOut(fp) {
+    if (!rePipe.test(fp) || /[\\/]$/.test(fp)) {
+        return false
+    }
+    let name = fp.replace(rePipe, '')
+    return name !== '' && name.split(/[\\/]/).every((s) => s !== '.' && s !== '..')
 }
 
 
@@ -359,7 +370,11 @@ function chkCopyTree(fdSrc, fdTar, { fs, join }) {
 //  ①目標與來源為同一檔(dev與ino相同; 不論連結數, 含經不同路徑到達者, R-FS-SAMEFILE-01)回傳true: 目標即來源本身, 不得覆寫亦不得移除, 呼叫端不得寫入(視為已同步)
 //  ②目標為連結數大於1者先移除該路徑(只移除此一名稱, 其他硬連結之內容與屬性不變, R-FS-HARDLINK-01), 其後之寫入建立新檔
 //  拋說明字串者呼叫端不得寫入(寫入即改到其他硬連結): 缺unlinkSync、來源此時已非檔案(為連結者拋來源含連結之訊息); ino、dev以bigint取得(超過2^53之檔案識別碼以Number比較會誤判為相同)
+//  目標為Windows具名管道(rePipe)者不取狀態回false(同detachTarget: 取狀態會連上管道並耗用一個連線)
 function detachHardLink(fpSrc, fpTar, { fs }) {
+    if (rePipe.test(fpTar)) {
+        return false
+    }
     let t = statOrNull(fpTar, { fs }, { bigint: true })
     if (t === null || t.isDirectory() || t.isSymbolicLink()) {
         return false
@@ -389,7 +404,7 @@ function detachHardLink(fpSrc, fpTar, { fs }) {
 }
 
 
-//detachTarget, 單一路徑就地覆寫之前(無來源者: fsWriteTextCore、fsWriteTextAtomicCore之退回覆寫、fsMergeFilesCore之輸出; R-FS-HARDLINK-01):
+//detachTarget, 單一路徑就地覆寫之前(無來源者: fsWriteTextCore、fsMergeFilesCore之輸出; R-FS-HARDLINK-01; 原子寫入家族之退回覆寫已移除):
 //  目標為非資料夾、非連結且連結數大於1者先移除該名稱(只移除此一名稱, 其他硬連結之內容與屬性不變), 其後之寫入建立新檔, 回true;
 //  不存在、為資料夾或連結(符號連結照舊經之寫入)、連結數為1者不處理回false; Windows具名管道不取狀態回false
 //  判定需lstatSync、移除需unlinkSync, 用到時才檢查, 缺漏拋說明字串(呼叫端不得寫入); 判定之ENOENT、ENOTDIR以外之錯誤照拋
@@ -425,6 +440,7 @@ export {
     rePipe,
     isProtectedPath,
     isProtectedFilePath,
+    isLocalPipeOut,
     rmTree,
     lstatOrFalse,
     realFn,

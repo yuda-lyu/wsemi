@@ -11,6 +11,8 @@ import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsDeleteFileCore from '../src/fsDeleteFileCore.mjs'
 import fsDeleteFileSafe from '../src/fsDeleteFileSafe.mjs'
 import fsDeleteFolderSafe from '../src/fsDeleteFolderSafe.mjs'
+import fsDeleteFileSafeCore from '../src/fsDeleteFileSafeCore.mjs'
+import fsDeleteFolderSafeCore from '../src/fsDeleteFolderSafeCore.mjs'
 import fsRenameFile from '../src/fsRenameFile.mjs'
 import fsRenameFolder from '../src/fsRenameFolder.mjs'
 import fsWriteJson from '../src/fsWriteJson.mjs'
@@ -322,10 +324,23 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
                 let r = await rej(f())
                 assert.strict.deepStrictEqual([n, r.err], [n, 'operation failed (code ENOENT)'])
             }
-            //fsDeleteFileSafe、fsDeleteFolderSafe(ws765b起為同步結果物件): 展開opt之原生錯誤以{ error }回報, 其message為固定詞彙(R-FS-ERRMSG-01), 不同步拋出
-            for (let [n, f] of [['fsDeleteFileSafe', () => fsDeleteFileSafe(fpFile, opt)], ['fsDeleteFolderSafe', () => fsDeleteFolderSafe(fdSub, opt)]]) {
+            //fsDeleteFileSafe、fsDeleteFolderSafe(774b起不展開opt, V4丙): 對外函數不讀opt.fs(其getter不被呼叫)而以內建fs執行, 故以本案專用之拋棄式夾具呼叫; Core經getOptReader讀opt.fs, getter拋出之原生錯誤為讀取拋錯 → 相依無效之說明字串(不含原生訊息與路徑), 不刪除
+            let nGet = 0
+            let optCnt = {
+                get fs() {
+                    nGet++
+                    throw nat
+                }
+            }
+            let fpDisp = path.join(fdT, 'disp-774b.txt')
+            let fdDisp = path.join(fdT, 'disp-774b-d')
+            fs.writeFileSync(fpDisp, 'x')
+            fs.mkdirSync(fdDisp, { recursive: true })
+            assert.strict.deepStrictEqual([fsDeleteFileSafe(fpDisp, optCnt), fsDeleteFolderSafe(fdDisp, optCnt), nGet], [{ success: 'done: ' + fpDisp }, { success: 'done: ' + fdDisp }, 0])
+            for (let [n, f] of [['fsDeleteFileSafeCore', () => fsDeleteFileSafeCore(fpFile, opt)], ['fsDeleteFolderSafeCore', () => fsDeleteFolderSafeCore(fdSub, opt)]]) {
                 let r = f()
-                assert.strict.deepStrictEqual([n, r.error instanceof Error, r.error.message, r.error.code, r.success], [n, true, 'operation failed (code ENOENT)', 'ENOENT', undefined])
+                assert.ok(typeof r.error === 'string' && /^invalid opt\.fs: must be an object providing /.test(r.error) && r.success === undefined, n)
+                assert.ok(!r.error.includes(fpNope) && !r.error.includes('ENOENT'), n) //不含原生訊息
             }
             assert.ok(fs.existsSync(fpFile) && fs.existsSync(fdSub)) //未刪除
             //無code之錯誤(使用端自拋)維持原form: 以其message(fsMergeFiles)或'Error: 訊息'(其餘)reject
@@ -442,7 +457,8 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
             let fpOut = path.join(fdT, 'dl1', 'a.bin')
             let r = await rej(fsDownloadFile(url, fpOut))
             assert.strict.deepStrictEqual(r.err, 'failed to download: status[404] Not Found')
-            assert.strict.deepStrictEqual([r.err.includes(String(port)), fs.existsSync(fpOut), fs.existsSync(`${fpOut}.download`)], [false, false, false])
+            let temps = fs.existsSync(path.dirname(fpOut)) ? fs.readdirSync(path.dirname(fpOut)).filter((n) => n.startsWith('a.bin.')) : [] //暫存檔名每次唯一(c774起, 原為'<fpOut>.download'): 以「檔名加'.'起首」判定
+            assert.strict.deepStrictEqual([r.err.includes(String(port)), fs.existsSync(fpOut), temps], [false, false, []])
             noLeak(r.err, 'fsDownloadFile')
         })
 

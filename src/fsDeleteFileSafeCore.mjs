@@ -8,7 +8,7 @@ import { deleteSafe } from './_fsSafe.mjs'
  *
  * 標的不存在者回傳成功並帶absent為true(第1次嘗試即不存在者未刪除任何東西；重試中被他方刪除、或刪除得ENOENT、ENOTDIR而重判為不存在者亦同)；標的存在而不是一般檔案(資料夾、符號連結、junction、FIFO、socket等)者回傳error說明字串'invalid fp: must be a file or not exist'，不刪除(連結本身亦不刪)；重試中標的被換成其他種類者同。硬連結只移除此一名稱
  *
- * 受保護路徑(根'\'與'/'、磁碟根與磁碟相對之'C:'、'C:\'、'C:.'、UNC之\\srv與\\srv\share、\\.\起首之裝置命名空間(含具名管道)、\\?\起首之非磁碟非UNC形式(如\\?\Volume{…}\)、\\?\C:\…與\\?\UNC\…依其內層路徑判定、遠端具名管道\\srv\pipe\…、最末段為'.'或'..')與以分隔字元('/'或'\')結尾之路徑，不查狀態即回傳同上之種類錯誤；判定只依字面且'/'與'\'兩種分隔字元之解讀取聯集(不依opt.path)
+ * 受保護路徑(根'\'與'/'、磁碟根與磁碟相對之'C:'、'C:\'、'C:.'、UNC之\\srv與\\srv\share、\\.\起首之裝置命名空間(含具名管道)、\\?\起首之非磁碟非UNC形式(如\\?\Volume{…}\)、\\?\C:\…與\\?\UNC\…依其內層路徑判定、遠端具名管道\\srv\pipe\…、最末段為'.'或'..')與以分隔字元('/'或'\')結尾之路徑，不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否；c774起，原為同上之種類錯誤)；判定只依字面且'/'與'\'兩種分隔字元之解讀取聯集(不依opt.path)
  *
  * 已知限制：①同步阻塞事件迴圈(重試之等待加每次之判種類與刪除)，retries無上限；②判種類與刪除之間有極短空窗，且依路徑刪除(重試中被換成另一個一般檔案者，刪除的是新檔；Node無以控制代碼刪除之API)；③受保護路徑為字面判定，其絕對寫法照常；④實測只在Windows＋NTFS＋Node 24，其他平台、磁碟區格式(FAT、exFAT、SMB)與Node版本未實測
  *
@@ -29,7 +29,7 @@ import { deleteSafe } from './_fsSafe.mjs'
  *
  */
 function fsDeleteFileSafeCore(fp, opt = {}) {
-    return deleteSafe(fp, opt, false) //判種類、刪除與重試之單一實作(R-FS-SAFE-01), 不拋錯
+    return deleteSafe(fp, opt, false, null) //判種類、刪除與重試之單一實作(R-FS-SAFE-01), 不拋錯
 }
 
 

@@ -294,13 +294,15 @@ describe(`fsDeleteFolderSafe`, function() {
             getOptReader.resetWarned()
         })
 
-        it(`should return { error } instead of throwing when opt is unreadable, and report injected non-Error values as strings`, function() {
+        it(`should not throw when opt is unreadable (Core: opt.fs invalid, nothing deleted; public: every key not given → deletes, V4丙 774b), and report injected non-Error values as strings`, function() {
             let d = dir()
             let w = mkTree(d)
             let og = Object.defineProperty({}, 'fs', { enumerable: true, get: thrower(new Error('getter boom')) })
             let a = fsDeleteFolderSafeCore(w, og)
+            assert.deepStrictEqual([/^invalid opt\.fs: must be an object providing /.test(a.error), a.success, fs.existsSync(w)], [true, undefined, true])
             let b = fsDeleteFolderSafe(w, revoked())
-            assert.deepStrictEqual([a.error.message, b.error instanceof Error, a.success, b.success, fs.existsSync(w)], ['getter boom', true, undefined, undefined, true])
+            assert.deepStrictEqual([b, fs.existsSync(w)], [{ success: 'done: ' + w }, false])
+            w = mkTree(d)
             for (let [v, want] of [['str', 'str'], [null, 'null']]) {
                 let r = fsDeleteFolderSafeCore(w, { fs: { ...fs, rmSync: thrower(v) }, path })
                 assert.deepStrictEqual(r, { error: want })

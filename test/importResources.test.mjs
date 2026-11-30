@@ -43,7 +43,7 @@ describe(`importResources 輸入檢測(ws492g W-15 C13: pathItems依宣告種類
         r = runPmSettle('importResourcesInvalid').r
     })
 
-    it(`pathItems無效(27種)以固定字串reject(不同步拋錯、不回顯值), 且先於任何載入(head新增0個)`, function() {
+    it(`pathItems無效(28種)以固定字串reject(不同步拋錯、不回顯值), 且先於任何載入(head新增0個)`, function() {
         //dspec §11 W-15/盤點報告 C13「必須參數無效應有明確通道(C13 reject)而非原生錯誤; 'invalid pathItem.type: <值>'回顯輸入之type(K9); path未檢測為非空字串(S4)」
         //V19格式與V20(不回顯值); 通道依§5.1「回傳Promise者reject不同步throw」; 檢測先於任何載入(V17無殘留): 無效項目之前之有效項目(如['a1.css', 5]之'a1.css')亦不載入
         //ws492g2 第5點: type無效依S3『one of <值>』(dspec §6 V19: 'invalid pathItems[i].type: must be one of 'js', 'css'')、無type而副檔名不符之path訊息為『must be a path ending with '.js' or '.css' when type is not given』
@@ -65,6 +65,7 @@ describe(`importResources 輸入檢測(ws492g W-15 C13: pathItems依宣告種類
             objPathNum: rj(ePath('pathItems')),
             objPathEmpty: rj(ePath('pathItems')),
             classInstance: rj(eRoot),
+            protoNullProto: rj(eRoot), //第774項: 一般物件之判定改用isPlainObj(原型為無原型物件而非原生Object原型者拒收)
             pathGetter: rj(eRoot),
             arrNull: rj(eElem(0)),
             arrNum: rj(eElem(1)),

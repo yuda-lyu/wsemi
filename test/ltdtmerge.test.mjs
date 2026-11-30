@@ -1,4 +1,5 @@
 import assert from 'assert'
+import vm from 'vm'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import merge from 'lodash-es/merge.js'
@@ -913,6 +914,27 @@ describe('ltdtmerge', function() {
                 }
             }
 
+        })
+
+    })
+
+    //第774項: 純物件之判定改用對外之isPlainObj(與ltdtmerge原自寫之isPlain同語意; 判型拋錯者回false而不拋錯)
+    describe(`純物件判定(isPlainObj)`, function() {
+
+        it(`判型即拋錯之Proxy(getPrototypeOf陷阱拋錯)視為非純物件而直接取用, 不拋錯`, function() {
+            let p = new Proxy({ a: 1 }, {
+                getPrototypeOf() {
+                    throw new Error('boom')
+                },
+            })
+            let r = ltdtmerge([{ x: { b: 2 } }], [{ x: p }])
+            assert.ok(r.length === 1 && r[0].x === p, 'taken as is')
+        })
+
+        it(`他realm之純物件與帶偽標籤之純物件依鍵合併(判定只看原型)`, function() {
+            let o = vm.runInNewContext('({ b: 2 })')
+            let r = ltdtmerge([{ x: { a: 1 } }, { y: { a: 1 } }], [{ x: o }, { y: { b: 2, [Symbol.toStringTag]: 'Array' } }])
+            assert.strict.deepStrictEqual([r[0].x.a, r[0].x.b, r[1].y.a, r[1].y.b], [1, 2, 1, 2])
         })
 
     })

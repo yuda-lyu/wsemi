@@ -104,4 +104,17 @@ describe(`domCompareText`, function() {
         assert.strict.deepStrictEqual(line.includes('d2h-file-side-diff'), false)
     })
 
+    //第790項(使用端Gitea #263): JSDoc: html於繪製前移除「\ No newline at end of file」標記列(diff2html 3.4.66起會將其繪為一列), 回傳之diff維持完整之unified diff(含標記列)
+    it(`should not draw the 'No newline at end of file' line in either format, while the returned diff keeps the marker`, function() {
+        for (let format of ['side', 'line']) {
+            for (let [a, b] of [['OTH_R00.01.pdf', 'OTH_R00.02.pdf'], ['a', 'b'], ['a\n', 'a'], ['a', ''], ['', 'a']]) {
+                let r = domCompareText(ele, 't', a, b, { format })
+                assert.strict.deepStrictEqual({ format, a, b, drawn: r.html.includes('No newline at end of file'), inEle: ele.innerHTML === r.html }, { format, a, b, drawn: false, inEle: true })
+            }
+            let r2 = domCompareText(ele, 't', 'OTH_R00.01.pdf', 'OTH_R00.02.pdf', { format })
+            assert.strict.deepStrictEqual(r2.diff.split('\n').filter((s) => s === '\\ No newline at end of file').length, 2) //回傳之diff未被改動
+            assert.strict.deepStrictEqual(r2.html.includes('OTH_R00'), true)
+        }
+    })
+
 })

@@ -1,10 +1,14 @@
 import assert from 'assert'
+import vm from 'vm'
 import getOptReader from '../src/getOptReader.mjs'
+import isPlainObj from '../src/isPlainObj.mjs'
+import iseint from '../src/iseint.mjs'
 import isbol from '../src/isbol.mjs'
 import isnum from '../src/isnum.mjs'
 import isfun from '../src/isfun.mjs'
 import parseNumOpt from '../src/_numOpt.mjs'
-import { hostileValues, withGetter } from './tools/hostileValues.mjs'
+import fsDeleteFileSafeCore from '../src/fsDeleteFileSafeCore.mjs'
+import { hostileValues, withGetter, revoked, boom } from './tools/hostileValues.mjs'
 
 
 //第663項(排程第492項批11): 公開之opt讀取函數 getOptReader(tag, opt) (dspec〈輸入參數之檢測機制〉§7之opt解析, K3、V5、V11、K9)
@@ -15,6 +19,14 @@ import { hostileValues, withGetter } from './tools/hostileValues.mjs'
 //  R3 每個鍵於每次rd只讀一次(V11); debug、funLog於建立時讀一次; funLog只於debug為true時讀
 //  R4 debug為true(嚴格)時, 非預期輸入另輸出警告, 固定詞彙不含值(K9): '[<tag>] invalid opt.<key>: must be <desc>, using default <defDesc>'; 出口為funLog(msg, { fn, reason, key })或console.warn; 同一tag、同一key每個行程只警告一次
 //  R5 rd.read(key): 安全讀取原值(不檢測、不警告)
+//  第774項(排程第770項①; ws774審計報告§3.1、§3.3; dspec §4 V4 使用者2026-11-30裁示丙):
+//  R6 opt須為一般物件(isPlainObj同一判定): rd.opt為'absent'|'object'|'invalid'|'unreadable'; 非一般物件或判型拋錯時一般之鍵全部視為未給
+//  R7 只讀自有屬性(含不可列舉; 不讀繼承鍵), 每鍵只取一次描述子並快取(Proxy只觸發getOwnPropertyDescriptor, get陷阱不被諮詢), rd/strict/read/status/int共用
+//  R8 keys預讀: 建立時依序讀keys之各鍵(快照於入口), 再讀debug、funLog(已讀者不重讀); 未列者首次存取時讀
+//  R9 rd.strict: opt為invalid/unreadable拋'invalid opt: must be a readable object'; key非字串拋'invalid opt.?: must be <desc>'; 未給取def; 讀取拋錯或未通過check拋'invalid opt.<key>: must be <desc>'
+//  R10 rd.status(key): 'absent'|'given'|'unreadable'(opt非一般物件一律'absent'); key非字串(Symbol等)寬鬆視為未給
+//  R11 check回傳Promise視為未通過, 其rejection標記為已處理; debug時讀取拋錯亦警告(reason為'unreadable')
+//  R12 rd.int(key, def, spec, desc): iseint(v, spec)判定, 有效以cint轉數值(-0為0), 無效或讀取拋錯取def(debug時警告, 預設值描述為String(def))
 
 
 let hv = hostileValues()
@@ -62,14 +74,17 @@ describe(`getOptReader`, function() {
             })
         }
 
-        it(`opt為非物件(undefined、null、數字、字串、布林)與函數: 不拋錯; 函數視為物件可讀其屬性`, function() {
+        //第774項改: 函數非一般物件(V4丙), 其屬性不再被讀(原釘住「函數視為物件可讀其屬性」)
+        it(`opt為非物件(undefined、null、數字、字串、布林)與函數: 不拋錯; 函數非一般物件, 其屬性不讀(視為未給)`, function() {
             for (let v of [undefined, null, 5, 'abc', true, Symbol('s'), 10n]) {
                 let rd = getOptReader('t', v)
                 assert.strict.deepStrictEqual([rd('a', 'd', (x) => typeof x === 'string', 'a string', `'d'`), rd.read('length'), rd.debug], ['d', undefined, false])
             }
             let f = () => {}
             f.a = 'fromFunction'
-            assert.strict.deepStrictEqual(getOptReader('t', f).read('a'), 'fromFunction')
+            f.debug = true
+            let rdf = getOptReader('t', f)
+            assert.strict.deepStrictEqual([rdf.read('a'), rdf.status('a'), rdf.opt, rdf.debug], [undefined, 'absent', 'invalid', false])
         })
 
         it(`鍵之存取器拋錯視為未給(取預設), 其餘鍵照常; debug之存取器拋錯視為false; funLog之存取器拋錯視為null`, function() {
@@ -149,7 +164,8 @@ describe(`getOptReader`, function() {
             assert.strict.deepStrictEqual([rd('f', 1, isnum, 'a number', '1'), rd('z', 'd', isbol, 'a boolean', `'d'`)], [1, 'd'])
         })
 
-        it(`每個鍵於每次讀取只讀一次(V11); debug、funLog於建立時讀一次, funLog僅debug為true時才讀`, function() {
+        //第774項改: 每鍵只取一次並快取, rd()之後之rd.read()不再重讀(原釘住重讀: reads.a為2)
+        it(`每個鍵只讀一次並快取(V4、V11): rd後再rd.read不重讀; debug、funLog於建立時讀一次, funLog僅debug為true時才讀`, function() {
             let reads = { a: 0, debug: 0, funLog: 0 }
             let mk = (o) => {
                 let t = { ...o }
@@ -168,8 +184,8 @@ describe(`getOptReader`, function() {
             let rd = getOptReader('t', mk({ a: 3 }))
             rd('a', 1, isnum, 'a number', '1')
             assert.strict.deepStrictEqual(reads, { a: 1, debug: 1, funLog: 0 })
-            rd.read('a')
-            assert.strict.deepStrictEqual(reads, { a: 2, debug: 1, funLog: 0 })
+            assert.strict.deepStrictEqual(rd.read('a'), 3)
+            assert.strict.deepStrictEqual(reads, { a: 1, debug: 1, funLog: 0 })
             reads = { a: 0, debug: 0, funLog: 0 }
             let rd2 = getOptReader('t', mk({ a: 'x', debug: true, funLog: () => {} }))
             rd2('a', 1, isnum, 'a number', '1')
@@ -336,6 +352,617 @@ describe(`getOptReader`, function() {
             let s2 = snapReader()
             assert.strict.deepStrictEqual(getOptReader('t', { names: p.proxy })('names', [], s2.ok, 'an array of at most 3 non-empty strings', '[]'), [])
             assert.strict.deepStrictEqual(s2.st.names, [])
+        })
+
+    })
+
+    //以下為第774項(R6~R12)
+
+    let MSG_OPT = 'invalid opt: must be a readable object'
+    let isRet = (v) => iseint(v, { min: 0 })
+
+    //counting, 計數各陷阱之Proxy(over內之陷阱改用指定處置, 其餘走Reflect); log記錄getOwnPropertyDescriptor之鍵順序
+    let TRAPS = ['get', 'set', 'has', 'ownKeys', 'getPrototypeOf', 'getOwnPropertyDescriptor', 'defineProperty', 'deleteProperty', 'isExtensible', 'preventExtensions', 'setPrototypeOf']
+    let counting = (target, over = {}) => {
+        let cnt = {}
+        let log = []
+        let h = {}
+        for (let t of TRAPS) {
+            h[t] = (...a) => {
+                cnt[t] = (cnt[t] || 0) + 1
+                if (t === 'getOwnPropertyDescriptor') {
+                    log.push(a[1])
+                }
+                if (over[t]) {
+                    return over[t](...a)
+                }
+                return Reflect[t](...a)
+            }
+        }
+        return { p: new Proxy(target, h), cnt, log }
+    }
+
+    //strictOutcome, 執行rd.strict並回傳['ok', 值]或['throw', 訊息](訊息為固定字串, 不含值)
+    let strictOutcome = (f) => {
+        try {
+            return ['ok', f()]
+        }
+        catch (err) {
+            return ['throw', err instanceof Error ? err.message : 'non-Error']
+        }
+    }
+
+    //ws774審計報告§3.3預期結果表, 丙欄(V4使用者2026-11-30裁示): [列號, 說明, 產生opt, rd.opt, rd('retries')之結果, retries鍵之狀態]
+    //代表鍵retries(預設3, 非負整數); rd.strict於opt為invalid/unreadable時拒MSG_OPT, 鍵讀取拋錯時拒鍵層訊息, 其餘同rd
+    let ROWS = [
+        [1, 'undefined', () => undefined, 'absent', 3, 'absent'],
+        [2, 'null', () => null, 'absent', 3, 'absent'],
+        [3, '{}', () => ({}), 'object', 3, 'absent'],
+        [4, '[]', () => [], 'invalid', 3, 'absent'],
+        [5, `'x'`, () => 'x', 'invalid', 3, 'absent'],
+        [6, '1', () => 1, 'invalid', 3, 'absent'],
+        [7, 'true', () => true, 'invalid', 3, 'absent'],
+        [8, 'Object.create(null) with retries 0', () => Object.assign(Object.create(null), { retries: 0 }), 'object', 0, 'given'],
+        [9, 'new Object() with retries 0', () => Object.assign(new Object(), { retries: 0 }), 'object', 0, 'given'], // eslint-disable-line no-new-object
+        [10, 'class instance with own retries 0 (changed: was 0)', () => {
+            class C {
+                constructor() {
+                    this.retries = 0
+                }
+            }
+            return new C()
+        }, 'invalid', 3, 'absent'],
+        [11, 'Map with entry retries 0', () => new Map([['retries', 0]]), 'invalid', 3, 'absent'],
+        [12, 'function with property retries 0 (changed)', () => Object.assign(() => {}, { retries: 0 }), 'invalid', 3, 'absent'],
+        [13, 'array with property retries 0 (changed)', () => Object.assign([], { retries: 0 }), 'invalid', 3, 'absent'],
+        [14, 'frozen plain object', () => Object.freeze({ retries: 0 }), 'object', 0, 'given'],
+        [15, 'plain object with Symbol.toStringTag', () => ({ retries: 0, [Symbol.toStringTag]: 'Array' }), 'object', 0, 'given'],
+        [16, 'non-enumerable own retries 0', () => Object.defineProperty({}, 'retries', { value: 0, enumerable: false }), 'object', 0, 'given'],
+        [17, 'plain object of another realm', () => vm.runInNewContext('({ retries: 0 })'), 'object', 0, 'given'],
+        [18, 'Proxy whose get throws, target {}', () => new Proxy({}, { get: boom }), 'object', 3, 'absent'],
+        [19, 'Proxy whose get throws, target {retries:0} (get trap not consulted)', () => new Proxy({ retries: 0 }, { get: boom }), 'object', 0, 'given'],
+        [20, 'Proxy whose getPrototypeOf throws', () => new Proxy({ retries: 0 }, { getPrototypeOf: boom }), 'unreadable', 3, 'absent'],
+        [21, 'Proxy whose ownKeys throws (ownKeys not called)', () => new Proxy({ retries: 0 }, { ownKeys: boom }), 'object', 0, 'given'],
+        [22, 'Proxy whose getOwnPropertyDescriptor throws (key level)', () => new Proxy({ retries: 0 }, { getOwnPropertyDescriptor: boom }), 'object', 3, 'unreadable'],
+        [23, 'retries is a throwing getter (key level)', () => withGetter({}, 'retries'), 'object', 3, 'unreadable'],
+        [24, 'revoked Proxy', () => revoked({}), 'unreadable', 3, 'absent'],
+    ]
+
+    describe(`R6 opt本身: §3.3預期結果表(丙)`, function() {
+
+        for (let [no, title, mk, wOpt, wVal, wStatus] of ROWS) {
+            it(`#${no} ${title}: rd.opt '${wOpt}', rd/rd.int ${wVal}, status '${wStatus}', rd.strict ${wOpt === 'invalid' || wOpt === 'unreadable' ? 'rejects the opt' : (wStatus === 'unreadable' ? 'rejects the key' : `gives ${wVal}`)}`, function() {
+                let rd = getOptReader('t', mk())
+                assert.ok(rd.opt === wOpt, `rd.opt of #${no}`)
+                assert.ok(rd('retries', 3, isRet, 'a non-negative integer', '3') === wVal, `rd of #${no}`)
+                assert.ok(rd.int('retries', 3, { min: 0 }, 'a non-negative integer') === wVal, `rd.int of #${no}`)
+                assert.ok(rd.status('retries') === wStatus, `rd.status of #${no}`)
+                let out = strictOutcome(() => rd.strict('retries', 3, isRet, 'a non-negative integer'))
+                let want = (wOpt === 'invalid' || wOpt === 'unreadable') ? ['throw', MSG_OPT] : (wStatus === 'unreadable' ? ['throw', 'invalid opt.retries: must be a non-negative integer'] : ['ok', wVal])
+                assert.strict.deepStrictEqual(out, want)
+            })
+        }
+
+        it(`#25 一般物件帶K3例外鍵而無效(fdData為''): rd.strict拒'invalid opt.fdData: must be a non-empty string', rd取預設`, function() {
+            let rd = getOptReader('t', { fdData: '' })
+            let ok = (v) => typeof v === 'string' && v !== ''
+            assert.strict.deepStrictEqual(strictOutcome(() => rd.strict('fdData', './data', ok, 'a non-empty string')), ['throw', 'invalid opt.fdData: must be a non-empty string'])
+            assert.strict.deepStrictEqual(rd('fdData', './data', ok, 'a non-empty string', `'./data'`), './data')
+        })
+
+        it(`#26 類別實例帶K3例外鍵(fdData為'./x'): rd.strict拒MSG_OPT(不取'./x', 亦不取預設'./data'而寫到他處)`, function() {
+            class C {
+                constructor() {
+                    this.fdData = './x'
+                }
+            }
+            let rd = getOptReader('t', new C())
+            assert.strict.deepStrictEqual(strictOutcome(() => rd.strict('fdData', './data', (v) => typeof v === 'string' && v !== '', 'a non-empty string')), ['throw', MSG_OPT])
+        })
+
+        it(`rd.opt之'object'與isPlainObj同一判定(惡意值集、表列之opt): 非undefined、null者 rd.opt === 'object' 恰為 isPlainObj(opt)`, function() {
+            let vs = [...hostileValues().map((h) => h.value), ...ROWS.map((r) => r[2]())].filter((v) => v !== undefined && v !== null)
+            let bad = []
+            for (let i = 0; i < vs.length; i++) {
+                if ((getOptReader('t', vs[i]).opt === 'object') !== isPlainObj(vs[i])) {
+                    bad.push(i)
+                }
+            }
+            assert.strict.deepStrictEqual(bad, [])
+        })
+
+        it(`已撤銷之函數Proxy: typeof為function而不經陷阱, 判為非一般物件(rd.opt 'invalid'), rd.strict拒MSG_OPT; 已撤銷之物件Proxy為'unreadable'`, function() {
+            let rf = getOptReader('t', revoked(function() {}))
+            let ro = getOptReader('t', revoked({}))
+            assert.strict.deepStrictEqual([rf.opt, ro.opt, strictOutcome(() => rf.strict('a', 1, isnum, 'a number'))], ['invalid', 'unreadable', ['throw', MSG_OPT]])
+        })
+
+        it(`opt為非一般物件或不可讀時: 自有之debug與funLog亦不讀(rd.debug為false、不警告)`, function() {
+            let out = capture(() => {
+                for (let o of [Object.assign([], { debug: true, a: 'x' }), Object.assign(() => {}, { debug: true, a: 'x' }), new Map([['debug', true]])]) {
+                    let rd = getOptReader('t', o)
+                    assert.ok(rd.debug === false && rd.funLog === null && rd('a', 1, isnum, 'a number', '1') === 1, 'debug of a non-plain opt')
+                }
+            })
+            assert.strict.deepStrictEqual(out, [])
+        })
+
+    })
+
+    describe(`R7 只讀自有屬性、每鍵只取一次描述子並快取`, function() {
+
+        it(`Proxy只觸發getPrototypeOf(判型)與getOwnPropertyDescriptor(每鍵一次); get、has、ownKeys、set等不被觸發; 同鍵經rd、rd.read、rd.status、rd.strict、rd.int共用一次`, function() {
+            let { p, cnt, log } = counting({ a: 5 })
+            let rd = getOptReader('t', p)
+            assert.strict.deepStrictEqual([
+                rd('a', 1, isnum, 'a number', '1'),
+                rd('a', 1, isnum, 'a number', '1'),
+                rd.read('a'),
+                rd.status('a'),
+                rd.strict('a', 1, isnum, 'a number'),
+                rd.int('a', 1, {}, 'an integer'),
+            ], [5, 5, 5, 'given', 5, 5])
+            assert.strict.deepStrictEqual(cnt, { getPrototypeOf: 1, getOwnPropertyDescriptor: 2 })
+            assert.strict.deepStrictEqual(log, ['debug', 'a'])
+        })
+
+        it(`存取器之getter只呼叫一次且this為opt; 只有setter之存取器為未給`, function() {
+            let calls = []
+            let o = {}
+            Object.defineProperty(o, 'a', {
+                get() {
+                    calls.push(this)
+                    return 7
+                },
+                enumerable: true,
+            })
+            Object.defineProperty(o, 's', { set() {}, enumerable: true }) // eslint-disable-line accessor-pairs
+            let rd = getOptReader('t', o)
+            assert.strict.deepStrictEqual([rd('a', 1, isnum, 'a number', '1'), rd.read('a'), rd.status('a'), rd.status('s'), rd.read('s')], [7, 7, 'given', 'absent', undefined])
+            assert.ok(calls.length === 1 && calls[0] === o, 'getter called once with this === opt')
+        })
+
+        it(`繼承鍵不讀(含Object.prototype上之鍵與被汙染之鍵, 含debug); 他realm之一般物件之原型鍵亦不讀`, function() {
+            /* eslint-disable no-extend-native */
+            Object.prototype.k774inherit = 'inherited'
+            Object.prototype.debug = true
+            try {
+                let rd = getOptReader('t', { own: 1 })
+                assert.strict.deepStrictEqual([rd.read('k774inherit'), rd.status('k774inherit'), rd.debug, rd.read('toString'), rd.read('constructor'), rd.read('hasOwnProperty'), rd.read('own')], [undefined, 'absent', false, undefined, undefined, undefined, 1])
+                let rdNull = getOptReader('t', Object.assign(Object.create(null), { own: 1 }))
+                assert.strict.deepStrictEqual([rdNull.read('k774inherit'), rdNull.read('own')], [undefined, 1])
+            }
+            finally {
+                delete Object.prototype.k774inherit
+                delete Object.prototype.debug
+            }
+            /* eslint-enable no-extend-native */
+            let rdRealm = getOptReader('t', vm.runInNewContext('({ a: 1 })'))
+            assert.strict.deepStrictEqual([rdRealm.read('a'), rdRealm.read('constructor'), rdRealm.read('toString')], [1, undefined, undefined])
+        })
+
+        it(`自有之null與undefined為未給(status 'absent'), rd.read照回其值; 不可列舉之自有屬性照讀`, function() {
+            let o = { n: null, u: undefined }
+            Object.defineProperty(o, 'hid', { value: 'h', enumerable: false })
+            let rd = getOptReader('t', o)
+            assert.strict.deepStrictEqual([rd.status('n'), rd.read('n'), rd.status('u'), rd.read('u'), rd.status('hid'), rd.read('hid'), rd('n', 'd', () => true, 'x', 'd')], ['absent', null, 'absent', undefined, 'given', 'h', 'd'])
+        })
+
+        it(`快照: 首次讀取後opt被改寫或刪除不影響其後之讀取; 未讀過之鍵於首次存取時讀(見改寫後之值)`, function() {
+            let o = { a: 1 }
+            let rd = getOptReader('t', o)
+            assert.strict.deepStrictEqual(rd('a', 0, isnum, 'a number', '0'), 1)
+            o.a = 2
+            o.b = 3
+            assert.strict.deepStrictEqual([rd('a', 0, isnum, 'a number', '0'), rd.read('a'), rd.read('b')], [1, 1, 3])
+            delete o.a
+            assert.strict.deepStrictEqual([rd.status('a'), rd.read('a')], ['given', 1])
+        })
+
+        it(`讀取拋錯之鍵: status 'unreadable'、rd.read為undefined, 只讀一次(不重試)`, function() {
+            let n = 0
+            let o = {}
+            Object.defineProperty(o, 'a', {
+                get() {
+                    n++
+                    throw new Error(SECRET)
+                },
+            })
+            let rd = getOptReader('t', o)
+            assert.strict.deepStrictEqual([rd.status('a'), rd.read('a'), rd('a', 1, isnum, 'a number', '1'), rd.int('a', 2, {}, 'an integer')], ['unreadable', undefined, 1, 2])
+            assert.strict.deepStrictEqual(n, 1)
+        })
+
+        it(`陷阱回傳不合Proxy不變式之描述子(引擎拋TypeError)視為讀取拋錯`, function() {
+            let t = {}
+            Object.defineProperty(t, 'a', { value: 1, configurable: false })
+            let p = new Proxy(t, {
+                getOwnPropertyDescriptor() {
+                    return undefined //不可設定之自有屬性回報為不存在: 違反不變式
+                },
+            })
+            let rd = getOptReader('t', p)
+            assert.strict.deepStrictEqual([rd.opt, rd.status('a'), rd('a', 9, isnum, 'a number', '9')], ['object', 'unreadable', 9])
+        })
+
+    })
+
+    describe(`R8 keys預讀`, function() {
+
+        it(`依keys之順序預讀(重複者只讀一次), 再讀debug與funLog(已讀者不重讀); 建立後不再讀已預讀之鍵`, function() {
+            let { p, log } = counting({ a: 1, b: 2, debug: true, funLog: () => {} })
+            let rd = getOptReader('t', p, { keys: ['b', 'a', 'debug', 'b'] })
+            assert.strict.deepStrictEqual(log, ['b', 'a', 'debug', 'funLog'])
+            rd('a', 0, isnum, 'a number', '0')
+            rd.read('b')
+            rd.strict('debug', false, isbol, 'a boolean')
+            assert.strict.deepStrictEqual(log, ['b', 'a', 'debug', 'funLog'])
+        })
+
+        it(`未給keys: 建立時只讀debug(debug非true不讀funLog), 其餘鍵於首次存取時讀`, function() {
+            let { p, log } = counting({ a: 1, funLog: () => {} })
+            let rd = getOptReader('t', p)
+            assert.strict.deepStrictEqual(log, ['debug'])
+            rd('a', 0, isnum, 'a number', '0')
+            assert.strict.deepStrictEqual(log, ['debug', 'a'])
+        })
+
+        it(`快照於入口: keys內之鍵於建立後被改寫不影響, 未列之鍵於首次存取時讀(見改寫後之值)`, function() {
+            let o = { a: 1, c: 1 }
+            let rd = getOptReader('t', o, { keys: ['a'] })
+            o.a = 2
+            o.c = 2
+            assert.strict.deepStrictEqual([rd('a', 0, isnum, 'a number', '0'), rd('c', 0, isnum, 'a number', '0')], [1, 2])
+        })
+
+        it(`keys內之鍵於建立時不存在: 其「未給」亦為快照(其後補上之值不讀)`, function() {
+            let o = {}
+            let rd = getOptReader('t', o, { keys: ['a'] })
+            o.a = 5
+            assert.strict.deepStrictEqual([rd.status('a'), rd.read('a'), rd('a', 1, isnum, 'a number', '1')], ['absent', undefined, 1])
+        })
+
+        it(`keys預讀時讀取拋錯之鍵: 其後rd.strict拒鍵層訊息、rd取預設(拋錯之getter只呼叫一次)`, function() {
+            let n = 0
+            let o = {}
+            Object.defineProperty(o, 'fdData', {
+                get() {
+                    n++
+                    throw new Error(SECRET)
+                },
+            })
+            let rd = getOptReader('t', o, { keys: ['fdData'] })
+            assert.strict.deepStrictEqual(n, 1)
+            assert.strict.deepStrictEqual(strictOutcome(() => rd.strict('fdData', './data', (v) => typeof v === 'string', 'a non-empty string')), ['throw', 'invalid opt.fdData: must be a non-empty string'])
+            assert.strict.deepStrictEqual([rd('fdData', './data', (v) => typeof v === 'string', 'a string', `'./data'`), n], ['./data', 1])
+        })
+
+        it(`同一鍵先讀取拋錯(unreadable)後再以他種check讀: 警告只一次(去重以tag與key)`, function() {
+            let got = []
+            let rd = getOptReader('t2', withGetter({ debug: true, funLog: (m, info) => got.push(info.reason) }, 'a'))
+            rd('a', 1, isnum, 'a number', '1')
+            rd('a', 1, isbol, 'a boolean', '1')
+            rd.int('a', 1, {}, 'an integer')
+            assert.strict.deepStrictEqual(got, ['unreadable'])
+        })
+
+        it(`keys非陣列、第3參數非一般物件或不可讀、keys為存取器(不呼叫)、元素非字串: 略過且不拋錯`, function() {
+            let getterCalls = 0
+            let ropts = [
+                undefined, null, 'a', ['a'], { keys: 'a' }, { keys: new Set(['a']) }, revoked({}),
+                Object.defineProperty({}, 'keys', {
+                    get() {
+                        getterCalls++
+                        return ['a']
+                    },
+                }),
+            ]
+            for (let ro of [...ropts, ...hostileValues().map((h) => h.value)]) {
+                let { p, log } = counting({ a: 1 })
+                assert.doesNotThrow(() => getOptReader('t', p, ro))
+                assert.strict.deepStrictEqual(log, ['debug'])
+            }
+            assert.strict.deepStrictEqual(getterCalls, 0)
+            let { p, log } = counting({ a: 1 })
+            getOptReader('t', p, { keys: [1, Symbol('s'), null, 'a', {}] })
+            assert.strict.deepStrictEqual(log, ['a', 'debug'])
+        })
+
+        it(`keys為讀取元素即拋錯之Proxy陣列: 已取得之鍵照預讀, 其餘略過, 不拋錯`, function() {
+            let ks = new Proxy(['a', 'b', 'c'], {
+                get(t, k, r) {
+                    if (k === '1') {
+                        throw new Error('boom')
+                    }
+                    return Reflect.get(t, k, r)
+                },
+            })
+            let { p, log } = counting({ a: 1, b: 2, c: 3 })
+            assert.doesNotThrow(() => getOptReader('t', p, { keys: ks }))
+            assert.strict.deepStrictEqual(log, ['a', 'debug'])
+        })
+
+        it(`keys至多預讀1024個(其後之鍵改為首次存取時讀)`, function() {
+            let ks = Array.from({ length: 1030 }, (v, i) => `k${i}`)
+            let { p, log } = counting({})
+            let rd = getOptReader('t', p, { keys: ks })
+            assert.strict.deepStrictEqual([log.length, log[0], log[1023], log[1024]], [1025, 'k0', 'k1023', 'debug'])
+            rd.read('k1029')
+            assert.strict.deepStrictEqual(log.length, 1026)
+        })
+
+        it(`opt非一般物件時keys不讀任何鍵(函數之存取器不被呼叫)`, function() {
+            let n = 0
+            let f = () => {}
+            Object.defineProperty(f, 'a', {
+                get() {
+                    n++
+                    return 1
+                },
+            })
+            let rd = getOptReader('t', f, { keys: ['a', 'debug'] })
+            assert.strict.deepStrictEqual([n, rd.read('a'), rd.status('a')], [0, undefined, 'absent'])
+        })
+
+    })
+
+    describe(`R9 rd.strict`, function() {
+
+        let isstr = (v) => typeof v === 'string'
+
+        it(`未給(鍵不存在、undefined、null; opt為undefined、null)取def(原樣回傳def, 不檢測)`, function() {
+            let def = { d: 1 }
+            for (let o of [undefined, null, {}, { a: undefined }, { a: null }]) {
+                assert.ok(getOptReader('t', o).strict('a', def, () => false, 'never') === def, 'absent gives def')
+            }
+        })
+
+        it(`通過check原樣回傳(同一參照); check非函數、拋錯、回傳非true(false、1、'true')皆拒'invalid opt.<key>: must be <desc>'`, function() {
+            let v = ['x']
+            let rd = getOptReader('t', { a: v, b: 'b' })
+            assert.ok(rd.strict('a', null, Array.isArray, 'an array') === v, 'same reference')
+            for (let ck of [undefined, 'notfun', () => false, () => 1, () => 'true', () => {
+                throw new Error(SECRET)
+            }]) {
+                assert.strict.deepStrictEqual(strictOutcome(() => rd.strict('b', '', ck, 'a string')), ['throw', 'invalid opt.b: must be a string'])
+            }
+        })
+
+        it(`opt為非一般物件(陣列、函數、類別實例、Map、原始值)或不可讀(已撤銷之Proxy、getPrototypeOf陷阱拋錯)即拒MSG_OPT(不論鍵是否存在)`, function() {
+            class C {}
+            let os = [[], () => {}, new C(), new Map(), 'x', 0, false, revoked({}), new Proxy({}, { getPrototypeOf: boom }), ...hostileValues().filter((h) => h.unjudgeable && h.name !== 'toStringTag-getter-throws').map((h) => h.value)]
+            for (let o of os) {
+                assert.strict.deepStrictEqual(strictOutcome(() => getOptReader('t', o).strict('a', 'd', isstr, 'a string')), ['throw', MSG_OPT])
+            }
+        })
+
+        it(`key非字串(Symbol、數字、物件)為程式誤用: 拒'invalid opt.?: must be <desc>'(opt未給亦然; 自有之Symbol鍵不讀)`, function() {
+            let sym = Symbol('s')
+            for (let o of [{ [sym]: 'v', 1: 'one' }, undefined]) {
+                let rd = getOptReader('t', o)
+                for (let k of [sym, 1, {}, null]) {
+                    assert.strict.deepStrictEqual(strictOutcome(() => rd.strict(k, 'd', isstr, 'a string')), ['throw', 'invalid opt.?: must be a string'])
+                }
+            }
+        })
+
+        it(`訊息只含程式常數: 不含值(含check拋出之訊息); desc非字串改用'a valid value'; key與desc之控制字元換成?; 拋Error(非TypeError)`, function() {
+            let rd = getOptReader('t', { 'a': SECRET, 'k\u{202e}x': 1 })
+            let out = strictOutcome(() => rd.strict('a', '', () => {
+                throw new Error(SECRET)
+            }, undefined))
+            assert.strict.deepStrictEqual(out, ['throw', 'invalid opt.a: must be a valid value'])
+            assert.strict.deepStrictEqual(strictOutcome(() => rd.strict('k\u{202e}x', '', isstr, 'a\u{0}string')), ['throw', 'invalid opt.k?x: must be a?string'])
+            try {
+                rd.strict('a', '', isnum, 'a number')
+                assert.fail('should throw')
+            }
+            catch (err) {
+                assert.ok(err.constructor === Error && !String(err.message).includes(SECRET), 'Error without the value')
+            }
+        })
+
+        it(`不警告(debug為true亦然): 拒絕以拋錯告知, 不另寫console或funLog`, function() {
+            let got = []
+            let out = capture(() => {
+                let rd = getOptReader('t', { debug: true, funLog: (m) => got.push(m), a: 5 })
+                strictOutcome(() => rd.strict('a', '', isstr, 'a string'))
+                strictOutcome(() => rd.strict(Symbol('s'), '', isstr, 'a string'))
+            })
+            assert.strict.deepStrictEqual([out, got], [[], []])
+        })
+
+    })
+
+    describe(`R10 rd.status與非字串之鍵(寬鬆)`, function() {
+
+        it(`status: given/absent/unreadable; opt非一般物件時一律absent`, function() {
+            let rd = getOptReader('t', withGetter({ g: 0, f: false, e: '' }, 'x'))
+            assert.strict.deepStrictEqual([rd.status('g'), rd.status('f'), rd.status('e'), rd.status('none'), rd.status('x')], ['given', 'given', 'given', 'absent', 'unreadable'])
+            let rdArr = getOptReader('t', Object.assign([], { g: 1 }))
+            assert.strict.deepStrictEqual([rdArr.status('g'), rdArr.status('length'), rdArr.status('0')], ['absent', 'absent', 'absent'])
+        })
+
+        it(`key非字串(Symbol、數字): rd取def、rd.int取def、status為absent、rd.read為undefined(不讀自有之Symbol鍵與數字鍵)`, function() {
+            let sym = Symbol('s')
+            let rd = getOptReader('t', { [sym]: 5, 1: 5 })
+            for (let k of [sym, 1]) {
+                assert.strict.deepStrictEqual([rd(k, 'd', isnum, 'a number', 'd'), rd.int(k, 7, {}, 'an integer'), rd.status(k), rd.read(k)], ['d', 7, 'absent', undefined])
+            }
+        })
+
+    })
+
+    describe(`R11 Promise之check與讀取拋錯之警告`, function() {
+
+        it(`check回傳Promise(resolve為true、async函數、reject)皆視為未通過: rd取def、rd.strict拒; reject不成為未處理之rejection`, async function() {
+            let unhandled = []
+            let on = (v) => unhandled.push(v)
+            process.on('unhandledRejection', on)
+            try {
+                let rd = getOptReader('t', { a: 'x' })
+                assert.strict.deepStrictEqual([
+                    rd('a', 'd', () => Promise.resolve(true), 'x', 'd'),
+                    rd('a', 'd', async () => true, 'x', 'd'),
+                    rd('a', 'd', () => Promise.reject(new Error(SECRET)), 'x', 'd'),
+                ], ['d', 'd', 'd'])
+                assert.strict.deepStrictEqual(strictOutcome(() => rd.strict('a', 'd', () => Promise.reject(new Error(SECRET)), 'a string')), ['throw', 'invalid opt.a: must be a string'])
+                assert.strict.deepStrictEqual(strictOutcome(() => rd.strict('a', 'd', async () => true, 'a string')), ['throw', 'invalid opt.a: must be a string'])
+                await new Promise((resolve) => setImmediate(resolve))
+                await new Promise((resolve) => setImmediate(resolve))
+            }
+            finally {
+                process.off('unhandledRejection', on)
+            }
+            assert.strict.deepStrictEqual(unhandled.length, 0)
+        })
+
+        it(`debug為true時讀取拋錯之鍵亦警告(第774項改: 原不警告), reason為'unreadable', 訊息同格式且不含值; 同鍵只警告一次`, function() {
+            let got = []
+            let o = withGetter({ debug: true, funLog: (m, info) => got.push([m, info]) }, 'a')
+            let rd = getOptReader('t774', o)
+            assert.strict.deepStrictEqual([rd('a', 1, isnum, 'a number', '1'), rd('a', 1, isnum, 'a number', '1')], [1, 1])
+            assert.strict.deepStrictEqual(got, [['[t774] invalid opt.a: must be a number, using default 1', { fn: 't774', reason: 'unreadable', key: 'a' }]])
+        })
+
+        it(`debug之存取器拋錯視為false: 讀取拋錯之鍵不警告`, function() {
+            let out = capture(() => {
+                let rd = getOptReader('t', withGetter(withGetter({}, 'debug'), 'a'))
+                assert.strict.deepStrictEqual([rd.debug, rd('a', 1, isnum, 'a number', '1')], [false, 1])
+            })
+            assert.strict.deepStrictEqual(out, [])
+        })
+
+    })
+
+    describe(`R12 rd.int`, function() {
+
+        let SPEC = { min: 0, max: 2000 }
+
+        it(`有效(數字或數字字串)以cint轉為數值: '20'→20、' 7 '→7、'1e3'→1000、'-0'→0、-0→0(非-0)、5→5`, function() {
+            let rd = getOptReader('t', { s: '20', w: ' 7 ', e: '1e3', mz: '-0', nz: -0, n: 5 })
+            let r = ['s', 'w', 'e', 'mz', 'nz', 'n'].map((k) => rd.int(k, 99, SPEC, 'an integer from 0 to 2000'))
+            assert.strict.deepStrictEqual(r, [20, 7, 1000, 0, 0, 5])
+            assert.ok(r.every((x) => typeof x === 'number') && Object.is(r[3], 0) && Object.is(r[4], 0), 'numbers without -0')
+        })
+
+        it(`無效(非整數、超出範圍、'0x10'、包裝物件、bigint、空字串、布林、物件、NaN、Infinity)、未給、讀取拋錯、opt非一般物件: 原樣回傳def`, function() {
+            let def = { d: 1 }
+            let vals = [5.5, -1, 3000, '0x10', new Number(5), 5n, '', 'abc', true, {}, [], NaN, Infinity] // eslint-disable-line no-new-wrappers
+            for (let v of vals) {
+                assert.ok(getOptReader('t', { a: v }).int('a', def, SPEC, 'an integer') === def, `invalid value ${typeof v}`)
+            }
+            for (let o of [undefined, { a: null }, {}, withGetter({}, 'a'), Object.assign([], { a: 5 }), Object.assign(() => {}, { a: 5 })]) {
+                assert.ok(getOptReader('t', o).int('a', def, SPEC, 'an integer') === def, 'absent or unreadable')
+            }
+        })
+
+        it(`spec交iseint判定(範圍外取def); spec為惡意值不拋錯(iseint之opt視為未給)`, function() {
+            let rd = getOptReader('t', { a: '15' })
+            assert.strict.deepStrictEqual([rd.int('a', 0, { max: 10 }, 'x'), rd.int('a', 0, { min: 10 }, 'x')], [0, 15])
+            for (let h of hostileValues()) {
+                assert.doesNotThrow(() => getOptReader('t', { a: '15' }).int('a', 0, h.value, 'x'))
+            }
+        })
+
+        it(`debug為true時無效值警告: 預設值描述為String(def)(數字、null; -0為'0'), 其他種類之def用'the default'`, function() {
+            let got = []
+            let fl = (m) => got.push(m)
+            getOptReader('ti', { debug: true, funLog: fl, a: 'x', b: 'x', c: 'x', d: 'x' }).int('a', 100, { min: 1, max: 1000 }, 'an integer from 1 to 1000')
+            getOptReader('ti', { debug: true, funLog: fl, b: 'x' }).int('b', -0, {}, 'an integer')
+            getOptReader('ti', { debug: true, funLog: fl, c: 'x' }).int('c', null, {}, 'an integer')
+            getOptReader('ti', { debug: true, funLog: fl, d: 'x' }).int('d', { o: 1 }, {}, 'an integer')
+            assert.strict.deepStrictEqual(got, [
+                '[ti] invalid opt.a: must be an integer from 1 to 1000, using default 100',
+                '[ti] invalid opt.b: must be an integer, using default 0',
+                '[ti] invalid opt.c: must be an integer, using default null',
+                '[ti] invalid opt.d: must be an integer, using default the default',
+            ])
+        })
+
+    })
+
+    //接線(R6): Safe系之Core經_fsSafe之readCoreOpt以getOptReader讀opt(774b起fs、retries、onTrace同一份); 注入之fs於unlinkSync恆拋EBUSY(只記錄, 不動真實檔案), 以嘗試次數觀察retries之取值(預設3 → 4次, 0 → 1次)
+    describe(`接線: Safe系Core之opt.retries經getOptReader(§3.3代表函數之丙欄)`, function() {
+
+        let mkFs = () => {
+            let st = { n: 0 }
+            let stat = { isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true }
+            let fs = {
+                statSync: () => stat,
+                lstatSync: () => stat,
+                unlinkSync: () => {
+                    st.n++
+                    let e = new Error('busy')
+                    e.code = 'EBUSY'
+                    throw e
+                },
+            }
+            return { fs, st }
+        }
+        class C {
+            constructor(fs) {
+                this.fs = fs
+                this.retries = 0
+            }
+        }
+        //774b起Core之opt(fs、retries、onTrace等)全部經同一份getOptReader(_fsSafe之readCoreOpt): 非一般物件之opt各鍵皆視為未給, 連opt.fs亦取不到而為相依無效(0次嘗試, 不動注入之fs)
+        let MSG_DEPS = 'invalid opt.fs: must be an object providing statSync, lstatSync, unlinkSync'
+        let cases = [
+            ['plain object { retries: 0 } → 1 attempt', (fs) => ({ fs, retries: 0 }), 1, null],
+            ['plain object without retries → default 3, 4 attempts', (fs) => ({ fs }), 4, null],
+            ['function with fs and retries 0 (not a plain object) → no key is read, opt.fs is missing, 0 attempts', (fs) => Object.assign(() => {}, { fs, retries: 0 }), 0, MSG_DEPS],
+            ['class instance with own fs and retries 0 → no key is read, 0 attempts', (fs) => new C(fs), 0, MSG_DEPS],
+            ['object whose prototype carries retries 0 (not a plain object) → no key is read, 0 attempts', (fs) => Object.assign(Object.create({ retries: 0 }), { fs }), 0, MSG_DEPS],
+        ]
+        for (let [title, mk, want, msg] of cases) {
+            it(title, function() {
+                let { fs, st } = mkFs()
+                let r = fsDeleteFileSafeCore('C:/a774/t.txt', mk(fs))
+                assert.ok(r.error !== undefined && st.n === want, `attempts ${st.n}`)
+                if (msg !== null) {
+                    assert.strictEqual(r.error, msg)
+                }
+            })
+        }
+
+    })
+
+    describe(`第774項: 永不拋錯之擴充(rd.status、rd.read、rd.int、第3參數)`, function() {
+
+        it(`opt、第3參數、tag為惡意值時getOptReader與rd、rd.status、rd.read、rd.int皆不拋錯`, function() {
+            for (let h of hostileValues()) {
+                for (let args of [['t', h.value], ['t', {}, h.value], [h.value, h.value, h.value]]) {
+                    assert.doesNotThrow(() => {
+                        let rd = getOptReader(...args)
+                        rd('a', 1, isnum, 'a number', '1')
+                        rd.status('a')
+                        rd.read('a')
+                        rd.int('a', 1, {}, 'an integer')
+                    }, h.name)
+                }
+            }
+        })
+
+        it(`載入後改寫全域之Object.getOwnPropertyDescriptor與Reflect.apply不影響讀取(載入時取得之內建)`, function() {
+            let saved = [Object.getOwnPropertyDescriptor, Reflect.apply, Object.getPrototypeOf]
+            Object.getOwnPropertyDescriptor = boom
+            Reflect.apply = boom
+            Object.getPrototypeOf = boom
+            let r
+            try {
+                let o = {
+                    get a() {
+                        return 3
+                    },
+                }
+                let rd = getOptReader('t', o)
+                r = [rd.opt, rd('a', 0, isnum, 'a number', '0')]
+            }
+            finally {
+                [Object.getOwnPropertyDescriptor, Reflect.apply, Object.getPrototypeOf] = saved
+            }
+            assert.strict.deepStrictEqual(r, ['object', 3])
         })
 
     })

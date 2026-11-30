@@ -1,15 +1,13 @@
-import get from 'lodash-es/get.js'
-import iseint from './iseint.mjs'
 import getOptReader from './getOptReader.mjs'
 import getTrace from './getTrace.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { rePipe, isMissing, statOrNull, isRedirectDir, isProtectedPath, isProtectedFilePath, rmTree } from './_fsLink.mjs'
+import { rePipe, statOrNull, isRedirectDir, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
 
 
 //fs之Safe系(fsCopyFileSafeCore、fsRenameFileSafeCore、fsCopyFolderSafeCore、fsRenameFolderSafeCore、fsDeleteFileSafeCore、fsDeleteFolderSafeCore)共用之占用類重試、暫存名、opt讀取、目標種類、刪除與清除、資料夾就位, 內部共用不對外(R-FS-SAFE-01)
-//  占用類錯誤碼、重試間隔、暫存名、retries之讀取亦為fsWriteTextAtomicCore(R-FS-ATOMIC-01規則2)所用, 單一實作: 占用類錯誤碼EPERM、EBUSY、EACCES(資料夾之刪除另含ENOTEMPTY)才重試, 間隔依序50、100、150…毫秒(Atomics.wait同步阻塞); 非占用類錯誤立即停止; 重試用盡即失敗, 不退回就地覆寫(fsWriteTextAtomicCore之opt.fallbackOverwrite為其呼叫端之選擇)
+//  原子寫入家族(_fsWriteAtomic: fsWriteTextAtomicCore、fsWriteBufferAtomicCore, R-FS-ATOMIC-01、R-FS-ATOMIC-02)亦經此, 單一實作: 占用類錯誤碼EPERM、EBUSY、EACCES(資料夾之刪除另含ENOTEMPTY)才重試, 間隔依序50、100、150…毫秒(Atomics.wait同步阻塞); 非占用類錯誤立即停止; 重試用盡即失敗, 不退回就地覆寫
 
 
 //BUSY_CODES, 占用類錯誤碼: Windows下目標檔被任何行程開著(即使只讀), 或資料夾內有檔被開著時, rename暫時失敗; 被開著之檔(持有者不共用刪除)之unlinkSync回EBUSY、rmSync回EPERM
@@ -22,7 +20,13 @@ let BUSY_CODES_DIR = [...BUSY_CODES, 'ENOTEMPTY']
 
 //固定訊息(不帶路徑): 刪除之標的種類不合(同fsDeleteFileCore、fsDeleteFolderCore)
 let MSG_DEL_FILE = 'invalid fp: must be a file or not exist'
+let MSG_FILE_PATH = 'invalid fp: must be a file path'
 let MSG_DEL_DIR = 'invalid fd: must be a folder or not exist'
+
+
+//固定訊息(不帶路徑; 非輸入錯誤, 不用'invalid <名>'): 暫存檔已非本次建立者(dev與ino不同: 被他方換掉)——清除時不刪除而記入leftovers(MSG_NOT_OWNED), 就位前不改名而失敗(MSG_TMP_REPLACED)
+let MSG_NOT_OWNED = 'not removed: the temporary file was replaced by another entry'
+let MSG_TMP_REPLACED = 'not committed: the temporary file was replaced by another entry'
 
 
 //codeOf, 取錯誤碼字串, 讀取不可靠之錯誤值(null、無原型物件、已撤銷之Proxy)不拋錯, 無碼為''
@@ -36,6 +40,21 @@ function codeOf(err) {
 }
 
 
+//codeOnce, 同一錯誤物件只取一次錯誤碼(retryBusy之是否重試與retry事件、removeEntry之不存在判定、leftover事件共用; 錯誤之code為存取器者不被重讀, 774b外審sol R15): 物件(含函數)以WeakMap記其首次之值, 原始值為''
+let codeMemo = new WeakMap()
+function codeOnce(err) {
+    if (err === null || (typeof err !== 'object' && typeof err !== 'function')) {
+        return ''
+    }
+    if (codeMemo.has(err)) {
+        return codeMemo.get(err)
+    }
+    let c = codeOf(err)
+    codeMemo.set(err, c)
+    return c
+}
+
+
 //sleepSync, 同步小睡(Atomics.wait, 不佔CPU)
 function sleepSync(ms) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
@@ -43,22 +62,22 @@ function sleepSync(ms) {
 
 
 //retryBusy, 執行op(n)(n為由1起算之嘗試序號), 遇可重試碼(codes, 預設BUSY_CODES)之錯誤重試至多retries次(第n次嘗試前等待50*(n-1)毫秒), 其餘錯誤立即停止; 成功回傳undefined, 失敗拋出最後一次之錯誤(原值)
-//  占用類之重試規則之單一擁有者: Safe系6個Core與fsWriteTextAtomicCore(R-FS-ATOMIC-01規則2)皆經此, 不各寫一份
-//  trace事件: 每次嘗試前'attempt'{ step, n }, 每次等待前'retry'{ step, n, ms, code }(n為即將進行之嘗試序號, code為上次錯誤碼); 未給step者(fsWriteTextAtomicCore)事件不帶step欄位, 為{ n }、{ n, ms, code }
+//  占用類之重試規則之單一擁有者: Safe系6個Core與原子寫入家族(_fsWriteAtomic, R-FS-ATOMIC-01規則2)皆經此, 不各寫一份
+//  每次失敗只取一次錯誤碼(codeOnce: 與op內已讀者共用), 是否重試與其後'retry'事件之code共用該次之值(錯誤之code為存取器者不被重讀)
+//  trace事件: 每次嘗試前'attempt'{ step, n }, 每次等待前'retry'{ step, n, ms, code }(n為即將進行之嘗試序號, code為上次錯誤碼)
 function retryBusy(op, { retries, trace, step, codes = BUSY_CODES }) {
-    let withStep = step !== undefined
     let errLast = null
+    let codeLast = ''
     for (let n = 1; n <= retries + 1; n++) {
         if (n > 1) {
             let ms = 50 * (n - 1)
             if (trace) {
-                let code = codeOf(errLast)
-                trace('retry', withStep ? { step, n, ms, code } : { n, ms, code })
+                trace('retry', { step, n, ms, code: codeLast })
             }
             sleepSync(ms)
         }
         if (trace) {
-            trace('attempt', withStep ? { step, n } : { n })
+            trace('attempt', { step, n })
         }
         try {
             op(n)
@@ -66,7 +85,8 @@ function retryBusy(op, { retries, trace, step, codes = BUSY_CODES }) {
         }
         catch (err) {
             errLast = err
-            if (!codes.includes(codeOf(err))) {
+            codeLast = codeOnce(err)
+            if (!codes.includes(codeLast)) {
                 break
             }
         }
@@ -101,9 +121,9 @@ function tmpPathOf(fp, avoid = '') {
 }
 
 
-//readRetries, 以getOptReader之讀取函數取opt.retries: 非負整數(數字字串轉換後使用, K4), 未給或非預期者為3(K3; opt.debug為true時之警告由rd輸出); Safe系與fsWriteTextAtomicCore共用之單一規則
+//readRetries, 以getOptReader之讀取函數取opt.retries: 非負整數(數字字串轉換後使用, K4; rd.int), 未給或非預期者為3(K3; opt.debug為true時之警告由rd輸出); Safe系與原子寫入家族共用之單一規則
 function readRetries(rd) {
-    return Number(rd('retries', 3, (v) => iseint(v, { min: 0 }), 'a non-negative integer', '3'))
+    return rd.int('retries', 3, { min: 0 }, 'a non-negative integer')
 }
 
 
@@ -113,30 +133,23 @@ function readBool(rd, key) {
 }
 
 
-//optView, 供getOptReader讀取之opt檢視: 呼叫端已先讀出之鍵以vals之值為準(讀取拋錯之處置由呼叫端決定), debug與funLog於getOptReader讀取時才自opt讀取(讀取拋錯、opt非物件者由getOptReader之讀取視為未給)
-function optView(opt, vals) {
-    return {
-        ...vals,
-        get debug() {
-            return opt.debug
-        },
-        get funLog() {
-            return opt.funLog
-        },
-    }
-}
-
-
-//readSafeOpt, 讀取Safe系之opt類參數(K3、V5、V11、K9; 經getOptReader: 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告, 不含輸入值)
-//  retries: 見readRetries; overwrite: 只有原始布林true才為true(會取代既有目標), withOverwrite為false者不讀亦不警告
-function readSafeOpt(fn, opt, withOverwrite) {
-    let rd = getOptReader(`wsemi ${fn}`, opt)
-    let retries = readRetries(rd)
-    let overwrite = false
+//readCoreOpt, Safe系6個Core與原子寫入家族之opt讀取之單一實作(K3、V4丙、V5、V11、K9): 經同一份getOptReader(只讀一般物件之自有屬性、每鍵只取一次描述子、不拋錯; opt非一般物件或不可讀時各鍵視為未給)於入口依序預讀fs、path、onTrace、retries(與overwrite)
+//  fixed為對外函數固定之{ fs, path }(Node內建): 給定時不讀opt.fs、opt.path(存取器亦不被呼叫), Core為null(fs、path取自opt; withPath為false者不讀path而為null)
+//  retries: 見readRetries; overwrite: withOverwrite為true者才讀, 只有原始布林true才為true(會取代既有目標); onTrace經getTrace之規則(非函數為null)
+//  回傳{ fs, path, trace, retries, overwrite }; 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
+function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true) {
+    let keys = fixed ? [] : (withPath ? ['fs', 'path'] : ['fs'])
+    keys.push('onTrace', 'retries')
     if (withOverwrite) {
-        overwrite = readBool(rd, 'overwrite')
+        keys.push('overwrite')
     }
-    return { retries, overwrite }
+    let rd = getOptReader(`wsemi ${fn}`, opt, { keys })
+    let fs = fixed ? fixed.fs : rd.read('fs')
+    let path = fixed ? fixed.path : (withPath ? rd.read('path') : null)
+    let trace = getTrace({ onTrace: rd.read('onTrace') })
+    let retries = readRetries(rd)
+    let overwrite = withOverwrite ? readBool(rd, 'overwrite') : false
+    return { fs, path, trace, retries, overwrite }
 }
 
 
@@ -167,8 +180,9 @@ function targetKind(fp, { fs }) {
 
 //removeEntry, 刪除單一標的之「判種類＋刪除＋可重試碼之重試」之單一實作(fsDeleteFileSafeCore、fsDeleteFolderSafeCore與removeOwned共用): 一次嘗試為「以kindOne判種類, 種類相符者刪除」, 經retryBusy(資料夾之可重試碼為BUSY_CODES_DIR)
 //  isDir為false者只刪一般檔案(unlinkSync), 為true者只刪實體資料夾(_fsLink之rmTree: 不進入其內之連結); 種類不合者不刪除
-//  回傳'deleted'(已刪除)、'absent'(第1次嘗試即不存在, 未刪除任何東西)、'vanished'(其後之嘗試時已不存在, 或刪除拋ENOENT、ENOTDIR而重判為不存在: 他方已刪)、'kind'(種類不合); 刪除失敗拋出最後一次之錯誤(原值; 標的仍在而拋ENOENT者照拋)
-function removeEntry(fp, { isDir, fs, join, retries, trace, step }) {
+//  回傳'deleted'(已刪除)、'absent'(第1次嘗試即不存在, 未刪除任何東西)、'vanished'(其後之嘗試時已不存在, 或刪除拋ENOENT、ENOTDIR而重判為不存在: 他方已刪)、'kind'(種類不合)、'foreign'(給了id而標的之dev與ino已非本次建立者: 不刪除); 刪除失敗拋出最後一次之錯誤(原值; 標的仍在而拋ENOENT者照拋)
+//  id為本次建立之暫存檔之識別鍵(_fsLink之fileId, 建立後以lstatSync之bigint取得; null為無從比對), 每次嘗試於刪除前以lstatSync重取比對
+function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null }) {
     let out = ''
     retryBusy((n) => {
         let k = kindOne(fp, fs)
@@ -180,6 +194,17 @@ function removeEntry(fp, { isDir, fs, join, retries, trace, step }) {
             out = 'kind'
             return
         }
+        if (id !== null) {
+            let s = statOrNull(fp, { fs }, { bigint: true })
+            if (s === null) {
+                out = 'vanished'
+                return
+            }
+            if (fileId(s) !== id) {
+                out = 'foreign'
+                return
+            }
+        }
         try {
             if (isDir) {
                 rmTree(fp, { fs, join })
@@ -190,7 +215,8 @@ function removeEntry(fp, { isDir, fs, join, retries, trace, step }) {
             out = 'deleted'
         }
         catch (err) {
-            if (isMissing(err) && kindOne(fp, fs) === 'none') {
+            let code = codeOnce(err) //與retryBusy共用同一次取得之碼
+            if ((code === 'ENOENT' || code === 'ENOTDIR') && kindOne(fp, fs) === 'none') {
                 out = 'vanished'
                 return
             }
@@ -201,28 +227,30 @@ function removeEntry(fp, { isDir, fs, join, retries, trace, step }) {
 }
 
 
-//deleteSafe, fsDeleteFileSafeCore(isDir為false)、fsDeleteFolderSafeCore(isDir為true)之單一實作, 回傳結果物件, 不拋錯:
-//  ①讀opt(fs、onTrace、retries; 資料夾版另path)→②路徑(chkFsPath)→③受保護路徑(isProtectedPath; 檔案版另拒以分隔字元結尾者)→④相依(R-FS-DEPS-01, 一次檢查全部方法)→⑤removeEntry(step 'delete'; 資料夾版以trimSep去除尾端分隔字元後之同一路徑判種類與刪除)
-//  ③之拒收為種類不合之固定訊息, 不查狀態、不刪除; trace('done'{ ok, reason })恰一次: 成功為'deleted'、'absent'、'vanished', 失敗為'prepare'(opt、路徑、受保護路徑、相依)、'kind'、'delete'
-function deleteSafe(p, opt, isDir) {
+//deleteSafe, fsDeleteFileSafeCore(isDir為false)、fsDeleteFolderSafeCore(isDir為true)與其對外函數之單一實作, 回傳結果物件, 不拋錯:
+//  ①讀opt(readCoreOpt: fs、onTrace、retries; 資料夾版另path; fixed為對外函數固定之{ fs, path })→②路徑(chkFsPath)→③受保護路徑(isProtectedPath; 檔案版另拒以分隔字元結尾者)→④相依(R-FS-DEPS-01, 一次檢查全部方法)→⑤removeEntry(step 'delete'; 資料夾版以trimSep去除尾端分隔字元後之同一路徑判種類與刪除)
+//  ③之拒收為固定訊息(資料夾版為種類不合之訊息, 檔案版為'invalid fp: must be a file path'), 不查狀態、不刪除; trace('done'{ ok, reason })恰一次: 成功為'deleted'、'absent'、'vanished', 失敗為'prepare'(路徑、受保護路徑、相依)、'kind'、'delete'
+function deleteSafe(p, opt, isDir, fixed) {
     let msgKind = isDir ? MSG_DEL_DIR : MSG_DEL_FILE
     let trace = null
     let why = 'prepare'
     let res = null
     try {
 
-        //opt, 讀取置於try內: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出
-        let fs = get(opt, 'fs')
-        trace = getTrace(opt)
-        let { retries } = readSafeOpt(isDir ? 'fsDeleteFolderSafe' : 'fsDeleteFileSafe', opt, false)
-        let path = isDir ? get(opt, 'path') : null
+        //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給)
+        let o = readCoreOpt(isDir ? 'fsDeleteFolderSafe' : 'fsDeleteFileSafe', opt, fixed, false, isDir)
+        let fs = o.fs
+        trace = o.trace
+        let retries = o.retries
+        let path = isDir ? o.path : null
 
         //check, 路徑須為非空字串(不回顯輸入值, R-FS-INVALID-PATH-01)
         let msg = chkFsPath(p, isDir ? 'fd' : 'fp')
 
         //check, 受保護路徑(R-FS-PROTECTED-01)不查狀態即拒收; 檔案版另拒以分隔字元結尾者(isProtectedFilePath, 與fsDeleteFileCore同一判定: Windows之lstat把'a.txt/'當成a.txt, posix之'link/'會解析至指向處)
+        //  資料夾版回種類錯誤; 檔案版回'invalid fp: must be a file path'(不依存在與否; c774起與各寫入類函數之入口一致, 原為種類錯誤)
         if (!msg && (isDir ? isProtectedPath(p) : isProtectedFilePath(p))) {
-            msg = msgKind
+            msg = isDir ? msgKind : MSG_FILE_PATH
         }
 
         //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何查詢與刪除; 資料夾版之readdirSync、realpathSync供判定其內之連結(缺漏時掛載點型目錄連結會被當成實體資料夾), rmdirSync供只移除連結本身
@@ -265,18 +293,21 @@ function deleteSafe(p, opt, isDir) {
 function addLeftover(st, fp, err, step) {
     st.leftovers.push({ fp, error: toResultError(err) })
     if (st.trace) {
-        st.trace('leftover', { step, code: codeOf(err) })
+        st.trace('leftover', { step, code: codeOnce(err) })
     }
 }
 
 
-//removeOwned, 清除本次建立之暫存檔(isDir為false: 只刪一般檔案)或暫存資料夾、移開之舊目標(isDir為true: 只刪實體資料夾, 不進入其內之連結, 連結本身不刪), 經removeEntry(同fsDeleteFileSafeCore、fsDeleteFolderSafeCore之判種類、刪除與重試; step 'cleanup'), 已不存在視為完成; 種類不合或失敗不拋錯而記入leftovers
-//  資料夾者以st.join組其內之路徑(資料夾版之Core設定)
-function removeOwned(fp, isDir, st) {
+//removeOwned, 清除本次建立之暫存檔(isDir為false: 只刪一般檔案)或暫存資料夾、移開之舊目標(isDir為true: 只刪實體資料夾, 不進入其內之連結, 連結本身不刪), 經removeEntry(同fsDeleteFileSafeCore、fsDeleteFolderSafeCore之判種類、刪除與重試; step 'cleanup'), 已不存在視為完成; 種類不合、已非本次建立者(id不符)或失敗不拋錯而記入leftovers
+//  資料夾者以st.join組其內之路徑(資料夾版之Core設定); id見removeEntry
+function removeOwned(fp, isDir, st, id = null) {
     try {
-        let out = removeEntry(fp, { isDir, fs: st.fs, join: st.join, retries: st.retries, trace: st.trace, step: 'cleanup' })
+        let out = removeEntry(fp, { isDir, fs: st.fs, join: st.join, retries: st.retries, trace: st.trace, step: 'cleanup', id })
         if (out === 'kind') {
             throw isDir ? MSG_DEL_DIR : MSG_DEL_FILE
+        }
+        if (out === 'foreign') {
+            throw MSG_NOT_OWNED
         }
         return true
     }
@@ -331,10 +362,32 @@ function commitFolder(from, to, { exists, avoid }, st) {
 }
 
 
+//commitTmp, 以本次建立之暫存檔改名取代目標檔(原子寫入家族與fsCopyFileSafeCore共用; step 'commit', 經retryBusy之占用類重試), 每次嘗試於rename之前(該次'attempt'事件之後)重判(774b外審sol R11):
+//  ①目標種類(targetKind, 不跟進連結): 'none'、'file'以外(資料夾、連結、特殊項目)拋msgKind, 不重試(Windows之rename遇資料夾、junction亦回EPERM, 不得當成占用而重試: EPERM兼指種類不合)
+//  ②暫存檔之識別(st.tmpId非null時): 已非本次建立者(被他方換掉)拋MSG_TMP_REPLACED, 不就位他方之內容(其後之清除依removeOwned之比對不刪而記入leftovers); 已不存在者交由rename回報
+//  兩項只縮小而不能消除路徑式操作之競態(重判與rename之間)
+function commitTmp(tmp, fp, st, msgKind) {
+    let fs = st.fs
+    retryBusy(() => {
+        let k = targetKind(fp, { fs })
+        if (k !== 'none' && k !== 'file') {
+            throw msgKind
+        }
+        if (st.tmpId !== null) {
+            let s = statOrNull(tmp, { fs }, { bigint: true })
+            if (s !== null && fileId(s) !== st.tmpId) {
+                throw MSG_TMP_REPLACED
+            }
+        }
+        fs.renameSync(tmp, fp)
+    }, { retries: st.retries, trace: st.trace, step: 'commit' })
+}
+
+
 //finish, Core之收尾: 清除尚未就位之暫存(st.tmp檔案或st.stage資料夾), 有無法清除者於結果物件附leftovers, 通知trace('done'{ ok, reason }); 不拋錯
 function finish(res, st) {
     if (st.tmp !== '') {
-        removeOwned(st.tmp, false, st)
+        removeOwned(st.tmp, false, st, st.tmpId)
     }
     if (st.stage !== '' && !st.moved) {
         removeOwned(st.stage, true, st)
@@ -349,9 +402,20 @@ function finish(res, st) {
 }
 
 
-//newState, Core之共享狀態: fs、trace、retries、join(資料夾之清除組其內之路徑)供收尾使用; tmp為已建立而尚未取代目標之暫存檔, stage為已建立之暫存資料夾(moved為true代表已就位), 空字串代表無須清除; why為trace('done')之reason; leftovers為無法清除者
+//newState, Core之共享狀態: fs、trace、retries、join(資料夾之清除組其內之路徑)供收尾使用; tmp為已建立而尚未取代目標之暫存檔(tmpId為其建立後之識別鍵, null為不比對), stage為已建立之暫存資料夾(moved為true代表已就位), 空字串代表無須清除; why為trace('done')之reason; leftovers為無法清除者
 function newState() {
-    return { fs: null, trace: null, retries: 3, join: null, tmp: '', stage: '', moved: false, why: 'prepare', leftovers: [] }
+    return { fs: null, trace: null, retries: 3, join: null, tmp: '', tmpId: null, stage: '', moved: false, why: 'prepare', leftovers: [] }
+}
+
+
+//ownedId, 本次以排他方式建立之暫存檔之識別鍵(lstatSync之bigint取得之dev與ino, _fsLink之fileId); 取不到(不存在、無ino、lstatSync拋錯)為null(清除時不比對)
+function ownedId(fp, fs) {
+    try {
+        return fileId(statOrNull(fp, { fs }, { bigint: true }))
+    }
+    catch (err) {
+        return null
+    }
 }
 
 
@@ -364,13 +428,14 @@ export {
     tmpPathOf,
     readRetries,
     readBool,
-    optView,
-    readSafeOpt,
+    readCoreOpt,
     targetKind,
     removeEntry,
     deleteSafe,
     removeOwned,
     commitFolder,
+    commitTmp,
     finish,
-    newState
+    newState,
+    ownedId
 }

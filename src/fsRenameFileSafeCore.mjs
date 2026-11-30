@@ -1,28 +1,33 @@
-import get from 'lodash-es/get.js'
 import fsParentDir from './_fsParentDir.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
-import getTrace from './getTrace.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { statOrNull, fileId } from './_fsLink.mjs'
-import { retryBusy, readSafeOpt, targetKind, finish, newState } from './_fsSafe.mjs'
+import { statOrNull, fileId, isProtectedFilePath } from './_fsLink.mjs'
+import { retryBusy, readCoreOpt, targetKind, finish, newState } from './_fsSafe.mjs'
 
 
 //work, 改名主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsRenameFileSafeCore統一轉為結果物件與收尾
-function work(fpOld, fpNew, opt, st) {
+function work(fpOld, fpNew, opt, st, fixed) {
 
-    //opt, 讀取置於try內(由呼叫端包覆): opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出
-    let fs = get(opt, 'fs')
+    //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙; fixed為對外函數固定之{ fs, path }, Core為null)
+    let { fs, path, trace, retries, overwrite } = readCoreOpt('fsRenameFileSafe', opt, fixed, true)
     st.fs = fs
-    st.trace = getTrace(opt)
-    let { retries, overwrite } = readSafeOpt('fsRenameFileSafe', opt, true)
+    st.trace = trace
     st.retries = retries
 
     //check, fpOld與fpNew為必須參數, 無效以說明字串回報(不回顯輸入值, R-FS-INVALID-PATH-01)
     let msgPath = chkFsPath(fpOld, 'fpOld') || chkFsPath(fpNew, 'fpNew')
     if (msgPath) {
         return { error: msgPath }
+    }
+
+    //check, 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收, 於全部路徑之有效性檢查之後、相依檢查與任何查詢、建立資料夾之前; 訊息不依opt.overwrite(原fpNew以分隔字元結尾者經targetKind判為不存在而先建上層資料夾, Windows之rename把'a.txt/'當成a.txt)
+    if (isProtectedFilePath(fpOld)) {
+        return { error: 'invalid fpOld: must be a file path' }
+    }
+    if (isProtectedFilePath(fpNew)) {
+        return { error: 'invalid fpNew: must be a file path' }
     }
 
     //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業
@@ -37,7 +42,7 @@ function work(fpOld, fpNew, opt, st) {
     }
 
     //check, 新路徑已存在: 未同意取代者回錯(同fsRenameFileCore); 同意取代者須為一般檔案(含他檔之硬連結: 改名只取代此一目錄項, 其他硬連結維持舊內容), 且不可與原路徑為同一檔(同一目錄項之其他寫法、或其硬連結: 各平台之rename結果不同)
-    let kind = targetKind(fpNew, { fs, opt })
+    let kind = targetKind(fpNew, { fs })
     if (kind !== 'none') {
         if (!overwrite) {
             return { error: 'invalid fpNew: must not already exist' }
@@ -52,7 +57,7 @@ function work(fpOld, fpNew, opt, st) {
     }
 
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(同R-FS-ATOMIC-01規則1)
-    let fd = fsParentDir(fpNew, opt)
+    let fd = fsParentDir(fpNew, { path })
     if (fd !== '') {
         fs.mkdirSync(fd, { recursive: true })
     }
@@ -89,7 +94,7 @@ function work(fpOld, fpNew, opt, st) {
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次rename嘗試(含step為'commit'、n由1起算)，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'，失敗為'prepare'(輸入無效、相依缺漏、原檔非檔案、目標已存在或種類不合、上層資料夾無法建立)、'rename'(非占用類錯誤，或占用類用盡))
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpNew>'(同fsRenameFile)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，如'invalid <參數名>: must be a non-empty string'、'invalid fpOld: must be an existing file'，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpNew>'(同fsRenameFile)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，如'invalid <參數名>: must be a non-empty string'、'invalid fpOld: must be an existing file'，不帶輸入值；fpOld、fpNew以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即為'invalid fpOld: must be a file path'或'invalid fpNew: must be a file path'(依fpOld、fpNew序；不依存在與否、不依opt.overwrite；於路徑之有效性檢查之後、相依檢查與建立資料夾之前)；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)
  * @example
  * need test in nodejs.
  *
@@ -97,12 +102,18 @@ function work(fpOld, fpNew, opt, st) {
  *
  */
 function fsRenameFileSafeCore(fpOld, fpNew, opt = {}) {
+    return runCore(fpOld, fpNew, opt, null)
+}
+
+
+//runCore, fsRenameFileSafeCore與fsRenameFileSafe之本體(回傳結果物件, 不拋錯): fixed為對外函數固定之{ fs, path }(不讀opt之fs、path; Core為null)
+function runCore(fpOld, fpNew, opt, fixed) {
     let st = newState()
     let res = null
 
-    //work, 全部讀取與操作置於同一try內: 注入之fs可拋錯、opt可不可讀, 於try外即成同步拋錯
+    //work, 全部操作置於同一try內: 注入之fs可拋錯, 於try外即成同步拋錯
     try {
-        res = work(fpOld, fpNew, opt, st)
+        res = work(fpOld, fpNew, opt, st, fixed)
     }
     catch (err) {
         res = {
@@ -115,4 +126,5 @@ function fsRenameFileSafeCore(fpOld, fpNew, opt = {}) {
 }
 
 
+export { runCore }
 export default fsRenameFileSafeCore

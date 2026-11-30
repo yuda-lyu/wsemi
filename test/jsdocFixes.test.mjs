@@ -296,9 +296,9 @@ describe(`JSDoc文字修正(排程第492項第1批, 不改行為)`, function() {
                         return fs.writeFileSync(p, d, o)
                     },
                 }
-                let r = fsCreateFileCore(fp, 'x', { fs: wrapped, mode: 0o600, flag: 'wx' })
+                let r = fsCreateFileCore(fp, 'x', { fs: wrapped, mode: 0o600, flag: 'a' })
                 assert.ok(typeof r.success === 'string', JSON.stringify(r))
-                assert.strict.deepStrictEqual(captured, { encoding: 'utf8' })
+                assert.strict.deepStrictEqual(captured, { encoding: 'utf8', flag: 'wx' }) //opt.mode、opt.flag不傳; flag恆為內部之排他建立'wx'(c774, JSDoc @returns)
                 for (let name of ['fsCreateFile', 'fsCreateFileCore']) {
                     let d = getDoc(name)
                     for (let k of ['opt.mode', 'opt.flag', '目前未實作']) {

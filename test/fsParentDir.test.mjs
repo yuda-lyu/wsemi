@@ -6,6 +6,7 @@ import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
 import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
+import fsWriteBufferAtomicCore from '../src/fsWriteBufferAtomicCore.mjs'
 import fsCreateFileCore from '../src/fsCreateFileCore.mjs'
 import fsRenameFileCore from '../src/fsRenameFileCore.mjs'
 import fsRenameFolderCore from '../src/fsRenameFolderCore.mjs'
@@ -44,19 +45,29 @@ let cores = [
     {
         name: 'fsWriteTextCore',
         call: (to, o) => fsWriteTextCore(to, 'c', o),
+        //目標以分隔字元結尾者不查狀態即拒收(R-FS-PROTECTED-01之isProtectedFilePath, c774): 兩種分隔字元之解讀取聯集, posix名稱以反斜線結尾者亦拒收(已知限制)
+        tailSepMsg: 'invalid fp: must be a file path',
     },
     {
         name: 'fsWriteTextAtomicCore',
         call: (to, o) => fsWriteTextAtomicCore(to, 'c', o),
+        tailSepMsg: 'invalid fp: must be a file path', //同fsWriteTextCore(774b, R-FS-ATOMIC-01規則1)
+    },
+    {
+        name: 'fsWriteBufferAtomicCore',
+        call: (to, o) => fsWriteBufferAtomicCore(to, new Uint8Array([99]), o),
+        tailSepMsg: 'invalid fp: must be a file path', //同fsWriteTextAtomicCore(R-FS-ATOMIC-02)
     },
     {
         name: 'fsCreateFileCore',
         call: (to, o) => fsCreateFileCore(to, 'c', o),
+        tailSepMsg: 'invalid fp: must be a file path', //同fsWriteTextCore(c774)
     },
     {
         name: 'fsRenameFileCore',
         pre: (root) => ({ [`${root}from.txt`]: 'c' }),
         call: (to, o, root) => fsRenameFileCore(`${root}from.txt`, to, o),
+        tailSepMsg: 'invalid fpNew: must be a file path', //同fsWriteTextCore(c774)
     },
     {
         name: 'fsRenameFolderCore',
@@ -67,13 +78,14 @@ let cores = [
     {
         name: 'fsDownloadFileCore',
         call: (to, o) => fsDownloadFileCore(urlData, to, { ...o, Readable, pipeline }),
+        tailSepMsg: 'invalid fpOut: must be a file path', //同fsWriteTextCore(c774)
     },
     {
         name: 'fsMergeFilesCore',
         pre: (root) => ({ [`${root}part1`]: 'c' }),
         call: (to, o, root) => fsMergeFilesCore([`${root}part1`], to, o),
-        //輸出以分隔字元結尾者不查狀態即拒收(R-FS-PROTECTED-01之isProtectedFilePath, ws765d): 兩種分隔字元之解讀取聯集, posix名稱以反斜線結尾者亦拒收(已知限制)
-        tailSepMsg: 'invalid fpOut: must be a file or not exist',
+        //輸出以分隔字元結尾者不查狀態即拒收(R-FS-PROTECTED-01之isProtectedFilePath, ws765d; c774起訊息為'invalid fpOut: must be a file path'): 兩種分隔字元之解讀取聯集, posix名稱以反斜線結尾者亦拒收(已知限制)
+        tailSepMsg: 'invalid fpOut: must be a file path',
     },
 ]
 

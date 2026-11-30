@@ -245,14 +245,16 @@ describe(`fsRenameFolderSafe`, function() {
             }
         })
 
-        it(`should return { error } for an unreadable opt (不同步拋錯)`, function() {
+        it(`should not throw for an unreadable opt: the Core gets no opt.fs (dependency invalid, nothing touched), the public function takes every key as not given and renames (V4丙, 774b)`, function() {
             let d = dir()
             put(d, OLDDIR)
             let p = Proxy.revocable({}, {})
             p.revoke()
-            assert.ok(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), p.proxy).error)
-            assert.ok(fsRenameFolderSafeCore(path.join(d, 'a'), path.join(d, 'b'), p.proxy).error)
+            let rc = fsRenameFolderSafeCore(path.join(d, 'a'), path.join(d, 'b'), p.proxy)
+            assert.ok(/^invalid opt\.fs: must be an object providing /.test(rc.error), 'Core: opt.fs not readable')
             assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE)
+            assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), p.proxy), { success: 'done: ' + path.join(d, 'b') })
+            assert.deepStrictEqual(tree(path.join(d, 'b')), A_TREE)
         })
 
     })

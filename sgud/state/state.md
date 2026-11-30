@@ -6,6 +6,20 @@
 
 ## 索引(哪類查哪檔)
 
+### 774b 最末輪(2026-12-01,排程第 774 項②,使用端 Gitea #259;接 c774、a774 之工作樹,未提交未發布;全套由主控於凍結碼跑)之現況:
+
+- **已做**: 原子寫入家族之共用流程 `src/_fsWriteAtomic.mjs`(建於 `_fsSafe` 之 `readCoreOpt`／`retryBusy`／`tmpPathOf`／`targetKind`／`removeOwned`／`finish`／`newState`／`ownedId`);新對外 `fsWriteBufferAtomic(Core)`(R-FS-ATOMIC-02);`fsWriteTextAtomic(Core)` 為薄殼並行為變更(R-FS-ATOMIC-01:移除 `fallbackOverwrite`〔D10〕、連結與資料夾目標拒收〔D9〕、受保護路徑與尾端分隔字元拒收、暫存檔 `wx` 與 `dev`／`ino` 所有權比對、清除經 `removeOwned` 與 `leftovers`、事件帶 `step`、相依加 `lstatSync`、opt 經 `readCoreOpt`〔V4 丙〕);Safe 系 6 個對外函數不展開 opt(4 個 Core 分出具名匯出 `runCore`;刪除者經 `deleteSafe(…, fixed)`)、`retryBusy` 每次失敗取碼一次、`readRetries` 改 `rd.int`、`fsCopyFileSafeCore` 之暫存亦記識別、`_fsLink.detachHardLink` 對本機具名管道不取狀態;移除 `_fsSafe` 之 `readSafeOpt`、`optView`.外審(sol)後另加:就位前重判目標種類與暫存識別(`_fsSafe.commitTmp`,原子寫入家族與 `fsCopyFileSafeCore` 共用)、Buffer 寫入前重判內容、同一錯誤只取一次碼(`codeOnce`,含清除路徑)、暫存被換掉之訊息 `not committed／not removed: the temporary file was replaced by another entry`、`isProtectedPath` 之裝置路徑後綴含換行者受保護、`fsDownloadFileCore` 之注入寫入流無 `on` 照舊可用.破壞性變更第 98 項(`rulebook_breaking_96on.md`).
+- **測試**: 新 `test/fsWriteBufferAtomicCore.test.mjs`、`test/fsWriteBufferAtomic.test.mjs`(草案 83 案修正後採入並補案)、`test/tools/fsWriteBufferAtomicRunner.mjs`;改 `test/fsWriteTextAtomic*.test.mjs`、`fsSafeSharedRule`、`fsDepsFailClosed`(`fs*Core` 36)、`test/tools/fsPathSites.mjs`、`fsParentDir`、`fsSingleWriteLink`(管道 2 案)、Safe 系 5 檔之 opt 不可讀案、`fsCopyFileSafe`(暫存被換掉)、`getOptReader`(接線 5 案)、`fsTaskRecordFail`(紀錄檔之位置為資料夾時 `failed to write task record` 無 `code`,R-FS-RECORD-01 規則 3).受影響之測試以 `test/tools/revdepsTests.mjs`(反向相依之全集,`sgud/proc/process.md` §5)與名稱比對之聯集重跑;修前紅與變異見主控任務之 774b、774b 續輪報告.
+- **未做/待辦**: 下游 7 個使用端之連帶(以注入 fs 呼叫 Core 者須提供 `lstatSync` 並依 `flag`;一個使用端之文件載「符號連結目標之連結本身被取代」須改為拒收)由主控另派;`ownedId` 取不到(`lstatSync` 拋錯、無 `ino`)或暫存檔寫入中途失敗者清除時不比對識別(已知限制,待主控裁示);資料夾暫存與移開之舊目標之識別比對(既有缺口,待裁示另立項);V4 丙之其他函數接線改到時套用.
+
+### a774 中間輪(2026-11-30～12-01,排程第 770 項①②;接 c774 之工作樹,未提交未發布;774b 另派)之現況:
+
+- **已做**: `getOptReader(tag, opt, { keys })` 依 dspec §4 V4 丙改寫(一般物件、只讀自有屬性、每鍵一次之快照、讀取拋錯於 debug 時警告)並增 `rd.strict`／`rd.int`／`rd.status`／`rd.opt`(R-OPT-READER-01 規則 1～11);新對外 `isPlainObj`(內部 `_plainKind`,R-PLAIN-OBJ-01)、`chkPath`(R-CHKPATH-01;淨化抽為內部 `_safeText`);`ltdtmerge`、`importResources` 改用 `isPlainObj`,`_numOpt`、`_cellText`、`cvOrmFind`、`clearXSS` 語意不同而不改(理由見 R-PLAIN-OBJ-01 表);README、破壞性變更第 97 項、R-MSG-V19-01 規則 3 詞彙.
+- **測試**: `test/getOptReader.test.mjs`、`test/isPlainObj.test.mjs`(新)、`test/chkPath.test.mjs`(新)、`test/ltdtmerge.test.mjs`(+2)、`test/importResources.test.mjs`(+1 種,`test/tools/pmSettleRunner.mjs`)、`test/isThrowFree.test.mjs`(`isPlainObj` 之例外);受影響之測試檔皆綠,修前紅與變異見主控任務之 a774 報告.
+- **未做/待辦**: V4 丙之各函數接線(讀 K3 例外鍵者改 `rd.strict`)改到時套用;`fsWriteTextAtomic(Core)` 仍先以 `get(opt, …)` 讀 `retries`／`fallbackOverwrite`、經 `_fsSafe` `optView` 以 `opt.debug` 讀 debug(非一般物件之 opt 仍採其值,屬 774b);`_numOpt`／`_cellText` 之 opt 判定仍要求 `[object Object]` 標籤(與 `isPlainObj` 不同,另案);下游三個資料下載套件之改用由主控另派;全套由主控於最末輪跑.
+
+### c774 中間輪(2026-11-30,排程第 769 項其餘併第 790 項,使用端 Gitea #259、#263;1.9.90 之工作樹,未提交未發布;774a、774b 另派)之現況: 見 `sgud/state/state_檔案原子複製與改名.md` 首節(寫入類函數之入口拒收受保護路徑與以分隔字元結尾之路徑 `invalid <名>: must be a file path`、本機具名管道例外擴及直接寫入者、ws765 之 4 站訊息統一、`fsCreateFile` 排他建立、`fsDownloadFile` 唯一暫存檔名;`strDiffToHtml`／`domCompareText` 移除標記列).
+
 ### ws765b 修正輪、ws765c 續輪、ws765d 最末輪(2026-11-30,排程第 765 項,使用端 Gitea #253、#255;package.json version 1.9.89 之工作樹,未提交未發布;主控將發布為 1.9.90)之現況: 見 `sgud/state/state_檔案原子複製與改名.md` 首節(`fsDeleteFileSafe`／`fsDeleteFolderSafe` 改為 Safe 系之同步結果物件、受保護路徑 R-FS-PROTECTED-01、清除與清空改經同一刪除;ws765c: 非 Safe 之 `fsDeleteFolderCore` 改經 `rmTree`、`fsCleanFolderCore` 套受保護路徑、`fsDeleteFileCore` 拒收以分隔字元結尾之路徑;ws765d: `fsMergeFilesCore` 之切片與輸出套同一判定,同形狀之他函數只列不改).
 
 ### ws745c 續輪(2026-11-30,修 1.9.88 之 `isPathInside` 根比對缺陷〔先解析再比根〕併第 754 項之文件;package.json version 1.9.88 之工作樹,未提交未發布)之現況: 見 `sgud/state/state_檔案判定與紀錄.md` 首節之 R-FS-INSIDE-01 一項.

@@ -4,14 +4,15 @@ import assert from 'assert'
 import fsWriteTextAtomic from '../src/fsWriteTextAtomic.mjs'
 import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
 import getOptReader from '../src/getOptReader.mjs'
+import { isProtectedPath, isProtectedFilePath } from '../src/_fsLink.mjs'
 import { scanSafeRule, countKinds, countCalls } from './tools/safeRuleScan.mjs'
 import { mkRoot, rmRoot, mkErr } from './tools/fsSafeKit.mjs'
 
 
-//規則: R-FS-ATOMIC-01規則2與R-FS-SAFE-01(sgud/rule/rulebook_fs.md、sgud/rule/rulebook_fssafe.md)——占用類錯誤碼(含資料夾刪除之ENOTEMPTY)、重試間隔、同步等待、暫存檔名、retries之讀取與「判種類＋刪除＋重試」之單一擁有者為src/_fsSafe.mjs, fsWriteTextAtomicCore與fs之Safe系6個Core皆經之(第741項收尾輪; 刪除之2個Core為ws765b); fsWriteTextAtomic之opt.debug(固定詞彙之警告)
-let FAMILY = ['fsWriteTextAtomicCore', 'fsCopyFileSafeCore', 'fsRenameFileSafeCore', 'fsCopyFolderSafeCore', 'fsRenameFolderSafeCore', 'fsDeleteFileSafeCore', 'fsDeleteFolderSafeCore']
-//FAMILY_KNOWN, 家族內已知之自有站點(檔 → 種類 → 數): fsWriteTextAtomicCore清除自己之暫存檔(單次unlinkSync, R-FS-ATOMIC-01之既有流程, 不屬刪除之重試規則)
-let FAMILY_KNOWN = { fsWriteTextAtomicCore: { remove: 1 } }
+//規則: R-FS-ATOMIC-01規則2與R-FS-SAFE-01(sgud/rule/rulebook_fs.md、sgud/rule/rulebook_fssafe.md)——占用類錯誤碼(含資料夾刪除之ENOTEMPTY)、重試間隔、同步等待、暫存檔名、opt之讀取(readCoreOpt)與「判種類＋刪除＋重試」之單一擁有者為src/_fsSafe.mjs, 原子寫入家族之單一流程_fsWriteAtomic(774b起fsWriteTextAtomic(Core)與fsWriteBufferAtomic(Core)皆經之, R-FS-ATOMIC-02)與fs之Safe系6個Core皆經之(第741項收尾輪; 刪除之2個Core為ws765b); fsWriteTextAtomic之opt.debug(固定詞彙之警告)
+let FAMILY = ['_fsWriteAtomic', 'fsCopyFileSafeCore', 'fsRenameFileSafeCore', 'fsCopyFolderSafeCore', 'fsRenameFolderSafeCore', 'fsDeleteFileSafeCore', 'fsDeleteFolderSafeCore']
+//FAMILY_KNOWN, 家族內已知之自有站點(檔 → 種類 → 數): 774b起原子寫入之暫存檔亦經_fsSafe之removeOwned清除, 家族內無自有站點
+let FAMILY_KNOWN = {}
 let OWNER = '_fsSafe'
 let src = (n) => fs.readFileSync(path.resolve('./src', `${n}.mjs`), 'utf8')
 
@@ -57,9 +58,10 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         }
     })
 
-    it(`should pin the owner's sites in src/_fsSafe.mjs (known positive: Atomics 1, busy codes 4 incl. ENOTEMPTY, '.tmp' name 1, iseint 2 incl. import; no delete outside retryBusy)`, function() {
+    it(`should pin the owner's sites in src/_fsSafe.mjs (known positive: Atomics 1, busy codes 4 incl. ENOTEMPTY, '.tmp' name 1; retries read by rd.int, no own iseint since 774b; no delete outside retryBusy)`, function() {
         let c = countKinds(scanSafeRule(src(OWNER)))
-        assert.deepStrictEqual(c, { atomics: 1, busy: 4, tmp: 1, iseint: 2 }) //各種類恰此數: 新增或消失皆紅(刪除只在removeEntry之retryBusy內)
+        assert.deepStrictEqual(c, { atomics: 1, busy: 4, tmp: 1 }) //各種類恰此數: 新增或消失皆紅(刪除只在removeEntry之retryBusy內)
+        assert.ok(/rd\.int\('retries', 3, \{ min: 0 \}, 'a non-negative integer'\)/.test(src(OWNER)), 'readRetries must use rd.int') //774b(原Number(rd(..iseint..)))
     })
 
     it(`should find no own retry or delete rule in the ${FAMILY.length} family Cores (no Atomics, busy codes, '.tmp' names, iseint, nor renameSync/unlinkSync/rmSync/rmdirSync outside retryBusy), except the pinned known sites`, function() {
@@ -72,7 +74,7 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         assert.strictEqual(scanned, 7) //掃描範圍: 7檔(範圍壞了即紅)
     })
 
-    it(`should import the shared retry from _fsSafe in every family Core (retryBusy, commitFolder or deleteSafe; retries via readRetries or readSafeOpt, or inside deleteSafe)`, function() {
+    it(`should import the shared retry from _fsSafe in every family Core (retryBusy, commitFolder or deleteSafe; opt via readCoreOpt, or inside deleteSafe)`, function() {
         for (let n of FAMILY) {
             let code = src(n)
             let m = /import \{([^}]*)\} from '\.\/_fsSafe\.mjs'/.exec(code)
@@ -82,9 +84,40 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
                 assert.deepStrictEqual(names, ['deleteSafe'], `${n}: the delete Cores delegate entirely to deleteSafe`)
                 continue
             }
-            assert.ok(names.includes('retryBusy') || names.includes('commitFolder'), `${n}: retryBusy or commitFolder`)
-            assert.ok(names.includes('readRetries') || names.includes('readSafeOpt'), `${n}: readRetries or readSafeOpt`)
+            assert.ok(names.includes('retryBusy') || names.includes('commitFolder') || names.includes('commitTmp'), `${n}: retryBusy, commitFolder or commitTmp`) //774b: 暫存檔之就位經commitTmp(原子寫入家族、fsCopyFileSafeCore)
+            assert.ok(names.includes('readCoreOpt'), `${n}: readCoreOpt`)
         }
+    })
+
+    it(`should delegate the 4 atomic-write functions (fsWriteTextAtomic, fsWriteTextAtomicCore, fsWriteBufferAtomic, fsWriteBufferAtomicCore) to the single flow _fsWriteAtomic: no own site of the rules, exactly one fsWriteAtomic call each, fixed { fs, path } in the public ones and null in the Cores (R-FS-ATOMIC-02)`, function() {
+        let scanned = 0
+        for (let [n, pub] of [['fsWriteTextAtomicCore', false], ['fsWriteBufferAtomicCore', false], ['fsWriteTextAtomic', true], ['fsWriteBufferAtomic', true]]) {
+            let code = src(n)
+            scanned++
+            assert.deepStrictEqual(countKinds(scanSafeRule(code)), {}, n) //無自寫之占用類碼、暫存名、重試、刪除
+            assert.ok(/^import fsWriteAtomic, \{ KIND_(TEXT|BUF) \} from '\.\/_fsWriteAtomic\.mjs'/m.test(code), `${n} must import the single flow`)
+            assert.deepStrictEqual(countCalls(code, ['fsWriteAtomic']), { fsWriteAtomic: 1 }, n)
+            let body = code.slice(code.indexOf(`function ${n}(`))
+            assert.ok(pub ? /fsWriteAtomic\(fp, (c|buf), opt, KIND_(TEXT|BUF), \{ fs, path \}\)/.test(body) : /fsWriteAtomic\(fp, (c|buf), opt, KIND_(TEXT|BUF), null\)/.test(body), `${n}: fixed`)
+            assert.ok(!/\.\.\.opt\b/.test(body), `${n} must not spread opt`)
+        }
+        assert.strictEqual(scanned, 4) //掃描範圍: 4檔(範圍壞了即紅)
+    })
+
+    it(`should not spread opt in the 6 public Safe functions: each passes the built-in { fs, path } as fixed to runCore or deleteSafe exactly once (V4丙, 外審A-R23, 774b)`, function() {
+        let pubs = { fsCopyFileSafe: 'runCore', fsRenameFileSafe: 'runCore', fsCopyFolderSafe: 'runCore', fsRenameFolderSafe: 'runCore', fsDeleteFileSafe: 'deleteSafe', fsDeleteFolderSafe: 'deleteSafe' }
+        let scanned = 0
+        for (let [n, callee] of Object.entries(pubs)) {
+            let code = src(n)
+            scanned++
+            let body = code.slice(code.indexOf(`function ${n}(`))
+            assert.ok(!/\.\.\.opt\b/.test(body), `${n} must not spread opt`)
+            assert.deepStrictEqual(countCalls(code, [callee]), { [callee]: 1 }, n)
+            assert.ok(new RegExp(`${callee}\\([^)]*opt, (true, |false, )?\\{ fs, path \\}\\)`).test(body), `${n}: fixed { fs, path }`)
+            let core = src(`${n}Core`)
+            assert.ok(/readCoreOpt|deleteSafe\([a-z]+, opt, (true|false), null\)/.test(core), `${n}Core reads opt through readCoreOpt (fixed null)`)
+        }
+        assert.strictEqual(scanned, 6)
     })
 
     it(`should route every delete of the Safe family (delete Cores and removeOwned) through removeEntry, and rmTree only from _fsLink (R-FS-REALDIR-01)`, function() {
@@ -128,6 +161,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
 
     it(`should pin the call sites of isProtectedPath and isProtectedFilePath in src/ per file (a new or vanished site turns red)`, function() {
         //規則帳本R-FS-PROTECTED-01站點全集: _fsLink(定義內之遞迴2與isProtectedFilePath 1)、_fsSafe(targetKind、deleteSafe)、fsDeleteFolderCore、fsDeleteFileCore(經isProtectedFilePath)、fsCleanFolderCore(ws765c)、fsMergeFilesCore(經isProtectedFilePath: 入口之輸出與切片2、逐片使用處1, ws765d)
+        //  c774(第769項其餘): 以檔案路徑為輸入之寫入類入口各經isProtectedFilePath, 每個路徑參數1處: fsWriteTextCore、fsWriteJson(序列化之前)、fsBuildWriteStreamText、fsCopyFileCore(fpSrc、fpTar)、fsRenameFileCore(fpOld、fpNew)、fsRenameFileSafeCore(fpOld、fpNew)、fsCreateFileCore、downloadExcelFileFromData(Node分支)、fsCopyFileSafeCore(fpSrc、fpTar)、fsDownloadFileCore、fsDownloadFileVerifyCore、execCliJsonFile(opt.outputPath)
         let all = fs.readdirSync('./src').filter((f) => f.endsWith('.mjs'))
         let sites = {}
         let parsed = 0
@@ -146,11 +180,59 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
         assert.deepStrictEqual(sites, {
             '_fsLink.mjs': { isProtectedPath: 3 },
             '_fsSafe.mjs': { isProtectedPath: 2, isProtectedFilePath: 1 },
+            'downloadExcelFileFromData.mjs': { isProtectedFilePath: 1 },
+            'execCliJsonFile.mjs': { isProtectedFilePath: 1 },
+            'fsBuildWriteStreamText.mjs': { isProtectedFilePath: 1 },
             'fsCleanFolderCore.mjs': { isProtectedPath: 1 },
+            'fsCopyFileCore.mjs': { isProtectedFilePath: 2 },
+            'fsCopyFileSafeCore.mjs': { isProtectedFilePath: 2 },
+            'fsCreateFileCore.mjs': { isProtectedFilePath: 1 },
             'fsDeleteFileCore.mjs': { isProtectedFilePath: 1 },
             'fsDeleteFolderCore.mjs': { isProtectedPath: 1 },
+            'fsDownloadFileCore.mjs': { isProtectedFilePath: 1 },
+            'fsDownloadFileVerifyCore.mjs': { isProtectedFilePath: 1 },
             'fsMergeFilesCore.mjs': { isProtectedFilePath: 3 },
+            'fsRenameFileCore.mjs': { isProtectedFilePath: 2 },
+            'fsRenameFileSafeCore.mjs': { isProtectedFilePath: 2 },
+            '_fsWriteAtomic.mjs': { isProtectedFilePath: 1 }, //774b: 原子寫入家族之fp(R-FS-ATOMIC-01規則1)
+            'fsWriteJson.mjs': { isProtectedFilePath: 1 },
+            'fsWriteTextCore.mjs': { isProtectedFilePath: 1 },
         })
+    })
+
+    it(`should pin the local named pipe exception (isLocalPipeOut, R-FS-PROTECTED-01 rule 8) to its call sites: defined once in _fsLink, used only by the merge output and the direct writers (c774)`, function() {
+        //主控裁示D11: 本機具名管道之例外擴及fsWriteTextCore／fsWriteJson、fsBuildWriteStreamText、fsCopyFileCore之目標; 原子寫入與Safe系不在其列(由種類判定拒收)
+        let all = fs.readdirSync('./src').filter((f) => f.endsWith('.mjs'))
+        let defs = all.filter((f) => /function isLocalPipeOut\(/.test(fs.readFileSync(path.join('./src', f), 'utf8')))
+        assert.deepStrictEqual(defs, ['_fsLink.mjs'])
+        let sites = {}
+        for (let f of all) {
+            let code = fs.readFileSync(path.join('./src', f), 'utf8')
+            if (!code.includes('isLocalPipeOut')) {
+                continue
+            }
+            let c = countCalls(code, ['isLocalPipeOut'])
+            if (Object.keys(c).length > 0) {
+                sites[f] = c
+            }
+        }
+        assert.deepStrictEqual(sites, {
+            'fsBuildWriteStreamText.mjs': { isLocalPipeOut: 1 },
+            'fsCopyFileCore.mjs': { isLocalPipeOut: 1 },
+            'fsMergeFilesCore.mjs': { isLocalPipeOut: 1 },
+            'fsWriteJson.mjs': { isLocalPipeOut: 1 },
+            'fsWriteTextCore.mjs': { isLocalPipeOut: 1 },
+        })
+    })
+
+    //規格(R-FS-PROTECTED-01, 774b外審sol R08): \\.\與\\?\(非磁碟、非UNC)之裝置命名空間, 其後綴含換行等任何字元者仍受保護(原以.*擷取, 含換行即落入一般UNC判定而漏判)
+    it(`should keep device namespace paths protected when their suffix contains a line break (\\\\.\\x<LF>y\\a\\b, \\\\?\\x<LF>y\\a\\b, //./x<LF>y/a/b), judged literally without touching the file system`, function() {
+        let ps = ['\\\\.\\x\ny\\a\\b', '\\\\?\\x\ny\\a\\b', '//./x\ny/a/b', '\\\\.\\x\ry\\a\\b', '\\\\?\\Volume{x}\u2028\\a\\b']
+        for (let p of ps) {
+            assert.strictEqual(isProtectedPath(p), true, JSON.stringify(p))
+            assert.strictEqual(isProtectedFilePath(p), true, JSON.stringify(p))
+        }
+        assert.strictEqual(isProtectedPath('\\\\?\\C:\\a\nb\\c'), false) //對照: \\?\磁碟路徑依內層判定(最末段為一般名稱)
     })
 
     it(`should delete in fsDeleteFolderCore only through rmTree imported from _fsLink (no own rmSync, rmdirSync or unlinkSync; R-FS-REALDIR-01)`, function() {
@@ -201,7 +283,7 @@ describe(`fsWriteTextAtomic: opt.debug(固定詞彙之警告)與未給時不變`
         }
     }
 
-    it(`should warn once through opt.funLog with fixed wording for unexpected retries and fallbackOverwrite, without the input value (K3、K9)`, function() {
+    it(`should warn once through opt.funLog with fixed wording for an unexpected retries, without the input value; the removed fallbackOverwrite is neither read nor warned (K3、K9, D10)`, function() {
         getOptReader.resetWarned()
         let logs = []
         let o = { retries: 'SECRET-123', fallbackOverwrite: 'SECRET-456', debug: true, funLog: (msg, info) => logs.push([msg, info.key]) }
@@ -210,7 +292,6 @@ describe(`fsWriteTextAtomic: opt.debug(固定詞彙之警告)與未給時不變`
         assert.ok(r1.success && r2.success)
         assert.deepStrictEqual(logs, [
             ['[wsemi fsWriteTextAtomic] invalid opt.retries: must be a non-negative integer, using default 3', 'retries'],
-            ['[wsemi fsWriteTextAtomic] invalid opt.fallbackOverwrite: must be a boolean, using default false', 'fallbackOverwrite'],
         ])
         assert.ok(!JSON.stringify(logs).includes('SECRET')) //不含輸入值
     })
@@ -248,7 +329,7 @@ describe(`fsWriteTextAtomic: opt.debug(固定詞彙之警告)與未給時不變`
         assert.strictEqual(warned, 0)
     })
 
-    it(`should treat a throwing opt.debug or opt.funLog getter as not given, while a throwing retries getter still returns { error } (既有契約)`, function() {
+    it(`should treat a throwing opt.debug, opt.funLog or retries getter as not given (774b: the key-level read error takes the default, V5、V11)`, function() {
         getOptReader.resetWarned()
         let throwing = (o, key) => Object.defineProperty(o, key, {
             enumerable: true,
@@ -269,23 +350,53 @@ describe(`fsWriteTextAtomic: opt.debug(固定詞彙之警告)與未給時不變`
             console.warn = orig
         }
         assert.deepStrictEqual(warned, ['[wsemi fsWriteTextAtomic] invalid opt.retries: must be a non-negative integer, using default 3']) //funLog取不到時用console.warn
-        let o3 = throwing({ fs }, 'retries')
+        let b = busyFs(10, 'EBUSY')
+        let o3 = throwing({ fs: b.fs }, 'retries')
         let r3 = fsWriteTextAtomicCore(fpOf(), 'x', o3)
-        assert.ok(r3.error && r3.success === undefined)
+        assert.ok(r3.error && r3.error.code === 'EBUSY')
+        assert.strictEqual(b.k.rename, 4) //讀取拋錯之retries取預設3: 嘗試4次
     })
 
-    it(`should keep the event shape of fsWriteTextAtomicCore without a step field (retryBusy without step)`, function() {
+    it(`should give the events of fsWriteTextAtomicCore a step field like the Safe family ('commit' for the rename; 774b)`, function() {
         let evs = []
         let b = busyFs(1, 'EPERM')
         let r = fsWriteTextAtomicCore(fpOf(), 'x', { fs: b.fs, onTrace: (e) => evs.push(e) })
         assert.ok(r.success)
         assert.deepStrictEqual(evs.map((e) => ({ ...e })), [
-            { type: 'attempt', n: 1 },
-            { type: 'retry', n: 2, ms: 50, code: 'EPERM' },
-            { type: 'attempt', n: 2 },
+            { type: 'attempt', step: 'commit', n: 1 },
+            { type: 'retry', step: 'commit', n: 2, ms: 50, code: 'EPERM' },
+            { type: 'attempt', step: 'commit', n: 2 },
             { type: 'done', ok: true, reason: 'renamed' },
         ])
-        assert.ok(evs.every((e) => !Object.prototype.hasOwnProperty.call(e, 'step')))
+    })
+
+    it(`should read the error code only once per failed attempt in retryBusy (a code getter is not read again for the retry event; 外審B-R14, 774b)`, function() {
+        let reads = 0
+        let b = { k: { rename: 0 } }
+        let fsx = {
+            ...fs,
+            renameSync: (...a) => {
+                b.k.rename++
+                if (b.k.rename <= 2) {
+                    let e = new Error('busy')
+                    Object.defineProperty(e, 'code', {
+                        get() {
+                            reads++
+                            return reads === 1 ? 'EBUSY' : 'EIO' //只有第1次讀到占用類: 重讀者會改判
+                        },
+                    })
+                    throw e
+                }
+                return fs.renameSync(...a)
+            },
+        }
+        let evs = []
+        let r = fsWriteTextAtomicCore(fpOf(), 'x', { fs: fsx, onTrace: (e) => evs.push(e) })
+        //第1次失敗: 讀1次得EBUSY → 重試, retry事件之code沿用該值; 第2次失敗: 讀1次得EIO → 停止
+        assert.deepStrictEqual(evs.filter((e) => e.type === 'retry').map((e) => e.code), ['EBUSY'])
+        assert.strictEqual(b.k.rename, 2)
+        assert.ok(r.error)
+        assert.ok(reads >= 2)
     })
 
 })

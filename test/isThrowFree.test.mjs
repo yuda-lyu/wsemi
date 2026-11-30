@@ -58,6 +58,10 @@ describe(`判斷函數不應拋錯: src內全部is*函數 × 惡意輸入(W-20/W
                     //isProxy判斷是否為Proxy(以util.types內部槽, 不觸發陷阱), 已撤銷之Proxy與陷阱全拋錯之Proxy本就是Proxy而為true, 其餘為false
                     assert.strict.deepStrictEqual([h.name, r], [h.name, /proxy/.test(h.name)])
                 }
+                else if (n === 'isPlainObj' && h.unjudgeable) {
+                    //isPlainObj只看原型、不讀Symbol.toStringTag(dspec V4、表O1): 讀取標籤即拋錯之一般物件仍為true; 已撤銷之Proxy與陷阱全拋錯之Proxy判型拋錯為false(第774項)
+                    assert.strict.deepStrictEqual([h.name, r], [h.name, h.name === 'toStringTag-getter-throws'])
+                }
                 else if (h.unjudgeable) {
                     //型別本身無法判定(內部標籤讀取拋錯): 不屬任何判斷之型別, 恆為false(isernot為iser之反面)
                     assert.strict.deepStrictEqual([h.name, r], [h.name, n === 'isernot'])

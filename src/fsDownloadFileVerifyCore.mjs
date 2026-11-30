@@ -7,6 +7,7 @@ import cst from './_const.mjs'
 import getTrace from './getTrace.mjs'
 import { maskUrlCred } from './_diagKit.mjs'
 import { fsErrCode, fsErrCause, fsErrSan } from './_fsErrMsg.mjs'
+import { isProtectedFilePath } from './_fsLink.mjs'
 
 
 //maxAttempts: opt類參數, 有效整數且為個數(iseint, use: 'count', min: 1), 非預期(含0、負數、小數、Infinity、超出個數範圍、'0x10'、包裝物件等)視為未給、改用預設3, 不報錯
@@ -955,8 +956,12 @@ function buildCtx(urlIn, fpOut, expected, opt) {
     catch (err) {}
 
     //check fpOut, 結尾為路徑分隔符者為資料夾, 非檔案路徑; 檔名不得為空、'.'、'..', Windows下檔名內不得有冒號(替代資料流或磁碟代號而無檔名)
-    if (typeof fpOut !== 'string' || fpOut === '' || fpOut.includes('\0') || (win32 ? /[\\/]$/ : /\/$/).test(fpOut)) { //含NUL者無效(R-FS-INVALID-PATH-01)
+    if (typeof fpOut !== 'string' || fpOut === '' || fpOut.includes('\0')) { //含NUL者無效(R-FS-INVALID-PATH-01)
         throw bad(`invalid fpOut: must be a non-empty file path without NUL that does not end with a path separator`)
+    }
+    //  受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath; 原自寫依平台之尾端判定, posix只判'/')不查狀態即拒收, 先於其他判定、請求與寫檔
+    if (isProtectedFilePath(fpOut)) {
+        throw bad(`invalid fpOut: must be a file path`)
     }
     let nameOut = splitPath(fpOut, win32).name
     if (nameOut === '' || nameOut === '.' || nameOut === '..') {
@@ -1173,7 +1178,7 @@ function joinJob(job, ctx) {
  *
  * 用於下載執行檔或二進位資產: 內容先串流寫入同資料夾之暫存檔`<fpOut之絕對路徑>.<pid>.<亂數>.part`(以排他方式同步建立, 不覆寫亦不刪除既有同名檔), 同時計算SHA-256與大小(驗證fetch解碼content-encoding後之內容, fetch不支援之編碼則為原始內容), 與期望值相符且重讀暫存檔仍相符才更名為fpOut(覆蓋舊檔)。任何失敗路徑皆不在fpOut留下未驗證或不完整之檔, 舊檔原樣保留; 每次嘗試後清除本次建立之暫存檔, 刪不掉時如實回報(不稱已清除)。
  *
- * fpOut於呼叫當下即依當時之工作路徑解析為絕對路徑(其所在資料夾不存在時先建立; Windows之磁碟相對路徑如'C:a.bin'依該磁碟之目前資料夾), 之後之檔案操作皆用該絕對路徑; 回傳之fp為呼叫端所給之字串。fpOut之檔名不得為空、'.'或'..'(E_ARG), Windows下檔名內不得有冒號(替代資料流, 或只有磁碟代號而無檔名, E_ARG); Windows以/與\為路徑分隔符, 其他系統只有/(反斜線為合法之檔名字元); 暫存檔名為正式檔名加上約30字元之後綴, 檔名逼近系統上限時建立暫存檔失敗(E_FS)。
+ * fpOut於呼叫當下即依當時之工作路徑解析為絕對路徑(其所在資料夾不存在時先建立; Windows之磁碟相對路徑如'C:a.bin'依該磁碟之目前資料夾), 之後之檔案操作皆用該絕對路徑; 回傳之fp為呼叫端所給之字串。fpOut以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01, 只依字面, 兩種分隔字元之解讀取聯集, 其他系統之名稱以反斜線結尾者亦拒收)不查狀態即拋E_ARG, message為'invalid fpOut: must be a file path'(先於其他判定、請求與寫檔); fpOut之檔名不得為空、'.'或'..'(E_ARG), Windows下檔名內不得有冒號(替代資料流, 或只有磁碟代號而無檔名, E_ARG); Windows以/與\為路徑分隔符, 其他系統只有/(反斜線為合法之檔名字元); 暫存檔名為正式檔名加上約30字元之後綴, 檔名逼近系統上限時建立暫存檔失敗(E_FS)。
  *
  * 期望值expected為物件{ sha256, size }(sha256為64碼十六進位、大小寫不拘, size為位元組數、選填, undefined或null視為未給), 或為函數(可為async), 於每次嘗試前呼叫並回傳該物件(供每次重取清單之用法), 函數收到{ attempt, signal }, signal於整體時間用盡時中止; 函數拋錯時錯誤代碼為E_EXPECTED, 所拋錯誤帶retryable為true者重試, 否則不重試。
  *

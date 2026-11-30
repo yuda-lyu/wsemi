@@ -1,4 +1,5 @@
 import isobj from './isobj.mjs'
+import isPlainObj from './isPlainObj.mjs'
 import optVal from './_optVal.mjs'
 import parseNumOpt from './_numOpt.mjs'
 
@@ -15,21 +16,8 @@ function isObjectLike(v) {
 }
 
 
-//isPlain, 純物件: 原型為Object.prototype或null(含跨realm之原生Object原型), 判定不看Symbol.toStringTag(同lodash isPlainObject之意圖, 但不受不可寫之偽標籤影響); 陣列、Date、Map、類別實例等為非純物件
-function isPlain(v) {
-    if (!isObjectLike(v)) {
-        return false
-    }
-    let p = Object.getPrototypeOf(v)
-    if (p === null || p === Object.prototype) {
-        return true
-    }
-    if (Object.getPrototypeOf(p) !== null) {
-        return false
-    }
-    let c = Object.prototype.hasOwnProperty.call(p, 'constructor') ? p.constructor : undefined
-    return typeof c === 'function' && Function.prototype.toString.call(c) === Function.prototype.toString.call(Object)
-}
+//isPlain, 純物件: 同isPlainObj(原型為Object.prototype或null, 含跨realm之原生Object原型; 判定不看Symbol.toStringTag, 同lodash isPlainObject之意圖, 但不受不可寫之偽標籤影響; 判型拋錯為false); 陣列、Date、Map、類別實例等為非純物件
+let isPlain = isPlainObj
 
 
 //copyDest, 目的端之複本: 只複製陣列(保留空洞)與純物件(保留原型為null或Object.prototype, 複製自有可列舉之字串鍵與Symbol鍵), 其餘值(類別實例、函數、Map、Set、Date、TypedArray、ArrayBuffer…)取參照, 保留其同一性(含私有欄位);

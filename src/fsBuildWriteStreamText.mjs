@@ -2,6 +2,7 @@ import fs from 'fs'
 import genPm from './genPm.mjs'
 import fsErrMsg from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
+import { isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
 
 /**
@@ -9,7 +10,7 @@ import chkFsPath from './_chkFsPath.mjs'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsBuildWriteStreamText.test.mjs Github}
  * @memberOf wsemi
- * @returns {Object} 回傳函數物件，提供creat、write、end函數，create代表創建stream，可輸入fp為檔案路徑字串，回傳Promise，寫入完成(finish)時resolve，開檔或寫入失敗(含fp無效)時reject錯誤訊息字串，不同步拋出，該Promise已標記為已處理(呼叫端未接時不成為未處理之rejection，await者仍收到reject)，write代表寫入字串，輸入c為字串(預設為行)，須於create後呼叫(未create即呼叫則同步拋錯)，create失敗後呼叫則不動作，end代表結束stream，無輸入，回傳Promise，於stream關閉(close)後resolve，未create或stream已關閉(如開檔失敗)時直接resolve
+ * @returns {Object} 回傳函數物件，提供creat、write、end函數，create代表創建stream，可輸入fp為檔案路徑字串，回傳Promise，寫入完成(finish)時resolve，開檔或寫入失敗(含fp無效)時reject錯誤訊息字串，不同步拋出(fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不開檔即reject說明字串'invalid fp: must be a file path'(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)；本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')照常開啟)，該Promise已標記為已處理(呼叫端未接時不成為未處理之rejection，await者仍收到reject)，write代表寫入字串，輸入c為字串(預設為行)，須於create後呼叫(未create即呼叫則同步拋錯)，create失敗後呼叫則不動作，end代表結束stream，無輸入，回傳Promise，於stream關閉(close)後resolve，未create或stream已關閉(如開檔失敗)時直接resolve
  * @example
  * need test in nodejs.
  *
@@ -72,7 +73,11 @@ function fsBuildWriteStreamText() {
         failed = false
 
         //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01), 以reject回報(不同步拋出)
+        //  受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不開檔即拒收(createWriteStream以'w'截斷, Windows把'a.txt/'當成a.txt); 本機之Windows具名管道(isLocalPipeOut)照常開啟
         let msgFp = chkFsPath(fp, 'fp')
+        if (!msgFp && isProtectedFilePath(fp) && !isLocalPipeOut(fp)) {
+            msgFp = 'invalid fp: must be a file path'
+        }
         if (msgFp) {
             stream = null //無開啟中之串流, end直接resolve
             failed = true

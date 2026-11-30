@@ -1,0 +1,78 @@
+import fs from 'fs'
+import path from 'path'
+import fsWriteAtomic, { KIND_BUF } from './_fsWriteAtomic.mjs'
+
+
+/**
+ * 後端nodejs原子寫入二進位內容(Buffer或Uint8Array)至檔案(先以排他方式寫入同資料夾之暫存檔，再以rename取代目標檔)
+ *
+ * 同fsWriteTextAtomic之契約(兩者共用同一份實作)，差別只在內容為二進位：逐位元組寫入(不帶編碼，不經任何字串轉換)。寫入中途中止(行程被終止、當機)時，目標檔不會是寫到一半的半份，仍為原內容或完整新內容；適用於正式輸出之圖檔、二進位快取與索引檔等由記憶體位元組產生之檔案(fsCreateFile只建立新檔且直接寫入、fs.writeFileSync為直接覆寫，中止時皆會留下半份)。不呼叫fsync，故不保證斷電後之耐久性
+ *
+ * buf須為可讀之Uint8Array(Node之Buffer屬之；長度0為有效內容；View只寫出其檢視之範圍)，否則回傳error說明字串'invalid buf: must be a Uint8Array'(字串、null、ArrayBuffer、DataView、其他TypedArray)或'invalid buf: must be readable binary'(底層ArrayBuffer已分離或越界之檢視)，不建立資料夾亦不寫入。目標為資料夾、連結或特殊項目者回傳error說明字串'invalid fp: must be a file or not exist'；fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者回傳'invalid fp: must be a file path'
+ *
+ * Windows下目標檔被任何行程開著時rename之有上限重試(EPERM、EBUSY、EACCES)，用盡即回傳error，目標維持原內容，不退回就地覆寫。同fs系列函數以結果物件回報，不同步拋錯；任何失敗路徑皆清除本次建立之暫存檔(仍無法清除者附leftovers)。固定使用Node內建之fs與path(不讀呼叫端之opt.fs、opt.path)，opt只讀一般物件之自有屬性，細節見fsWriteBufferAtomicCore
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsWriteBufferAtomic.test.mjs Github}
+ * @memberOf wsemi
+ * @param {String} fp 輸入檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立
+ * @param {Uint8Array} buf 輸入檔案內容，必須給定且為可讀之Uint8Array(Node之Buffer屬之)；其餘皆為無效，不隱含轉換(字串請用fsWriteTextAtomic)
+ * @param {Object} [opt={}] 輸入設定物件，須為一般物件，只讀其自有屬性，非一般物件或不可讀時各鍵取預設，預設{}
+ * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsWriteTextAtomicCore，預設null
+ * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串(同fsWriteTextAtomic)；提供鍵error代表錯誤訊息(說明字串或Error物件，不帶輸入值)；暫存檔無法清除時另帶leftovers為[{ fp, error }]
+ * @example
+ * need test in nodejs.
+ *
+ * let test = () => {
+ *
+ *     let ms = []
+ *
+ *     let fdt = './_test_fsWriteBufferAtomic'
+ *     fsCreateFolder(fdt) //創建臨時任務資料夾
+ *
+ *     let fp = `${fdt}/abc/t1.bin`
+ *
+ *     let b1 = fsWriteBufferAtomic(fp, new Uint8Array([0, 1, 254, 255]))
+ *     console.log('fsWriteBufferAtomic', b1)
+ *     ms.push({ 'fsWriteBufferAtomic': b1 })
+ *
+ *     let b2 = fsWriteBufferAtomic(fp, Buffer.from([255, 254, 0, 128, 3])) //取代既有檔, 不留暫存檔
+ *     ms.push({ 'overwrite': b2 })
+ *     ms.push({ 'readFileSync': [...fs.readFileSync(fp)] }) //逐位元組相同, 不經編碼轉換
+ *     ms.push({ 'tmp left': fs.readdirSync(`${fdt}/abc`) })
+ *
+ *     let b3 = fsWriteBufferAtomic(fdt, new Uint8Array(1)) //目標為資料夾, 回傳error說明字串
+ *     ms.push({ 'folder target': b3 })
+ *
+ *     let b4 = fsWriteBufferAtomic(fp, 'abc') //內容非Uint8Array, 回傳error說明字串
+ *     ms.push({ 'invalid buf': b4 })
+ *
+ *     let b5 = fsWriteBufferAtomic('', new Uint8Array(1)) //必須參數無效, 回傳error說明字串
+ *     ms.push({ 'invalid fp': b5 })
+ *
+ *     fsDeleteFolder(fdt) //刪除臨時任務資料夾
+ *
+ *     console.log('ms', ms)
+ *     return ms
+ * }
+ * test()
+ * // fsWriteBufferAtomic { success: './_test_fsWriteBufferAtomic/abc/t1.bin' }
+ * // ms [
+ * //   { fsWriteBufferAtomic: { success: './_test_fsWriteBufferAtomic/abc/t1.bin' } },
+ * //   { overwrite: { success: './_test_fsWriteBufferAtomic/abc/t1.bin' } },
+ * //   { readFileSync: [ 255, 254, 0, 128, 3 ] },
+ * //   { 'tmp left': [ 't1.bin' ] },
+ * //   { 'folder target': { error: 'invalid fp: must be a file or not exist' } },
+ * //   { 'invalid buf': { error: 'invalid buf: must be a Uint8Array' } },
+ * //   { 'invalid fp': { error: 'invalid fp: must be a non-empty string' } }
+ * // ]
+ *
+ */
+function fsWriteBufferAtomic(fp, buf, opt = {}) {
+    return fsWriteAtomic(fp, buf, opt, KIND_BUF, { fs, path }) //固定使用內建fs與path, 不展開opt(不讀opt.fs、opt.path)
+}
+
+
+export default fsWriteBufferAtomic

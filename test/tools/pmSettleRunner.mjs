@@ -1459,6 +1459,7 @@ let cases = {
                 ['objPathNum', { path: 5 }],
                 ['objPathEmpty', { path: '' }],
                 ['classInstance', new Cls()],
+                ['protoNullProto', Object.assign(Object.create(Object.create(null)), { path: 'pp.css' })], //第774項: 原型為無原型物件者非一般物件(isPlainObj; 原自寫判定只看原型之原型為null而收之)
                 ['pathGetter', pathGetter],
                 ['arrNull', [null]],
                 ['arrNum', ['a1.css', 5]],

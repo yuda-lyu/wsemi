@@ -15,7 +15,7 @@ import { isProtectedFilePath } from './_fsLink.mjs'
  * @param {String} fp 輸入路徑字串
  * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, unlinkSync'(不帶輸入值)，不回傳success
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是檔案時error為說明字串'invalid fp: must be a file or not exist'；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首之非磁碟非UNC形式(含具名管道)、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與'\'兩種分隔字元之解讀取聯集)與以分隔字元('/'或'\')結尾之路徑(Windows之lstat把'a.txt/'當成a.txt；同fsDeleteFileSafeCore)不查狀態即回傳同一說明字串，不刪除；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)；成功訊息('done: <fp>'、目標不存在之'file does not exist: <fp>')維持
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是檔案時error為說明字串'invalid fp: must be a file or not exist'；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首之非磁碟非UNC形式(含具名管道)、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與'\'兩種分隔字元之解讀取聯集)與以分隔字元('/'或'\')結尾之路徑(Windows之lstat把'a.txt/'當成a.txt；同fsDeleteFileSafeCore)不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否；檔案路徑不以'/'、'\'結尾，不為根、磁碟根、UNC分享根、\\.\裝置，最末段不為'.'或'..')，不刪除；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)；成功訊息('done: <fp>'、目標不存在之'file does not exist: <fp>')維持
  * @example
  * need test in nodejs.
  *
@@ -32,9 +32,10 @@ function fsDeleteFileCore(fp, opt = {}) {
     }
 
     //check, 受保護路徑(根、磁碟根、UNC分享根、裝置命名空間、最末段為'.'或'..'等; R-FS-PROTECTED-01)與以分隔字元結尾者(Windows之lstat把'a.txt/'當成a.txt而照刪)不查狀態即拒收: 同fsDeleteFileSafeCore之判定(_fsLink之isProtectedFilePath)
+    //  拒收訊息'invalid fp: must be a file path'(不依存在與否; c774起與各寫入類函數之入口一致, 原為種類句)
     if (isProtectedFilePath(fp)) {
         return {
-            error: 'invalid fp: must be a file or not exist',
+            error: 'invalid fp: must be a file path',
         }
     }
 

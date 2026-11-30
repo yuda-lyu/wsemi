@@ -86,7 +86,7 @@ describe(`fsWriteTextAtomicCore`, function() {
             let w = calls.filter((c) => c[0] === 'writeFileSync')
             let rn = calls.filter((c) => c[0] === 'renameSync')
             assert.strict.deepStrictEqual([w.length, rn.length], [1, 1])
-            assert.strict.deepStrictEqual([w[0][2], w[0][3]], ['中文abc😀', 'utf8'])
+            assert.strict.deepStrictEqual([w[0][2], w[0][3]], ['中文abc😀', { encoding: 'utf8', flag: 'wx' }]) //774b: 暫存檔以排他方式建立(R-FS-ATOMIC-01)
             let tmp = w[0][1]
             assert.ok(tmp.startsWith(`${fp}.${process.pid}-`) && tmp.endsWith('.tmp'), tmp)
             assert.ok(/\.\d+-[0-9a-z]+-[0-9a-z]{1,4}\.tmp$/.test(tmp), tmp)
@@ -152,14 +152,14 @@ describe(`fsWriteTextAtomicCore`, function() {
                 assert.strict.deepStrictEqual(r, { success: fp })
                 assert.strict.deepStrictEqual(rd(fp), 'new')
                 assert.strict.deepStrictEqual(count('renameSync'), 4)
-                assert.strict.deepStrictEqual(evs, [
-                    { type: 'attempt', n: 1 },
-                    { type: 'retry', n: 2, ms: 50, code },
-                    { type: 'attempt', n: 2 },
-                    { type: 'retry', n: 3, ms: 100, code },
-                    { type: 'attempt', n: 3 },
-                    { type: 'retry', n: 4, ms: 150, code },
-                    { type: 'attempt', n: 4 },
+                assert.strict.deepStrictEqual(evs, [ //774b: 事件帶step(同Safe系)
+                    { type: 'attempt', step: 'commit', n: 1 },
+                    { type: 'retry', step: 'commit', n: 2, ms: 50, code },
+                    { type: 'attempt', step: 'commit', n: 2 },
+                    { type: 'retry', step: 'commit', n: 3, ms: 100, code },
+                    { type: 'attempt', step: 'commit', n: 3 },
+                    { type: 'retry', step: 'commit', n: 4, ms: 150, code },
+                    { type: 'attempt', step: 'commit', n: 4 },
                     { type: 'done', ok: true, reason: 'renamed' },
                 ])
                 assert.strict.deepStrictEqual(tmps(d), [])
@@ -194,7 +194,7 @@ describe(`fsWriteTextAtomicCore`, function() {
             let { evs, onTrace } = mkTrace()
             assert.strict.deepStrictEqual(fsWriteTextAtomicCore(fp, 'new', { fs: f, onTrace }), { success: fp })
             assert.strict.deepStrictEqual(types(evs), ['attempt', 'retry', 'attempt', 'done'])
-            assert.strict.deepStrictEqual(evs[1], { type: 'retry', n: 2, ms: 50, code: 'EBUSY' })
+            assert.strict.deepStrictEqual(evs[1], { type: 'retry', step: 'commit', n: 2, ms: 50, code: 'EBUSY' })
         })
 
         it(`should give up after retries are exhausted: return { error } with the LAST rename error, keep the old content, remove the temp file`, function() {
@@ -284,8 +284,11 @@ describe(`fsWriteTextAtomicCore`, function() {
                 assert.strict.deepStrictEqual(count('renameSync'), 1)
                 assert.strict.deepStrictEqual(rd(fp), 'old')
                 assert.strict.deepStrictEqual(tmps(d), [])
-                assert.strict.deepStrictEqual(types(evs), ['attempt', 'done'])
-                assert.strict.deepStrictEqual(done(evs)[0], { type: 'done', ok: false, reason: 'rename' })
+                assert.strict.deepStrictEqual(evs, [ //774b: 暫存檔之清除經removeOwned(step 'cleanup', 有重試)
+                    { type: 'attempt', step: 'commit', n: 1 },
+                    { type: 'attempt', step: 'cleanup', n: 1 },
+                    { type: 'done', ok: false, reason: 'rename' },
+                ])
             })
         }
 
@@ -323,10 +326,10 @@ describe(`fsWriteTextAtomicCore`, function() {
 
     })
 
-    //規格(建議檔§3): 重試耗盡後, fallbackOverwrite===true且最後錯誤為占用類時退回直接覆寫; 否則回error(真理檔: 寧可本次不寫)
-    describe(`fallbackOverwrite`, function() {
+    //規格(R-FS-ATOMIC-01規則4, 774b D10): 原opt.fallbackOverwrite已移除——占用類用盡即回error, 目標維持原內容, 一律不退回就地覆寫(真理檔: 寧可本次不寫; 移除即消去退回覆寫之兩類競態)
+    describe(`不退回就地覆寫(fallbackOverwrite已移除)`, function() {
 
-        it(`should keep the truth file untouched (no fallback) by default when retries are exhausted by a busy error`, function() {
+        it(`should keep the target untouched when retries are exhausted by a busy error: only the temp file is written, no fallback event`, function() {
             let d = newDir()
             let fp = join(d, 'a.txt')
             fs.writeFileSync(fp, 'old')
@@ -335,105 +338,30 @@ describe(`fsWriteTextAtomicCore`, function() {
                     throw err('EBUSY')
                 }
             })
-            let r = fsWriteTextAtomicCore(fp, 'new', { fs: f })
-            assert.ok(r.error)
+            let { evs, onTrace } = mkTrace()
+            let r = fsWriteTextAtomicCore(fp, 'new', { fs: f, onTrace })
+            assert.strict.deepStrictEqual(r.error.code, 'EBUSY')
             assert.strict.deepStrictEqual(rd(fp), 'old')
-            assert.strict.deepStrictEqual(calls.filter((c) => c[0] === 'writeFileSync').length, 1) //只寫過暫存檔, 未直接寫目標檔
+            assert.strict.deepStrictEqual(calls.filter((c) => c[0] === 'writeFileSync').map((c) => c[1] === fp), [false]) //只寫過暫存檔, 未直接寫目標檔
+            assert.ok(!types(evs).includes('fallback'))
+            assert.strict.deepStrictEqual(done(evs), [{ type: 'done', ok: false, reason: 'rename' }])
             assert.strict.deepStrictEqual(tmps(d), [])
         })
 
-        it(`should overwrite the target directly and return { success, overwritten: true } when fallbackOverwrite is true and retries are exhausted by a busy error`, function() {
-            let d = newDir()
-            let fp = join(d, 'a.txt')
-            fs.writeFileSync(fp, 'old')
-            let { fs: f, calls } = mkFs({
-                renameSync: () => {
-                    throw err('EBUSY')
-                }
-            })
-            let { evs, onTrace } = mkTrace()
-            let r = fsWriteTextAtomicCore(fp, 'new', { fs: f, fallbackOverwrite: true, onTrace })
-            assert.strict.deepStrictEqual(r, { success: fp, overwritten: true })
-            assert.strict.deepStrictEqual(rd(fp), 'new')
-            assert.strict.deepStrictEqual(tmps(d), [])
-            let w = calls.filter((c) => c[0] === 'writeFileSync')
-            assert.strict.deepStrictEqual(w.map((c) => c[1] === fp), [false, true]) //先暫存檔, 後直接寫目標
-            assert.strict.deepStrictEqual(w[1].slice(2), ['new', 'utf8'])
-            assert.strict.deepStrictEqual(types(evs).slice(-2), ['fallback', 'done'])
-            assert.strict.deepStrictEqual(evs.find((e) => e.type === 'fallback'), { type: 'fallback', code: 'EBUSY' })
-            assert.strict.deepStrictEqual(done(evs), [{ type: 'done', ok: true, reason: 'overwritten' }])
-        })
-
-        it(`should fall back only after all retries are used (fallback comes after the last retry, not before)`, function() {
-            let d = newDir()
-            let { fs: f } = mkFs({
-                renameSync: () => {
-                    throw err('EPERM')
-                }
-            })
-            let { evs, onTrace } = mkTrace()
-            fsWriteTextAtomicCore(join(d, 'a.txt'), 'new', { fs: f, fallbackOverwrite: true, retries: 2, onTrace })
-            assert.strict.deepStrictEqual(types(evs), ['attempt', 'retry', 'attempt', 'retry', 'attempt', 'fallback', 'done'])
-        })
-
-        for (let code of ['ENOENT', 'EISDIR', 'ENOSPC', 'EXDEV']) {
-            it(`should NOT fall back on a non-busy error (${code}) even when fallbackOverwrite is true`, function() {
+        it(`should ignore opt.fallbackOverwrite whatever its value (true included): no direct overwrite, no overwritten key`, function() {
+            for (let v of [true, 'true', 1, Object(true)]) {
                 let d = newDir()
                 let fp = join(d, 'a.txt')
                 fs.writeFileSync(fp, 'old')
                 let { fs: f, calls } = mkFs({
                     renameSync: () => {
-                        throw err(code)
-                    }
-                })
-                let { evs, onTrace } = mkTrace()
-                let r = fsWriteTextAtomicCore(fp, 'new', { fs: f, fallbackOverwrite: true, onTrace })
-                assert.strict.deepStrictEqual(r.error.code, code)
-                assert.strict.deepStrictEqual(rd(fp), 'old')
-                assert.strict.deepStrictEqual(calls.filter((c) => c[0] === 'writeFileSync').length, 1)
-                assert.ok(!types(evs).includes('fallback'))
-            })
-        }
-
-        it(`should treat anything but the primitive true as false for fallbackOverwrite ('true', 1, {}, [], null, undefined, new Boolean(true) and new Boolean(false))`, function() {
-            for (let v of ['true', 1, {}, [], null, undefined, 'yes', Object(true), Object(false)]) {
-                let d = newDir()
-                let fp = join(d, 'a.txt')
-                fs.writeFileSync(fp, 'old')
-                let { fs: f } = mkFs({
-                    renameSync: () => {
                         throw err('EBUSY')
                     }
                 })
                 let r = fsWriteTextAtomicCore(fp, 'new', { fs: f, retries: 0, fallbackOverwrite: v })
-                assert.ok(r.error, String(v))
-                assert.strict.deepStrictEqual(rd(fp), 'old', String(v))
+                assert.strict.deepStrictEqual([Object.keys(r), r.error.code, rd(fp)], [['error'], 'EBUSY', 'old'], String(v))
+                assert.strict.deepStrictEqual(calls.filter((c) => c[0] === 'writeFileSync').length, 1, String(v))
             }
-        })
-
-        it(`should return the fallback's own error (without overwritten) when the direct overwrite fails too, and leave no temp file`, function() {
-            let d = newDir()
-            let fp = join(d, 'a.txt')
-            fs.writeFileSync(fp, 'old')
-            let { fs: f } = mkFs({
-                renameSync: () => {
-                    throw err('EBUSY')
-                },
-                writeFileSync: (orig, a, n) => {
-                    if (n === 2) {
-                        throw err('EACCES', 'fallback write denied')
-                    }
-                    return orig(...a)
-                },
-            })
-            let { evs, onTrace } = mkTrace()
-            let r = fsWriteTextAtomicCore(fp, 'new', { fs: f, fallbackOverwrite: true, retries: 0, onTrace })
-            assert.strict.deepStrictEqual(Object.keys(r), ['error'])
-            //第492項第3批(W-23): 原生錯誤為新建之Error, 固定訊息只保留code; 以code(EACCES, 非rename之EBUSY)辨別為退回覆寫自身之錯誤
-            assert.strict.deepStrictEqual(r.error.code, 'EACCES')
-            assert.strict.deepStrictEqual(r.error.message, 'operation failed (code EACCES)')
-            assert.strict.deepStrictEqual(tmps(d), [])
-            assert.strict.deepStrictEqual(done(evs), [{ type: 'done', ok: false, reason: 'fallback' }])
         })
 
     })
@@ -493,10 +421,10 @@ describe(`fsWriteTextAtomicCore`, function() {
             assert.strict.deepStrictEqual([rd(fp1), rd(fp2)], ['OLD-CONTENT', 'NEW']) //非原子版留下半份
         })
 
-        it(`should return the original error even if removing the temp file also fails (cleanup never masks or throws)`, function() {
+        it(`should return the original error even if removing the temp file also fails: the cleanup is retried on busy codes, then reported in leftovers (cleanup never masks or throws; 774b via removeOwned)`, function() {
             let d = newDir()
             let fp = join(d, 'a.txt')
-            let { fs: f, count } = mkFs({
+            let { fs: f, count, calls } = mkFs({
                 renameSync: () => {
                     throw err('ENOENT', 'rename failed')
                 },
@@ -504,11 +432,16 @@ describe(`fsWriteTextAtomicCore`, function() {
                     throw err('EPERM', 'unlink failed')
                 },
             })
-            let r = fsWriteTextAtomicCore(fp, 'x', { fs: f })
+            let { evs, onTrace } = mkTrace()
+            let r = fsWriteTextAtomicCore(fp, 'x', { fs: f, onTrace })
             //第492項第3批(W-23): 原生錯誤為新建之Error, 固定訊息只保留code; 以code(ENOENT, 非清理時unlink之EPERM)辨別為rename之原錯誤
             assert.strict.deepStrictEqual(r.error.code, 'ENOENT')
             assert.strict.deepStrictEqual(r.error.message, 'operation failed (code ENOENT)')
-            assert.strict.deepStrictEqual(count('unlinkSync'), 1)
+            assert.strict.deepStrictEqual(count('unlinkSync'), 4) //清除遇占用類重試(retries預設3)
+            let tmpW = calls.filter((c) => c[0] === 'writeFileSync')[0][1]
+            assert.strict.deepStrictEqual(r.leftovers.map((v) => [v.fp, v.error.code, v.error.message.includes(d)]), [[tmpW, 'EPERM', false]]) //leftovers之error不帶路徑
+            assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'leftover'), [{ type: 'leftover', step: 'cleanup', code: 'EPERM' }])
+            assert.strict.deepStrictEqual(done(evs), [{ type: 'done', ok: false, reason: 'rename' }]) //ok為主操作之成敗
         })
 
         it(`should not call unlink when the temp file has already become the target`, function() {
@@ -558,12 +491,13 @@ describe(`fsWriteTextAtomicCore`, function() {
         it(`should report fp problems before c problems (both invalid -> fp first), and not echo the values`, function() {
             let r = fsWriteTextAtomicCore('', 5, { fs })
             assert.strict.deepStrictEqual(r, { error: 'invalid fp: must be a non-empty string' })
-            let secret = 'SECRET-PATH-12345'
+            let secret = join(newDir(), 'SECRET-PATH-12345') //夾具內之路徑: 放行內容之變異亦只寫入夾具(774b)
             let r2 = fsWriteTextAtomicCore(secret, { toString: () => 'SECRET-CONTENT' }, { fs })
             assert.ok(!JSON.stringify(r2).includes('SECRET'))
         })
 
-        it(`should return { error } instead of throwing when opt is unreadable (getter throws, revoked Proxy) or opt.fs is missing`, function() {
+        it(`should not throw for an unreadable opt or key (V4丙, 774b): opt.fs unreadable, opt unreadable or not a plain object → dependency invalid and nothing written; retries, onTrace or debug unreadable → taken as not given and written`, function() {
+            let MSG_DEPS = 'invalid opt.fs: must be an object providing lstatSync, mkdirSync, writeFileSync, renameSync, unlinkSync'
             let o1 = {
                 get fs() {
                     throw new Error('getter fs')
@@ -577,8 +511,8 @@ describe(`fsWriteTextAtomicCore`, function() {
             }
             let o3 = {
                 fs,
-                get fallbackOverwrite() {
-                    throw new Error('getter fb')
+                get debug() {
+                    throw new Error('getter debug')
                 }
             }
             let o4 = {
@@ -587,16 +521,27 @@ describe(`fsWriteTextAtomicCore`, function() {
                     throw new Error('getter trace')
                 }
             }
+            class C {
+                constructor() {
+                    this.fs = fs
+                }
+            }
             let p = Proxy.revocable({}, {})
             p.revoke()
             let d = newDir()
-            for (let o of [o1, o2, o3, o4, p.proxy, {}, { fs: null }, { fs: undefined }]) {
+            for (let o of [o1, p.proxy, {}, { fs: null }, { fs: undefined }, new C(), Object.assign(() => {}, { fs }), Object.assign([], { fs })]) {
                 let r
                 assert.doesNotThrow(() => {
                     r = fsWriteTextAtomicCore(join(d, 'a.txt'), 'x', o)
                 })
-                assert.ok(r.error, 'error key must be present and truthy')
-                assert.strict.deepStrictEqual(r.success, undefined)
+                assert.strict.deepStrictEqual(r, { error: MSG_DEPS })
+            }
+            assert.strict.deepStrictEqual(fs.readdirSync(d), [])
+            let n = 0
+            for (let o of [o2, o3, o4]) {
+                n++
+                let fp = join(d, `b${n}.txt`)
+                assert.strict.deepStrictEqual(fsWriteTextAtomicCore(fp, 'x', o), { success: fp })
             }
             assert.strict.deepStrictEqual(tmps(d), [])
         })

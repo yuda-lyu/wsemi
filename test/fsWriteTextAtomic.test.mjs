@@ -151,29 +151,30 @@ describe(`fsWriteTextAtomic`, function() {
 
     })
 
-    //規格(建議檔§3/§6.4): 目標路徑為既存目錄時不留暫存檔且不退回覆寫(信封式回error); 真理檔不退回覆寫
+    //規格(R-FS-ATOMIC-01, 774b): 目標須不存在或為一般檔案; 既存資料夾於建暫存檔之前即以種類訊息拒收(不重試、不留暫存檔); 原fallbackOverwrite已移除(D10)
     describe(`失敗(目標路徑為既存資料夾)`, function() {
 
-        it(`should return { error }, keep the folder as it is and leave no temp file when the target path is an existing folder`, function() {
+        it(`should return the kind message before creating a temp file, keep the folder as it is and leave no temp file when the target path is an existing folder`, function() {
             let d = newDir()
             let target = join(d, 'adir')
             fs.mkdirSync(target)
             fs.writeFileSync(join(target, 'inner.txt'), 'inner')
-            let r = fsWriteTextAtomic(target, 'x')
-            assert.strict.deepStrictEqual(Object.keys(r), ['error'])
-            assert.ok(r.error instanceof Error)
+            let evs = []
+            let r = fsWriteTextAtomic(target, 'x', { onTrace: (e) => evs.push(e) })
+            assert.strict.deepStrictEqual(r, { error: 'invalid fp: must be a file or not exist' })
+            assert.strict.deepStrictEqual(evs, [{ type: 'done', ok: false, reason: 'prepare' }]) //不嘗試rename(不重試)
             assert.ok(fs.statSync(target).isDirectory())
             assert.strict.deepStrictEqual(rd(join(target, 'inner.txt')), 'inner')
             assert.strict.deepStrictEqual(tmps(d), [])
             assert.strict.deepStrictEqual(fs.readdirSync(d), ['adir'])
         })
 
-        it(`should also return { error } (no overwritten) with fallbackOverwrite: true when even the direct overwrite is impossible (target is a folder)`, function() {
+        it(`should ignore the removed opt.fallbackOverwrite: a folder target is still rejected by kind, nothing overwritten (D10)`, function() {
             let d = newDir()
             let target = join(d, 'adir')
             fs.mkdirSync(target)
             let r = fsWriteTextAtomic(target, 'x', { fallbackOverwrite: true })
-            assert.strict.deepStrictEqual(Object.keys(r), ['error'])
+            assert.strict.deepStrictEqual(r, { error: 'invalid fp: must be a file or not exist' })
             assert.ok(fs.statSync(target).isDirectory())
             assert.strict.deepStrictEqual(tmps(d), [])
         })
@@ -214,7 +215,7 @@ describe(`fsWriteTextAtomic`, function() {
             }
         })
 
-        it(`should return { error } instead of throwing when opt is unreadable (getter throws, revoked Proxy)`, function() {
+        it(`should not throw and write with defaults when opt or one of its keys is unreadable (getter throws, revoked Proxy; V4丙: not given, 774b)`, function() {
             let d = newDir()
             let p = Proxy.revocable({}, {})
             p.revoke()
@@ -224,7 +225,7 @@ describe(`fsWriteTextAtomic`, function() {
                 }
             }
             let o2 = {
-                get fallbackOverwrite() {
+                get debug() {
                     throw new Error('getter')
                 }
             }
@@ -233,14 +234,17 @@ describe(`fsWriteTextAtomic`, function() {
                     throw new Error('getter')
                 }
             }
+            let n = 0
             for (let o of [p.proxy, o1, o2, o3]) {
+                n++
+                let fp = join(d, `u${n}.txt`)
                 let r
                 assert.doesNotThrow(() => {
-                    r = fsWriteTextAtomic(join(d, 'u.txt'), 'x', o)
+                    r = fsWriteTextAtomic(fp, 'x', o)
                 })
-                assert.ok(r.error)
+                assert.strict.deepStrictEqual(r, { success: fp })
             }
-            assert.strict.deepStrictEqual(fs.readdirSync(d), [])
+            assert.strict.deepStrictEqual(fs.readdirSync(d), ['u1.txt', 'u2.txt', 'u3.txt', 'u4.txt'])
         })
 
         it(`should always use the built-in fs (opt.fs given by the caller is ignored)`, function() {

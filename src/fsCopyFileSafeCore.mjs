@@ -1,12 +1,10 @@
-import get from 'lodash-es/get.js'
 import fsParentDir from './_fsParentDir.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
-import getTrace from './getTrace.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { isSameFileFollow } from './_fsLink.mjs'
-import { codeOf, retryBusy, tmpPathOf, readSafeOpt, targetKind, finish, newState } from './_fsSafe.mjs'
+import { isSameFileFollow, isProtectedFilePath } from './_fsLink.mjs'
+import { codeOf, tmpPathOf, readCoreOpt, targetKind, commitTmp, finish, newState, ownedId } from './_fsSafe.mjs'
 
 
 //COPYFILE_EXCL, fs.constants.COPYFILE_EXCL(Node各平台皆為1): 暫存檔以排他建立, 同名項目已存在(含連結、硬連結)即失敗而不經之寫入
@@ -14,19 +12,26 @@ let COPYFILE_EXCL = 1
 
 
 //work, 複製主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsCopyFileSafeCore統一轉為結果物件與收尾
-function work(fpSrc, fpTar, opt, st) {
+function work(fpSrc, fpTar, opt, st, fixed) {
 
-    //opt, 讀取置於try內(由呼叫端包覆): opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出
-    let fs = get(opt, 'fs')
+    //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙; fixed為對外函數固定之{ fs, path }, Core為null)
+    let { fs, path, trace, retries } = readCoreOpt('fsCopyFileSafe', opt, fixed, false)
     st.fs = fs
-    st.trace = getTrace(opt)
-    let { retries } = readSafeOpt('fsCopyFileSafe', opt, false)
+    st.trace = trace
     st.retries = retries
 
     //check, fpSrc與fpTar為必須參數, 無效以說明字串回報(不回顯輸入值, R-FS-INVALID-PATH-01)
     let msgPath = chkFsPath(fpSrc, 'fpSrc') || chkFsPath(fpTar, 'fpTar')
     if (msgPath) {
         return { error: msgPath }
+    }
+
+    //check, 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收, 於全部路徑之有效性檢查之後、相依檢查與任何查詢、建立資料夾之前(原fpTar以分隔字元結尾者經targetKind判為不存在而先建上層資料夾才失敗; Windows之開檔把'a.txt/'當成a.txt)
+    if (isProtectedFilePath(fpSrc)) {
+        return { error: 'invalid fpSrc: must be a file path' }
+    }
+    if (isProtectedFilePath(fpTar)) {
+        return { error: 'invalid fpTar: must be a file path' }
     }
 
     //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; unlinkSync供失敗時清除暫存檔
@@ -47,13 +52,13 @@ function work(fpSrc, fpTar, opt, st) {
     }
 
     //check, 目標須不存在或為一般檔案(含硬連結: 改名只取代此一目錄項, 其他硬連結維持舊內容); 資料夾、連結(不經連結寫入其指向, 亦不取代連結本身)、特殊項目拒收
-    let kind = targetKind(fpTar, { fs, opt })
+    let kind = targetKind(fpTar, { fs })
     if (kind !== 'none' && kind !== 'file') {
         return { error: 'invalid fpTar: must be a file or not exist' }
     }
 
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(同R-FS-ATOMIC-01規則1: recursive, 已存在之資料夾或指向資料夾之連結不視為錯誤; 沒有要建立之資料夾時為''而不建立)
-    let fd = fsParentDir(fpTar, opt)
+    let fd = fsParentDir(fpTar, { path })
     if (fd !== '') {
         fs.mkdirSync(fd, { recursive: true })
     }
@@ -71,10 +76,11 @@ function work(fpSrc, fpTar, opt, st) {
         }
         throw err
     }
+    st.tmpId = ownedId(tmp, fs) //清除前比對, 已被他方換掉者不刪(記入leftovers; 同原子寫入家族)
 
-    //renameSync, 以暫存檔取代目標檔(取代目錄項, 不就地覆寫), 占用類錯誤重試, 其餘錯誤立即停止; 用盡即失敗, 不退回就地覆寫
+    //commit, 以暫存檔改名取代目標檔(取代目錄項, 不就地覆寫; commitTmp: 每次嘗試前重判目標種類與暫存檔之識別, 同原子寫入家族), 占用類錯誤重試, 其餘錯誤立即停止; 用盡即失敗, 不退回就地覆寫
     st.why = 'rename'
-    retryBusy(() => fs.renameSync(tmp, fpTar), { retries, trace: st.trace, step: 'commit' })
+    commitTmp(tmp, fpTar, st, 'invalid fpTar: must be a file or not exist')
     st.tmp = '' //暫存檔已成為目標檔
     st.why = 'renamed'
 
@@ -87,11 +93,13 @@ function work(fpSrc, fpTar, opt, st) {
  *
  * 複製中途中止(行程被終止、當機)時，目標檔不會是複製到一半的半份，仍為原內容或完整新內容(fsCopyFile直接寫入目標檔，中止時會留下半份)；不呼叫fsync，故不保證斷電後之耐久性。以rename取代目標之目錄項而非就地覆寫：目標原為他檔之硬連結者，其他硬連結維持舊內容
  *
- * 目標與來源為同一檔(兩路徑字串相同，或跟進連結後dev與ino相同)時回成功而不寫入(R-FS-SAMEFILE-01，同fsCopyFile)；其餘情形之目標須不存在或為一般檔案，為資料夾、連結(符號連結、junction、掛載點型目錄連結；不經之寫入其指向，亦不取代連結本身)或特殊項目(FIFO、socket、Windows具名管道等)者回傳error說明字串'invalid fpTar: must be a file or not exist'，不寫入
+ * 目標與來源為同一檔(兩路徑字串相同，或跟進連結後dev與ino相同)時回成功而不寫入(R-FS-SAMEFILE-01，同fsCopyFile)；其餘情形之目標須不存在或為一般檔案，為資料夾、連結(符號連結、junction、掛載點型目錄連結；不經之寫入其指向，亦不取代連結本身)或特殊項目(FIFO、socket等)者回傳error說明字串'invalid fpTar: must be a file or not exist'，不寫入(Windows具名管道等裝置路徑於入口即以'invalid fpTar: must be a file path'拒收，見@returns)
  *
  * Windows下目標檔被任何行程開著(即使只讀，如串流下載、防毒掃描、同步軟體)時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒、14次5250毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，目標維持原內容，不退回就地覆寫(會失去原子性)
  *
- * 任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomic，使用端既有之暫存檔過濾仍適用)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
+ * 建立暫存檔後以lstatSync({ bigint: true })記其dev與ino；每次rename嘗試前(該次attempt事件之後)重判目標種類與暫存檔之識別(同fsWriteTextAtomicCore)：目標已變為資料夾、連結或特殊項目者回傳'invalid fpTar: must be a file or not exist'且不重試，暫存檔已被他方換掉者不就位而回傳'not committed: the temporary file was replaced by another entry'
+ *
+ * 任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；已被他方換掉者不刪而記入leftovers，訊息'not removed: the temporary file was replaced by another entry'；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomic，使用端既有之暫存檔過濾仍適用)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFileSafe.test.mjs Github}
  * @memberOf wsemi
@@ -104,7 +112,7 @@ function work(fpSrc, fpTar, opt, st) {
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'commit'即以暫存檔取代目標之rename，'cleanup'即清除暫存檔)，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為暫存檔無法清除(含step為'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(暫存檔已取代目標)或'same'(目標即來源本身而不寫)，失敗為'prepare'(輸入無效、相依缺漏、來源非檔案、目標種類不合、上層資料夾無法建立)、'copy'(複製至暫存檔失敗)、'rename'(非占用類錯誤，或占用類用盡))
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFile)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，如'invalid <參數名>: must be a non-empty string'、'invalid fpSrc: must be an existing file'、'invalid fpTar: must be a file or not exist'，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；暫存檔無法清除時另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFile)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，如'invalid <參數名>: must be a non-empty string'、'invalid fpSrc: must be an existing file'、'invalid fpTar: must be a file or not exist'，不帶輸入值；fpSrc、fpTar以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即為'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'(依fpSrc、fpTar序；不依存在與否；於路徑之有效性檢查之後、相依檢查與建立資料夾之前)；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；暫存檔無法清除時另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)
  * @example
  * need test in nodejs.
  *
@@ -112,12 +120,18 @@ function work(fpSrc, fpTar, opt, st) {
  *
  */
 function fsCopyFileSafeCore(fpSrc, fpTar, opt = {}) {
+    return runCore(fpSrc, fpTar, opt, null)
+}
+
+
+//runCore, fsCopyFileSafeCore與fsCopyFileSafe之本體(回傳結果物件, 不拋錯): fixed為對外函數固定之{ fs, path }(不讀opt之fs、path; Core為null)
+function runCore(fpSrc, fpTar, opt, fixed) {
     let st = newState()
     let res = null
 
-    //work, 全部讀取與操作置於同一try內: 注入之fs可拋錯、opt可不可讀, 於try外即成同步拋錯
+    //work, 全部操作置於同一try內: 注入之fs可拋錯, 於try外即成同步拋錯
     try {
-        res = work(fpSrc, fpTar, opt, st)
+        res = work(fpSrc, fpTar, opt, st, fixed)
     }
     catch (err) {
         res = {
@@ -130,4 +144,5 @@ function fsCopyFileSafeCore(fpSrc, fpTar, opt = {}) {
 }
 
 
+export { runCore }
 export default fsCopyFileSafeCore

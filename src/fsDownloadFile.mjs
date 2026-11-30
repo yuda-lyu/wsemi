@@ -7,7 +7,7 @@ import fsDownloadFileCore from './fsDownloadFileCore.mjs'
 /**
  * 後端nodejs下載網址成為檔案
  *
- * 下載內容先寫入暫存檔`${fpOut}.download`，傳輸完成後才改名為fpOut，故中途失敗時fpOut不會殘留截斷檔，下次呼叫自然重新下載。暫存檔名已存在者(殘留、連結或他檔之硬連結)先移除該名稱本身再以排他方式建立，不經連結寫到他檔；暫存檔名為資料夾者不動而reject(R-FS-HARDLINK-01)。回應帶content-length且未經內容編碼(gzip等會自動解壓，該標頭為壓縮後大小故不核對)時，改名前會核對暫存檔大小。任何失敗(非2xx回應、連線被拒、下載中途斷線、大小不符、寫檔錯誤)皆reject字串`failed to download: 原因`(訊息不帶網址與檔案路徑，原因為回應狀態、大小核對結果，或Node原生錯誤之固定詞彙加錯誤碼如'operation failed (code ENOENT)'、網路錯誤之'TypeError: fetch failed (code ECONNREFUSED)')，並清除暫存檔；輸入檢查不通過(urlIn非空字串、可解析之http或https網址且不帶帳密，fpOut非空字串且不含NUL)時reject說明字串(如'invalid urlIn: must be a non-empty string'，不帶輸入值)，先於fetch與寫檔。同一fpOut之併發下載由呼叫端自行避免
+ * 下載內容先寫入與fpOut同資料夾之暫存檔(每次唯一之名稱`<fpOut>.<pid>-<時間>-<亂數>.tmp`，以排他方式建立，同名項目已存在即reject而不經之寫到他檔；R-FS-HARDLINK-01)，傳輸完成後才改名為fpOut，故中途失敗時fpOut不會殘留截斷檔，下次呼叫自然重新下載。回應帶content-length且未經內容編碼(gzip等會自動解壓，該標頭為壓縮後大小故不核對)時，改名前會核對暫存檔大小。任何失敗(非2xx回應、連線被拒、下載中途斷線、大小不符、寫檔錯誤)皆reject字串`failed to download: 原因`(訊息不帶網址與檔案路徑，原因為回應狀態、大小核對結果，或Node原生錯誤之固定詞彙加錯誤碼如'operation failed (code ENOENT)'、網路錯誤之'TypeError: fetch failed (code ECONNREFUSED)')，並只清除本次建立之暫存檔；輸入檢查不通過(urlIn非空字串、可解析之http或https網址且不帶帳密，fpOut非空字串且不含NUL)時reject說明字串(如'invalid urlIn: must be a non-empty string'，不帶輸入值)，fpOut以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者reject說明字串'invalid fpOut: must be a file path'，皆先於建立資料夾、fetch與寫檔。同一fpOut之並行下載各用各的暫存檔，一方失敗不刪除他方之暫存檔(細節與已知限制見fsDownloadFileCore)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDownloadFile.test.mjs Github}
  * @memberOf wsemi

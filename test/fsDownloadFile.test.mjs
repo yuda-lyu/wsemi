@@ -1,4 +1,5 @@
 import fs from 'fs'
+import path from 'path'
 import http from 'http'
 import zlib from 'zlib'
 import assert from 'assert'
@@ -19,8 +20,12 @@ describe(`fsDownloadFile with a local server`, function() {
     let url = (p) => {
         return `http://127.0.0.1:${port}${p}`
     }
+    //leftovers, [fpOut是否存在, 同資料夾是否有fpOut之暫存檔]: 暫存檔名每次唯一('<fpOut>.<pid>-<時間>-<亂數>.tmp', c774起; 原為固定之'<fpOut>.download'), 以「檔名加'.'起首」之項目判定, 亦涵蓋原固定名
     let leftovers = (fp) => {
-        return [fs.existsSync(fp), fs.existsSync(`${fp}.download`)]
+        let d = path.dirname(fp)
+        let n = path.basename(fp)
+        let temps = fs.existsSync(d) ? fs.readdirSync(d).filter((v) => v.startsWith(`${n}.`)) : []
+        return [fs.existsSync(fp), temps.length > 0]
     }
     let delay = (ms) => {
         return new Promise((resolve) => {

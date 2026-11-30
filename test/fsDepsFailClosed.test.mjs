@@ -41,6 +41,7 @@ import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
 import fsTreeFolderCore from '../src/fsTreeFolderCore.mjs'
 import fsTreeFolderWithHashCore from '../src/fsTreeFolderWithHashCore.mjs'
 import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
+import fsWriteBufferAtomicCore from '../src/fsWriteBufferAtomicCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
 import fsExists from '../src/fsExists.mjs'
 import fsIsFile from '../src/fsIsFile.mjs'
@@ -181,6 +182,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsRenameFolderCore', fsRenameFolderCore, [R('d'), R('ren2/d-r')], 'env', real],
         ['fsSyncFolderCore', fsSyncFolderCore, [R('d'), R('dst/sync')], 'rej', real],
         ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', real],
+        ['fsWriteBufferAtomicCore', fsWriteBufferAtomicCore, [R('w3/w.bin'), Buffer.from([0, 255, 128])], 'env', real], //R-FS-ATOMIC-02
         ['fsWriteTextCore', fsWriteTextCore, [R('w2/w.txt'), 'abc'], 'env', real],
         ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', real],
         ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('b.txt')], 'env', real], //目標已存在: 缺相依時不得先動目標(R-FS-SAFE-01)
@@ -206,7 +208,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             let files = fs.readdirSync('./src').filter((n) => /^fs.*Core\.mjs$/.test(n)).map((n) => n.replace('.mjs', ''))
             let covered = new Set([...cores.map((c) => c[0].replace(/\(.*\)$/, '')), 'fsDownloadFileVerifyCore', 'fsEnsureBinsCore'])
             assert.deepStrictEqual(files.filter((n) => !covered.has(n)), [])
-            assert.strictEqual(files.length, 35, 'R-FS-DEPS-01站點全集為35個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore
+            assert.strictEqual(files.length, 36, 'R-FS-DEPS-01站點全集為36個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)
         })
 
         for (let [name, f, args, ch, full] of cores) {
@@ -292,10 +294,16 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsCopyFileCore(useSync=false)', fsCopyFileCore, [R('a.txt'), R('dst/a3.txt')], 'envP', 'createReadStream', { useSync: false }],
             ['fsCopyFileCore(useSync=false)', fsCopyFileCore, [R('a.txt'), R('dst/a3.txt')], 'envP', 'createWriteStream', { useSync: false }],
             ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', 'createWriteStream'],
+            ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', 'lstatSync'], //774b: 判目標種類與暫存檔之識別
             ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', 'mkdirSync'],
             ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', 'writeFileSync'],
             ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', 'renameSync'],
             ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', 'unlinkSync'],
+            ['fsWriteBufferAtomicCore', fsWriteBufferAtomicCore, [R('w3/w.bin'), Buffer.from([0, 255, 128])], 'env', 'lstatSync'],
+            ['fsWriteBufferAtomicCore', fsWriteBufferAtomicCore, [R('w3/w.bin'), Buffer.from([0, 255, 128])], 'env', 'mkdirSync'],
+            ['fsWriteBufferAtomicCore', fsWriteBufferAtomicCore, [R('w3/w.bin'), Buffer.from([0, 255, 128])], 'env', 'writeFileSync'],
+            ['fsWriteBufferAtomicCore', fsWriteBufferAtomicCore, [R('w3/w.bin'), Buffer.from([0, 255, 128])], 'env', 'renameSync'],
+            ['fsWriteBufferAtomicCore', fsWriteBufferAtomicCore, [R('w3/w.bin'), Buffer.from([0, 255, 128])], 'env', 'unlinkSync'],
             ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('b.txt')], 'env', 'copyFileSync'], //目標已存在: 缺方法時不得先動目標
             ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('b.txt')], 'env', 'renameSync'],
             ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('b.txt')], 'env', 'unlinkSync'], //失敗時清除暫存檔所需
@@ -971,6 +979,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             assert.strictEqual(fsReadTextCore(R('p/q4/g.txt'), { fs }).success, 'abc')
             assert.ok(fsWriteTextCore(R('p/w.txt'), 'w', { fs }).success)
             assert.ok(fsWriteTextAtomicCore(R('p/wa.txt'), 'wa', { fs }).success)
+            assert.ok(fsWriteBufferAtomicCore(R('p/wb.bin'), Buffer.from([0, 255, 128]), { fs }).success)
             assert.ok(fsCleanFolderCore(R('p/q3'), { fs, path }).success)
             assert.ok(fsDeleteFileCore(R('p/w.txt'), { fs }).success)
             assert.ok(fsDeleteFolderCore(R('p/q4'), { fs, path }).success)

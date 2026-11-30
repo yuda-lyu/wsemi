@@ -1,13 +1,12 @@
 import path from 'path'
 import fs from 'fs'
-import fsDeleteFileSafeCore from './fsDeleteFileSafeCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { deleteSafe } from './_fsSafe.mjs'
 
 
 /**
  * 後端nodejs刪除檔案，占用類錯誤有上限重試(同步)
  *
- * Windows下檔案被他行程開著(持有者未共用刪除)時unlinkSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒)；重試用盡即回傳error。標的不存在者回傳成功並帶absent為true；標的不是一般檔案(資料夾、連結等)、受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等)或以分隔字元結尾者回傳error說明字串'invalid fp: must be a file or not exist'，不刪除。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略；要注入fs請用fsDeleteFileSafeCore)，細節與已知限制見fsDeleteFileSafeCore
+ * Windows下檔案被他行程開著(持有者未共用刪除)時unlinkSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒)；重試用盡即回傳error。標的不存在者回傳成功並帶absent為true；標的不是一般檔案(資料夾、連結等)者回傳error說明字串'invalid fp: must be a file or not exist'，受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等)或以分隔字元結尾者不查狀態即回傳error說明字串'invalid fp: must be a file path'，皆不刪除。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略；要注入fs請用fsDeleteFileSafeCore)，細節與已知限制見fsDeleteFileSafeCore
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFileSafe.test.mjs Github}
  * @memberOf wsemi
@@ -53,15 +52,7 @@ import toResultError from './_toResultError.mjs'
  *
  */
 function fsDeleteFileSafe(fp, opt = {}) {
-    try {
-        return fsDeleteFileSafeCore(fp, { ...opt, fs, path }) //固定使用內建fs與path
-    }
-    catch (err) {
-        //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出
-        return {
-            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
-        }
-    }
+    return deleteSafe(fp, opt, false, { fs, path }) //固定使用內建fs與path, 不展開opt(不讀opt.fs、opt.path; opt只讀一般物件之自有屬性, 不拋錯)
 }
 
 

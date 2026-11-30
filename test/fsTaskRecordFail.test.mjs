@@ -138,7 +138,9 @@ describe(`fsTask、fsEvem 紀錄檔與事件檔讀寫失敗之回報(R-FS-RECORD
             assert.strict.deepStrictEqual(changes, ['add'])
             assert.strict.strictEqual(errs[0].fun, 'writeHash')
             assert.strict.strictEqual(errs[0].msg.message, 'failed to write task record')
-            assert.ok(typeof errs[0].msg.code === 'string', 'code')
+            //R-FS-RECORD-01規則3: 原錯誤為系統錯誤者才設code; 774b起紀錄檔之位置為資料夾時, 原子寫入於建暫存檔前即以種類拒收(說明字串, 未呼叫系統), 故無code(原為rename之EPERM／EISDIR; 破壞性第98項⑪之二)
+            //  系統錯誤之code照設, 由下方「fpResult.json can not be replaced」之案(唯讀檔之取代失敗)守住
+            assert.ok(errs[0].msg.code === undefined, 'no system error code for a kind rejection')
             assert.ok(!tr.events.some((e) => e.type === 'record'))
         })
 

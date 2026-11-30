@@ -1,6 +1,10 @@
+import fs from 'fs'
+import path from 'path'
 import assert from 'assert'
 import _ from 'lodash-es'
 import strDiffToHtml from '../src/strDiffToHtml.mjs'
+import rmNoNewlineMark from '../src/_rmNoNewlineMark.mjs'
+import { countCalls } from './tools/safeRuleScan.mjs'
 import { NON_STR, LEAK, throwsMsg, throwsMsgNoLeak } from './tools/diffInputKit.mjs'
 
 
@@ -219,6 +223,54 @@ This section has been replaced completely.`,
         let rr = strDiffToHtml('a\r\nb', 'a\nb')
         for (let opt of [undefined, null, 0, 'x', [], true, {}, { useNormNewline: 'x' }, { useNormNewline: null }, { useNormNewline: 1 }, { other: false }]) {
             assert.strict.deepStrictEqual(strDiffToHtml('a\r\nb', 'a\nb', opt), rr)
+        }
+    })
+
+    //第790項(使用端Gitea #263): diff2html 3.4.66起會繪出「\ No newline at end of file」標記列; JSDoc: 結果不含此列(交給diff2html前移除), 輸出不隨diff2html版本而變(與3.4.65以前相同)
+    it(`should not contain the 'No newline at end of file' line`, function() {
+        let rr = _.trim(`
+        <div class="d2h-code-line">
+            <span class="d2h-code-line-prefix" style="display:inline-block; width: 0.7rem;">-</span>
+            <span class="d2h-code-line-ctn">OTH_R00.0<del style="color:#f26; background:#ffefd5;">1</del>.pdf</span>
+        </div>
+        <div class="d2h-code-line">
+            <span class="d2h-code-line-prefix" style="display:inline-block; width: 0.7rem;">+</span>
+            <span class="d2h-code-line-ctn">OTH_R00.0<ins style="color:#090; background:#e4fed1;">2</ins>.pdf</span>
+        </div>
+`)
+        assert.strict.deepStrictEqual(_.trim(strDiffToHtml('OTH_R00.01.pdf', 'OTH_R00.02.pdf')), rr)
+        for (let [a, b] of [['a', 'b'], ['a\nb', 'a\nc'], ['a', ''], ['', 'a'], ['a\n', 'a'], ['a', 'a\n']]) {
+            assert.strict.deepStrictEqual(strDiffToHtml(a, b).includes('No newline at end of file'), false)
+        }
+    })
+
+    //JSDoc: 兩段文字只差末端換行者, 兩側之列文字相同而看不出差異(既有行為, 同diff2html 3.4.65以前); useNormNewline為false而內容帶CRLF者亦不含標記列
+    it(`should render a difference only in the trailing newline as two equal lines (existing behavior), also with useNormNewline false`, function() {
+        let rr = _.trim(`
+        <div class="d2h-code-line">
+            <span class="d2h-code-line-prefix" style="display:inline-block; width: 0.7rem;">-</span>
+            <span class="d2h-code-line-ctn">a</span>
+        </div>
+        <div class="d2h-code-line">
+            <span class="d2h-code-line-prefix" style="display:inline-block; width: 0.7rem;">+</span>
+            <span class="d2h-code-line-ctn">a</span>
+        </div>
+`)
+        assert.strict.deepStrictEqual(_.trim(strDiffToHtml('a\n', 'a')), rr)
+        assert.strict.deepStrictEqual(_.trim(strDiffToHtml('a', 'a\n')), rr)
+        assert.strict.deepStrictEqual(_.trim(strDiffToHtml('a\r\n', 'a', { useNormNewline: false })), rr)
+    })
+
+    //內部共用之移除函數(_rmNoNewlineMark): 只移除整列恰為標記者(其後可帶'\r'), 內容列與內容中之同字樣不動; 兩個繪製站點(strDiffToHtml、domCompareText)各經之一次
+    it(`should remove only whole marker lines in the shared helper, and both drawing sites must call it once`, function() {
+        let M = '\\ No newline at end of file'
+        assert.strict.deepStrictEqual(rmNoNewlineMark(`-a\n${M}\n+b\n${M}\n`), '-a\n+b\n')
+        assert.strict.deepStrictEqual(rmNoNewlineMark(`-a\n${M}\r\n`), '-a\n')
+        assert.strict.deepStrictEqual(rmNoNewlineMark(`-x\r${M}\n`), `-x\r${M}\n`) //內容含CR後接同字樣: 不是整列, 不動(不以多行模式之正規式比對)
+        assert.strict.deepStrictEqual(rmNoNewlineMark(` ${M}\n-${M}\n`), ` ${M}\n-${M}\n`) //內容列之文字恰為該字樣: 不動
+        for (let f of ['strDiffToHtml', 'domCompareText']) {
+            let code = fs.readFileSync(path.resolve('./src', `${f}.mjs`), 'utf8')
+            assert.strict.deepStrictEqual(countCalls(code, ['rmNoNewlineMark']), { rmNoNewlineMark: 1 }, f)
         }
     })
 

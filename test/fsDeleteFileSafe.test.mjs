@@ -14,6 +14,7 @@ import { seqFs, recFs, traceOf, errOf, PROTECTED, NOT_PROTECTED } from './tools/
 //  同步結果物件; 一次嘗試為「單一lstat判種類＋unlinkSync」; 占用類(EPERM、EBUSY、EACCES)重試至多retries次, 第n次重試前等待50*n毫秒; 不存在者成功並帶absent
 let NAME = 'delFileSafe'
 let MSG_KIND = 'invalid fp: must be a file or not exist'
+let MSG_PATH = 'invalid fp: must be a file path' //受保護路徑與以分隔字元結尾者之拒收訊息(c774起, 原同MSG_KIND)
 
 
 describe(`fsDeleteFileSafe`, function() {
@@ -193,8 +194,8 @@ describe(`fsDeleteFileSafe`, function() {
                 let rec = recFs('file')
                 let tr = traceOf()
                 let r = fsDeleteFileSafeCore(p, { fs: rec.fs, onTrace: tr.onTrace })
-                //JSDoc: 受保護路徑不查狀態即回傳種類錯誤; done之reason為'prepare'
-                assert.deepStrictEqual({ p, r, calls: rec.calls, done: tr.sum().done }, { p, r: { error: MSG_KIND }, calls: [], done: ['false:prepare'] })
+                //JSDoc: 受保護路徑不查狀態即回傳'invalid fp: must be a file path'; done之reason為'prepare'
+                assert.deepStrictEqual({ p, r, calls: rec.calls, done: tr.sum().done }, { p, r: { error: MSG_PATH }, calls: [], done: ['false:prepare'] })
             }
             //對照: 一般路徑照常判種類與刪除(替身之lstat回報為檔案)
             for (let p of NOT_PROTECTED) {
@@ -209,8 +210,8 @@ describe(`fsDeleteFileSafe`, function() {
             let fp = mkFile(d, 'a.txt')
             for (let p of [fp + '/', fp + '\\']) {
                 let rec = recFs('file')
-                assert.deepStrictEqual([fsDeleteFileSafeCore(p, { fs: rec.fs }), rec.calls], [{ error: MSG_KIND }, []])
-                assert.deepStrictEqual(fsDeleteFileSafe(p), { error: MSG_KIND }) //對外函數以真實fs: 檔案仍在
+                assert.deepStrictEqual([fsDeleteFileSafeCore(p, { fs: rec.fs }), rec.calls], [{ error: MSG_PATH }, []])
+                assert.deepStrictEqual(fsDeleteFileSafe(p), { error: MSG_PATH }) //對外函數以真實fs: 檔案仍在
             }
             assert.ok(fs.existsSync(fp))
         })
@@ -272,15 +273,17 @@ describe(`fsDeleteFileSafe`, function() {
             getOptReader.resetWarned()
         })
 
-        it(`should return { error } instead of throwing when opt is unreadable (getter throws, revoked Proxy), and succeed when onTrace throws`, function() {
+        it(`should not throw when opt is unreadable: the Core reports opt.fs as invalid (getter throws, revoked Proxy; nothing deleted), the public function takes every key as not given (V4丙, 774b); and succeed when onTrace throws`, function() {
             let d = dir()
             let fp = mkFile(d)
             let og = Object.defineProperty({}, 'fs', { enumerable: true, get: thrower(new Error('getter boom')) })
             let a = fsDeleteFileSafeCore(fp, og)
             let b = fsDeleteFileSafeCore(fp, revoked())
-            let c = fsDeleteFileSafe(fp, revoked())
-            assert.deepStrictEqual([a.error instanceof Error, a.error.message, b.error instanceof Error, c.error instanceof Error, a.success, b.success, c.success], [true, 'getter boom', true, true, undefined, undefined, undefined])
+            let MSG = 'invalid opt.fs: must be an object providing statSync, lstatSync, unlinkSync'
+            assert.deepStrictEqual([a.error, b.error, a.success, b.success], [MSG, MSG, undefined, undefined])
             assert.ok(fs.existsSync(fp))
+            assert.deepStrictEqual(fsDeleteFileSafe(fp, revoked()), { success: 'done: ' + fp })
+            fp = mkFile(d)
             //回調拋錯不影響結果, done恰一次
             let n = 0
             let r = fsDeleteFileSafe(fp, {

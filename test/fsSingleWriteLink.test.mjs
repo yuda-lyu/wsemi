@@ -17,11 +17,12 @@ import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
 import fsMergeFiles from '../src/fsMergeFiles.mjs'
 import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
+import { detachHardLink } from '../src/_fsLink.mjs'
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 
-//規格: fsCopyFileCore、fsDownloadFileCore之JSDoc; 規則帳本R-FS-HARDLINK-01(單一路徑寫入): 目標為他檔之硬連結者先移除該名稱再寫; 下載之固定名暫存檔既存(殘留、連結、硬連結)者先移除該名稱再以排他方式建立, 不經連結寫到他檔
+//規格: fsCopyFileCore、fsDownloadFileCore之JSDoc; 規則帳本R-FS-HARDLINK-01(單一路徑寫入): 目標為他檔之硬連結者先移除該名稱再寫; 下載之暫存檔名每次唯一並以排他方式建立(c774起; 原為固定名'<fpOut>.download'而先移除既存者), 同名項目已存在即失敗而不經之寫到他檔, 亦不刪除非本次建立者
 describe(`單一路徑寫入不經連結改到他檔(R-FS-HARDLINK-01)`, function() {
 
     let root = path.join(__dirname, '_tmp', 'fsSingleWriteLink')
@@ -180,22 +181,21 @@ describe(`單一路徑寫入不經連結改到他檔(R-FS-HARDLINK-01)`, functio
             },
         })
 
-        it(`fsWriteTextAtomicCore fallbackOverwrite should unlink a hard-linked target before overwriting in place (victim unchanged)`, function() {
+        it(`fsWriteTextAtomicCore should never overwrite a hard-linked target in place (fallbackOverwrite removed, D10): busy rename exhausted → error, both names keep the old content`, function() {
             let m = makeMemFs(path.posix, { files: { '/w/victim.txt': 'VICTIM' }, hardLinks: { '/w/tar.txt': '/w/victim.txt' } })
             let r = fsWriteTextAtomicCore('/w/tar.txt', 'NEW', { fs: busyRename(m), path: path.posix, retries: 0, fallbackOverwrite: true })
-            assert.strict.strictEqual(r.success, '/w/tar.txt', String(r.error))
-            assert.strict.strictEqual(r.overwritten, true)
+            assert.strict.strictEqual(r.error.code, 'EBUSY')
+            assert.strict.strictEqual(r.overwritten, undefined)
             assert.strict.strictEqual(m.read('/w/victim.txt'), 'VICTIM')
-            assert.strict.strictEqual(m.read('/w/tar.txt'), 'NEW')
+            assert.strict.strictEqual(m.read('/w/tar.txt'), 'VICTIM')
         })
 
-        it(`fsWriteTextAtomicCore fallbackOverwrite should return the deps message without overwriting when lstatSync is missing`, function() {
+        it(`fsWriteTextAtomicCore should return the deps message before touching anything when lstatSync is missing (lstatSync is required up front, 774b)`, function() {
             let m = makeMemFs(path.posix, { files: { '/w/victim.txt': 'VICTIM' }, hardLinks: { '/w/tar.txt': '/w/victim.txt' } })
             let fsx = busyRename(m)
             delete fsx.lstatSync
-            let r = fsWriteTextAtomicCore('/w/tar.txt', 'NEW', { fs: fsx, path: path.posix, retries: 0, fallbackOverwrite: true })
-            assert.ok(r.error, 'must fail')
-            assert.ok(String(r.error).includes('invalid opt.fs: must be an object providing lstatSync'), String(r.error))
+            let r = fsWriteTextAtomicCore('/w/tar.txt', 'NEW', { fs: fsx, path: path.posix, retries: 0 })
+            assert.strict.strictEqual(r.error, 'invalid opt.fs: must be an object providing lstatSync, mkdirSync, writeFileSync, renameSync, unlinkSync')
             assert.strict.strictEqual(m.read('/w/victim.txt'), 'VICTIM')
             assert.strict.strictEqual(m.read('/w/tar.txt'), 'VICTIM')
         })
@@ -256,6 +256,66 @@ describe(`單一路徑寫入不經連結改到他檔(R-FS-HARDLINK-01)`, functio
             }
         })
 
+        //規格(c774需裁示①, 774b): detachHardLink比照detachTarget, 目標為Windows具名管道(rePipe)者不取狀態(取lstat會連上管道並耗用一個連線)
+        it(`detachHardLink should not take the status of a Windows named pipe target (\\\\.\\pipe\\, \\\\?\\pipe\\, //./pipe/), returning false; a normal target is still checked once (control)`, function() {
+            let n = 0
+            let fsRec = {
+                lstatSync: () => {
+                    n++
+                    throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+                },
+            }
+            for (let p of ['\\\\.\\pipe\\wsemi-x', '\\\\?\\pipe\\wsemi-x', '//./pipe/wsemi-x']) {
+                assert.strict.strictEqual(detachHardLink('C:/s.txt', p, { fs: fsRec }), false, p)
+            }
+            assert.strict.strictEqual(n, 0)
+            assert.strict.strictEqual(detachHardLink('C:/s.txt', 'C:/t.txt', { fs: fsRec }), false)
+            assert.strict.strictEqual(n, 1)
+        })
+
+        it(`fsCopyFile (useSync false) to a Windows named pipe path should not take its status first (the pipe sees one connection with the data)`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip() //具名管道路徑只存在於Windows
+            }
+            let src = path.join(mk(), 's.txt')
+            fs.writeFileSync(src, 'Y')
+            let p = `\\\\.\\pipe\\wsemi-fsSingleWriteLink-copy-${process.pid}`
+            let conns = 0
+            let data = ''
+            let ended = null
+            let pmEnd = new Promise((resolve) => {
+                ended = resolve
+            })
+            let srv = net.createServer((c) => {
+                conns++
+                c.on('data', (b) => {
+                    data += b.toString()
+                })
+                c.on('end', () => {
+                    if (data !== '') {
+                        ended()
+                    }
+                })
+                c.on('error', () => {})
+            })
+            await new Promise((resolve) => srv.listen(p, resolve))
+            try {
+                let r = await fsCopyFile(src, p, { useSync: false })
+                assert.ok(r.success, String(r.error))
+                let guard = null
+                await Promise.race([pmEnd, new Promise((resolve) => {
+                    guard = setTimeout(resolve, 10000)
+                })])
+                clearTimeout(guard)
+                await new Promise((resolve) => setTimeout(resolve, 200)) //否定斷言之觀察窗: 其後無第二個連線
+                assert.strict.strictEqual(data, 'Y')
+                assert.strict.strictEqual(conns, 1)
+            }
+            finally {
+                await new Promise((resolve) => srv.close(resolve))
+            }
+        })
+
         it(`fsMergeFilesCore (memory fs) should still write through an output that is a symbolic link (unchanged)`, async function() {
             let m = makeMemFs(path.posix, { files: { '/w/p1': 'A', '/w/p2': 'B', '/w/victim.txt': 'VICTIM' }, links: { '/w/out.bin': '/w/victim.txt' } })
             await fsMergeFilesCore(['/w/p1', '/w/p2'], '/w/out.bin', { fs: m.fs, path: path.posix })
@@ -264,7 +324,7 @@ describe(`單一路徑寫入不經連結改到他檔(R-FS-HARDLINK-01)`, functio
 
     })
 
-    describe(`fsDownloadFile: 固定名暫存檔既存`, function() {
+    describe(`fsDownloadFile: 暫存檔名唯一且排他建立(c774; 原固定名'<fpOut>.download'之既存項目不再被移除或使用)`, function() {
 
         let server = null
         let url = ''
@@ -281,7 +341,11 @@ describe(`單一路徑寫入不經連結改到他檔(R-FS-HARDLINK-01)`, functio
             await new Promise((resolve) => server.close(resolve))
         })
 
-        it(`should not write through a temp name that is a hard link of another file (victim unchanged)`, async function() {
+        //reTemp, 本次之暫存檔名: '<fpOut>.<pid>-<時間>-<亂數>.tmp'(_fsSafe之tmpPathOf, 同Safe系)
+        let escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        let reTemp = (fpOut) => new RegExp('^' + escRe(fpOut) + '\\.' + process.pid + '-[0-9a-z]+-[0-9a-z]+\\.tmp$')
+
+        it(`should neither use nor touch an existing '<fpOut>.download' (the former fixed temp name) that is a hard link of another file (victim unchanged, link kept)`, async function() {
             let d = mk()
             let fpOut = path.join(d, 'out.bin')
             let victim = path.join(d, 'victim.txt')
@@ -291,72 +355,76 @@ describe(`單一路徑寫入不經連結改到他檔(R-FS-HARDLINK-01)`, functio
             assert.strict.strictEqual(r, fpOut)
             assert.strict.strictEqual(fs.readFileSync(fpOut, 'utf8'), 'DOWNLOADED')
             assert.strict.strictEqual(fs.readFileSync(victim, 'utf8'), 'VICTIM')
-            assert.strict.strictEqual(fs.statSync(victim).nlink, 1)
-            assert.ok(!fs.existsSync(`${fpOut}.download`))
+            assert.strict.strictEqual(fs.statSync(victim).nlink, 2) //非本次建立者不刪除(原固定名者先被移除)
+            assert.deepStrictEqual(fs.readdirSync(d).sort(), ['out.bin', 'out.bin.download', 'victim.txt']) //本次之暫存檔已改名為fpOut, 無殘留
         })
 
-        it(`should replace a leftover temp file of a previous interrupted download`, async function() {
+        it(`should leave a leftover '<fpOut>.download' file or folder of an older version as is and still download`, async function() {
             let d = mk()
             let fpOut = path.join(d, 'out.bin')
             fs.writeFileSync(`${fpOut}.download`, 'PARTIAL')
             let r = await fsDownloadFile(url, fpOut)
             assert.strict.strictEqual(r, fpOut)
             assert.strict.strictEqual(fs.readFileSync(fpOut, 'utf8'), 'DOWNLOADED')
-            assert.ok(!fs.existsSync(`${fpOut}.download`))
+            assert.strict.strictEqual(fs.readFileSync(`${fpOut}.download`, 'utf8'), 'PARTIAL')
+            let d2 = mk()
+            let fpOut2 = path.join(d2, 'out.bin')
+            fs.mkdirSync(`${fpOut2}.download`)
+            fs.writeFileSync(path.join(`${fpOut2}.download`, 'keep.txt'), 'K')
+            let r2 = await fsDownloadFile(url, fpOut2) //原固定名為資料夾時reject; 唯一名不受其影響
+            assert.strict.strictEqual(r2, fpOut2)
+            assert.strict.strictEqual(fs.readFileSync(fpOut2, 'utf8'), 'DOWNLOADED')
+            assert.strict.strictEqual(fs.readFileSync(path.join(`${fpOut2}.download`, 'keep.txt'), 'utf8'), 'K')
         })
 
-        it(`should reject and leave the folder untouched when the temp name is a folder`, async function() {
-            let d = mk()
-            let fpOut = path.join(d, 'out.bin')
-            fs.mkdirSync(`${fpOut}.download`)
-            fs.writeFileSync(path.join(`${fpOut}.download`, 'keep.txt'), 'K')
-            let err = await fsDownloadFile(url, fpOut).then(() => null, (e) => e)
-            assert.ok(typeof err === 'string' && err.startsWith('failed to download: '), String(err))
-            assert.strict.strictEqual(fs.readFileSync(path.join(`${fpOut}.download`, 'keep.txt'), 'utf8'), 'K')
-            assert.ok(!fs.existsSync(fpOut))
-        })
-
-        it(`should create the temp file exclusively: a hard link re-created at the temp name right after its removal (another process) makes it reject, victim unchanged`, async function() {
+        it(`should create the temp file exclusively: a hard link placed at the temp name right before it is opened (another process) makes it reject, and that entry is neither written through nor removed (victim unchanged)`, async function() {
             let d = mk()
             let fpOut = path.join(d, 'out.bin')
             let victim = path.join(d, 'victim.txt')
             fs.writeFileSync(victim, 'VICTIM')
-            fs.linkSync(victim, `${fpOut}.download`)
-            let n = 0
+            let temps = []
+            let unlinks = []
             let fsx = {
                 ...fs,
+                createWriteStream: (fp, o) => {
+                    temps.push(fp)
+                    fs.linkSync(victim, fp) //開檔前被他行程建為硬連結
+                    return fs.createWriteStream(fp, o)
+                },
                 unlinkSync: (fp) => {
-                    fs.unlinkSync(fp)
-                    n++
-                    if (n === 1) {
-                        fs.linkSync(victim, fp) //移除後、建立前被他行程再建為硬連結
-                    }
+                    unlinks.push(fp)
+                    return fs.unlinkSync(fp)
                 },
             }
             let err = await fsDownloadFileCore(url, fpOut, { fs: fsx, Readable, pipeline }).then(() => null, (e) => e)
-            assert.ok(typeof err === 'string' && err.startsWith('failed to download: '), String(err))
+            assert.strict.strictEqual(err, 'failed to download: operation failed (code EEXIST)')
+            assert.strict.strictEqual(temps.length, 1)
+            assert.ok(reTemp(fpOut).test(temps[0]), temps[0])
             assert.strict.strictEqual(fs.readFileSync(victim, 'utf8'), 'VICTIM')
-            assert.ok(!fs.existsSync(fpOut))
+            assert.deepStrictEqual({ unlinks, linkKept: fs.existsSync(temps[0]), nlink: fs.statSync(victim).nlink, out: fs.existsSync(fpOut) }, { unlinks: [], linkKept: true, nlink: 2, out: false })
         })
 
-        it(`(memory fs) should remove a temp name that is a symbolic link to another file before writing (victim unchanged)`, async function() {
+        it(`(memory fs) should write to a unique temp name next to fpOut and rename it, leaving an existing symbolic link at '<fpOut>.download' untouched (victim unchanged)`, async function() {
             let m = makeMemFs(path.posix, { files: { '/w/victim.txt': 'VICTIM' }, links: { '/w/out.bin.download': '/w/victim.txt' } })
             let r = await fsDownloadFileCore(url, '/w/out.bin', { fs: m.fs, Readable, pipeline, path: path.posix })
             assert.strict.strictEqual(r, '/w/out.bin')
             assert.strict.strictEqual(m.read('/w/victim.txt'), 'VICTIM')
             assert.strict.strictEqual(m.read('/w/out.bin'), 'DOWNLOADED')
-            assert.ok(!m.isLink('/w/out.bin.download'))
-            assert.ok(m.ops.indexOf('unlink /w/out.bin.download') < m.ops.indexOf('write /w/out.bin.download'))
+            assert.ok(m.isLink('/w/out.bin.download'))
+            let writes = m.ops.filter((o) => o.startsWith('write '))
+            assert.strict.strictEqual(writes.length, 1)
+            assert.ok(reTemp('/w/out.bin').test(writes[0].slice(6)), writes[0])
+            assert.ok(!m.ops.some((o) => o.includes('/w/out.bin.download')), JSON.stringify(m.ops))
         })
 
-        it(`(memory fs) should reject the deps message when the temp name exists and unlinkSync is missing, writing nothing`, async function() {
+        it(`(memory fs) should not need unlinkSync on success, writing nothing through an existing hard link at '<fpOut>.download'`, async function() {
             let m = makeMemFs(path.posix, { files: { '/w/victim.txt': 'VICTIM' }, hardLinks: { '/w/out.bin.download': '/w/victim.txt' } })
             let fsNo = { ...m.fs }
             delete fsNo.unlinkSync
-            let err = await fsDownloadFileCore(url, '/w/out.bin', { fs: fsNo, Readable, pipeline, path: path.posix }).then(() => null, (e) => e)
-            assert.strict.strictEqual(err, 'failed to download: invalid opt.fs: must be an object providing unlinkSync')
+            let r = await fsDownloadFileCore(url, '/w/out.bin', { fs: fsNo, Readable, pipeline, path: path.posix })
+            assert.strict.strictEqual(r, '/w/out.bin')
             assert.strict.strictEqual(m.read('/w/victim.txt'), 'VICTIM')
-            assert.ok(!m.ops.some((o) => o.startsWith('write')))
+            assert.strict.strictEqual(m.read('/w/out.bin.download'), 'VICTIM')
         })
 
     })

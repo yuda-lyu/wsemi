@@ -1,6 +1,7 @@
 import * as Diff from 'diff'
 import get from 'lodash-es/get.js'
 import getDiff2Html from './_getDiff2Html.mjs'
+import rmNoNewlineMark from './_rmNoNewlineMark.mjs'
 import isEle from './isEle.mjs'
 import isestr from './isestr.mjs'
 
@@ -18,7 +19,7 @@ import isestr from './isestr.mjs'
  * @param {String} strNew 輸入新文字字串，非字串則拋錯，空字串合法
  * @param {Object} [opt={}] 輸入設定物件，主要是提供給Diff2Html之設定物件(整份展開傳入，其中outputFormat若有給則覆蓋由format換算之值)，預設{}
  * @param {String} [opt.format='side'] 輸入比對展示模式字串，給予'side'為依照左右對應區塊展示差異，給予'line'為依照各行展示差異，其他值視為未給，預設'side'
- * @returns {Object} 回傳結果物件，內含屬性diff與html，分別代表2文字比對差異結果物件，以及轉出html文字
+ * @returns {Object} 回傳結果物件，內含屬性diff與html，分別代表2文字比對差異結果物件(unified diff字串，含「\ No newline at end of file」標記列)，以及轉出html文字(繪製前移除該標記列，不隨diff2html版本而多出該列；兩段文字只差末端換行者看不出差異，既有行為)
  * @example
  * need test in browser
  *
@@ -96,8 +97,8 @@ function domCompareText(ele, title, strOld, strNew, opt = {}) {
     let diff = Diff.createTwoFilesPatch(titleOld, titleNew, strOld, strNew)
     // console.log('diff', diff)
 
-    //html
-    let diffHtml = Diff2Html.html(diff, {
+    //html, 繪製前移除「\ No newline at end of file」標記列(diff2html 3.4.66起會將其繪為一列, 之前版本不繪), 使繪製結果不隨diff2html版本而變(同strDiffToHtml, 使用端Gitea #263); 回傳之diff維持完整之unified diff(含標記列)
+    let diffHtml = Diff2Html.html(rmNoNewlineMark(diff), {
         drawFileList: true,
         matching: 'lines',
         outputFormat,
