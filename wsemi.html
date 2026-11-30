@@ -51104,7 +51104,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         
 <div class="param-desc">
-    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)；資料夾不存在時自動建立；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標本身為連結時不清空並回傳error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)</p>
+    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)；資料夾不存在時自動建立；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標本身為連結時不清空並回傳error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等，見fsCleanFolderCore)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不清空亦不建立</p>
 </div>
 
 
@@ -51309,7 +51309,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
             
 
-            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync、readdirSync、rmSync、unlinkSync(逐項刪除，缺其一會使先刪之項目已消失而後項失敗，故先於刪除齊備；資料夾不存在時另用mkdirSync，用到時才檢查；選配realpathSync(有native者用之)供核對資料夾內各資料夾項目之實際位置，lstat為資料夾而實際位於他處者(Windows之掛載點型目錄連結)以rmdirSync只移除該項目本身，用到時才檢查rmdirSync)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, rmSync, unlinkSync'(不帶輸入值)</p></td>
+            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync、readdirSync、rmSync、unlinkSync(逐項刪除，缺其一會使先刪之項目已消失而後項失敗，故先於刪除齊備；資料夾不存在時另用mkdirSync，用到時才檢查；選配realpathSync(有native者用之)供核對資料夾內各資料夾項目之實際位置，lstat為資料夾而實際位於他處者(Windows之掛載點型目錄連結；含其內各層之子資料夾內者)以rmdirSync只移除該項目本身，用到時才檢查rmdirSync)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, rmSync, unlinkSync'(不帶輸入值)</p></td>
         </tr>
 
     
@@ -51366,7 +51366,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         
 <div class="param-desc">
-    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)；資料夾不存在時自動建立；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標本身為連結時不清空並回傳error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)</p>
+    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)；資料夾不存在時自動建立；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標本身為連結時不清空並回傳error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根''與'/'、磁碟根與'C:'、'C:.'、UNC之\srv與\srv\share、\.\與\?\起首之非磁碟非UNC形式、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與''兩種分隔字元之解讀取聯集；同fsDeleteFolderCore)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不清空亦不建立</p>
 </div>
 
 
@@ -54335,7 +54335,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs原子複製資料夾(先整份複製至同層之暫存資料夾，再以rename就位)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾，注入fs版</p>
 <p>先建立與目標同層之暫存資料夾「目標.行程pid-時間戳base36-隨機4碼.tmp」並整份複製至其內(經fsCopyFolderCore同步模式：來源含連結拒收、不把連結建到目標)，成功後才以rename就位，故複製中途中止或失敗時，目標不會是新舊混雜或複製一半之資料夾；不呼叫fsync，故不保證斷電後之耐久性</p>
-<p>目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(與fsCopyFolder之合併寫入不同，本函數不合併)；opt.overwrite為true時，目標須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fpTar: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名(backup)、暫存資料夾改名就位(commit)、刪除移開之舊目標(cleanup，經fsDeleteFolderCore：不進入其內之連結，硬連結只移除名稱)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)</p>
+<p>目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(與fsCopyFolder之合併寫入不同，本函數不合併)；opt.overwrite為true時，目標須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fpTar: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名(backup)、暫存資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)</p>
 <p>來源與目標相同或互相包含(含經連結、大小寫不同寫法等到達)回傳error說明字串'invalid fpTar: must not be the same as, inside, or contain fpSrc'(R-FS-OVERLAP-01)；來源任一層含連結回傳'invalid fpSrc: must not contain a link'(R-FS-COPY-LINK-01)；以上檢查皆先於任何寫入</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不退回就地寫入</p>
 <p>任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a>。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)</p>
@@ -54346,7 +54346,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCopyFolderSafeCore.mjs.html">fsCopyFolderSafeCore.mjs</a>, <a href="fsCopyFolderSafeCore.mjs.html#line128">line 128</a>
+        <a href="fsCopyFolderSafeCore.mjs.html">fsCopyFolderSafeCore.mjs</a>, <a href="fsCopyFolderSafeCore.mjs.html#line129">line 129</a>
     </li></ul></dd>
     
 
@@ -56178,7 +56178,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         
 <div class="param-desc">
-    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)</p>
+    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等，見fsDeleteFileCore)與以分隔字元('/'或'')結尾之路徑不查狀態即回傳error說明字串'invalid fp: must be a file or not exist'，不刪除</p>
 </div>
 
 
@@ -56222,7 +56222,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDeleteFileCore.mjs.html">fsDeleteFileCore.mjs</a>, <a href="fsDeleteFileCore.mjs.html#line24">line 24</a>
+        <a href="fsDeleteFileCore.mjs.html">fsDeleteFileCore.mjs</a>, <a href="fsDeleteFileCore.mjs.html#line25">line 25</a>
     </li></ul></dd>
     
 
@@ -56416,7 +56416,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         
 <div class="param-desc">
-    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是檔案時error為說明字串'invalid fp: must be a file or not exist'；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)；成功訊息('done: <fp>'、目標不存在之'file does not exist: <fp>')維持</p>
+    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是檔案時error為說明字串'invalid fp: must be a file or not exist'；受保護路徑(根''與'/'、磁碟根與'C:'、'C:.'、UNC之\srv與\srv\share、\.\與\?\起首之非磁碟非UNC形式(含具名管道)、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與''兩種分隔字元之解讀取聯集)與以分隔字元('/'或'')結尾之路徑(Windows之lstat把'a.txt/'當成a.txt；同fsDeleteFileSafeCore)不查狀態即回傳同一說明字串，不刪除；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)；成功訊息('done: <fp>'、目標不存在之'file does not exist: <fp>')維持</p>
 </div>
 
 
@@ -56443,7 +56443,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
     
 
-    <h4 class="name" id=".fsDeleteFileSafe"><span class="type-signature type-signature-async, static">(async, static) </span>fsDeleteFileSafe<span class="signature">(fp, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+    <h4 class="name" id=".fsDeleteFileSafe"><span class="type-signature type-signature-static">(static) </span>fsDeleteFileSafe<span class="signature">(fp, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
 
@@ -56453,14 +56453,15 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除檔案，支援失敗重試機制</p>
+    <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除檔案，占用類錯誤有上限重試(同步)</p>
+<p>Windows下檔案被他行程開著(持有者未共用刪除)時unlinkSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒，如3次300毫秒)；重試用盡即回傳error。標的不存在者回傳成功並帶absent為true；標的不是一般檔案(資料夾、連結等)、受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等)或以分隔字元結尾者回傳error說明字串'invalid fp: must be a file or not exist'，不刪除。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略；要注入fs請用fsDeleteFileSafeCore)，細節與已知限制見fsDeleteFileSafeCore</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFileSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDeleteFileSafe.mjs.html">fsDeleteFileSafe.mjs</a>, <a href="fsDeleteFileSafe.mjs.html#line54">line 54</a>
+        <a href="fsDeleteFileSafe.mjs.html">fsDeleteFileSafe.mjs</a>, <a href="fsDeleteFileSafe.mjs.html#line55">line 55</a>
     </li></ul></dd>
     
 
@@ -56507,7 +56508,37 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>need test in nodejs.let test = async () => {    let ms = []    let fdt = './_test_fsDeleteFileSafe'    fsCreateFolder(fdt) //創建臨時任務資料夾    let fn = 'abc.txt'    let fp = `${fdt}/${fn}`    fsCreateFile(fp, 'abc', { encoding: 'utf8' })    let b1 = fsIsFile(fp)    console.log('fsDeleteFileSafe(before)', b1)    ms.push({ 'fsDeleteFileSafe(before)': b1 })    await fsDeleteFileSafe(fp)    let b2 = fsIsFile(fp)    console.log('fsDeleteFileSafe(after)', b2)    ms.push({ 'fsDeleteFileSafe(after)': b2 })    fsDeleteFolder(fdt) //刪除臨時任務資料夾    console.log('ms', ms)    return ms}test()// fsDeleteFileSafe(before) true// fsDeleteFileSafe(after) false// ms [ { 'fsDeleteFileSafe(before)': true }, { 'fsDeleteFileSafe(after)': false } ]</code></pre>
+    <pre class="prettyprint"><code>need test in nodejs.
+
+let test = () => {
+    let ms = []
+
+    let fdt = './_test_fsDeleteFileSafe'
+    fsCreateFolder(fdt)
+    fs.writeFileSync(`${fdt}/a.txt`, 'a', 'utf8')
+
+    let r1 = fsDeleteFileSafe(`${fdt}/a.txt`)
+    ms.push({ 'delete': r1 })
+    ms.push({ 'exists': fs.existsSync(`${fdt}/a.txt`) })
+
+    let r2 = fsDeleteFileSafe(`${fdt}/a.txt`) //已不存在
+    ms.push({ 'again': r2 })
+
+    let r3 = fsDeleteFileSafe(fdt) //標的為資料夾
+    ms.push({ 'folder': r3 })
+
+    fsDeleteFolder(fdt)
+
+    console.log('ms', ms)
+    return ms
+}
+test()
+// => ms [
+//   { delete: { success: 'done: ./_test_fsDeleteFileSafe/a.txt' } },
+//   { exists: false },
+//   { again: { success: 'file does not exist: ./_test_fsDeleteFileSafe/a.txt', absent: true } },
+//   { folder: { error: 'invalid fp: must be a file or not exist' } }
+// ]</code></pre>
 
 
 
@@ -56570,7 +56601,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
                 </td>
             
 
-            <td class="description last"><p>輸入路徑字串</p></td>
+            <td class="description last"><p>輸入欲刪除檔案路徑非空字串，必須給定</p></td>
         </tr>
 
     
@@ -56640,13 +56671,13 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         <tr>
             
-                <td class="name"><code>fs</code></td>
+                <td class="name"><code>retries</code></td>
             
 
             <td class="type">
             
                 
-<span class="param-type">Object</span>
+<span class="param-type">Number</span>
 
 
 
@@ -56668,422 +56699,12 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
             
                 <td class="default">
                 
-                    <code>fs</code>
+                    <code>3</code>
                 
                 </td>
             
 
-            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync、unlinkSync，預設為Node內建fs(供測試注入假fs；給undefined視為未給而取預設)；給null或缺少statSync時reject字串<code>invalid opt.fs: must be an object providing statSync</code>(不視為標的不存在)，缺少lstatSync(標的存在時)則reject字串'Error: invalid opt.fs: must be an object providing statSync, lstatSync'，缺少其他函數時其呼叫之TypeError以字串reject</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>numRetry</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">Integer</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>5</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入嘗試刪除次數整數(1至4294967295，數字字串亦可)，預設5；非預期(0、負數、小數、Infinity、超過4294967295、'0x10'、包裝物件、非數字等)視為未給而改用預設5，不報錯(Infinity不代表無限重試)；遇EBUSY才重試，每次重試前等待300ms，最後一次嘗試失敗後不再等待而直接reject；opt.debug為true時，非預期之numRetry另以固定詞彙警告(不含輸入值，同一行程只警告一次，出口為opt.funLog或console.warn)</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>onTrace</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">function</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>null</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'attempt'時為即將呼叫unlinkSync嘗試刪除(含n為由1起算之嘗試序號)，'retry'時為第n次嘗試遇EBUSY而即將等待ms毫秒(固定300)(含n、code為'EBUSY'、ms；僅在之後還有下一次嘗試時通知，故n小於numRetry)，'done'時為第n次嘗試刪除成功而即將resolve(含n)，'skip'時為不需(再)刪除而即將resolve或reject(含n與reason；reason為'not-exist'代表前置檢查標的不存在而resolve、'not-file'代表前置檢查標的非檔案而reject，此二者n為0；reason為'vanished'代表第n次嘗試得ENOENT且標的確已不存在(重試期間被他方刪除)而resolve)，'giveup'時為重試耗盡仍遇EBUSY而即將reject(含n為numRetry、code為'EBUSY'；於最後一次嘗試失敗當下通知，不再等待)，'fail'時為前置檢查拋錯或opt.fs不合(n為0，opt.fs不合時code為null)或第n次嘗試遇不可重試之錯誤而即將reject(含n、code為該錯誤之code字串，無則null)；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響刪除，預設null</p></td>
-        </tr>
-
-    
-    </tbody>
-</table>
-
-            </td>
-        </tr>
-
-    
-    </tbody>
-</table>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<h5 class="h5-returns">Returns:</h5>
-
-        
-<div class="param-desc">
-    <p>回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息字串(含重試耗盡仍被占用)，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)</p>
-</div>
-
-
-
-<dl class="param-type">
-    <dt>
-        Type
-    </dt>
-    <dd>
-        
-<span class="param-type">Promise</span>
-
-
-
-    </dd>
-</dl>
-
-    
-
-
-
-        
-            
-
-    
-
-    <h4 class="name" id=".fsDeleteFileSafeCore"><span class="type-signature type-signature-async, static">(async, static) </span>fsDeleteFileSafeCore<span class="signature">(fp, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
-
-    
-
-
-
-
-<dl class="details">
-    
-    <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除檔案，支援失敗重試機制</p>
-<p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFileSafeCore.test.mjs">Github</a></p></li></ul></dd>
-    
-
-    
-    <dt class="tag-source">Source:</dt>
-    <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDeleteFileSafeCore.mjs.html">fsDeleteFileSafeCore.mjs</a>, <a href="fsDeleteFileSafeCore.mjs.html#line35">line 35</a>
-    </li></ul></dd>
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-</dl>
-
-
-
-
-
-
-
-
-
-
-
-    <h5 class="h5-examples">Example</h5>
-    
-    <pre class="prettyprint"><code>need test in nodejs.//see fsDeleteFileSafe</code></pre>
-
-
-
-
-    <h5 class="h5-parameters">Parameters:</h5>
-    
-
-<table class="params">
-    <thead>
-    <tr>
-        
-        <th>Name</th>
-        
-
-        <th>Type</th>
-
-        
-        <th>Attributes</th>
-        
-
-        
-        <th>Default</th>
-        
-
-        <th class="last">Description</th>
-    </tr>
-    </thead>
-
-    <tbody>
-    
-
-        <tr>
-            
-                <td class="name"><code>fp</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">String</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入路徑字串</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>opt</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">Object</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>{}</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入設定物件，預設{}</p>
-                <h6>Properties</h6>
-                
-
-<table class="params">
-    <thead>
-    <tr>
-        
-        <th>Name</th>
-        
-
-        <th>Type</th>
-
-        
-        <th>Attributes</th>
-        
-
-        
-        <th>Default</th>
-        
-
-        <th class="last">Description</th>
-    </tr>
-    </thead>
-
-    <tbody>
-    
-
-        <tr>
-            
-                <td class="name"><code>fs</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">Object</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>null</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync、unlinkSync，預設null；Core由呼叫端傳入(對外函數fsDeleteFileSafe預設傳入內建fs，呼叫端可再以opt.fs覆蓋)；null或缺少statSync時reject字串<code>invalid opt.fs: must be an object providing statSync</code>(不視為標的不存在)，缺少lstatSync(標的存在時)則reject字串'Error: invalid opt.fs: must be an object providing statSync, lstatSync'，缺少其他函數時其呼叫之TypeError以字串reject</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>numRetry</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">Integer</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>5</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入嘗試刪除次數整數(1至4294967295，數字字串亦可)，預設5；非預期(0、負數、小數、Infinity、超過4294967295、'0x10'、包裝物件、非數字等)視為未給而改用預設5，不報錯(Infinity不代表無限重試)；遇EBUSY才重試，每次重試前等待300ms，最後一次嘗試失敗後不再等待而直接reject</p></td>
+            <td class="description last"><p>輸入遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3</p></td>
         </tr>
 
     
@@ -57123,7 +56744,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
                 </td>
             
 
-            <td class="description last"><p>輸入是否於opt.numRetry為非預期之輸入時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程只警告一次，預設false</p></td>
+            <td class="description last"><p>輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false</p></td>
         </tr>
 
     
@@ -57203,7 +56824,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'attempt'時為即將呼叫unlinkSync嘗試刪除(含n為由1起算之嘗試序號)，'retry'時為第n次嘗試遇EBUSY而即將等待ms毫秒(固定300)(含n、code為'EBUSY'、ms；僅在之後還有下一次嘗試時通知，故n小於numRetry)，'done'時為第n次嘗試刪除成功而即將resolve(含n)，'skip'時為不需(再)刪除而即將resolve或reject(含n與reason；reason為'not-exist'代表前置檢查標的不存在而resolve、'not-file'代表前置檢查標的非檔案而reject，此二者n為0；reason為'vanished'代表第n次嘗試得ENOENT且標的確已不存在(重試期間被他方刪除)而resolve)，'giveup'時為重試耗盡仍遇EBUSY而即將reject(含n為numRetry、code為'EBUSY'；於最後一次嘗試失敗當下通知，不再等待)，'fail'時為前置檢查拋錯或opt.fs不合(n為0，opt.fs不合時code為null)或第n次嘗試遇不可重試之錯誤而即將reject(含n、code為該錯誤之code字串，無則null)；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響刪除，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，格式為(e)=&gt;{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsDeleteFileSafeCore，預設null</p></td>
         </tr>
 
     
@@ -57236,7 +56857,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳成功訊息('done: <fp>'、標的不存在之'file does not exist: <fp>'，維持)，reject回傳錯誤訊息字串(含重試耗盡仍被占用)，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是檔案時reject說明字串'invalid fp: must be a file or not exist'；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code EBUSY)'</p>
+    <p>回傳結果物件(同步)，提供鍵success代表成功訊息('done: <fp>'，標的不存在為'file does not exist: <fp>'並另帶absent為true)；提供鍵error代表錯誤訊息(說明字串或Error物件，不帶輸入值)</p>
 </div>
 
 
@@ -57247,7 +56868,459 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     </dt>
     <dd>
         
-<span class="param-type">Promise</span>
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id=".fsDeleteFileSafeCore"><span class="type-signature type-signature-static">(static) </span>fsDeleteFileSafeCore<span class="signature">(fp, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除檔案，占用類錯誤有上限重試(同步)，注入fs版</p>
+<p>一次嘗試為「以單一lstatSync判種類(不跟進連結)，為一般檔案者以unlinkSync刪除」。Windows下檔案被他行程開著(持有者未共用刪除，如防毒掃描、同步軟體、未關閉之串流)時unlinkSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒，如3次300毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不以改名或清除唯讀屬性後備(wsemi不另改屬性；Node之unlinkSync對唯讀檔直接成功)</p>
+<p>標的不存在者回傳成功並帶absent為true(第1次嘗試即不存在者未刪除任何東西；重試中被他方刪除、或刪除得ENOENT、ENOTDIR而重判為不存在者亦同)；標的存在而不是一般檔案(資料夾、符號連結、junction、FIFO、socket等)者回傳error說明字串'invalid fp: must be a file or not exist'，不刪除(連結本身亦不刪)；重試中標的被換成其他種類者同。硬連結只移除此一名稱</p>
+<p>受保護路徑(根''與'/'、磁碟根與磁碟相對之'C:'、'C:'、'C:.'、UNC之\srv與\srv\share、\.\起首之裝置命名空間(含具名管道)、\?\起首之非磁碟非UNC形式(如\?\Volume{…})、\?\C:\…與\?\UNC\…依其內層路徑判定、遠端具名管道\srv\pipe\…、最末段為'.'或'..')與以分隔字元('/'或'')結尾之路徑，不查狀態即回傳同上之種類錯誤；判定只依字面且'/'與''兩種分隔字元之解讀取聯集(不依opt.path)</p>
+<p>已知限制：①同步阻塞事件迴圈(重試之等待加每次之判種類與刪除)，retries無上限；②判種類與刪除之間有極短空窗，且依路徑刪除(重試中被換成另一個一般檔案者，刪除的是新檔；Node無以控制代碼刪除之API)；③受保護路徑為字面判定，其絕對寫法照常；④實測只在Windows＋NTFS＋Node 24，其他平台、磁碟區格式(FAT、exFAT、SMB)與Node版本未實測</p>
+<p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFileSafe.test.mjs">Github</a></p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="fsDeleteFileSafeCore.mjs.html">fsDeleteFileSafeCore.mjs</a>, <a href="fsDeleteFileSafeCore.mjs.html#line31">line 31</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-examples">Example</h5>
+    
+    <pre class="prettyprint"><code>need test in nodejs.
+
+//see fsDeleteFileSafe</code></pre>
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>fp</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入欲刪除檔案路徑非空字串，必須給定，不含NUL字元；無效時回傳error說明字串(如'invalid fp: must be a non-empty string'，不帶輸入值，與路徑不存在分開)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入設定物件，預設{}</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>fs</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入注入之fs模組，必須給定，須提供statSync、lstatSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, unlinkSync'(不帶輸入值)，不動任何檔案</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>retries</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Number</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>3</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入警告輸出函數，格式為(msg, { fn, reason, key })=&gt;{}，未給則用console.warn，預設null</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>onTrace</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入觀察回調函數，格式為(e)=&gt;{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(判種類＋刪除；含step為'delete'、n由1起算)，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'done'時為本次呼叫即將回傳(恰一次；含ok為是否成功、reason：成功為'deleted'(已刪除)、'absent'(第1次嘗試即不存在)、'vanished'(其後之嘗試時已不存在)，失敗為'prepare'(opt、路徑、受保護路徑、相依)、'kind'(種類不合)、'delete'(非占用類錯誤，或占用類用盡))</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳結果物件(同步，不回傳Promise、不拋錯)，提供鍵success代表成功訊息('done: <fp>'，標的不存在為'file does not exist: <fp>'並另帶absent為true)；提供鍵error代表錯誤訊息(輸入無效、受保護路徑、種類不合、相依缺漏時為說明字串，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EBUSY)'，只保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串，null為'null')</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
 
 
 
@@ -57280,7 +57353,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDeleteFolder.mjs.html">fsDeleteFolder.mjs</a>, <a href="fsDeleteFolder.mjs.html#line73">line 73</a>
+        <a href="fsDeleteFolder.mjs.html">fsDeleteFolder.mjs</a>, <a href="fsDeleteFolder.mjs.html#line74">line 74</a>
     </li></ul></dd>
     
 
@@ -57400,7 +57473,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         
 <div class="param-desc">
-    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)</p>
+    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等，見fsDeleteFolderCore)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不刪除；資料夾內(含各層之子資料夾內)之Windows掛載點型目錄連結只移除該連結本身，不進入其指向處(見fsDeleteFolderCore)</p>
 </div>
 
 
@@ -57444,7 +57517,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDeleteFolderCore.mjs.html">fsDeleteFolderCore.mjs</a>, <a href="fsDeleteFolderCore.mjs.html#line24">line 24</a>
+        <a href="fsDeleteFolderCore.mjs.html">fsDeleteFolderCore.mjs</a>, <a href="fsDeleteFolderCore.mjs.html#line26">line 26</a>
     </li></ul></dd>
     
 
@@ -57491,7 +57564,9 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>need test in nodejs.//see fsDeleteFolder</code></pre>
+    <pre class="prettyprint"><code>need test in nodejs.
+
+//see fsDeleteFolder</code></pre>
 
 
 
@@ -57562,7 +57637,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
             
 
-            <td class="description last"><p>輸入設定物件，Core不自行匯入fs，須由呼叫端注入</p>
+            <td class="description last"><p>輸入設定物件，Core不自行匯入fs、path，須由呼叫端注入</p>
                 <h6>Properties</h6>
                 
 
@@ -57605,7 +57680,31 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
             
 
-            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync、rmSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, rmSync'(不帶輸入值)，不回傳success</p></td>
+            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync、readdirSync、rmSync(資料夾內之項目先走訪：選配realpathSync(有native者用之)供核對各資料夾項目之實際位置，lstat為資料夾而實際位於他處者(Windows之掛載點型目錄連結；含其內各層之子資料夾內者)以rmdirSync只移除該項目本身、不進入，用到時才檢查rmdirSync，再以rmSync遞迴刪除；有realpathSync而取不到某資料夾項目之實際路徑者亦視為此類連結(fail-closed)，其為非空之實體資料夾時rmdirSync失敗而回傳error，不刪除；與fsDeleteFolderSafeCore、fsCleanFolderCore同一實作)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, rmSync'(不帶輸入值)，不回傳success</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>path</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入path物件，須提供join(組資料夾內各項目之路徑)；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing join'</p></td>
         </tr>
 
     
@@ -57638,7 +57737,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         
 <div class="param-desc">
-    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是資料夾時error為說明字串'invalid fd: must be a folder or not exist'；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)；成功訊息('done: <fd>'、目標不存在之'folder does not exist: <fd>')維持</p>
+    <p>回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是資料夾時error為說明字串'invalid fd: must be a folder or not exist'；受保護路徑(根''與'/'、磁碟根與'C:'、'C:.'、UNC之\srv與\srv\share、\.\與\?\起首之非磁碟非UNC形式、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與''兩種分隔字元之解讀取聯集)不查狀態即回傳同一說明字串，不刪除；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)；成功訊息('done: <fd>'、目標不存在之'folder does not exist: <fd>')維持；不重試(占用類之重試見fsDeleteFolderSafeCore)</p>
 </div>
 
 
@@ -57665,7 +57764,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
     
 
-    <h4 class="name" id=".fsDeleteFolderSafe"><span class="type-signature type-signature-async, static">(async, static) </span>fsDeleteFolderSafe<span class="signature">(fd, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
+    <h4 class="name" id=".fsDeleteFolderSafe"><span class="type-signature type-signature-static">(static) </span>fsDeleteFolderSafe<span class="signature">(fd, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
 
@@ -57675,14 +57774,15 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除資料夾，支援失敗重試機制</p>
+    <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除資料夾(含其內全部項目)，占用類錯誤有上限重試(同步)</p>
+<p>Windows下其內有檔被他行程開著時rmSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類；遞迴刪除中他方於其內新增項目之ENOTEMPTY亦同)，此時重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒，如3次300毫秒)；重試用盡即回傳error，已刪除之部分不還原。其內之連結只移除連結本身(lstat為資料夾之掛載點型目錄連結先以rmdirSync只移除該項目)，不刪其指向處。標的不存在者回傳成功並帶absent為true；標的不是實體資料夾(檔案、連結等)或為受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等)者回傳error說明字串'invalid fd: must be a folder or not exist'，不刪除。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略；要注入fs請用fsDeleteFolderSafeCore)，細節與已知限制見fsDeleteFolderSafeCore</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDeleteFolderSafe.mjs.html">fsDeleteFolderSafe.mjs</a>, <a href="fsDeleteFolderSafe.mjs.html#line78">line 78</a>
+        <a href="fsDeleteFolderSafe.mjs.html">fsDeleteFolderSafe.mjs</a>, <a href="fsDeleteFolderSafe.mjs.html#line53">line 53</a>
     </li></ul></dd>
     
 
@@ -57729,7 +57829,35 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>need test in nodejs.let test = async () => {    let ms = []    let fdt = './_test_fsDeleteFolderSafe'    fsCreateFolder(fdt) //創建臨時任務資料夾    let rfl = fsCreateFile(`${fdt}/abc/abc.txt`, 'abc', { encoding: 'utf8' })    console.log('rfl', rfl)    ms.push({ 'fsCreateFile(before)': rfl })    let rfd = fsCreateFolder(`${fdt}/def/mno`)    console.log('rfd', rfd)    ms.push({ 'fsCreateFolder(before)': rfd })    let b1 = fsIsFile(`${fdt}/abc/abc.txt`)    console.log('fsIsFile(before)', b1)    ms.push({ 'fsIsFile(before)': b1 })    let b2 = fsIsFolder(`${fdt}/def/mno`)    console.log('fsIsFolder(before)', b2)    ms.push({ 'fsIsFolder(before)': b2 })    await fsDeleteFolderSafe(fdt)    let b3 = fsIsFile(`${fdt}/abc/abc.txt`)    console.log('fsIsFile(after)', b3)    ms.push({ 'fsIsFile(after)': b3 })    let b4 = fsIsFolder(`${fdt}/def/mno`)    console.log('fsIsFolder(after)', b4)    ms.push({ 'fsIsFolder(after)': b4 })    console.log('ms', ms)    return ms}test()// rfl { success: 'done: ./_test_fsDeleteFolderSafe/abc/abc.txt' }// rfd { success: 'done: ./_test_fsDeleteFolderSafe/def/mno' }// fsIsFile(before) true// fsIsFolder(before) true// fsIsFile(after) false// fsIsFolder(after) false// ms [//   {//     'fsCreateFile(before)': { success: 'done: ./_test_fsDeleteFolderSafe/abc/abc.txt' }//   },//   {//     'fsCreateFolder(before)': { success: 'done: ./_test_fsDeleteFolderSafe/def/mno' }//   },//   { 'fsIsFile(before)': true },//   { 'fsIsFolder(before)': true },//   { 'fsIsFile(after)': false },//   { 'fsIsFolder(after)': false }// ]</code></pre>
+    <pre class="prettyprint"><code>need test in nodejs.
+
+let test = () => {
+    let ms = []
+
+    let fdt = './_test_fsDeleteFolderSafe'
+    fsCreateFolder(`${fdt}/abc`)
+    fs.writeFileSync(`${fdt}/abc/a.txt`, 'a', 'utf8')
+
+    let r1 = fsDeleteFolderSafe(fdt)
+    ms.push({ 'delete': r1 })
+    ms.push({ 'exists': fs.existsSync(fdt) })
+
+    let r2 = fsDeleteFolderSafe(fdt) //已不存在
+    ms.push({ 'again': r2 })
+
+    let r3 = fsDeleteFolderSafe('.') //受保護路徑
+    ms.push({ 'cwd': r3 })
+
+    console.log('ms', ms)
+    return ms
+}
+test()
+// => ms [
+//   { delete: { success: 'done: ./_test_fsDeleteFolderSafe' } },
+//   { exists: false },
+//   { again: { success: 'folder does not exist: ./_test_fsDeleteFolderSafe', absent: true } },
+//   { cwd: { error: 'invalid fd: must be a folder or not exist' } }
+// ]</code></pre>
 
 
 
@@ -57792,7 +57920,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
                 </td>
             
 
-            <td class="description last"><p>輸入欲刪除資料夾路徑字串</p></td>
+            <td class="description last"><p>輸入欲刪除資料夾路徑非空字串，必須給定</p></td>
         </tr>
 
     
@@ -57862,13 +57990,13 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         <tr>
             
-                <td class="name"><code>fs</code></td>
+                <td class="name"><code>retries</code></td>
             
 
             <td class="type">
             
                 
-<span class="param-type">Object</span>
+<span class="param-type">Number</span>
 
 
 
@@ -57890,422 +58018,12 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
             
                 <td class="default">
                 
-                    <code>fs</code>
+                    <code>3</code>
                 
                 </td>
             
 
-            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync、rmSync，預設為Node內建fs(供測試注入假fs；給undefined視為未給而取預設)；給null或缺少statSync時reject字串<code>invalid opt.fs: must be an object providing statSync</code>(不視為標的不存在)，缺少lstatSync(標的存在時)則reject字串'Error: invalid opt.fs: must be an object providing statSync, lstatSync'，缺少其他函數時其呼叫之TypeError以字串reject</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>numRetry</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">Integer</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>5</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入嘗試刪除次數整數(1至4294967295，數字字串亦可)，預設5；非預期(0、負數、小數、Infinity、超過4294967295、'0x10'、包裝物件、非數字等)視為未給而改用預設5，不報錯(Infinity不代表無限重試)；遇EBUSY才重試，每次重試前等待300ms，最後一次嘗試失敗後不再等待而直接reject；opt.debug為true時，非預期之numRetry另以固定詞彙警告(不含輸入值，同一行程只警告一次，出口為opt.funLog或console.warn)</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>onTrace</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">function</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>null</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'attempt'時為即將呼叫rmSync嘗試刪除(含n為由1起算之嘗試序號)，'retry'時為第n次嘗試遇EBUSY而即將等待ms毫秒(固定300)(含n、code為'EBUSY'、ms；僅在之後還有下一次嘗試時通知，故n小於numRetry)，'done'時為第n次嘗試刪除成功而即將resolve(含n)，'skip'時為前置檢查即結束而即將resolve或reject(含n為0與reason；reason為'not-exist'代表標的不存在而resolve、'not-folder'代表標的非資料夾而reject)，'giveup'時為重試耗盡仍遇EBUSY而即將reject(含n為numRetry、code為'EBUSY'；於最後一次嘗試失敗當下通知，不再等待)，'fail'時為前置檢查拋錯或opt.fs不合(n為0，opt.fs不合時code為null)或第n次嘗試遇不可重試之錯誤而即將reject(含n、code為該錯誤之code字串，無則null)；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響刪除，預設null</p></td>
-        </tr>
-
-    
-    </tbody>
-</table>
-
-            </td>
-        </tr>
-
-    
-    </tbody>
-</table>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<h5 class="h5-returns">Returns:</h5>
-
-        
-<div class="param-desc">
-    <p>回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息字串(含重試耗盡仍被占用)，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)</p>
-</div>
-
-
-
-<dl class="param-type">
-    <dt>
-        Type
-    </dt>
-    <dd>
-        
-<span class="param-type">Promise</span>
-
-
-
-    </dd>
-</dl>
-
-    
-
-
-
-        
-            
-
-    
-
-    <h4 class="name" id=".fsDeleteFolderSafeCore"><span class="type-signature type-signature-async, static">(async, static) </span>fsDeleteFolderSafeCore<span class="signature">(fd, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Promise}</span></h4>
-
-    
-
-
-
-
-<dl class="details">
-    
-    <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除資料夾，支援失敗重試機制</p>
-<p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolderSafeCore.test.mjs">Github</a></p></li></ul></dd>
-    
-
-    
-    <dt class="tag-source">Source:</dt>
-    <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDeleteFolderSafeCore.mjs.html">fsDeleteFolderSafeCore.mjs</a>, <a href="fsDeleteFolderSafeCore.mjs.html#line35">line 35</a>
-    </li></ul></dd>
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-</dl>
-
-
-
-
-
-
-
-
-
-
-
-    <h5 class="h5-examples">Example</h5>
-    
-    <pre class="prettyprint"><code>need test in nodejs.//see fsDeleteFolderSafe</code></pre>
-
-
-
-
-    <h5 class="h5-parameters">Parameters:</h5>
-    
-
-<table class="params">
-    <thead>
-    <tr>
-        
-        <th>Name</th>
-        
-
-        <th>Type</th>
-
-        
-        <th>Attributes</th>
-        
-
-        
-        <th>Default</th>
-        
-
-        <th class="last">Description</th>
-    </tr>
-    </thead>
-
-    <tbody>
-    
-
-        <tr>
-            
-                <td class="name"><code>fd</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">String</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入欲刪除資料夾路徑字串</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>opt</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">Object</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>{}</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入設定物件，預設{}</p>
-                <h6>Properties</h6>
-                
-
-<table class="params">
-    <thead>
-    <tr>
-        
-        <th>Name</th>
-        
-
-        <th>Type</th>
-
-        
-        <th>Attributes</th>
-        
-
-        
-        <th>Default</th>
-        
-
-        <th class="last">Description</th>
-    </tr>
-    </thead>
-
-    <tbody>
-    
-
-        <tr>
-            
-                <td class="name"><code>fs</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">Object</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>null</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入fs物件，須提供statSync、lstatSync、rmSync，預設null；Core由呼叫端傳入(對外函數fsDeleteFolderSafe預設傳入內建fs，呼叫端可再以opt.fs覆蓋)；null或缺少statSync時reject字串<code>invalid opt.fs: must be an object providing statSync</code>(不視為標的不存在)，缺少lstatSync(標的存在時)則reject字串'Error: invalid opt.fs: must be an object providing statSync, lstatSync'，缺少其他函數時其呼叫之TypeError以字串reject</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>numRetry</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">Integer</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>5</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入嘗試刪除次數整數(1至4294967295，數字字串亦可)，預設5；非預期(0、負數、小數、Infinity、超過4294967295、'0x10'、包裝物件、非數字等)視為未給而改用預設5，不報錯(Infinity不代表無限重試)；遇EBUSY才重試，每次重試前等待300ms，最後一次嘗試失敗後不再等待而直接reject</p></td>
+            <td class="description last"><p>輸入遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3</p></td>
         </tr>
 
     
@@ -58345,7 +58063,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
                 </td>
             
 
-            <td class="description last"><p>輸入是否於opt.numRetry為非預期之輸入時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程只警告一次，預設false</p></td>
+            <td class="description last"><p>輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false</p></td>
         </tr>
 
     
@@ -58425,7 +58143,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'attempt'時為即將呼叫rmSync嘗試刪除(含n為由1起算之嘗試序號)，'retry'時為第n次嘗試遇EBUSY而即將等待ms毫秒(固定300)(含n、code為'EBUSY'、ms；僅在之後還有下一次嘗試時通知，故n小於numRetry)，'done'時為第n次嘗試刪除成功而即將resolve(含n)，'skip'時為前置檢查即結束而即將resolve或reject(含n為0與reason；reason為'not-exist'代表標的不存在而resolve、'not-folder'代表標的非資料夾而reject)，'giveup'時為重試耗盡仍遇EBUSY而即將reject(含n為numRetry、code為'EBUSY'；於最後一次嘗試失敗當下通知，不再等待)，'fail'時為前置檢查拋錯或opt.fs不合(n為0，opt.fs不合時code為null)或第n次嘗試遇不可重試之錯誤而即將reject(含n、code為該錯誤之code字串，無則null)；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響刪除，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，格式為(e)=&gt;{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsDeleteFolderSafeCore，預設null</p></td>
         </tr>
 
     
@@ -58458,7 +58176,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳成功訊息('done: <fd>'、標的不存在之'folder does not exist: <fd>'，維持)，reject回傳錯誤訊息字串(含重試耗盡仍被占用)，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是資料夾時reject說明字串'invalid fd: must be a folder or not exist'；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code EBUSY)'</p>
+    <p>回傳結果物件(同步)，提供鍵success代表成功訊息('done: <fd>'，標的不存在為'folder does not exist: <fd>'並另帶absent為true)；提供鍵error代表錯誤訊息(說明字串或Error物件，不帶輸入值)</p>
 </div>
 
 
@@ -58469,7 +58187,495 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     </dt>
     <dd>
         
-<span class="param-type">Promise</span>
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id=".fsDeleteFolderSafeCore"><span class="type-signature type-signature-static">(static) </span>fsDeleteFolderSafeCore<span class="signature">(fd, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除資料夾(含其內全部項目)，占用類錯誤有上限重試(同步)，注入fs版</p>
+<p>一次嘗試為「以單一lstatSync判種類(不跟進連結)，為實體資料夾者：先走訪其內，lstat為資料夾而實為連結之項目(Windows之掛載點型目錄連結)以rmdirSync只移除該項目、不進入其指向處，再以rmSync(recursive、force，maxRetries 0、retryDelay 0)刪除」；其內之符號連結與junction只移除連結本身，不刪其指向處。Windows下其內有檔被他行程開著時rmSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類；遞迴刪除中他方於其內新增項目之ENOTEMPTY亦同)，此時重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒，如3次300毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不以改名或清除唯讀屬性後備(wsemi不另改屬性；Node之rmSync對唯讀檔與唯讀資料夾直接成功)</p>
+<p>標的不存在者回傳成功並帶absent為true(第1次嘗試即不存在者未刪除任何東西；重試中被他方刪除者亦同)；標的存在而不是實體資料夾(檔案、符號連結、junction、掛載點型目錄連結等)者回傳error說明字串'invalid fd: must be a folder or not exist'，不刪除(連結本身與其指向處皆不動)；重試中標的被換成其他種類者同。路徑尾端之分隔字元先去除，判種類與刪除用同一路徑</p>
+<p>受保護路徑(根''與'/'、磁碟根與磁碟相對之'C:'、'C:'、'C:.'、UNC之\srv與\srv\share、\.\起首之裝置命名空間、\?\起首之非磁碟非UNC形式(如\?\Volume{…})、\?\C:\…與\?\UNC\…依其內層路徑判定、遠端具名管道\srv\pipe\…、最末段為'.'或'..')不查狀態即回傳同上之種類錯誤，不刪除；判定只依字面且'/'與''兩種分隔字元之解讀取聯集(不依opt.path)</p>
+<p>已知限制：①同步阻塞事件迴圈(重試之等待加每次之走訪與刪除)，retries無上限；②判種類與刪除之間有極短空窗，且依路徑刪除(重試中被換成另一個實體資料夾者，刪除的是新資料夾)；③同一次嘗試內判種類後、rmSync前被他方刪除者回傳'done: <fd>'(force吸收)；④遞迴刪除失敗時已刪除之部分不還原；⑤POSIX之掛載點(另一個檔案系統掛在其內)會被一併刪除其內容(同rm -rf)；⑥只判定標的本身與其內之項目，路徑中間經連結者照常(R-FS-REALDIR-01)；⑦判定是否為連結時無法取得實際路徑者視為連結(重試中之暫時錯誤會成為種類錯誤；其內之項目則以rmdirSync只移除，對非空之實體資料夾回ENOTEMPTY而失敗；皆不會誤刪)；⑧受保護路徑為字面判定，其絕對寫法照常刪除；⑨以8.3短名指定之掛載點型目錄連結判不出(R-FS-REALDIR-01)；⑩實測只在Windows＋NTFS＋Node 24，其他平台、磁碟區格式(FAT、exFAT、SMB)與Node版本未實測</p>
+<p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolderSafe.test.mjs">Github</a></p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="fsDeleteFolderSafeCore.mjs.html">fsDeleteFolderSafeCore.mjs</a>, <a href="fsDeleteFolderSafeCore.mjs.html#line32">line 32</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-examples">Example</h5>
+    
+    <pre class="prettyprint"><code>need test in nodejs.
+
+//see fsDeleteFolderSafe</code></pre>
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>fd</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入欲刪除資料夾路徑非空字串，必須給定，不含NUL字元；無效時回傳error說明字串(如'invalid fd: must be a non-empty string'，不帶輸入值，與路徑不存在分開)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>{}</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入設定物件，預設{}</p>
+                <h6>Properties</h6>
+                
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+        <th>Attributes</th>
+        
+
+        
+        <th>Default</th>
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>fs</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入注入之fs模組，必須給定，須提供statSync、lstatSync、readdirSync、realpathSync(有native者用之；判定其內之連結)、rmdirSync、rmSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, realpathSync, rmdirSync, rmSync'(不帶輸入值)，不動任何檔案</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>path</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Object</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入注入之path模組，必須給定，須提供join(組其內項目之路徑)；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing join'；sep供去除尾端分隔字元，取不到者依執行平台</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>retries</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Number</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>3</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>debug</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>funLog</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入警告輸出函數，格式為(msg, { fn, reason, key })=&gt;{}，未給則用console.warn，預設null</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>onTrace</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入觀察回調函數，格式為(e)=&gt;{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(判種類＋刪除；含step為'delete'、n由1起算)，'retry'時為遇占用類錯誤(含ENOTEMPTY)而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'done'時為本次呼叫即將回傳(恰一次；含ok為是否成功、reason：成功為'deleted'(已刪除)、'absent'(第1次嘗試即不存在)、'vanished'(其後之嘗試時已不存在)，失敗為'prepare'(opt、路徑、受保護路徑、相依)、'kind'(種類不合)、'delete'(非占用類錯誤，或占用類用盡))</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+            </td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳結果物件(同步，不回傳Promise、不拋錯)，提供鍵success代表成功訊息('done: <fd>'，標的不存在為'folder does not exist: <fd>'並另帶absent為true)；提供鍵error代表錯誤訊息(輸入無效、受保護路徑、種類不合、相依缺漏時為說明字串，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，只保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串，null為'null')</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
 
 
 
@@ -70959,13 +71165,14 @@ await test()
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs合併多檔案</p>
 <p>輸出已存在且為他檔之硬連結(連結數大於1)時，先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)；輸出為符號連結者照舊經之寫入其指向。詳見fsMergeFilesCore</p>
 <p>輸出與任一切片為同一檔時reject說明字串'invalid fpOut: must not be the same file as any of fpsIn'(不帶輸入值)，不建立輸出、不刪除任何切片(細節見fsMergeFilesCore)</p>
+<p>切片或輸出為受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等)或以分隔字元('/'或'')結尾者(Windows之開檔與刪除把'a.txt/'當成a.txt)不查狀態即拒收：切片者reject說明字串'invalid fpsIn[i]: must be an existing file'，輸出者reject說明字串'invalid fpOut: must be a file or not exist'，不建立輸出、不刪除任何切片；輸出為本機之Windows具名管道者照常寫入(細節見fsMergeFilesCore)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFiles.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsMergeFiles.mjs.html">fsMergeFiles.mjs</a>, <a href="fsMergeFiles.mjs.html#line81">line 81</a>
+        <a href="fsMergeFiles.mjs.html">fsMergeFiles.mjs</a>, <a href="fsMergeFiles.mjs.html#line83">line 83</a>
     </li></ul></dd>
     
 
@@ -71247,7 +71454,7 @@ await test()
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'；opt.fs給undefined視為未給而取Node內建fs</p>
+    <p>回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；切片或輸出為受保護路徑或以分隔字元('/'或'')結尾者，切片reject說明字串'invalid fpsIn[i]: must be an existing file'、輸出reject說明字串'invalid fpOut: must be a file or not exist'(不查狀態，先於建立資料夾、開啟輸出與刪除任何切片；輸出為本機之Windows具名管道者照常寫入，細節見fsMergeFilesCore)；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'；opt.fs給undefined視為未給而取Node內建fs</p>
 </div>
 
 
@@ -71292,7 +71499,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsMergeFilesCore.mjs.html">fsMergeFilesCore.mjs</a>, <a href="fsMergeFilesCore.mjs.html#line56">line 56</a>
+        <a href="fsMergeFilesCore.mjs.html">fsMergeFilesCore.mjs</a>, <a href="fsMergeFilesCore.mjs.html#line67">line 67</a>
     </li></ul></dd>
     
 
@@ -71648,7 +71855,7 @@ await test()
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'</p>
+    <p>回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid &lt;參數名&gt;: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；受保護路徑(根''與'/'、磁碟根與'C:'、'C:.'、UNC之\srv與\srv\share、\.\與\?\起首之非磁碟非UNC形式(含具名管道)、遠端具名管道、最末段為'.'或'..'；R-FS-PROTECTED-01)與以分隔字元('/'或'')結尾之路徑(Windows之開檔、讀取與刪除把'a.txt/'當成a.txt；同fsDeleteFileCore之判定，只依字面，'/'與''兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)：切片者reject說明字串'invalid fpsIn[i]: must be an existing file'，輸出者reject說明字串'invalid fpOut: must be a file or not exist'(皆不帶輸入值；輸出為本機之Windows具名管道(\.\pipe\、\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者不在此限，照常寫入；\.\NUL、\.\COM1等其他裝置路徑拒收)，於路徑之有效性檢查之後、不查狀態即拒收，先於讀取opt、建立資料夾、開啟輸出與刪除任何切片；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'</p>
 </div>
 
 
@@ -74946,7 +75153,7 @@ await test()
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs重新命名資料夾(rename)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾，注入fs版</p>
-<p>以rename搬移資料夾，故目標不會是搬移一半之資料夾。新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時，新路徑須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fdNew: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(backup)、原資料夾改名就位(commit)、刪除移開之舊目標(cleanup，經fsDeleteFolderCore：不進入其內之連結，硬連結只移除名稱)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)</p>
+<p>以rename搬移資料夾，故目標不會是搬移一半之資料夾。新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時，新路徑須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fdNew: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(backup)、原資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)</p>
 <p>新舊路徑相同或互相包含(含經連結、大小寫不同寫法等到達；新路徑尚不存在者以其最近之既存上層判定)回傳error說明字串'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入(不先建立位於原資料夾內之上層)</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒)；非占用類錯誤(含跨磁碟之EXDEV，不退回複製加刪除)立即停止不重試。重試用盡即回傳error</p>
 <p>任何失敗路徑皆不刪除原資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a></p>
@@ -74957,7 +75164,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsRenameFolderSafeCore.mjs.html">fsRenameFolderSafeCore.mjs</a>, <a href="fsRenameFolderSafeCore.mjs.html#line109">line 109</a>
+        <a href="fsRenameFolderSafeCore.mjs.html">fsRenameFolderSafeCore.mjs</a>, <a href="fsRenameFolderSafeCore.mjs.html#line110">line 110</a>
     </li></ul></dd>
     
 
@@ -150632,7 +150839,7 @@ console.log(u8arr2u16arr('abc', { returnWithStateAndMsg: true }))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Nov 30 2026 11:10:01 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Nov 30 2026 14:50:17 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

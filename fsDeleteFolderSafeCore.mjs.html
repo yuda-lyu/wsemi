@@ -45,177 +45,39 @@
     
     <section>
         <article>
-            <pre class="prettyprint source linenums"><code>import get from 'lodash-es/get.js'
-import delay from './delay.mjs'
-import fsExistsCore from './fsExistsCore.mjs'
-import fsIsFolderCore from './fsIsFolderCore.mjs'
-import fsMissFns from './_fsMissFns.mjs'
-import fsErrMsg from './_fsErrMsg.mjs'
-import getTrace from './getTrace.mjs'
-import chkFsPath from './_chkFsPath.mjs'
-import optVal from './_optVal.mjs'
-
-
-//numRetry: opt類參數, 有效整數且為個數(iseint, use: 'count', min: 1), 非預期(含Infinity)改用預設5
-let RULE_NUM_RETRY = { fn: 'fsDeleteFolderSafeCore', name: 'opt.numRetry', kind: 'eint', chk: { use: 'count', min: 1 } }
+            <pre class="prettyprint source linenums"><code>import { deleteSafe } from './_fsSafe.mjs'
 
 
 /**
- * 後端nodejs刪除資料夾，支援失敗重試機制
+ * 後端nodejs刪除資料夾(含其內全部項目)，占用類錯誤有上限重試(同步)，注入fs版
  *
- * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolderSafeCore.test.mjs Github}
+ * 一次嘗試為「以單一lstatSync判種類(不跟進連結)，為實體資料夾者：先走訪其內，lstat為資料夾而實為連結之項目(Windows之掛載點型目錄連結)以rmdirSync只移除該項目、不進入其指向處，再以rmSync(recursive、force，maxRetries 0、retryDelay 0)刪除」；其內之符號連結與junction只移除連結本身，不刪其指向處。Windows下其內有檔被他行程開著時rmSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類；遞迴刪除中他方於其內新增項目之ENOTEMPTY亦同)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不以改名或清除唯讀屬性後備(wsemi不另改屬性；Node之rmSync對唯讀檔與唯讀資料夾直接成功)
+ *
+ * 標的不存在者回傳成功並帶absent為true(第1次嘗試即不存在者未刪除任何東西；重試中被他方刪除者亦同)；標的存在而不是實體資料夾(檔案、符號連結、junction、掛載點型目錄連結等)者回傳error說明字串'invalid fd: must be a folder or not exist'，不刪除(連結本身與其指向處皆不動)；重試中標的被換成其他種類者同。路徑尾端之分隔字元先去除，判種類與刪除用同一路徑
+ *
+ * 受保護路徑(根'\'與'/'、磁碟根與磁碟相對之'C:'、'C:\'、'C:.'、UNC之\\srv與\\srv\share、\\.\起首之裝置命名空間、\\?\起首之非磁碟非UNC形式(如\\?\Volume{…}\)、\\?\C:\…與\\?\UNC\…依其內層路徑判定、遠端具名管道\\srv\pipe\…、最末段為'.'或'..')不查狀態即回傳同上之種類錯誤，不刪除；判定只依字面且'/'與'\'兩種分隔字元之解讀取聯集(不依opt.path)
+ *
+ * 已知限制：①同步阻塞事件迴圈(重試之等待加每次之走訪與刪除)，retries無上限；②判種類與刪除之間有極短空窗，且依路徑刪除(重試中被換成另一個實體資料夾者，刪除的是新資料夾)；③同一次嘗試內判種類後、rmSync前被他方刪除者回傳'done: &lt;fd>'(force吸收)；④遞迴刪除失敗時已刪除之部分不還原；⑤POSIX之掛載點(另一個檔案系統掛在其內)會被一併刪除其內容(同rm -rf)；⑥只判定標的本身與其內之項目，路徑中間經連結者照常(R-FS-REALDIR-01)；⑦判定是否為連結時無法取得實際路徑者視為連結(重試中之暫時錯誤會成為種類錯誤；其內之項目則以rmdirSync只移除，對非空之實體資料夾回ENOTEMPTY而失敗；皆不會誤刪)；⑧受保護路徑為字面判定，其絕對寫法照常刪除；⑨以8.3短名指定之掛載點型目錄連結判不出(R-FS-REALDIR-01)；⑩實測只在Windows＋NTFS＋Node 24，其他平台、磁碟區格式(FAT、exFAT、SMB)與Node版本未實測
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolderSafe.test.mjs Github}
  * @memberOf wsemi
- * @param {String} fd 輸入欲刪除資料夾路徑字串
+ * @param {String} fd 輸入欲刪除資料夾路徑非空字串，必須給定，不含NUL字元；無效時回傳error說明字串(如'invalid fd: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Object} [opt.fs=null] 輸入fs物件，須提供statSync、lstatSync、rmSync，預設null；Core由呼叫端傳入(對外函數fsDeleteFolderSafe預設傳入內建fs，呼叫端可再以opt.fs覆蓋)；null或缺少statSync時reject字串`invalid opt.fs: must be an object providing statSync`(不視為標的不存在)，缺少lstatSync(標的存在時)則reject字串'Error: invalid opt.fs: must be an object providing statSync, lstatSync'，缺少其他函數時其呼叫之TypeError以字串reject
- * @param {Integer} [opt.numRetry=5] 輸入嘗試刪除次數整數(1至4294967295，數字字串亦可)，預設5；非預期(0、負數、小數、Infinity、超過4294967295、'0x10'、包裝物件、非數字等)視為未給而改用預設5，不報錯(Infinity不代表無限重試)；遇EBUSY才重試，每次重試前等待300ms，最後一次嘗試失敗後不再等待而直接reject
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.numRetry為非預期之輸入時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程只警告一次，預設false
+ * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、readdirSync、realpathSync(有native者用之；判定其內之連結)、rmdirSync、rmSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, realpathSync, rmdirSync, rmSync'(不帶輸入值)，不動任何檔案
+ * @param {Object} opt.path 輸入注入之path模組，必須給定，須提供join(組其內項目之路徑)；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing join'；sep供去除尾端分隔字元，取不到者依執行平台
+ * @param {Number} [opt.retries=3] 輸入遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'attempt'時為即將呼叫rmSync嘗試刪除(含n為由1起算之嘗試序號)，'retry'時為第n次嘗試遇EBUSY而即將等待ms毫秒(固定300)(含n、code為'EBUSY'、ms；僅在之後還有下一次嘗試時通知，故n小於numRetry)，'done'時為第n次嘗試刪除成功而即將resolve(含n)，'skip'時為前置檢查即結束而即將resolve或reject(含n為0與reason；reason為'not-exist'代表標的不存在而resolve、'not-folder'代表標的非資料夾而reject)，'giveup'時為重試耗盡仍遇EBUSY而即將reject(含n為numRetry、code為'EBUSY'；於最後一次嘗試失敗當下通知，不再等待)，'fail'時為前置檢查拋錯或opt.fs不合(n為0，opt.fs不合時code為null)或第n次嘗試遇不可重試之錯誤而即將reject(含n、code為該錯誤之code字串，無則null)；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響刪除，預設null
- * @returns {Promise} 回傳Promise，resolve回傳成功訊息('done: &lt;fd>'、標的不存在之'folder does not exist: &lt;fd>'，維持)，reject回傳錯誤訊息字串(含重試耗盡仍被占用)，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid &lt;參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是資料夾時reject說明字串'invalid fd: must be a folder or not exist'；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code EBUSY)'
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(判種類＋刪除；含step為'delete'、n由1起算)，'retry'時為遇占用類錯誤(含ENOTEMPTY)而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'done'時為本次呼叫即將回傳(恰一次；含ok為是否成功、reason：成功為'deleted'(已刪除)、'absent'(第1次嘗試即不存在)、'vanished'(其後之嘗試時已不存在)，失敗為'prepare'(opt、路徑、受保護路徑、相依)、'kind'(種類不合)、'delete'(非占用類錯誤，或占用類用盡))
+ * @returns {Object} 回傳結果物件(同步，不回傳Promise、不拋錯)，提供鍵success代表成功訊息('done: &lt;fd>'，標的不存在為'folder does not exist: &lt;fd>'並另帶absent為true)；提供鍵error代表錯誤訊息(輸入無效、受保護路徑、種類不合、相依缺漏時為說明字串，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，只保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串，null為'null')
  * @example
  * need test in nodejs.
  *
  * //see fsDeleteFolderSafe
  *
  */
-async function fsDeleteFolderSafeCore(fd, opt = {}) {
-    let numRetry = 5
-    let fs = null
-    let trace = null
-
-    //讀取opt與check置於try內: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出(於async函數內未捕捉即以Error物件reject), 注入之fs之lstatSync可拋出任意值, 皆轉字串reject
-    try {
-
-        //numRetry, 有效則取Number(v), 非預期(含Infinity)改用預設
-        numRetry = optVal(get(opt, 'numRetry'), 5, RULE_NUM_RETRY, opt)
-
-        //fs
-        fs = get(opt, 'fs', null)
-
-        //trace, 觀察回調(opt.onTrace), 未給時為null; 置於numRetry與fs之讀取之後, 使opt不可讀之既有失敗路徑不變
-        trace = getTrace(opt)
-
-        //check fs, 須提供statSync: fsExistsCore吞掉statSync之所有錯誤, fs為null或無statSync時對其呼叫之TypeError被吞而誤判標的不存在, 回傳成功卻沒有刪除任何東西
-        //  缺少lstatSync或rmSync者, 其呼叫之TypeError不被吞(前置檢查與重試迴圈皆在try內)而依既有路徑以字串reject, 不需另檢查
-        let miss = fsMissFns(fs, ['statSync'])
-        if (miss.length > 0) {
-            if (trace) {
-                trace('fail', { n: 0, code: null })
-            }
-            return Promise.reject('invalid opt.fs: must be an object providing statSync')
-        }
-
-        //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
-        let msgPath = chkFsPath(fd, 'fd')
-        if (msgPath) {
-            if (trace) {
-                trace('fail', { n: 0, code: null })
-            }
-            return Promise.reject(msgPath)
-        }
-
-        //check, 需先判斷
-        if (!fsExistsCore(fd, { fs })) {
-            // return {
-            //     success: 'folder does not exist: ' + fd //目標不存在但仍算是刪除成功, 故需先判斷
-            // }
-            if (trace) {
-                trace('skip', { n: 0, reason: 'not-exist' })
-            }
-            return 'folder does not exist: ' + fd //目標不存在但仍算是刪除成功, 故需先判斷
-        }
-        if (!fsIsFolderCore(fd, { fs })) {
-            // return {
-            //     error: 'input path is not a folder: ' + fd //若存在但又不是資料夾, 則視為錯誤
-            // }
-            if (trace) {
-                trace('skip', { n: 0, reason: 'not-folder' })
-            }
-            return Promise.reject('invalid fd: must be a folder or not exist') //若存在但又不是資料夾, 則視為錯誤(訊息不帶路徑, V20)
-        }
-    }
-    catch (err) {
-        if (trace) {
-            let code = null
-            try {
-                code = err.code
-            }
-            catch (e) {}
-            trace('fail', { n: 0, code: typeof code === 'string' ? code : null })
-        }
-        return Promise.reject(fsErrMsg(err))
-    }
-
-    //retry
-    let done = false
-    let errLast = null
-    for (let i = 0; i &lt; numRetry; i++) {
-        // try {
-        //     // await fs.promises.rm(p, { recursive: true, force: true })
-        //     fs.rmSync(p, { recursive: true, force: true })
-        //     break
-        // }
-        // catch (e) {
-        //     if (e.code === 'EBUSY') {
-        //         await delay(100)
-        //     }
-        //     else throw e
-        // }
-        //attempt
-        if (trace) {
-            trace('attempt', { n: i + 1 })
-        }
-        //刪除資料夾內的全部資料夾與檔案
-        try {
-            fs.rmSync(fd, { recursive: true, force: true })
-            if (trace) {
-                trace('done', { n: i + 1 })
-            }
-            done = true
-            break
-        }
-        catch (err) {
-            // return {
-            //     error: err
-            // }
-            errLast = err
-            //code, 拋出之值可為null、無原型物件、已撤銷之Proxy, 讀屬性須保護
-            let code = null
-            try {
-                code = err.code
-            }
-            catch (e) {}
-            if (code === 'EBUSY') {
-                //最後一次嘗試失敗後已無下一次嘗試, 不再等待(原多等300ms才reject)也不通知retry, 直接離開迴圈由下方giveup處理
-                if (i &lt; numRetry - 1) {
-                    if (trace) {
-                        trace('retry', { n: i + 1, code: 'EBUSY', ms: 300 })
-                    }
-                    await delay(300)
-                }
-            }
-            else {
-                if (trace) {
-                    trace('fail', { n: i + 1, code: typeof code === 'string' ? code : null })
-                }
-                return Promise.reject(fsErrMsg(err))
-            }
-        }
-    }
-
-    //check, 重試耗盡仍EBUSY: 原為跳出迴圈後回傳done(偽成功), 改以最後一次之錯誤reject
-    if (!done) {
-        if (trace) {
-            trace('giveup', { n: numRetry, code: 'EBUSY' })
-        }
-        return Promise.reject(fsErrMsg(errLast))
-    }
-
-    // return {
-    //     success: 'done: ' + fd
-    // }
-    return 'done: ' + fd
+function fsDeleteFolderSafeCore(fd, opt = {}) {
+    return deleteSafe(fd, opt, true) //判種類、刪除與重試之單一實作(R-FS-SAFE-01), 不拋錯
 }
 
 
@@ -234,7 +96,7 @@ export default fsDeleteFolderSafeCore
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Nov 30 2026 11:10:00 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Nov 30 2026 14:50:17 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
