@@ -2,13 +2,13 @@
 
 本檔記 R-FS-ENTRY-01、R-FS-REALDIR-01、R-FS-RECORD-01、R-FS-NAME-01、R-FS-INSIDE-01、R-FS-RESULT-THROW-01 與 R-FS-HARDLINK-01 之單一路徑寫入之現況;規則見 `sgud/rule/rulebook_fsentry.md`.索引見 `sgud/state/state.md`.
 
-## 同層他項之掛載點型連結、UNC 分享根下一層、`isPathInside` 之根與匯入(排程第 745、747 項;ws745,2026-11-30;收尾輪 ws745b 同日依主控更正改補判之比較鍵;package.json version 1.9.87 之工作樹,未提交未發布)
+## 同層他項之掛載點型連結、UNC 分享根下一層、`isPathInside` 之根與匯入(排程第 745、747 項;ws745,2026-11-30;收尾輪 ws745b 同日依主控更正改補判之比較鍵,兩輪隨 1.9.88 發布;續輪 ws745c 修 1.9.88 之 `isPathInside` 根比對缺陷,package.json version 1.9.88 之工作樹,未提交未發布)
 
 - 現況:
   - R-FS-REALDIR-01 規則 1: 上層之比較兩側去尾端分隔字元(UNC 分享根下一層之實體資料夾為資料夾).規則 3: 指向同一上層資料夾內他項之掛載點型連結判為連結——實際路徑之最末段與名稱不同(只不分大小寫,尾端點與空白照字面;ws745b 依主控更正)才列舉上層一次,以 Dirent 判定;一般資料夾(含大小寫不同之寫法)不列舉.單一實作 `src/_fsLink.mjs` 之 `isRedirectDir`(`isListedLink` 自 `_fsSafe` 移入);判定、建立、刪除、清空、複製、同步、樹之走訪與 Safe 系皆經之.
-  - R-FS-INSIDE-01: 兩路徑之根(依注入 `path.sep` 之平台語意,`_fsParentDir` 之 `rootWin32`)不同者為 `false`;`isPathInside.mjs` 不於頂層匯入 `path`,呼叫時以 `process.getBuiltinModule` 取得,取不到回 `false`.
+  - R-FS-INSIDE-01: 先以注入之 `path.resolve` 解析兩路徑,解析後之根(依注入 `path.sep` 之平台語意,`_fsParentDir` 之 `rootWin32`)皆完整而不同者為 `false`;混用相對與絕對者依解析後之位置(ws745c 修正 1.9.88 之缺陷:1.9.88 以未解析之原字串取根,混用者一律 `false`);無 `resolve` 之注入只比完整之原字串根.`isPathInside.mjs` 不於頂層匯入 `path`,呼叫時以 `process.getBuiltinModule` 取得,取不到回 `false`(Node 端宜給 `{ path }`,第 754 項之文件).
   - `getOptReader` 之 JSDoc 規則 6(陣列型之鍵之副本作法,不新增輔助);R-MSG-V19-01 詞彙表收 `an array of at most <N> …`.
-- 測試: `test/fsRealDirSibling.test.mjs`(新,29 案〔ws745b 增 11: 名稱只差尾端點或空白之同層他項〕;實體 fs 只在 Windows,UNC 以本機回送之系統管理分享唯讀)、`test/isPathInside.test.mjs`(增 25 案)、`test/getOptReader.test.mjs`(增 3 案);工具 `test/tools/memPathFs.mjs` 之 `readdirSync` 支援 `withFileTypes`.
+- 測試: `test/fsRealDirSibling.test.mjs`(新,29 案〔ws745b 增 11: 名稱只差尾端點或空白之同層他項〕;實體 fs 只在 Windows,UNC 以本機回送之系統管理分享唯讀)、`test/isPathInside.test.mjs`(ws745 增 25 案;ws745c 改寫混用之列並增主控之預期結果表 14 案等,現 74 案)、`test/getOptReader.test.mjs`(增 3 案);工具 `test/tools/memPathFs.mjs` 之 `readdirSync` 支援 `withFileTypes`.
 - 驗證(2026-11-30): 見 ws745 報告(修前紅、變異 14 項全殺、新舊對拍、全套).
 - 已知缺口: ①以 8.3 短名指定之同層掛載點型連結判不出(列舉只有長名稱);②posix 語意之注入 fs 不核對(實際之 posix 系統無此類項目);③路徑中間段為掛載點型連結者仍只由複製與同步之逐段核對處理;④區分大小寫之資料夾(Windows 之目錄屬性)內,連結與其指向之同層他項名稱只差大小寫者判不出(比較鍵不分大小寫;啟用該屬性需系統管理員,未實測).
 

@@ -92,17 +92,12 @@ describe(`isPathInside`, function() {
         assert.strict.strictEqual(isPathInside('/base', '/base/a', { path: absMaybe }), false)
     })
 
-    //規格: R-FS-INSIDE-01(第745項): 兩路徑之根(依注入之path之平台語意, 同path.parse之root)不同者一律false; Windows之'/'與反斜線、大小寫、UNC根之尾端分隔字元不影響根之比對; 其餘既有結果不變
+    //規格: R-FS-INSIDE-01(第745項; ws745c更正): 先以注入之path.resolve解析兩路徑(與relative同一基準: 相對路徑依工作目錄), 兩者之根皆完整而不同者一律false; Windows之'/'與反斜線、大小寫、UNC根之尾端分隔字元不影響根之比對; 混用相對與絕對者依解析之結果(同1.9.87)
     let winRoot = [
         ['C:\\x', '\\\\C:\\x\\y', false], //UNC(伺服器名為'C:')對磁碟根: 原經path.win32.relative去除前導反斜線而判為內
         ['\\\\C:\\x', 'C:\\x\\y', false],
         ['C:\\x', '//C:/x/y', false],
         ['C:\\x', '\\\\?\\C:\\x\\y', false],
-        ['C:\\x', '\\x\\y', false], //目前磁碟之根('\')對磁碟根
-        ['\\x', 'C:\\x\\y', false],
-        ['C:\\x', 'C:x\\y', false], //磁碟代號無分隔字元(該磁碟之目前資料夾)
-        ['C:\\x', 'x\\y', false], //相對路徑對絕對路徑
-        ['x', 'C:\\x\\y', false],
         ['\\\\srv\\share\\base', '\\\\srv\\share2\\base\\a', false],
         ['\\\\srv\\share\\base', '\\\\srv2\\share\\base\\a', false],
         ['\\\\C:\\x', '\\\\C:\\x\\y', true], //同一UNC根
@@ -118,18 +113,72 @@ describe(`isPathInside`, function() {
         })
     }
 
+    //規格(ws745c): 目前磁碟之根('\')依工作目錄之磁碟解析: 與同磁碟之路徑同根, 與UNC不同根
+    it(`win32 root: '\\x' resolves to the drive of the working directory (same root as that drive, different root from a UNC path)`, function() {
+        let drive = path.win32.parse(path.win32.resolve('.')).root
+        if (!/^[A-Za-z]:\\$/.test(drive)) {
+            this.skip() //執行平台非Windows: path.win32.resolve無磁碟可依
+        }
+        assert.strict.strictEqual(isPathInside(`${drive}x`, '\\x\\y', { path: path.win32 }), true)
+        assert.strict.strictEqual(isPathInside('\\x', `${drive}x\\y`, { path: path.win32 }), true)
+        let unc = `\\\\${drive.slice(0, 2)}\\x` //UNC, 伺服器名寫成工作目錄之磁碟代號形
+        assert.strict.strictEqual(isPathInside('\\x', `${unc}\\y`, { path: path.win32 }), false) //修前(1.9.87): true
+        assert.strict.strictEqual(isPathInside(unc, '\\x\\y', { path: path.win32 }), false) //修前(1.9.87): true; 兩側皆須先解析
+    })
+
+    let pcwd = path.posix.resolve('.')
     let posixRoot = [
-        ['/x', 'x/y', false], //相對路徑對絕對路徑
-        ['x', '/x/y', false],
+        ['./a', path.posix.join(pcwd, 'a', 'b'), true], //相對路徑對絕對路徑: 依工作目錄解析(ws745c更正; 1.9.88為false)
+        [path.posix.join(pcwd, 'a'), './a/b', true],
+        ['./a', path.posix.join(pcwd, 'b'), false],
         ['/x', '//x/y', true], //posix之根皆為'/'
         ['x', 'x/y', true],
         ['C:\\x', '\\\\C:\\x\\y', false], //posix之反斜線為一般字元: 兩者皆為相對路徑, 依relative判定
     ]
     for (let [b, p, exp] of posixRoot) {
-        it(`posix root: ${JSON.stringify([b, p])} should be ${exp}`, function() {
+        it(`posix root: ${JSON.stringify([b, p]).split(pcwd).join('<cwd>')} should be ${exp}`, function() {
             assert.strict.strictEqual(isPathInside(b, p, { path: path.posix }), exp)
         })
     }
+
+    //規格: 第745項之續輪(ws745c)主控之預期結果表14案(<cwd>為執行行程之工作目錄; win32以path.win32注入, posix以path.posix注入); 1.9.88於第1、2、4、7案與此表不同(1、2、4為缺陷, 7為1.9.88之修正)
+    describe(`expected results of the root comparison after resolving (ws745c)`, function() {
+        let w = path.win32
+        let cwd = process.cwd()
+        let table = [
+            [1, w, './a', () => w.join(cwd, 'a', 'b'), true],
+            [2, w, () => w.join(cwd, 'a'), './a/b', true],
+            [3, w, './a', './a/..foo', true],
+            [4, w, './test/_tmp/rt/src', () => w.join(cwd, 'test', '_tmp', 'rt', 'src', '..foo'), true], //使用端之相對路徑寫法(同一資料夾或其內)
+            [5, w, './a', './b', false],
+            [6, w, './a', () => w.join(cwd, 'a'), false], //同一路徑
+            [7, w, 'C:\\x', '\\\\C:\\x\\y', false], //UNC, 伺服器名為'C:': 真正不同根
+            [8, w, 'C:\\x', 'D:\\x\\y', false],
+            [9, w, 'C:\\x', 'c:\\X\\y', true],
+            [10, w, '\\\\srv\\sh\\x', '\\\\srv\\sh\\x\\y', true],
+            [11, w, '\\\\srv\\sh\\x', '\\\\srv\\SH2\\x\\y', false],
+            [12, path.posix, '/a', '/a/b', true],
+            [13, path.posix, '/a', '/a/..foo', true],
+            [14, path.posix, '/a', '/a', false],
+        ]
+        let val = (v) => (typeof v === 'function' ? v() : v)
+        for (let [no, p, b, f, exp] of table) {
+            it(`#${no} ${p === w ? 'win32' : 'posix'}: should be ${exp}`, function() {
+                assert.strict.strictEqual(isPathInside(val(b), val(f), { path: p }), exp)
+            })
+        }
+    })
+
+    //規格(ws745c): 注入之path未提供resolve者以原字串取根, 只在兩者之根皆完整時比對; 其餘交relative判定
+    it(`an injected path without resolve compares only complete roots of the given strings`, function() {
+        let noResolve = { relative: path.win32.relative, isAbsolute: path.win32.isAbsolute, sep: '\\' }
+        assert.strict.strictEqual(isPathInside('C:\\x', '\\\\C:\\x\\y', { path: noResolve }), false) //兩者之根皆完整而不同
+        assert.strict.strictEqual(isPathInside('C:\\x', 'D:\\x\\y', { path: noResolve }), false)
+        assert.strict.strictEqual(isPathInside('./a', path.win32.join(process.cwd(), 'a', 'b'), { path: noResolve }), true) //相對路徑: 不比對根, 交relative
+        assert.strict.strictEqual(isPathInside('C:\\x', 'C:\\x\\y', { path: noResolve }), true)
+        assert.strict.strictEqual(isPathInside('C:/x', '\\\\C:\\x\\y', { path: noResolve }), false) //未解析之原字串: '/'與反斜線視為相同, 'C:/'為完整之根
+        assert.strict.strictEqual(isPathInside('\\\\srv\\share', '\\\\srv\\share\\a', { path: noResolve }), true) //未解析之原字串: UNC根之尾端分隔字元不影響
+    })
 
     it(`the root follows the semantics of the injected path (its sep), not the running platform`, function() {
         assert.strict.strictEqual(isPathInside('C:\\x', '\\\\C:\\x\\y', { path: path.win32 }), false)
