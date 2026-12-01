@@ -54280,7 +54280,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs原子複製資料夾(先整份複製至同層之暫存資料夾，再以rename就位)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾</p>
 <p>複製中途中止或失敗時，目標不會是新舊混雜或複製一半之資料夾(fsCopyFolder逐檔寫入目標，失敗時已寫入之檔保留)。目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(本函數不合併)；opt.overwrite為true時整份取代既存之實體資料夾(舊目標先改名移開、新資料夾改名就位、刪除舊目標；就位失敗則移回舊目標)，目標為檔案、連結或特殊項目者回傳'invalid fpTar: must be a folder or not exist'。來源與目標相同或互相包含、來源含連結者皆於寫入前拒收(同fsCopyFolder之訊息)</p>
-<p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；重試用盡即回傳error，目標維持原內容。任何失敗路徑皆清除暫存資料夾；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsCopyFolderSafeCore</p>
+<p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；重試用盡即回傳error，目標維持原內容。任何失敗路徑皆清除暫存資料夾；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。暫存資料夾與移開之舊目標於清除前比對建立時或判定種類時所記之dev與ino，已被他方換成另一項目或取不到識別者不刪除而記入leftovers(fail-closed)。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsCopyFolderSafeCore</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -54772,6 +54772,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 <p>來源與目標相同或互相包含(含經連結、大小寫不同寫法等到達)回傳error說明字串'invalid fpTar: must not be the same as, inside, or contain fpSrc'(R-FS-OVERLAP-01)；來源任一層含連結回傳'invalid fpSrc: must not contain a link'(R-FS-COPY-LINK-01)；以上檢查皆先於任何寫入</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不退回就地寫入</p>
 <p>任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a>。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)</p>
+<p>暫存資料夾於建立後、既存之舊目標於判定為實體資料夾時(移開之前)，即以lstatSync({ bigint: true })記其dev與ino；清除前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。比對只縮小、不能消除路徑式操作之競態(比對與刪除之間)</p>
 <p>已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查目標不存在之後、就位之前目標才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
@@ -54779,7 +54780,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCopyFolderSafeCore.mjs.html">fsCopyFolderSafeCore.mjs</a>, <a href="fsCopyFolderSafeCore.mjs.html#line125">line 125</a>
+        <a href="fsCopyFolderSafeCore.mjs.html">fsCopyFolderSafeCore.mjs</a>, <a href="fsCopyFolderSafeCore.mjs.html#line131">line 131</a>
     </li></ul></dd>
     
 
@@ -64089,7 +64090,7 @@ console.log(fsEnsureBinsBudget(manifest, { pkgRoot: '.', mirror: '', offline: fa
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsEvem.mjs.html">fsEvem.mjs</a>, <a href="fsEvem.mjs.html#line131">line 131</a>
+        <a href="fsEvem.mjs.html">fsEvem.mjs</a>, <a href="fsEvem.mjs.html#line132">line 132</a>
     </li></ul></dd>
     
 
@@ -64266,7 +64267,7 @@ console.log(fsEnsureBinsBudget(manifest, { pkgRoot: '.', mirror: '', offline: fa
                 </td>
             
 
-            <td class="description last"><p>輸入建置事件檔案所在資料夾路徑字串，須為非空字串且不含NUL字元，非預期之輸入(非字串、空字串、含NUL字元)視為未給而改用預設，不報錯，預設'./_evps'</p></td>
+            <td class="description last"><p>輸入建置事件檔案所在資料夾路徑字串，須為非空字串且不含NUL字元；未給(undefined、null)取預設；決定寫入目標之鍵，給了而無效即同步拋出Error，不改用預設：非原始字串(含包裝String、Buffer)或讀取拋錯為'invalid opt.fd: must be a non-empty string'，空字串同，含NUL字元為'invalid opt.fd: must not contain a NUL character'(不帶輸入值)；讀此鍵故opt本身給了而非一般物件(陣列、類別實例、函數、字串等)或不可讀(已撤銷之Proxy)時同步拋出Error('invalid opt: must be a readable object')；皆先於建立資料夾，預設'./_evps'</p></td>
         </tr>
 
     
@@ -75099,7 +75100,7 @@ await test()
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs重新命名資料夾(rename)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾</p>
 <p>新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時整份取代既存之實體資料夾(舊目標先改名移開、原資料夾改名就位、刪除舊目標；就位失敗則移回舊目標)，目標為檔案、連結或特殊項目者回傳'invalid fdNew: must be a folder or not exist'。新舊路徑相同或互相包含者回傳'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入</p>
-<p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原資料夾不刪除、目標維持原內容；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFolderSafeCore</p>
+<p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原資料夾不刪除、目標維持原內容；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。移開之舊目標於清除前比對判定種類時所記之dev與ino，已被他方換成另一項目或取不到識別者不刪除而記入leftovers(fail-closed)。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFolderSafeCore</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -75590,6 +75591,7 @@ await test()
 <p>新舊路徑相同或互相包含(含經連結、大小寫不同寫法等到達；新路徑尚不存在者以其最近之既存上層判定)回傳error說明字串'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入(不先建立位於原資料夾內之上層)</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒)；非占用類錯誤(含跨磁碟之EXDEV，不退回複製加刪除)立即停止不重試。重試用盡即回傳error</p>
 <p>任何失敗路徑皆不刪除原資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a></p>
+<p>既存之舊目標於判定為實體資料夾時(移開之前)即以lstatSync({ bigint: true })記其dev與ino；cleanup前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。比對只縮小、不能消除路徑式操作之競態(比對與刪除之間)</p>
 <p>已知限制：取代時目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查新路徑不存在之後、rename之前才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；只改大小寫之改名(Windows)以重疊拒收(fsRenameFolder以已存在拒收)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
@@ -75597,7 +75599,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsRenameFolderSafeCore.mjs.html">fsRenameFolderSafeCore.mjs</a>, <a href="fsRenameFolderSafeCore.mjs.html#line106">line 106</a>
+        <a href="fsRenameFolderSafeCore.mjs.html">fsRenameFolderSafeCore.mjs</a>, <a href="fsRenameFolderSafeCore.mjs.html#line111">line 111</a>
     </li></ul></dd>
     
 
@@ -76158,7 +76160,7 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsSrlog.mjs.html">fsSrlog.mjs</a>, <a href="fsSrlog.mjs.html#line55">line 55</a>
+        <a href="fsSrlog.mjs.html">fsSrlog.mjs</a>, <a href="fsSrlog.mjs.html#line56">line 56</a>
     </li></ul></dd>
     
 
@@ -76375,7 +76377,7 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
                 </td>
             
 
-            <td class="description last"><p>輸入儲存log檔案之資料夾位置字串，須為非空字串且不含NUL字元，非預期之輸入(非字串、空字串、含NUL字元)視為未給而改用預設，不報錯，預設'./syslog'</p></td>
+            <td class="description last"><p>輸入儲存log檔案之資料夾位置字串，須為非空字串且不含NUL字元；未給(undefined、null)取預設；決定寫入目標之鍵，給了而無效即同步拋出Error，不改用預設：非原始字串(含包裝String、Buffer)或讀取拋錯為'invalid opt.fdLog: must be a non-empty string'，空字串同，含NUL字元為'invalid opt.fdLog: must not contain a NUL character'(不帶輸入值)；讀此鍵故opt本身給了而非一般物件(陣列、類別實例、函數、字串等)或不可讀(已撤銷之Proxy)時同步拋出Error('invalid opt: must be a readable object')；皆先於讀取其他鍵與建立資料夾，預設'./syslog'</p></td>
         </tr>
 
     
@@ -77764,7 +77766,7 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
                 </td>
             
 
-            <td class="description last"><p>輸入紀錄檔儲存資料夾路徑字串，存放紀錄各檔案雜湊之fpHash.json與任務關聯結果之fpResult.json，須為非空字串且不含NUL字元，非預期之輸入(非字串、空字串、含NUL字元)視為未給而改用預設，不報錯；有效字串但無法建立或使用為資料夾者(如該路徑已是檔案、無寫入權限)同步拋出Error('fsTask: opt.fdStorage can not be created or used as a folder')，不靜默(否則紀錄寫不出而每輪重複派發同一檔)，預設'./_tkfs'</p></td>
+            <td class="description last"><p>輸入紀錄檔儲存資料夾路徑字串，存放紀錄各檔案雜湊之fpHash.json與任務關聯結果之fpResult.json，須為非空字串且不含NUL字元；未給(undefined、null)取預設；決定寫入目標之鍵，給了而無效即同步拋出Error，不改用預設：非原始字串(含包裝String、Buffer)或讀取拋錯為'invalid opt.fdStorage: must be a non-empty string'，空字串同，含NUL字元為'invalid opt.fdStorage: must not contain a NUL character'(不帶輸入值)；讀此鍵故opt本身給了而非一般物件(陣列、類別實例、函數、字串等)或不可讀(已撤銷之Proxy)時同步拋出Error('invalid opt: must be a readable object')；皆於fd之檢查之後、opt之其他鍵(含opt.typeHash)之前，先於建立紀錄資料夾與啟動計時器；有效字串但無法建立或使用為資料夾者(如該路徑已是檔案、無寫入權限)同步拋出Error('fsTask: opt.fdStorage can not be created or used as a folder')，不靜默(否則紀錄寫不出而每輪重複派發同一檔)，預設'./_tkfs'</p></td>
         </tr>
 
     
@@ -98472,14 +98474,14 @@ console.log(isFileName(123))
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>判斷路徑是否嚴格位於基準資料夾內(不含基準資料夾本身)</p>
 <p>根之比對：先以path.resolve解析兩路徑(與path.relative同一解析基準：相對路徑依執行行程之工作目錄)，解析後兩者之根皆完整而不同者一律為false：Windows之另一磁碟機、UNC之伺服器或分享不同(含伺服器名寫成磁碟代號形者，如'\\C:\x')皆為不同之根；根依path之平台語意取得(同path.parse之root)，Windows之'/'與反斜線、大小寫、UNC根之尾端分隔字元不影響根之比對。相對路徑與絕對路徑混用者依解析後之位置判定(如工作目錄下之'./a'與其絕對路徑同根)。注入之path未提供resolve者以原字串取根，只在兩者之根皆完整時比對。根相同者以path.relative自基準資料夾起算分段判定(不以字串前綴比對)：結果為空字串(同一路徑)、'..'、以'..'加path.sep起首(上層或他處)，或為絕對路徑皆為false；只有名稱以'..'起首者(如'..a'、'...')仍在其內。只判斷路徑字串，不存取檔案系統：不解析符號連結、junction、8.3短名，亦不檢查是否存在</p>
-<p>不於模組頂層匯入Node內建模組：未給opt.path時於呼叫時以process.getBuiltinModule取執行平台之path(Node 20.16、22.3起)；取不到(瀏覽器、較舊之Node)者一律回傳false，須給opt.path(如打包之path-browserify)。於Node端呼叫者亦宜給opt.path(如{ path }、path.win32、path.posix)，以固定平台語意且不依賴執行環境是否提供process.getBuiltinModule</p>
+<p>不於模組頂層匯入Node內建模組：未給opt.path時於呼叫時以process.getBuiltinModule取執行平台之path(Node 20.16、22.3起)；取不到(瀏覽器、較舊之Node)且未給可用之opt.path者無從判定，同步拋出Error('invalid opt.path: must be an object providing relative, isAbsolute, sep')(fail-closed：原回傳false，對「在內則拒絕」之用法等同放行)，須給opt.path(如打包之path-browserify)。於Node端呼叫者亦宜給opt.path(如{ path }、path.win32、path.posix)，以固定平台語意且不依賴執行環境是否提供process.getBuiltinModule</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/isPathInside.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="isPathInside.mjs.html">isPathInside.mjs</a>, <a href="isPathInside.mjs.html#line76">line 76</a>
+        <a href="isPathInside.mjs.html">isPathInside.mjs</a>, <a href="isPathInside.mjs.html#line80">line 80</a>
     </li></ul></dd>
     
 
@@ -98749,7 +98751,7 @@ console.log(isPathInside('./base', path.resolve('base', 'a'), { path }))
 
             
 
-            <td class="description last"><p>輸入path實作，可給path.win32或path.posix以指定平台語意(sep為反斜線者依Windows之根、其餘依posix之根)，須提供relative、isAbsolute函數與非空字串sep，選配resolve(供根之比對前解析，Node之path皆有)；未給或不合者使用執行平台之path(判斷函數不拋錯)，執行平台之path亦取不到者回傳false</p></td>
+            <td class="description last"><p>輸入path實作，可給path.win32或path.posix以指定平台語意(sep為反斜線者依Windows之根、其餘依posix之根)，須提供relative、isAbsolute函數與非空字串sep，選配resolve(供根之比對前解析，Node之path皆有)；未給或不合者使用執行平台之path，執行平台之path亦取不到者(瀏覽器、Node 20.16與22.3以前)同步拋出Error('invalid opt.path: must be an object providing relative, isAbsolute, sep')</p></td>
         </tr>
 
     
@@ -98782,7 +98784,7 @@ console.log(isPathInside('./base', path.resolve('base', 'a'), { path }))
 
         
 <div class="param-desc">
-    <p>回傳判斷布林值</p>
+    <p>回傳判斷布林值；兩路徑無效(非字串、空字串、含NUL)或注入之path拋錯時回傳false；只有環境不支援(未給可用之opt.path且取不到執行平台之path)時拋錯</p>
 </div>
 
 
@@ -103155,7 +103157,7 @@ iseint一律不收這些(Infinity、'0x10'、非安全整數、包裝物件皆fa
 <li>未給opt(或opt為undefined、null)時不配置物件, 為最快路徑。</li>
 <li>opt之非預期輸入視為未給、改用預設, 一律不拋錯(對v與對opt皆然; 使用者2026-10-31: opt給了而不屬該鍵之種類者, 大部分是給回預設值, 直接報錯應只用於必須參數):
 <ul>
-<li>opt不是一般物件(陣列、類別實例、包裝物件、Date、數字、字串等)時, 整份視為{}。因此 <code>['1', '2'].every(iseint)</code> 可用(第二引數為索引, 被視為未給)。</li>
+<li>opt不是一般物件(陣列、類別實例、包裝物件、Date、數字、字串等)時, 整份視為{}。因此 <code>['1', '2'].every(iseint)</code> 可用(第二引數為索引, 被視為未給)。一般物件之判定同isPlainObj(只看原型、不讀Symbol.toStringTag: 帶偽標籤之一般物件、arguments物件仍讀其鍵)。</li>
 <li>use不是上列之值, 改用預設'safe'; min、max不是有效整數(安全整數), 該鍵視為未給; 範圍為空(min &gt; max, 或與use之交集為空, 如use為'byte'而min為300), 則min、max皆視為未給(use保留)。</li>
 <li>含未宣告之鍵(如誤拼之mim; 本函式無gt、lt)忽略; 本函式不轉傳opt, 故於debug時提示。</li>
 <li>opt.debug為true時(非布林視為false), 另輸出警告說明哪個鍵因非預期而改用預設; 警告出口為opt.funLog(函數, 以(msg, { fn, reason, key })呼叫), 未給則為console.warn;
@@ -103697,7 +103699,7 @@ isenum屬「對計算是否有效」, 一律不收上述各項。計算類函數
 </li>
 <li>opt之非預期輸入視為未給、改用預設, 一律不拋錯(對v與對opt皆然; 使用者2026-10-31: opt給了而不屬該鍵之種類者, 大部分是給回預設值, 直接報錯應只用於必須參數):
 <ul>
-<li>opt不是一般物件(陣列、類別實例、包裝物件、Date、數字、字串等)時, 整份視為{}。因此 <code>['1', '2'].filter(isenum)</code> 可用(第二引數為索引, 被視為未給)。</li>
+<li>opt不是一般物件(陣列、類別實例、包裝物件、Date、數字、字串等)時, 整份視為{}。因此 <code>['1', '2'].filter(isenum)</code> 可用(第二引數為索引, 被視為未給)。一般物件之判定同isPlainObj(只看原型、不讀Symbol.toStringTag: 帶偽標籤之一般物件、arguments物件仍讀其鍵)。</li>
 <li>use不是上列之值, 視為未給(不限定範圍); min、max、gt、lt不是有效數字, 該鍵視為未給; 範圍為空(min &gt; max、gt &gt;= lt、min &gt;= lt、gt &gt;= max等, 或與use之交集為空, 如use為'ratio'而min為2), 則min、max、gt、lt皆視為未給(use保留)。</li>
 <li>含未宣告之鍵(如誤拼之minExlusive)忽略; 本函式不轉傳opt, 故於debug時提示。</li>
 <li>opt.debug為true時(非布林視為false), 另輸出警告說明哪個鍵因非預期而改用預設; 警告出口為opt.funLog(函數, 以(msg, { fn, reason, key })呼叫), 未給則為console.warn;
@@ -152549,7 +152551,7 @@ console.log(u8arr2u16arr('abc', { returnWithStateAndMsg: true }))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 01 2026 01:39:20 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 01 2026 15:18:30 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
