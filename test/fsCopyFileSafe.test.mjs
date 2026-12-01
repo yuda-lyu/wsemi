@@ -319,6 +319,39 @@ describe(`fsCopyFileSafe`, function() {
             fs.unlinkSync(r.leftovers[0].fp)
         })
 
+        //規格(第802項③, 主控裁定; R-FS-SAFE-01規則11): 取不到暫存檔之識別(lstatSync拋錯、檔案系統不提供ino)者清除時不刪除(fail-closed)而記入leftovers, 訊息'not removed: the temporary file identity is unavailable'; 複製中途失敗者亦同(失敗當下記識別); 原只依種類清除
+        for (let mode of ['zero', 'throw']) {
+            for (let plan of [{ commit: { always: 'EIO' } }, { copyFail: { nth: 1, code: 'EIO', partial: true } }]) {
+                it(`should not remove its temp file when the identity is unavailable (lstatSync bigint ${mode === 'zero' ? 'without ino' : 'throws'}; ${plan.commit ? 'the rename fails' : 'the copy fails midway'}), listing it in leftovers (fail-closed, 第802項③)`, function() {
+                    let d = dir()
+                    put(d, { 's.txt': 'new', 't.txt': 'old' })
+                    let nId = 0
+                    let lstatSync = (p, o) => {
+                        if (o && o.bigint && String(p).endsWith('.tmp')) {
+                            nId++
+                            if (mode === 'throw') {
+                                throw mkErr('EIO')
+                            }
+                            let s = fs.lstatSync(p, o)
+                            return Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ino: 0n })
+                        }
+                        return fs.lstatSync(p, o)
+                    }
+                    let rig = mkRig(plan, { ...fs, lstatSync })
+                    let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: rig.fs, onTrace: rig.onTrace, retries: 0 })
+                    assert.ok(nId >= 1, 'the identity was requested') //前提: 注入之fs有作用
+                    assert.strictEqual(r.error.code, 'EIO')
+                    let left = tmpsIn(d)
+                    assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[path.join(d, left[0] || ''), 'not removed: the temporary file identity is unavailable']])
+                    assert.strictEqual(left.length, 1) //暫存檔未刪除
+                    assert.ok(!rig.calls.some((c) => c.method === 'unlinkSync'))
+                    assert.ok(rig.events.map(evOf).includes('leftover:cleanup:'))
+                    assert.strictEqual(rd(path.join(d, 't.txt')), 'old')
+                    fs.unlinkSync(path.join(d, left[0]))
+                })
+            }
+        }
+
     })
 
     describe(`輸入與opt`, function() {

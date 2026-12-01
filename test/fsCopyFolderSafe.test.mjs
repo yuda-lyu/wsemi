@@ -522,6 +522,156 @@ describe(`fsCopyFolderSafe`, function() {
             fs.rmSync(sw.info.moved, { recursive: true })
         })
 
+        describe(`就位與移回前亦比對識別(第802項②)`, function() {
+
+            //規格: fsCopyFolderSafeCore之JSDoc「就位(commit)與移回(restore)亦於每次嘗試之rename前(該次attempt事件之後)重取比對: 暫存資料夾已被他方換掉者不就位而回傳error說明字串'not committed: the folder was replaced by another entry'(他方之項目不搬到目標, 其後之清除依上述比對不刪而記入leftovers); 移開之舊目標已被他方換掉者不移回而記入leftovers, 訊息'not restored: the folder was replaced by another entry'(目標維持不存在, error仍為commit之錯誤); 識別取不到者就位與移回時不比對」; R-FS-SAFE-01規則10
+            let MSG_NOT_COMMITTED = 'not committed: the folder was replaced by another entry'
+            let MSG_NOT_RESTORED = 'not restored: the folder was replaced by another entry'
+            let renames = (rig, step) => rig.calls.filter((c) => c.method === 'renameSync' && c.step === step).length
+
+            //swapOf, 同swapAt, 但依內容挑選暫存名: want為'stage'(暫存資料夾, 內有a.txt)或'bak'(移開之舊目標, 內有old.txt); 取代時兩者並存, 不能只取第一個暫存名
+            let swapOf = (d, rigTrace, match, want) => {
+                let info = { fp: '', moved: '' }
+                let onTrace = (e) => {
+                    rigTrace(e)
+                    if (info.fp === '' && match(e)) {
+                        let name = tmpsIn(d).find((n) => fs.existsSync(path.join(d, n, want === 'stage' ? 'a.txt' : 'old.txt')))
+                        info.fp = path.join(d, name)
+                        info.moved = path.join(d, 'moved-away')
+                        fs.renameSync(info.fp, info.moved)
+                        put(info.fp, { 'keep.txt': 'F', 'inner/keep.txt': '他方' })
+                    }
+                }
+                return { onTrace, info }
+            }
+
+            it(`should not commit a staging folder replaced by another real folder at the commit attempt; the target is not created and the foreign folder is kept`, function() {
+                let d = dir()
+                put(d, SRC)
+                let rig = mkRig()
+                let sw = swapOf(d, rig.onTrace, (e) => e.type === 'attempt' && e.step === 'commit', 'stage')
+                let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace })
+                assert.ok(sw.info.fp !== '', 'the swap happened at the commit attempt') //前提: 注入確實發生
+                assert.strictEqual(r.error, MSG_NOT_COMMITTED)
+                assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[sw.info.fp, MSG_FOREIGN]]) //他方之資料夾亦不被清除
+                assert.ok(!fs.existsSync(path.join(d, 'tar')), 'the foreign folder is not moved to the target')
+                assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
+                assert.deepStrictEqual(tree(sw.info.moved), SRC_TREE) //被移走之原暫存資料夾不受影響
+                assert.strictEqual(renames(rig, 'commit'), 0) //未對他方之資料夾呼叫rename
+                assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:rename')
+                fs.rmSync(sw.info.fp, { recursive: true })
+                fs.rmSync(sw.info.moved, { recursive: true })
+            })
+
+            it(`should compare the staging identity on every commit attempt: a staging folder replaced during the retry after a busy failure is not committed`, function() {
+                let d = dir()
+                put(d, SRC)
+                let rig = mkRig({ commit: { codes: ['EBUSY'] } })
+                let sw = swapOf(d, rig.onTrace, (e) => e.type === 'retry' && e.step === 'commit', 'stage')
+                let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace, retries: 2 })
+                assert.ok(sw.info.fp !== '', 'the swap happened at the commit retry')
+                assert.ok(rig.events.map(evOf).includes('retry:commit:2:50:EBUSY')) //前提: 第1次就位以占用失敗
+                assert.strictEqual(r.error, MSG_NOT_COMMITTED)
+                assert.ok(!fs.existsSync(path.join(d, 'tar')))
+                assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
+                assert.strictEqual(renames(rig, 'commit'), 1) //第2次嘗試比對不符而不呼叫rename
+                fs.rmSync(sw.info.fp, { recursive: true })
+                fs.rmSync(sw.info.moved, { recursive: true })
+            })
+
+            it(`should move the old target back when the staging folder was replaced at the commit (overwrite): the target keeps its old content`, function() {
+                let d = dir()
+                put(d, { ...SRC, 'tar/old.txt': 'O' })
+                let rig = mkRig()
+                let sw = swapOf(d, rig.onTrace, (e) => e.type === 'attempt' && e.step === 'commit', 'stage')
+                let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true })
+                assert.ok(sw.info.fp !== '', 'the swap happened at the commit attempt')
+                assert.strictEqual(r.error, MSG_NOT_COMMITTED)
+                assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[sw.info.fp, MSG_FOREIGN]])
+                assert.deepStrictEqual(tree(path.join(d, 'tar')), ['f old.txt=O']) //舊目標之識別相符而移回
+                assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
+                assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:rename')
+                fs.rmSync(sw.info.fp, { recursive: true })
+                fs.rmSync(sw.info.moved, { recursive: true })
+            })
+
+            it(`should not move back a moved-aside old target replaced by another real folder at the restore attempt; the staging folder is removed and the target stays missing`, function() {
+                let d = dir()
+                put(d, { ...SRC, 'tar/old.txt': 'O' })
+                let rig = mkRig({ commit: { always: 'EIO' } })
+                let sw = swapOf(d, rig.onTrace, (e) => e.type === 'attempt' && e.step === 'restore', 'bak')
+                let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true, retries: 0 })
+                assert.ok(sw.info.fp !== '', 'the swap happened at the restore attempt')
+                assert.strictEqual(r.error.code, 'EIO') //error仍為commit之錯誤
+                assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[sw.info.fp, MSG_NOT_RESTORED]])
+                assert.ok(!fs.existsSync(path.join(d, 'tar')), 'the foreign folder is not moved to the target')
+                assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
+                assert.deepStrictEqual(tree(sw.info.moved), ['f old.txt=O'])
+                assert.deepStrictEqual(tmpsIn(d), [path.basename(sw.info.fp)]) //本次之暫存資料夾已清除, 只留他方之資料夾
+                assert.strictEqual(renames(rig, 'restore'), 0)
+                assert.ok(rig.events.map(evOf).includes('leftover:restore:'))
+                assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:restore')
+                fs.rmSync(sw.info.fp, { recursive: true })
+                fs.rmSync(sw.info.moved, { recursive: true })
+            })
+
+            it(`should compare the old target identity on every restore attempt: replaced during the retry after a busy failure is not moved back`, function() {
+                let d = dir()
+                put(d, { ...SRC, 'tar/old.txt': 'O' })
+                let rig = mkRig({ commit: { always: 'EIO' }, restore: { codes: ['EBUSY'] } })
+                let sw = swapOf(d, rig.onTrace, (e) => e.type === 'retry' && e.step === 'restore', 'bak')
+                let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true, retries: 2 })
+                assert.ok(sw.info.fp !== '', 'the swap happened at the restore retry')
+                assert.ok(rig.events.map(evOf).includes('retry:restore:2:50:EBUSY'))
+                assert.strictEqual(r.error.code, 'EIO')
+                assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[sw.info.fp, MSG_NOT_RESTORED]])
+                assert.ok(!fs.existsSync(path.join(d, 'tar')))
+                assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
+                assert.strictEqual(renames(rig, 'restore'), 1)
+                fs.rmSync(sw.info.fp, { recursive: true })
+                fs.rmSync(sw.info.moved, { recursive: true })
+            })
+
+            it(`should still commit and move back when the identity is unavailable (rename deletes nothing; fail-closed is only for removal)`, function() {
+                //暫存資料夾之識別取不到: 照常就位
+                let d1 = dir()
+                put(d1, SRC)
+                let n1 = noIdFs(fs, 'zero')
+                let rig1 = mkRig({}, n1.fs)
+                let r1 = core(path.join(d1, 'src'), path.join(d1, 'tar'), { fs: rig1.fs, onTrace: rig1.onTrace })
+                assert.deepStrictEqual(r1, { success: 'done: ' + path.join(d1, 'tar') })
+                assert.deepStrictEqual(tree(path.join(d1, 'tar')), SRC_TREE)
+                assert.ok(n1.cnt.n >= 1, 'the identity was requested')
+
+                //舊目標之識別取不到: commit失敗後照常移回(暫存資料夾之識別亦取不到而不刪, 記入leftovers)
+                let d2 = dir()
+                put(d2, { ...SRC, 'tar/old.txt': 'O' })
+                let n2 = noIdFs(fs, 'zero', path.join(d2, 'tar'))
+                let rig2 = mkRig({ commit: { always: 'EIO' } }, n2.fs)
+                let r2 = core(path.join(d2, 'src'), path.join(d2, 'tar'), { fs: rig2.fs, onTrace: rig2.onTrace, overwrite: true, retries: 0 })
+                assert.strictEqual(r2.error.code, 'EIO')
+                assert.deepStrictEqual(tree(path.join(d2, 'tar')), ['f old.txt=O']) //已移回
+                assert.strictEqual(renames(rig2, 'restore'), 1)
+                assert.deepStrictEqual((r2.leftovers || []).map((v) => v.error), [MSG_NOID])
+                fs.rmSync(r2.leftovers[0].fp, { recursive: true })
+            })
+
+            it(`fsCopyFolderSafe (built-in fs): should not commit a staging folder replaced by another real folder (接線)`, function() {
+                let d = dir()
+                put(d, SRC)
+                let sw = swapOf(d, () => {}, (e) => e.type === 'attempt' && e.step === 'commit', 'stage')
+                let r = fsCopyFolderSafe(path.join(d, 'src'), path.join(d, 'tar'), { onTrace: sw.onTrace })
+                assert.ok(sw.info.fp !== '', 'the swap happened at the commit attempt')
+                assert.strictEqual(r.error, MSG_NOT_COMMITTED)
+                assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[sw.info.fp, MSG_FOREIGN]])
+                assert.ok(!fs.existsSync(path.join(d, 'tar')))
+                assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
+                fs.rmSync(sw.info.fp, { recursive: true })
+                fs.rmSync(sw.info.moved, { recursive: true })
+            })
+
+        })
+
     })
 
     describe(`Windows真實占用: 子行程開著舊目標內之檔`, function() {

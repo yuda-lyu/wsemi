@@ -73,19 +73,11 @@ describe(`isPathInside`, function() {
         }
     })
 
-    it(`an invalid opt.path falls back to the platform path, and a throwing path gives false (does not throw)`, function() {
+    it(`an invalid opt.path falls back to the platform path; a path returning unexpected values gives false`, function() {
         let exp = isPathInside('/base', '/base/a', { path })
         for (let o of [{}, { path: null }, { path: {} }, { path: { relative: () => 'a', isAbsolute: () => false } }, null]) {
             assert.strict.strictEqual(isPathInside('/base', '/base/a', o), exp)
         }
-        let bad = {
-            relative: () => {
-                throw new Error('boom')
-            },
-            isAbsolute: () => false,
-            sep: '/',
-        }
-        assert.strict.strictEqual(isPathInside('/base', '/base/a', { path: bad }), false)
         let nonStr = { relative: () => 1, isAbsolute: () => false, sep: '/' }
         assert.strict.strictEqual(isPathInside('/base', '/base/a', { path: nonStr }), false)
         let absMaybe = { relative: () => 'a', isAbsolute: () => 'no', sep: '/' }
@@ -248,6 +240,35 @@ describe(`isPathInside`, function() {
         }
         assert.strict.strictEqual(typeof process.getBuiltinModule, 'function')
         assert.strict.strictEqual(isPathInside('/base', '/base/a'), isPathInside('/base', '/base/a', { path }))
+    })
+
+    //規格: isPathInside之JSDoc(第802項⑤, 主控裁定): 所用之path之方法(relative、isAbsolute、resolve)於判定中拋錯者無從判定, 同步拋出固定訊息之Error('invalid opt.path: must be an object whose methods do not throw'; 不帶原錯誤之訊息); 原回false, 對「在內則拒絕」之用法為放行
+    it(`a path whose relative, isAbsolute or resolve throws makes it throw a fixed message for paths inside and outside alike (fail-closed, 第802項⑤)`, function() {
+        let MSG = /^Error: invalid opt\.path: must be an object whose methods do not throw$/
+        let boom = () => {
+            throw new Error('boom-secret-token')
+        }
+        let mk = (over) => ({ ...path.posix, ...over }) //posix之path, 只把指定之方法換成拋錯者
+        let all = ['/base/a', '/elsewhere', '/base'] //在內、在外、基準夾本身皆拋(不回false亦不回true)
+        let cases = [
+            ['relative throws', mk({ relative: boom }), all],
+            ['resolve throws', mk({ resolve: boom }), all],
+            ['isAbsolute throws', mk({ isAbsolute: boom }), ['/base/a']], //isAbsolute只在relative之結果非''、非'..'起首時才呼叫
+            ['relative throws a non-Error', mk({
+                relative: () => {
+                    throw 'str' // eslint-disable-line no-throw-literal
+                },
+            }), all],
+        ]
+        for (let [title, pm, fps] of cases) {
+            for (let fp of fps) {
+                assert.throws(() => isPathInside('/base', fp, { path: pm }), (err) => MSG.test(String(err)) && !String(err).includes('boom-secret-token'), `${title}: ${fp}`)
+            }
+        }
+        //前提: 未換方法之posix路徑照常判定(拋錯只因被換掉之方法)
+        assert.strict.deepStrictEqual([isPathInside('/base', '/base/a', { path: mk({}) }), isPathInside('/base', '/elsewhere', { path: mk({}) })], [true, false])
+        //無效之路徑仍先判為false(不呼叫path之方法)
+        assert.strict.strictEqual(isPathInside('', '/base/a', { path: mk({ relative: boom }) }), false)
     })
 
 })

@@ -146,7 +146,7 @@ describe(`fsEvem`, function() {
     })
 
     it(`should notify clear once and nothing afterwards`, async function() {
-        //JSDoc: clear為停止全部監聽(並刪除事件檔案資料夾); clear後不再通知
+        //JSDoc: clear為停止全部監聽(並只刪除本實例寫入之事件檔, 第802項④); clear後不再通知
         let fd = './_test_fsEvem_s2'
         mkFx(fd)
         let tr = traceRec({ guard })
@@ -158,7 +158,7 @@ describe(`fsEvem`, function() {
             ev.clear()
             assert.strict.deepStrictEqual(tr.types(from), ['clear'])
 
-            //clear後之emit(寫入目標資料夾已刪除, 同步拋錯; 即使寫入成功亦不通知)
+            //clear後之emit(夾具資料夾非本實例建立而保留, 寫入成功; 寫入失敗時同步拋錯; 皆不通知)
             try {
                 ev.emit('x', 1)
             }
@@ -552,6 +552,133 @@ describe(`fsEvem 自身派發之監聽器拋錯通報經opt.logDetail、opt.funL
             let r = runLocal(o)
             assert.strict.deepStrictEqual(r.rec, [[LB, { errType: 'Error' }]], JSON.stringify(o))
         }
+    })
+
+})
+
+
+//
+//以下為clear只刪除本實例寫入之事件檔(第802項④, 主控裁定; R-FS-EVEM-CLEAR-01)
+//  JSDoc: clear只刪除本實例經emit寫入之事件檔(以寫入後所記之dev與ino比對, 已被他方換掉或取不到識別者不刪), 事件資料夾只在由本實例建立、識別相同且已空時才移除(不遞迴); opt.fd指向既有資料夾時其中之其他檔案、他實例之事件檔與該資料夾皆保留; 原遞迴刪除整個事件資料夾
+//  事件檔之寫出為同步(emit即寫), 不需等監看; 監看之計時拉長(不觸發), clear即停止
+//
+describe(`fsEvem clear只刪除本實例寫入之事件檔(第802項④)`, function() {
+
+    let fdC = path.join('test', '_tmp', 'fsEvemClear')
+    let nC = 0
+    let cdir = () => {
+        nC++
+        return path.join(fdC, `c${nC}`)
+    }
+    let ls = (fd) => fs.existsSync(fd) ? fs.readdirSync(fd).sort() : null //資料夾不存在為null(斷言失敗而非拋錯)
+    let mk = (fd) => fsEvem({ fd, timeInterval: 3600000 })
+
+    before(function() {
+        fs.rmSync(fdC, { recursive: true, force: true })
+        fs.mkdirSync(fdC, { recursive: true })
+    })
+
+    after(function() {
+        fs.rmSync(fdC, { recursive: true, force: true })
+    })
+
+    it(`should keep the other files and the folder itself when opt.fd is an existing folder, removing only the event files it wrote`, function() {
+        let fd = cdir()
+        fsCreateFolder(fd)
+        fs.writeFileSync(path.join(fd, 'user.txt'), 'USER') //使用端之非事件檔
+        fs.writeFileSync(path.join(fd, 'peer'), JSON.stringify({ pkg: 1, time: 't' })) //他程序寫入之事件檔
+        let ev = mk(fd)
+        ev.emit('mine', { a: 1 })
+        assert.strict.deepStrictEqual(ls(fd), ['mine', 'peer', 'user.txt']) //前提: 已寫出事件檔
+        ev.clear()
+        assert.strict.deepStrictEqual(ls(fd), ['peer', 'user.txt'])
+        assert.strict.deepStrictEqual(fs.readFileSync(path.join(fd, 'user.txt'), 'utf8'), 'USER')
+    })
+
+    it(`should keep an existing empty folder after removing its own event files (the folder was not created by it)`, function() {
+        let fd = cdir()
+        fsCreateFolder(fd)
+        let ev = mk(fd)
+        ev.emit('a', 1)
+        ev.emit('b', 2)
+        ev.clear()
+        assert.strict.deepStrictEqual(ls(fd), [])
+    })
+
+    it(`should remove the folder it created when only its own event files were inside (unchanged)`, function() {
+        let fd = cdir()
+        let ev = mk(fd)
+        assert.ok(fs.existsSync(fd), 'precondition: the folder was created by fsEvem')
+        ev.emit('a', 1)
+        ev.emit('b', 2)
+        ev.emit('a', 3) //同名再寫
+        ev.clear()
+        assert.strict.deepStrictEqual(fs.existsSync(fd), false)
+        ev.clear() //再次clear不拋錯
+    })
+
+    it(`should keep the folder it created and the files of others added afterwards, removing only its own event files`, function() {
+        let fd = cdir()
+        let ev = mk(fd)
+        ev.emit('a', 1)
+        fs.writeFileSync(path.join(fd, 'user.txt'), 'USER')
+        ev.clear()
+        assert.strict.deepStrictEqual(ls(fd), ['user.txt'])
+    })
+
+    it(`should not remove an event file replaced by another entry after it was written (dev/ino differ)`, function() {
+        let fd = cdir()
+        fsCreateFolder(fd)
+        fs.writeFileSync(path.join(fd, 'other.txt'), 'OTHER')
+        let ev = mk(fd)
+        ev.emit('a', 1)
+        fs.renameSync(path.join(fd, 'other.txt'), path.join(fd, 'a')) //他方以他檔取代本實例之事件檔
+        ev.clear()
+        assert.strict.deepStrictEqual(ls(fd), ['a'])
+        assert.strict.deepStrictEqual(fs.readFileSync(path.join(fd, 'a'), 'utf8'), 'OTHER')
+    })
+
+    it(`should not remove a folder that replaced the one it created (dev/ino differ), even when empty`, function() {
+        let fd = cdir()
+        let ev = mk(fd)
+        ev.emit('a', 1)
+        fs.renameSync(fd, `${fd}-away`) //本實例建立之資料夾被移走
+        fsCreateFolder(fd) //他方於原處建立另一空資料夾
+        ev.clear()
+        assert.strict.deepStrictEqual([fs.existsSync(fd), ls(fd)], [true, []])
+        assert.strict.deepStrictEqual(ls(`${fd}-away`), ['a']) //被移走者不在原處, 不刪
+    })
+
+    it(`should remove an event file of the same name rewritten in place by another instance (one shared file per event name)`, function() {
+        //JSDoc: 同一事件名稱之事件檔為各實例共用之同一檔, 他實例其後就地覆寫者仍視為本實例寫入而刪除(R-FS-EVEM-CLEAR-01規則4)
+        let fd = cdir()
+        let ev1 = mk(fd)
+        let ev2 = mk(fd)
+        try {
+            ev1.emit('x', 1)
+            ev2.emit('x', 2) //就地覆寫: dev/ino不變
+            ev1.clear()
+            assert.strict.deepStrictEqual(fs.existsSync(path.join(fd, 'x')), false)
+        }
+        finally {
+            ev2.clear()
+        }
+    })
+
+    it(`should keep the event files of another instance on the same folder`, function() {
+        let fd = cdir()
+        let ev1 = mk(fd) //建立資料夾
+        let ev2 = mk(fd) //資料夾已存在
+        try {
+            ev1.emit('x', 1)
+            ev2.emit('y', 2)
+            ev1.clear()
+            assert.strict.deepStrictEqual(ls(fd), ['y']) //他實例之事件檔與資料夾保留
+        }
+        finally {
+            ev2.clear()
+        }
+        assert.strict.deepStrictEqual(ls(fd), []) //ev2未建立資料夾: 只刪自己之事件檔
     })
 
 })

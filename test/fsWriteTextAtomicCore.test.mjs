@@ -463,6 +463,52 @@ describe(`fsWriteTextAtomicCore`, function() {
             assert.strict.deepStrictEqual(calls.filter((c) => c[0] === 'unlinkSync').map((c) => c[1]), [tmpW])
         })
 
+        //規格(第802項③, 主控裁定; R-FS-SAFE-01規則11): 取不到暫存檔之識別(lstatSync拋錯、檔案系統不提供ino)者清除時不刪除(fail-closed)而記入leftovers, 訊息'not removed: the temporary file identity is unavailable'(與資料夾一致); 原只依種類清除(774b之已知限制)
+        for (let mode of ['zero', 'throw']) {
+            for (let mid of [false, true]) {
+                it(`should not remove its temp file when the identity is unavailable (lstatSync bigint ${mode === 'zero' ? 'without ino' : 'throws'}; ${mid ? 'the write fails midway' : 'the rename fails'}), listing it in leftovers (fail-closed, 第802項③)`, function() {
+                    let d = newDir()
+                    let fp = join(d, 'a.txt')
+                    fs.writeFileSync(fp, 'old')
+                    let { fs: f, count, calls } = mkFs(mid
+                        ? {
+                            writeFileSync: (orig, a) => {
+                                orig(a[0], a[1].slice(0, 2), 'utf8') //半份
+                                throw err('EIO')
+                            }
+                        }
+                        : {
+                            renameSync: () => {
+                                throw err('EIO')
+                            }
+                        })
+                    let nId = 0
+                    f.lstatSync = (p, o) => { //只對暫存檔之bigint取識別: 不提供ino或拋錯
+                        if (o && o.bigint && String(p).endsWith('.tmp')) {
+                            nId++
+                            if (mode === 'throw') {
+                                throw err('EIO')
+                            }
+                            let s = fs.lstatSync(p, o)
+                            return Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ino: 0n })
+                        }
+                        return fs.lstatSync(p, o)
+                    }
+                    let { evs, onTrace } = mkTrace()
+                    let r = fsWriteTextAtomicCore(fp, 'NEW', { fs: f, onTrace })
+                    let tmpW = calls.filter((c) => c[0] === 'writeFileSync')[0][1]
+                    assert.ok(nId >= 1, 'the identity was requested') //前提: 注入之fs有作用
+                    assert.strict.deepStrictEqual(r.error.code, 'EIO') //主操作之錯誤不被遮蔽
+                    assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmpW, 'not removed: the temporary file identity is unavailable']])
+                    assert.strict.deepStrictEqual(count('unlinkSync'), 0) //未刪除
+                    assert.strict.deepStrictEqual(tmps(d), [basename(tmpW)])
+                    assert.strict.deepStrictEqual(rd(fp), 'old')
+                    assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'leftover'), [{ type: 'leftover', step: 'cleanup', code: '' }])
+                    fs.rmSync(tmpW)
+                })
+            }
+        }
+
     })
 
     //規格: 輸入參數之檢測機制 K2(必須參數不合即回報,fs系家族以結果物件的error回報、不拋)/K3

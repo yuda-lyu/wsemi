@@ -990,6 +990,36 @@ describe(`fsWriteBufferAtomicCore`, function() {
             eq(rd(fp), OLD, 'target kept')
         })
 
+        //規格(第802項③, 主控裁定; R-FS-SAFE-01規則11): 取不到暫存檔之識別者清除時不刪除(fail-closed)而記入leftovers(與fsWriteTextAtomicCore同一實作_fsWriteAtomic之接線)
+        it(`should not remove its temp file when the identity is unavailable (lstatSync bigint without ino), listing it in leftovers (fail-closed, 第802項③)`, function() {
+            let d = newDir()
+            let fp = join(d, 'a.bin')
+            fs.writeFileSync(fp, OLD)
+            let { fs: f, count, calls } = mkFs({
+                renameSync: () => {
+                    throw err('EIO')
+                },
+            })
+            let nId = 0
+            f.lstatSync = (p, o) => {
+                if (o && o.bigint && String(p).endsWith('.tmp')) {
+                    nId++
+                    let s = fs.lstatSync(p, o)
+                    return Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ino: 0n })
+                }
+                return fs.lstatSync(p, o)
+            }
+            let r = fsWriteBufferAtomicCore(fp, NEW12, { fs: f })
+            let tmp = calls.find((x) => x[0] === 'writeFileSync')[1]
+            assert.ok(nId >= 1, 'the identity was requested')
+            assert.strict.deepStrictEqual(r.error.code, 'EIO')
+            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmp, 'not removed: the temporary file identity is unavailable']])
+            assert.strict.deepStrictEqual(count('unlinkSync'), 0)
+            assert.ok(fs.existsSync(tmp), 'the temp file is kept')
+            eq(rd(fp), OLD, 'target kept')
+            fs.rmSync(tmp)
+        })
+
         //規格(774b外審sol R11): 每次就位(rename)前於attempt事件之後重判暫存檔之識別與目標種類
         it(`should not commit a temp file that another entry replaced before the rename (checked after the attempt event): fails, keeps the target and the foreign entry, lists it in leftovers`, function() {
             let d = newDir()

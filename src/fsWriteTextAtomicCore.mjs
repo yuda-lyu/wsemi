@@ -12,14 +12,14 @@ import fsWriteAtomic, { KIND_TEXT } from './_fsWriteAtomic.mjs'
  *
  * 建立暫存檔後以lstatSync({ bigint: true })記其dev與ino；每次rename嘗試前(該次attempt事件之後)重判目標種類與暫存檔之識別：目標已變為資料夾、連結或特殊項目者回傳'invalid fp: must be a file or not exist'且不重試，暫存檔已被他方換掉者不就位而回傳'not committed: the temporary file was replaced by another entry'(只縮小、不能消除路徑式操作之競態)
  *
- * 任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；暫存檔已被他方換掉(dev與ino不同)者不刪而記入leftovers，訊息'not removed: the temporary file was replaced by another entry'；取不到識別(lstatSync拋錯、無ino)或建立中途失敗者只依種類清除；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」，以排他方式建立(同名項目已存在即失敗，不經之寫入亦不清除)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長(接近檔案系統上限約255字元)時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除
+ * 任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；暫存檔已被他方換掉(dev與ino不同)者不刪而記入leftovers，訊息'not removed: the temporary file was replaced by another entry'；建立中途失敗者於失敗當下記其識別後同樣比對；取不到識別(lstatSync拋錯、檔案系統不提供ino)者不刪除(fail-closed)而記入leftovers，訊息'not removed: the temporary file identity is unavailable'；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」，以排他方式建立(同名項目已存在即失敗，不經之寫入亦不清除)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長(接近檔案系統上限約255字元)時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsWriteTextAtomicCore.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可)
  * @param {String} c 輸入檔案內容utf-8字串，必須給定(空字串為有效內容)
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性且每鍵只讀一次(經getOptReader，於入口依序讀fs、path、onTrace、retries，其後debug；故存取器與opt.debug之警告先於fp與內容之檢查)；未給或為null時各鍵取預設，非一般物件(陣列、函數、類別實例等)或不可讀(已撤銷之Proxy)時各鍵視為未給(opt.fs亦取不到而為相依無效)，單一鍵之存取器拋錯只使該鍵取預設；其後之檢查順序為fp、內容、opt.fs、目標種類，預設{}
- * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供lstatSync(不存在須以錯誤碼ENOENT或ENOTDIR回報，其餘錯誤使本次失敗；{ bigint: true }時宜提供dev與ino，否則清除時不比對識別)、mkdirSync、writeFileSync(第3參數為{ encoding: 'utf8', flag: 'wx' }，須依flag排他建立)、renameSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
+ * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供lstatSync(不存在須以錯誤碼ENOENT或ENOTDIR回報，其餘錯誤使本次失敗；{ bigint: true }時須提供dev與非0之ino，否則就位時不比對識別、失敗時暫存檔不刪除而記入leftovers)、mkdirSync、writeFileSync(第3參數為{ encoding: 'utf8', flag: 'wx' }，須依flag排他建立)、renameSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入或讀取拋錯視為未給，預設3；無上限，過大之值會同步阻塞很久
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值，如'[wsemi fsWriteTextAtomic] invalid opt.retries: must be a non-negative integer, using default 3')，出口為opt.funLog或console.warn，同一行程只警告一次，讀取拋錯視為未給，預設false

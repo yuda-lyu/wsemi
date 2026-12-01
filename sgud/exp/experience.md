@@ -177,3 +177,11 @@
 - **自寫判定改共用時,先 Grep 釘住舊判定之測試**: isenum／iseint 之 E7／I8 有一案斷言「讀標籤即拋錯之一般物件整份視為 {}」(舊判定讀 `toString` 而拋錯),改用只看原型之 `isPlainObj` 後此案必紅——依規格改寫為「讀其鍵」並補偽標籤、`arguments`、仿 `Object.prototype` 之原型三種新案(後者行為反向: 原讀鍵 → 視為未給).
 - **子代理之盤點「待人工確認」者要自己核**: 下游盤點以未加字界之 `fsEvem|fsSrlog|fsTask` 搜得 w-data-scheduler 3 檔,實為 `fsTaskCp`(本輪未改);下游處數寫入帳本前以 Grep 之內容逐行數(排除註解、變異腳本之字串),初稿憑印象寫之處數有誤.
 - **`npm i <名>@<版>` 之連帶**: 依 lockfile 之根項目把 `version` 同步為 `package.json` 之版號(本輪 1.9.88 → 1.9.91,lockfile 原未同步)、補 `package.json` 之檔尾換行;加 `engines` 後以 `npm i --package-lock-only --ignore-scripts` 同步 lockfile 根之 `engines`,其餘不動.
+
+## ws802 輪(2026-12-01;第 802 項,ws801 需裁示 1～5 之落實)
+
+- **fail-closed 只用於不可回復之動作**: 識別取不到時,清除(刪除)不做(fail-closed),但就位與移回(改名)照常而不比對——改名不刪除任何內容,若改名也拒,不提供 `ino` 之檔案系統上複製與取代整個失效;與 774b 之 `commitTmp`(`st.tmpId` 為 null 時不比對)一致.此決定以「識別取不到時照常改名」之守門案釘住(修前亦綠),「null 即拒」之變異被殺.
+- **把「取不到即不刪」推到暫存檔前,先補「中途失敗」之識別**: 原子寫入之 `writeFileSync`(`wx`)或複製之 `COPYFILE_EXCL` 中途失敗時,原本 `tmpId` 從未記錄(只在成功後記),若直接改為 `requireId: true`,半份之暫存檔會一律留下;於非 `EEXIST` 之失敗當下以 `ownedId` 記識別(未建立者為 null,清除時判為不存在而無殘留),既有之「半份暫存檔被清除」案即成為此路徑之守門(拿掉此記錄之變異被殺).
+- **既有測試夾具會選錯對象**: `swapAt` 取 `tmpsIn(d)[0]`,取代(overwrite)之 commit／restore 時暫存資料夾與移開之舊目標同時存在而皆為暫存名,須依內容挑選(暫存資料夾內有 `a.txt`、舊目標內有 `old.txt`);新案另寫 `swapOf(…, want)`.
+- **`isAbsolute` 只在部分路徑被呼叫**: `_isPathInside` 對 `relative` 之結果為 `''` 或以 `..` 起首者直接回 false,不呼叫 `isAbsolute`;「方法拋錯即拋」之案對 `isAbsolute` 只能以在內之路徑觸發,逐方法列觸發之路徑,不一律三種皆斷言.
+- **修前紅要以斷言失敗呈現**: 夾具資料夾被修前之 `clear()` 整個刪除時,`readdirSync` 拋 ENOENT 而非斷言失敗;列目錄之輔助改為不存在回 null,使修前紅 32/32 皆為 `AssertionError`.新 describe 誤寫在檔尾另一 describe 之內(標題被併入他節),以腳本只搬移並去 4 格縮排移為頂層.

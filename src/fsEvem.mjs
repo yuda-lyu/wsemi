@@ -11,7 +11,6 @@ import j2o from './j2o.mjs'
 import o2j from './o2j.mjs'
 import fsCreateFolder from './fsCreateFolder.mjs'
 import fsIsFolder from './fsIsFolder.mjs'
-import fsDeleteFolder from './fsDeleteFolder.mjs'
 import fsWatchFolder from './fsWatchFolder.mjs'
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
@@ -22,8 +21,9 @@ import chkFsPath from './_chkFsPath.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
 import getDiag from './getDiag.mjs'
-import { isMissing } from './_fsLink.mjs'
+import { isMissing, statOrNull, fileId } from './_fsLink.mjs'
 import { mkErr } from './_fsRecord.mjs'
+import { BUSY_CODES, retryBusy, removeEntry, ownedId } from './_fsSafe.mjs'
 
 
 //timeInterval、timeBinaryInterval: opt類參數, 有效整數且為正數計時毫秒(iseint, use: 'timer', min: 1; 交給chokidar, 其interval／binaryInterval經fs.watchFile須為uint32整數, 小數會使每個檔案回報ERR_OUT_OF_RANGE, 故小數亦屬非預期), 非預期改用預設(100、300)
@@ -82,7 +82,7 @@ function checkEvName(evName) {
  * @param {Boolean} [opt.logDetail=false] 輸入診斷是否於console輸出遮罩後之細節，須為true才生效，建立時讀一次，用於內部監看(fsWatchFolder，轉傳)之停止監看錯誤之記錄與其監聽器拋錯之通報，以及本函數自身派發給使用端監聽器時之拋錯通報(同一快照)，預設false(只輸出安全摘要)
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，未給則用console.warn；另建立時讀一次(同一快照)，內部監看(fsWatchFolder，轉傳)之停止監看錯誤之記錄與監聽器拋錯之通報、本函數自身派發給使用端監聽器時之拋錯通報(無error監聽者時)皆以(label, { errType, errCode? }, detail)呼叫而不寫console，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'write'時為emit已寫出事件檔案(含evName為事件名稱，即檔名)，'ready'時為內部監看事件檔案資料夾之watcher已就緒(初始掃描完成，此後寫入之事件檔案才經穩定期後確實被接收；僅傳了onTrace才監聽，不影響原行為，且不轉傳內部fsWatchFolder之事件流)，'fail'時為收取端讀事件檔失敗(已不存在者除外)而即將通報(含fun為'readEvent'、evName；不派發)，'skip'時為監看到檔案事件但略過(含reason為略過原因，'kind'代表事件種類非add與change如資料夾本身之addDir或事件檔之unlink，'content'代表檔案內容無法解析為非空物件；kind為監看事件之種類；evName為由檔名推得之事件名稱)，'emit'時為即將對本程序之監聽器派發一個事件(含evName為事件名稱；不含事件內容)，'clear'時為clear被呼叫(僅首次)；clear後不再通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響事件傳遞，預設null
- * @returns {Object} 回傳事件物件，包含on、emit、clear函數，on可進行監聽指定事件，emit為跨程序發布事件(寫入事件檔案後由各程序之watcher接收再於本地派發)，clear為停止全部監聽，不須輸入。事件物件為原生EventEmitter(eventemitter3)。本模組於派發處以try攔截監聽器之同步拋錯故其不會使行程崩潰；惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫。async監聽器之reject不被攔截(規範上emit不觀察監聽器回傳值)，須由監聽器自行處理，否則為unhandledRejection，監聽器出錯會改於本程序派發error事件{ fun: 'listener', name, msg, args }(僅本地不寫檔廣播)，無error監聽者則經opt.funLog(給予時只交給它)，否則console.error'[wsemi fsEvem] listener threw'與安全摘要(opt.logDetail為true時輸出遮罩後之細節)；故事件名稱請避免使用'error'。emit之事件名稱不合法(見上，如非字串、空字串、含路徑分隔字元、'..')時不寫出任何檔案並同步拋出Error物件(訊息如'invalid evName: must be a string'，不帶事件名稱)，寫入事件檔案失敗(如資料夾無法寫入)時亦同步拋出Error物件(Node原生錯誤之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留其code)，呼叫端須自行try。收取端讀事件檔失敗(無權限、被占用等；事件檔於通知後已不存在者照舊略過)不派發該事件，改於本程序派發error事件{ fun: 'readEvent', name: 事件名稱, msg: Error('failed to read event file') }(不寫檔廣播；訊息不帶路徑與原錯誤之訊息，系統錯誤碼設於code)，無error監聽者則同上經opt.funLog或console.error輸出固定詞彙'[wsemi fsEvem] can not read event file'與安全摘要(R-FS-RECORD-01)；內容無法解析為非空物件者照舊略過(onTrace之skip)
+ * @returns {Object} 回傳事件物件，包含on、emit、clear函數，on可進行監聽指定事件，emit為跨程序發布事件(寫入事件檔案後由各程序之watcher接收再於本地派發)，clear為停止全部監聽，並只刪除本實例(本次呼叫所回傳之事件物件)經emit寫入之事件檔(以寫入後所記之dev與ino比對，已被他方換掉或取不到識別者不刪；同一事件名稱之事件檔為各實例共用之同一檔，他實例其後就地覆寫者仍視為本實例寫入而刪除)，事件資料夾只在由本實例建立(建立前不存在)、識別相同且已空時才移除(不遞迴)；opt.fd指向既有資料夾時，其中之其他檔案、他程序或他實例寫入之(他名稱之)事件檔與該資料夾本身皆保留(原遞迴刪除整個事件資料夾)，clear不須輸入、不拋錯(無法刪除者留下且不通報)。事件物件為原生EventEmitter(eventemitter3)。本模組於派發處以try攔截監聽器之同步拋錯故其不會使行程崩潰；惟依EventEmitter規範，同一次派發中先拋錯之監聽器會中止該次派發，其後之監聽器不再被呼叫。async監聽器之reject不被攔截(規範上emit不觀察監聽器回傳值)，須由監聽器自行處理，否則為unhandledRejection，監聽器出錯會改於本程序派發error事件{ fun: 'listener', name, msg, args }(僅本地不寫檔廣播)，無error監聽者則經opt.funLog(給予時只交給它)，否則console.error'[wsemi fsEvem] listener threw'與安全摘要(opt.logDetail為true時輸出遮罩後之細節)；故事件名稱請避免使用'error'。emit之事件名稱不合法(見上，如非字串、空字串、含路徑分隔字元、'..')時不寫出任何檔案並同步拋出Error物件(訊息如'invalid evName: must be a string'，不帶事件名稱)，寫入事件檔案失敗(如資料夾無法寫入)時亦同步拋出Error物件(Node原生錯誤之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留其code)，呼叫端須自行try。收取端讀事件檔失敗(無權限、被占用等；事件檔於通知後已不存在者照舊略過)不派發該事件，改於本程序派發error事件{ fun: 'readEvent', name: 事件名稱, msg: Error('failed to read event file') }(不寫檔廣播；訊息不帶路徑與原錯誤之訊息，系統錯誤碼設於code)，無error監聽者則同上經opt.funLog或console.error輸出固定詞彙'[wsemi fsEvem] can not read event file'與安全摘要(R-FS-RECORD-01)；內容無法解析為非空物件者照舊略過(onTrace之skip)
  * @example
  * need test in nodejs.
  *
@@ -163,9 +163,19 @@ function fsEvem(opt = {}) {
     //cleared, 是否已clear, 供trace於clear後不再通知
     let cleared = false
 
-    //check
+    //written, 本實例寫入之事件檔(絕對路徑→寫入後之識別鍵dev與ino, 取不到為null): clear只刪除其中識別仍相同者(主控裁定, 第802項④: 原遞迴刪除整個事件資料夾, 指向既有資料夾者連同其中非事件檔一併刪除)
+    let written = new Map()
+
+    //fdOwn、fdId, 事件資料夾(建立時之絕對路徑)與其由本實例建立時(建立前不存在)之識別鍵: clear時只在識別相同且已空時移除該夾(rmdirSync只移除空資料夾, 不遞迴); 原已存在或取不到識別者為null(不移除)
+    let fdOwn = path.resolve(fd)
+    let fdId = null
+
+    //check, 事件資料夾不存在則建立, 由本實例建立者記其識別
     if (!fsIsFolder(fd)) {
         fsCreateFolder(fd)
+        if (fsIsFolder(fd)) {
+            fdId = ownedId(fdOwn, fs)
+        }
     }
 
     //writeEventFile
@@ -202,6 +212,9 @@ function fsEvem(opt = {}) {
             throw fsErrSan(err)
         }
         // console.log('writeFileSync', fp, msg)
+
+        //written, 記本實例寫入之事件檔與其識別(每次寫入皆重取: 他方刪除後重建者以本實例最後一次寫入者為準), 供clear只刪除本實例寫入者
+        written.set(fp, ownedId(fp, fs))
 
         //trace
         if (trace && !cleared) {
@@ -307,7 +320,29 @@ function fsEvem(opt = {}) {
 
     })
 
-    //clear
+    //removeOwn, 只刪除本實例寫入之事件檔(識別仍相同之一般檔案; 經_fsSafe之removeEntry: 不跟進連結、占用類重試, 識別取不到或已被他方換掉者不刪; 同一事件名稱之事件檔為各實例共用之同一檔, 他實例其後就地覆寫者識別不變, 仍視為本實例寫入而刪除), 再於事件資料夾由本實例建立且識別相同時嘗試移除該夾(rmdirSync只移除空資料夾: 仍有他方之事件檔或使用端之檔者保留, 不重試ENOTEMPTY); 一律不拋錯(無法刪除者留下且不通報, 同原clear之不回報)
+    let removeOwn = () => {
+        for (let [fp, id] of written) {
+            try {
+                removeEntry(fp, { isDir: false, fs, join: null, retries: 3, trace: null, step: 'clear', id, requireId: true })
+            }
+            catch (err) {}
+        }
+        written.clear()
+        if (fdId === null) {
+            return
+        }
+        try {
+            let s = statOrNull(fdOwn, { fs }, { bigint: true })
+            if (s !== null && s.isDirectory() && fileId(s) === fdId) {
+                retryBusy(() => fs.rmdirSync(fdOwn), { retries: 3, trace: null, step: 'clear', codes: BUSY_CODES }) //ENOTEMPTY不重試: 仍有他方之檔為常態(他實例之事件檔、使用端之檔), 不為之同步等待
+                fdId = null //已移除: 其後之clear不再以舊識別移除(他方於原處重建之資料夾, 檔案系統可能重用ino)
+            }
+        }
+        catch (err) {}
+    }
+
+    //clear, 停止監看, 並只刪除本實例寫入之事件檔與本實例建立之空事件資料夾(第802項④; 原遞迴刪除整個opt.fd)
     let clear = () => {
         let first = !cleared
         cleared = true
@@ -315,7 +350,7 @@ function fsEvem(opt = {}) {
             trace('clear', {})
         }
         evl.clear()
-        fsDeleteFolder(fd)
+        removeOwn()
     }
 
     //ev

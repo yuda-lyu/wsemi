@@ -65,15 +65,29 @@
   1. 事件名稱須為單一安全檔名,否則 `emit` 同步拋 `Error`(`fsEvem: invalid event name "<前 40 字>": <原因>`)且不寫出任何檔案: 非字串(含 `String` 包裝物件、null、undefined、數字、物件)、空字串、UTF-8 位元組數逾 200、含路徑分隔字元(`/`、`\`)或 `< > : " | ? *` 或控制字元(碼位小於 32)、等於 `.` 或 `..`、以 `.` 或空白結尾(Windows 去掉結尾之 `.` 與空白而與他名衝突)、為 Windows 裝置名稱(`CON`、`PRN`、`AUX`、`NUL`、`COM1`–`COM9`、`LPT1`–`LPT9`,不分大小寫,含其後接副檔名者).單一擁有者: `src/fsEvem.mjs` 之 `checkEvName`.
   2. 寫入前再驗: `path.resolve(path.resolve(fd), evName)` 之 `dirname` 須恰等於事件資料夾絕對路徑且 `basename` 等於事件名稱(規則 1 之保險),不合同樣拋 Error、不寫檔.
   3. 事件名稱即檔名(含 `.` 與副檔名): 收端以 `path.basename(msg.fp)` 取名稱,不再去掉最後一段; `'user.login'`、`'v1.2.3'` 原樣送達本程序監聽器與 `onTrace` 之 `emit` 事件.事件資料夾內其他程序或人工放入之檔案(如 `bad.txt`)之事件名稱為其完整檔名(`skip` 事件之 `evName` 同).
-  4. 只擋「名稱」: 事件內容(`{ pkg, time }`)、keySys 本地派發、`clear()` 刪除整個事件資料夾等既有語意不變.
+  4. 只擋「名稱」: 事件內容(`{ pkg, time }`)、keySys 本地派發等既有語意不變(`clear()` 原刪除整個事件資料夾,2026-12-01 ws802 起只刪本實例寫入之事件檔,見 R-FS-EVEM-CLEAR-01).
 - 盤點指令: Grep `path\.resolve\(fd|getFileTrueName` 於 `src/fsEvem.mjs`(應無 `getFileTrueName`);Grep 其他以使用者字串組檔案位置之站點 `path\.resolve\(\w+, \w+\)` 於 `src/fs*.mjs` 逐一判斷是否同類(本輪未全面盤點,見已知限制).
 - 站點全集與判準: 已套: `fsEvem` 之 `writeEventFile`(寫)與 `evl.on('change')`(讀)兩站;刻意不套: 無.
 - 測試: `test/fsEvem.test.mjs` 〈事件名稱安全案〉新增 4 案(3 案修前紅、1 案安全名稱對照修前後皆綠)+ 1 案更新(`skip` 之 `evName` 為完整檔名,修前紅).修前紅(HEAD 副本 `src`、四個測試檔)共 11 案紅,含此 4 案(摘要 `agent-out/wsemi-run09-evidence/quiet-run-summaries/` 之 `defect-red2`);修後 112 passing(含 fsDeleteFileSafe、fsDeleteFolderSafe、fsTask、evemSafe).
 - 已知限制:
   - 不分大小寫之檔案系統(Windows、macOS 預設)上大小寫不同之名稱(`'Foo'` 與 `'foo'`)為同一事件檔案,收端得到先建立者之大小寫(JSDoc 已載).
-  - 多程序共用同一事件資料夾時,一個程序 `clear()` 會刪除整個資料夾而影響其他程序(run08 §8 第 3 項③,既有設計,未改).
+  - (2026-12-01 ws802 已處置,R-FS-EVEM-CLEAR-01)多程序共用同一事件資料夾時,一個程序 `clear()` 會刪除整個資料夾而影響其他程序(run08 §8 第 3 項③).
   - 其他 `fs*` 函數以呼叫端字串組檔案位置者(如 `fsCreateFile` 之 `fp`)本就以位置為介面,不在本規則範圍.
 - 變更紀錄: 2026-10-29 wsemi-run09 新訂並實作(破壞性變更見 `rulebook_breaking_39to44.md` 第 41 項).
+
+## R-FS-EVEM-CLEAR-01 fsEvem 之 `clear()` 只刪除本實例寫入之事件檔,事件資料夾只在由本實例建立且已空時移除
+
+- 依據: 第 802 項④(ws801 內部複審之範圍外發現,主控裁 A): 原 `clear()` 以 `fsDeleteFolder(opt.fd)` 遞迴刪除整個事件資料夾,使用端把 `opt.fd` 指向既有資料夾者連同其中非事件檔一併刪除;多程序或多實例共用同一資料夾者,一方之 `clear()` 刪掉他方之事件檔.裁示之兩選項「依命名規則只刪事件檔」與「只在資料夾由本函數建立時才刪整夾」之取捨: 事件檔之命名規則(R-FS-EVEM-NAME-01 規則 1)為任一安全檔名,與非事件檔無從區分,故改以「本實例寫入者」(寫入後所記之識別)判定;資料夾只在本實例建立時才移除,且以 `rmdirSync`(只移除空資料夾)而不遞迴——本實例建立後他方放入之檔亦保留.兩者並用,刪除範圍恆為「本實例寫入之事件檔＋本實例建立之空資料夾」.
+- 規則(2026-12-01 ws802):
+  1. **記錄**: `emit` 寫出事件檔後即以 `_fsSafe.ownedId`(`lstatSync` 之 bigint `dev`／`ino`)記 `絕對路徑 → 識別`(每次寫入皆重取);事件資料夾於建立前不存在而由本實例 `fsCreateFolder` 建立,且建立後為實體資料夾者記其識別(`fdId`;原已存在或取不到識別者為 null).
+  2. **清除**(`clear()`,每次呼叫): 停止監看後,對所記之每個事件檔經 `_fsSafe.removeEntry`(`isDir: false`、`id`、`requireId: true`、`retries: 3`、不跟進連結、占用類重試)刪除——已不存在者略過,種類不合、識別不符(被他方換掉)或取不到者不刪;之後清空所記.事件資料夾: `fdId` 非 null 且現為實體資料夾、識別相同者,以 `rmdirSync` 移除(`retryBusy`,可重試碼為占用類 `BUSY_CODES`,**不含 `ENOTEMPTY`**——仍有他方之事件檔或使用端之檔為常態,不為之同步等待約 300 ms;內部複審指出),移除成功即把 `fdId` 設為 null(其後之 `clear()` 不再以舊識別移除他方於原處重建之資料夾:檔案系統可能重用 ino);仍有他方之檔者移除失敗而保留.一律不拋錯(無法刪除者留下且不通報,同原 `clear()` 之不回報).
+  4. **同一事件名稱之事件檔為各實例共用之同一檔**(跨程序廣播即寫同名檔): 他實例其後以 `writeFileSync` 就地覆寫者 `dev`／`ino` 不變,仍視為本實例寫入而於本實例之 `clear()` 刪除(內部複審指出;以內容或時間比對另判非本規則之範圍,JSDoc 已載).
+  3. **不刪除**: `opt.fd` 原已存在者之資料夾本身與其中之其他檔案、他程序或他實例寫入之事件檔(含收到之事件)、本實例建立後他方放入之檔、被移走後於原處重建之資料夾.
+- 盤點指令: Grep `fsDeleteFolder|rmSync|rmdirSync|removeEntry` 於 `src/fsEvem.mjs`(預期只有 `removeEntry` 1、`rmdirSync` 1,無 `fsDeleteFolder`、`rmSync`).
+- 站點全集與判準: `fsEvem` 之 `clear`(已套);同類(刪除呼叫端給定之資料夾)之他函數: `fsTask`、`fsSrlog` 無清除資料夾之介面,`fsCleanFolder`／`fsDeleteFolder` 為呼叫端明示之刪除(刻意不套).
+- 測試: `test/fsEvem.test.mjs`〈fsEvem clear只刪除本實例寫入之事件檔(第802項④)〉8 案: 既有資料夾內之他檔與資料夾保留、既有之空資料夾保留、本實例建立而只含自己事件檔者移除(不變之守門)、本實例建立後他方放入之檔保留、事件檔被換掉者不刪、資料夾被換掉者不刪、同名事件檔被他實例就地覆寫者仍刪(規則 4 之守門)、同一資料夾之他實例之他名事件檔保留;修前紅 6/8(守門 2 案修前亦綠),變異 6/6 殺(見 ws802 報告).
+- 已知限制: ①同一資料夾之多個實例中,未建立資料夾之實例最後清除時,空資料夾留下(不移除非本實例建立者);刪除待決之事件檔使資料夾暫時非空者,建立者之 `rmdirSync` 不重試而空資料夾留下;②識別取不到之檔案系統上,事件檔皆不刪(fail-closed,同 R-FS-SAFE-01 規則 11);③強制終止之程序之事件檔留下(原可由他程序之 `clear()` 一併刪除);④識別比對與刪除之間之競態只縮小、不能消除;⑤「移除後 `fdId` 設為 null」無測試鎖住(本機 NTFS 於原處重建之資料夾 ino 必不同,既有之識別比對已擋,拿掉此設定之變異於本機為等價).
+- 變更紀錄: 2026-12-01 ws802 新訂並實作(破壞性變更見 `rulebook_breaking_96on.md` 第 100 項).
 
 ## R-FS-ATOMIC-01 需「寫到一半中止不留半份」之檔案寫入經原子寫入家族(`fsWriteTextAtomic`、`fsWriteBufferAtomic`):暫存檔以排他方式建立加 rename、占用類錯誤有上限重試、不退回就地覆寫、信封式回報、任何失敗路徑清除本次建立之暫存檔
 

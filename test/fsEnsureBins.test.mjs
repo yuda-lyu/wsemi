@@ -1118,14 +1118,30 @@ describe(`fsEnsureBins with a local server`, function() {
         })
     }
 
-    //非安全相關opt(cacheDir、onProgress)非預期之型別視為未給, 不報錯而改用預設(舊為E_ARG; W-09, K3)
+    //決定寫入目標之opt.cacheDir給了而無效即E_ARG(不改走W_BIN_CACHE或預設位置; 第802項①, R-OPT-WRITE-TARGET-01; 原依K3視為未給): 不下載、不建任何檔
+    let argBadsCache = [
+        ['cacheDir not a string', { cacheDir: 1 }, 'invalid opt.cacheDir: must be a non-empty string'],
+        ['cacheDir an object', { cacheDir: {} }, 'invalid opt.cacheDir: must be a non-empty string'],
+        ['cacheDir a String wrapper', { cacheDir: new String('x') }, 'invalid opt.cacheDir: must be a non-empty string'], // eslint-disable-line no-new-wrappers
+        ['cacheDir an empty string', { cacheDir: '' }, 'invalid opt.cacheDir: must be a non-empty string'],
+        ['cacheDir with a NUL character', { cacheDir: 'c\u{0}d' }, 'invalid opt.cacheDir: must not contain a NUL character'],
+    ]
+    for (let [label, o, msg] of argBadsCache) {
+        it(`should reject E_ARG without any download or folder, not falling back to W_BIN_CACHE or the default: ${label} (第802項①)`, async function() {
+            let root = fx('argcache')
+            let shared = path.join(root, 'shared')
+            let e = await catchErr(ens(mf([fTool()]), { pkgRoot: root, fetch: failFetch, env: { W_BIN_CACHE: shared }, ...o }))
+            assert.strict.deepStrictEqual([e && e.code, e && e.step, e && e.message], ['E_ARG', 'argument', `fsEnsureBins: ${msg}`])
+            assert.strict.deepStrictEqual(fetchCalls, [])
+            assert.strict.deepStrictEqual(fs.readdirSync(root), []) //未建<pkgRoot>/bin-cache亦未建W_BIN_CACHE之夾
+        })
+    }
+
+    //非安全相關opt(onProgress)非預期之型別視為未給, 不報錯而改用預設(舊為E_ARG; W-09, K3)
     let argIgnored = [
         ['onProgress not a function', { onProgress: 1 }],
         ['onProgress a string', { onProgress: 'x' }],
         ['onProgress an object', { onProgress: {} }],
-        ['cacheDir not a string', { cacheDir: 1 }],
-        ['cacheDir an object', { cacheDir: {} }],
-        ['cacheDir a String wrapper', { cacheDir: new String('x') }], // eslint-disable-line no-new-wrappers
     ]
     for (let [label, o] of argIgnored) {
         it(`should ignore an unexpected non-safety opt and use the default instead of E_ARG: ${label} (E1, W-09)`, async function() {
@@ -1681,10 +1697,16 @@ describe(`fsEnsureBins with a local server`, function() {
         assert.strict.deepStrictEqual(fetchCalls, [])
     })
 
-    it(`should treat opt.cacheDir '' as the default cache location (D3)`, async function() {
+    it(`should treat opt.cacheDir undefined and null as not given (the default cache location), while '' is rejected (D3, 第802項①)`, async function() {
+        //規格: cacheDir未給(undefined、null)取預設位置<pkgRoot>/bin-cache; ''為給了而無效(E_ARG, 原為預設位置)
+        for (let v of [undefined, null]) {
+            let root = fx('cachedirnone')
+            let r = await ens(mf([fTool()]), { pkgRoot: root, cacheDir: v })
+            assert.strict.equal(r['tool.exe'], cachePath(root, tool, 'tool.exe'), String(v))
+        }
         let root = fx('cachedirempty')
-        let r = await ens(mf([fTool()]), { pkgRoot: root, cacheDir: '' })
-        assert.strict.equal(r['tool.exe'], cachePath(root, tool, 'tool.exe'))
+        let e = await catchErr(ens(mf([fTool()]), { pkgRoot: root, cacheDir: '' }))
+        assert.strict.deepStrictEqual([e && e.code, e && e.message, fs.readdirSync(root)], ['E_ARG', 'fsEnsureBins: invalid opt.cacheDir: must be a non-empty string', []])
     })
 
     //---------------- 第2輪外審(terra)各條之補案 ----------------

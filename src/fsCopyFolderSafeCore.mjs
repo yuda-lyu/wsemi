@@ -85,8 +85,8 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         throw r.error
     }
 
-    //commit, 暫存資料夾改名就位; 取代既存目標者先移開舊目標, 就位失敗則移回, 成功後刪除舊目標
-    commitFolder(stage, tar, { exists: kind === 'dir', avoid: stage, expectId: tarId }, st)
+    //commit, 暫存資料夾改名就位(每次嘗試前比對暫存資料夾之識別, 已被他方換掉者不就位; 第802項②); 取代既存目標者先移開舊目標, 就位失敗則移回(移回前比對舊目標之識別), 成功後刪除舊目標
+    commitFolder(stage, tar, { exists: kind === 'dir', avoid: stage, expectId: tarId, fromId: st.stageId }, st)
 
     return { success: 'done: ' + fpTar }
 }
@@ -103,9 +103,9 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  *
  * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不退回就地寫入
  *
- * 任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)
+ * 任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit失敗而restore失敗或因識別不符而不移回時，移開之位置之內容留在其暫存名(不刪除)，目標不存在；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)
  *
- * 暫存資料夾於建立後、既存之舊目標於判定為實體資料夾時(移開之前)，即以lstatSync({ bigint: true })記其dev與ino；清除前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。比對只縮小、不能消除路徑式操作之競態(比對與刪除之間)
+ * 暫存資料夾於建立後、既存之舊目標於判定為實體資料夾時(移開之前)，即以lstatSync({ bigint: true })記其dev與ino；清除前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。就位(commit)與移回(restore)亦於每次嘗試之rename前(該次attempt事件之後)重取比對：暫存資料夾已被他方換掉者不就位而回傳error說明字串'not committed: the folder was replaced by another entry'(他方之項目不搬到目標，其後之清除依上述比對不刪而記入leftovers)；移開之舊目標已被他方換掉者不移回而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者就位與移回時不比對(照常改名；改名不刪除任何內容，故不比照清除之fail-closed)。比對只縮小、不能消除路徑式操作之競態(比對與改名、刪除之間)
  *
  * 已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查目標不存在之後、就位之前目標才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
  *
@@ -120,7 +120,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  * @param {Number} [opt.retries=3] 輸入各步rename與刪除遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(暫存資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標或暫存資料夾))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、來源非資料夾、重疊、目標已存在或種類不合、來源含連結、上層資料夾無法建立)、'copy'(建立暫存資料夾或複製失敗)、'backup'(舊目標無法移開)、'rename'(就位失敗而舊目標已移回或原不存在)、'restore'(就位與移回皆失敗))
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(暫存資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標或暫存資料夾))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、來源非資料夾、重疊、目標已存在或種類不合、來源含連結、上層資料夾無法建立)、'copy'(建立暫存資料夾或複製失敗)、'backup'(舊目標無法移開)、'rename'(就位失敗〔含暫存資料夾已被他方換掉〕而舊目標已移回或原不存在)、'restore'(就位失敗而舊目標無法移回或已被他方換掉而不移回))
  * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFolder)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；有殘留時另帶leftovers為[{ fp, error }]
  * @example
  * need test in nodejs.

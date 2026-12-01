@@ -22,6 +22,7 @@ import getFileHash from '../src/getFileHash.mjs'
 import getFileBasicHash from '../src/getFileBasicHash.mjs'
 import fsEnsureBins from '../src/fsEnsureBins.mjs'
 import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
+import fsEnsureBinsBudget from '../src/fsEnsureBinsBudget.mjs'
 import fsDownloadFileVerify from '../src/fsDownloadFileVerify.mjs'
 import fsCreateFile from '../src/fsCreateFile.mjs'
 import fsCopyFile from '../src/fsCopyFile.mjs'
@@ -320,7 +321,7 @@ describe(`fs 安全相關opt與注入鍵(R-HASH-TYPE-01、R-SEC-OPT-01)`, functi
 
     })
 
-    //fsEnsureBins: 安全相關opt(offline、mirror、fetch、names、floatingManifestUrl)給了而無效即E_ARG(不改用預設); names: []為合法之空資料; 非安全opt(cacheDir、onProgress)非預期視為未給
+    //fsEnsureBins: 安全相關opt(offline、mirror、fetch、names、floatingManifestUrl)與決定寫入目標之cacheDir(第802項①)給了而無效即E_ARG(不改用預設); names: []為合法之空資料; 非安全opt(onProgress)非預期視為未給
     describe(`fsEnsureBins(Core) 之opt(W-09)`, function() {
 
         let sha = '40f576db36632cf550d7d99bd6599c88a131ba725f46b29a95ae2d5359bb9913'
@@ -433,17 +434,29 @@ describe(`fs 安全相關opt與注入鍵(R-HASH-TYPE-01、R-SEC-OPT-01)`, functi
             assert.strict.deepStrictEqual(JSON.stringify([e.message, e.cause.message, e.stack.split('\n')[0]]).includes('SECRET_JSON_TOKEN'), false)
         })
 
-        it(`should treat a cacheDir containing a NUL character as not given (K3 default), the same result as without cacheDir`, async function() {
-            let e1 = await rej(fsEnsureBins(manifest, { pkgRoot: fdRoot, fetch: fetchSpy, offline: true }))
-            let e2 = await rej(fsEnsureBins(manifest, { pkgRoot: fdRoot, fetch: fetchSpy, offline: true, cacheDir: 'bad\0cache' }))
-            assert.strict.deepStrictEqual([e1.code, e2.code, calls], ['E_OFFLINE_MISSING', 'E_OFFLINE_MISSING', 0])
+        it(`should reject E_ARG with the fixed message for a given but invalid cacheDir (a write target: not falling back to W_BIN_CACHE or the default; 第802項①), also with names: [] and in fsEnsureBinsBudget`, async function() {
+            //規格: dspec §11「會寫入之快取夾亦屬寫入目標」, R-OPT-WRITE-TARGET-01: 給了而無效(非原始字串、空字串、含NUL)即E_ARG, 先於讀清單、連網與建立資料夾; 訊息依V19且不帶輸入值; 原依K3視為未給
+            let MSG_STR = 'fsEnsureBins: invalid opt.cacheDir: must be a non-empty string'
+            let MSG_NUL = 'fsEnsureBins: invalid opt.cacheDir: must not contain a NUL character'
+            let bads = [[123, MSG_STR], [{}, MSG_STR], [true, MSG_STR], [[], MSG_STR], ['', MSG_STR], [new String('x'), MSG_STR], [Buffer.from('x'), MSG_STR], ['bad\0cache-secret-token', MSG_NUL]] // eslint-disable-line no-new-wrappers
+            for (let [v, msg] of bads) {
+                for (let extra of [{ offline: true }, { names: [] }]) {
+                    let r = await bad({ cacheDir: v, ...extra })
+                    assert.strict.deepStrictEqual(r, { code: 'E_ARG', step: 'argument', message: msg, calls: 0, root: [] }, `cacheDir ${String(v)} ${JSON.stringify(extra)}`)
+                }
+                let eb = null
+                try {
+                    fsEnsureBinsBudget(manifest, { pkgRoot: fdRoot, cacheDir: v })
+                }
+                catch (err) {
+                    eb = err
+                }
+                assert.strict.deepStrictEqual([eb && eb.code, eb && eb.message], ['E_ARG', msg], `budget cacheDir ${String(v)}`)
+            }
+            assert.strict.deepStrictEqual(fs.readdirSync(fdRoot), [])
         })
 
-        it(`should treat a non-string cacheDir and a non-function onProgress as not given (non-security opt: default, no error)`, async function() {
-            for (let v of [123, {}, true, []]) {
-                let r = await fsEnsureBins(manifest, { pkgRoot: fdRoot, fetch: fetchSpy, names: [], cacheDir: v })
-                assert.strict.deepStrictEqual(Object.keys(r), [], `cacheDir ${JSON.stringify(v)}`)
-            }
+        it(`should treat a non-function onProgress as not given (non-security opt: default, no error)`, async function() {
             for (let v of ['x', 1, {}, true]) {
                 let r = await fsEnsureBins(manifest, { pkgRoot: fdRoot, fetch: fetchSpy, names: [], onProgress: v })
                 assert.strict.deepStrictEqual(Object.keys(r), [], `onProgress ${JSON.stringify(v)}`)

@@ -123,9 +123,12 @@ function work(fp, c, opt, st, kind, fixed) {
         if (codeOf(err) === 'EEXIST') {
             st.tmp = ''
         }
+        else {
+            st.tmpId = ownedId(tmp, fs) //建立中途失敗(本次排他建立之暫存檔已存在而寫入未完成)者亦於失敗當下記其識別, 供清除前比對(第802項③: 取不到識別者不刪; 未建立者清除時為不存在)
+        }
         throw err
     }
-    st.tmpId = ownedId(tmp, fs) //就位前與清除前比對, 已被他方換掉者不就位亦不刪(記入leftovers)
+    st.tmpId = ownedId(tmp, fs) //就位前與清除前比對, 已被他方換掉者不就位亦不刪(記入leftovers); 取不到者清除時不刪(記入leftovers, 第802項③)
 
     //commit, 以暫存檔改名取代目標檔(取代目錄項, 不就地覆寫; commitTmp: 每次嘗試前重判目標種類與暫存檔之識別), 占用類錯誤重試(step 'commit'), 其餘錯誤立即停止; 用盡即失敗, 不退回就地覆寫
     st.why = 'rename'

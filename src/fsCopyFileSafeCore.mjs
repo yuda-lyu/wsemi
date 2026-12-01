@@ -74,9 +74,12 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         if (codeOf(err) === 'EEXIST') {
             st.tmp = ''
         }
+        else {
+            st.tmpId = ownedId(tmp, fs) //複製中途失敗(本次排他建立之暫存檔已存在而內容未完成)者亦於失敗當下記其識別, 供清除前比對(第802項③, 同原子寫入家族)
+        }
         throw err
     }
-    st.tmpId = ownedId(tmp, fs) //清除前比對, 已被他方換掉者不刪(記入leftovers; 同原子寫入家族)
+    st.tmpId = ownedId(tmp, fs) //清除前比對, 已被他方換掉者不刪、取不到者亦不刪(記入leftovers; 同原子寫入家族, 第802項③)
 
     //commit, 以暫存檔改名取代目標檔(取代目錄項, 不就地覆寫; commitTmp: 每次嘗試前重判目標種類與暫存檔之識別, 同原子寫入家族), 占用類錯誤重試, 其餘錯誤立即停止; 用盡即失敗, 不退回就地覆寫
     st.why = 'rename'
@@ -99,7 +102,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  *
  * 建立暫存檔後以lstatSync({ bigint: true })記其dev與ino；每次rename嘗試前(該次attempt事件之後)重判目標種類與暫存檔之識別(同fsWriteTextAtomicCore)：目標已變為資料夾、連結或特殊項目者回傳'invalid fpTar: must be a file or not exist'且不重試，暫存檔已被他方換掉者不就位而回傳'not committed: the temporary file was replaced by another entry'
  *
- * 任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；已被他方換掉者不刪而記入leftovers，訊息'not removed: the temporary file was replaced by another entry'；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomic，使用端既有之暫存檔過濾仍適用)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
+ * 任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；已被他方換掉者不刪而記入leftovers，訊息'not removed: the temporary file was replaced by another entry'；複製中途失敗者於失敗當下記其識別後同樣比對；取不到識別(lstatSync拋錯、檔案系統不提供ino)者不刪除(fail-closed)而記入leftovers，訊息'not removed: the temporary file identity is unavailable'；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomic，使用端既有之暫存檔過濾仍適用)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFileSafe.test.mjs Github}
  * @memberOf wsemi

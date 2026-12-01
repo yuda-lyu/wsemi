@@ -24,14 +24,20 @@ let MSG_FILE_PATH = 'invalid fp: must be a file path'
 let MSG_DEL_DIR = 'invalid fd: must be a folder or not exist'
 
 
-//固定訊息(不帶路徑; 非輸入錯誤, 不用'invalid <名>'): 暫存檔已非本次建立者(dev與ino不同: 被他方換掉)——清除時不刪除而記入leftovers(MSG_NOT_OWNED), 就位前不改名而失敗(MSG_TMP_REPLACED)
+//固定訊息(不帶路徑; 非輸入錯誤, 不用'invalid <名>'): 暫存檔已非本次建立者(dev與ino不同: 被他方換掉)——清除時不刪除而記入leftovers(MSG_NOT_OWNED), 就位前不改名而失敗(MSG_TMP_REPLACED); 取不到暫存檔之識別(lstatSync拋錯、無ino)者清除時亦不刪除而記入leftovers(MSG_NO_ID, fail-closed, 第802項③: 與資料夾一致)
 let MSG_NOT_OWNED = 'not removed: the temporary file was replaced by another entry'
 let MSG_TMP_REPLACED = 'not committed: the temporary file was replaced by another entry'
+let MSG_NO_ID = 'not removed: the temporary file identity is unavailable'
 
 
 //固定訊息(不帶路徑; 非輸入錯誤): 資料夾之清除(暫存資料夾、移開之舊目標)一律比對建立或移開時所記之識別(dev與ino, 第793項)——已非本次建立或移開者(被他方換成另一實體資料夾)不刪除(MSG_DIR_NOT_OWNED), 取不到識別(lstatSync拋錯、無ino)者亦不刪除(MSG_DIR_NO_ID, fail-closed), 皆記入leftovers
 let MSG_DIR_NOT_OWNED = 'not removed: the folder was replaced by another entry'
 let MSG_DIR_NO_ID = 'not removed: the folder identity is unavailable'
+
+
+//固定訊息(不帶路徑; 非輸入錯誤): 資料夾之就位(commit: 暫存資料夾改名為目標)與移回(restore: 移開之舊目標改名回目標)前比對所記之識別(第802項②, 比照commitTmp)——已被他方換成另一項目者不改名(不把他方之項目搬到目標), 就位者失敗(MSG_DIR_NOT_COMMITTED), 移回者記入leftovers(MSG_DIR_NOT_RESTORED)
+let MSG_DIR_NOT_COMMITTED = 'not committed: the folder was replaced by another entry'
+let MSG_DIR_NOT_RESTORED = 'not restored: the folder was replaced by another entry'
 
 
 //codeOf, 取錯誤碼字串, 讀取不可靠之錯誤值(null、無原型物件、已撤銷之Proxy)不拋錯, 無碼為''
@@ -186,7 +192,7 @@ function targetKind(fp, { fs }) {
 //removeEntry, 刪除單一標的之「判種類＋刪除＋可重試碼之重試」之單一實作(fsDeleteFileSafeCore、fsDeleteFolderSafeCore與removeOwned共用): 一次嘗試為「以kindOne判種類, 種類相符者刪除」, 經retryBusy(資料夾之可重試碼為BUSY_CODES_DIR)
 //  isDir為false者只刪一般檔案(unlinkSync), 為true者只刪實體資料夾(_fsLink之rmTree: 不進入其內之連結); 種類不合者不刪除
 //  回傳'deleted'(已刪除)、'absent'(第1次嘗試即不存在, 未刪除任何東西)、'vanished'(其後之嘗試時已不存在, 或刪除拋ENOENT、ENOTDIR而重判為不存在: 他方已刪)、'kind'(種類不合)、'foreign'(給了id而標的之dev與ino已非本次建立者: 不刪除)、'noid'(requireId為true而id為null: 無從比對, 不刪除); 刪除失敗拋出最後一次之錯誤(原值; 標的仍在而拋ENOENT者照拋)
-//  id為本次建立之暫存檔或暫存資料夾、移開之舊目標之識別鍵(_fsLink之fileId, 建立或移開後以lstatSync之bigint取得; null為無從比對), 每次嘗試於刪除前以lstatSync重取比對; requireId為true者(資料夾之清除, 第793項)id為null即不刪除(fail-closed), 為false者(暫存檔)id為null時只依種類刪除
+//  id為本次建立之暫存檔或暫存資料夾、移開之舊目標之識別鍵(_fsLink之fileId, 建立或移開後以lstatSync之bigint取得; null為無從比對), 每次嘗試於刪除前以lstatSync重取比對; requireId為true者(removeOwned之清除: 資料夾第793項、暫存檔第802項③)id為null即不刪除(fail-closed), 為false者(deleteSafe: 呼叫端指定之刪除, 無本次建立之識別)只依種類刪除
 function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null, requireId = false }) {
     let out = ''
     retryBusy((n) => {
@@ -307,11 +313,11 @@ function addLeftover(st, fp, err, step) {
 }
 
 
-//removeOwned, 清除本次建立之暫存檔(isDir為false: 只刪一般檔案)或暫存資料夾、移開之舊目標(isDir為true: 只刪實體資料夾, 不進入其內之連結, 連結本身不刪), 經removeEntry(同fsDeleteFileSafeCore、fsDeleteFolderSafeCore之判種類、刪除與重試; step 'cleanup'), 已不存在視為完成; 種類不合、已非本次建立或移開者(id不符)、資料夾之識別取不到(id為null)或失敗不拋錯而記入leftovers
-//  資料夾者以st.join組其內之路徑(資料夾版之Core設定); id見removeEntry; 資料夾一律須比對識別(requireId, 第793項: 只依種類判定時, 其間被換成另一實體資料夾者會被遞迴刪除), 暫存檔之id為null者只依種類清除(774b之已知限制)
+//removeOwned, 清除本次建立之暫存檔(isDir為false: 只刪一般檔案)或暫存資料夾、移開之舊目標(isDir為true: 只刪實體資料夾, 不進入其內之連結, 連結本身不刪), 經removeEntry(同fsDeleteFileSafeCore、fsDeleteFolderSafeCore之判種類、刪除與重試; step 'cleanup'), 已不存在視為完成; 種類不合、已非本次建立或移開者(id不符)、識別取不到(id為null)或失敗不拋錯而記入leftovers
+//  資料夾者以st.join組其內之路徑(資料夾版之Core設定); id見removeEntry; 一律須比對識別(requireId): 資料夾第793項(只依種類判定時, 其間被換成另一實體資料夾者會被遞迴刪除), 暫存檔第802項③(原只依種類清除: 774b之已知限制; 取不到識別者改為不刪而記入leftovers, 與資料夾一致)
 function removeOwned(fp, isDir, st, id = null) {
     try {
-        let out = removeEntry(fp, { isDir, fs: st.fs, join: st.join, retries: st.retries, trace: st.trace, step: 'cleanup', id, requireId: isDir })
+        let out = removeEntry(fp, { isDir, fs: st.fs, join: st.join, retries: st.retries, trace: st.trace, step: 'cleanup', id, requireId: true })
         if (out === 'kind') {
             throw isDir ? MSG_DEL_DIR : MSG_DEL_FILE
         }
@@ -319,7 +325,7 @@ function removeOwned(fp, isDir, st, id = null) {
             throw isDir ? MSG_DIR_NOT_OWNED : MSG_NOT_OWNED
         }
         if (out === 'noid') {
-            throw MSG_DIR_NO_ID
+            throw isDir ? MSG_DIR_NO_ID : MSG_NO_ID
         }
         return true
     }
@@ -330,16 +336,29 @@ function removeOwned(fp, isDir, st, id = null) {
 }
 
 
+//chkMoveId, 資料夾就位(commit)與移回(restore)之每次嘗試於rename之前(該次'attempt'事件之後)比對所記之識別(第802項②, 比照commitTmp之暫存檔識別): id非null而項目仍在且dev與ino不同者(已被他方換成另一項目)拋msg(字串之錯誤碼為'', retryBusy不重試); id為null(取不到)者不比對; 已不存在者交由rename回報; 只縮小而不能消除路徑式操作之競態(比對與rename之間)
+function chkMoveId(fp, id, fs, msg) {
+    if (id === null) {
+        return
+    }
+    let s = statOrNull(fp, { fs }, { bigint: true })
+    if (s !== null && fileId(s) !== id) {
+        throw msg
+    }
+}
+
+
 //commitFolder, 以資料夾from改名取代資料夾to(fsCopyFolderSafeCore、fsRenameFolderSafeCore共用), 各步之rename與刪除皆經retryBusy:
 //  ①exists(to為既存之實體資料夾且呼叫端已同意取代)時先把to改名移開至同資料夾之暫存名(step 'backup'), 失敗即拋錯(to不動)
-//  ②from改名為to(step 'commit'); 失敗時把移開者改名移回to(step 'restore')再拋出commit之錯誤; 移回亦失敗者舊內容留在暫存名, 不刪除, 記入leftovers(step 'restore')
+//  ②from改名為to(step 'commit'; 每次嘗試前比對fromId, 已被換成他項者拋MSG_DIR_NOT_COMMITTED而不就位); 失敗時把移開者改名移回to(step 'restore'; 每次嘗試前比對bakId, 已被換成他項者不移回)再拋出commit之錯誤; 移回失敗或不移回者, 移開之位置之項目不刪除, 記入leftovers(step 'restore')
 //  ③成功後刪除移開者(step 'cleanup', 經removeOwned, 不進入其內之連結; 比對expectId, 已被換成他項或識別取不到者不刪), 刪除失敗不視為失敗(新內容已就位), 記入leftovers
-//  expectId為呼叫端判定目標種類為實體資料夾時所記之識別(ownedId; 第793項): 判定之後、清除之前(含移開之前, 如複製至暫存資料夾之期間)目標被換成他項者, 移開之物與之不符而不刪; null為取不到(清除時不刪, fail-closed)
+//  expectId為呼叫端判定目標種類為實體資料夾時所記之識別(ownedId; 第793項): 判定之後、移回或清除之前(含移開之前, 如複製至暫存資料夾之期間)目標被換成他項者, 移開之物與之不符而不移回(第802項②)、不刪; null為取不到(移回時不比對, 清除時不刪: fail-closed只用於不可回復之刪除)
+//  fromId為from之識別(fsCopyFolderSafeCore之暫存資料夾於建立後所記之st.stageId; 第802項②), null為不比對(取不到、或from為呼叫端之原資料夾: fsRenameFolderSafeCore)
 //  st.why依步驟更新('backup'、'rename'、'restore'), 成功為'replaced'(取代既有)或'renamed'; st.moved於from已成為to時設為true
-function commitFolder(from, to, { exists, avoid, expectId = null }, st) {
+function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null }, st) {
     let { fs, retries, trace } = st
 
-    //backup, 既有目標先移開; 清除時比對判定種類時所記之識別(檢查之值即使用之值)
+    //backup, 既有目標先移開; 移回與清除時比對判定種類時所記之識別(檢查之值即使用之值)
     let bak = ''
     let bakId = null
     if (exists) {
@@ -350,19 +369,25 @@ function commitFolder(from, to, { exists, avoid, expectId = null }, st) {
         bakId = expectId
     }
 
-    //commit, 失敗則restore
+    //commit, 就位前比對from之識別(不把他方之資料夾搬到目標), 失敗則restore
     st.why = 'rename'
     try {
-        retryBusy(() => fs.renameSync(from, to), { retries, trace, step: 'commit' })
+        retryBusy(() => {
+            chkMoveId(from, fromId, fs, MSG_DIR_NOT_COMMITTED)
+            fs.renameSync(from, to)
+        }, { retries, trace, step: 'commit' })
     }
     catch (err) {
         if (bak !== '') {
             try {
-                retryBusy(() => fs.renameSync(bak, to), { retries, trace, step: 'restore' })
+                retryBusy(() => {
+                    chkMoveId(bak, bakId, fs, MSG_DIR_NOT_RESTORED) //移開者已被他方換掉者不移回(他方之資料夾不得被搬到目標)
+                    fs.renameSync(bak, to)
+                }, { retries, trace, step: 'restore' })
             }
             catch (errRestore) {
                 st.why = 'restore'
-                addLeftover(st, bak, errRestore, 'restore') //舊內容留在此處, 不得清除
+                addLeftover(st, bak, errRestore, 'restore') //舊內容(或他方之項目)留在此處, 不得清除
             }
         }
         throw err
@@ -417,13 +442,13 @@ function finish(res, st) {
 }
 
 
-//newState, Core之共享狀態: fs、trace、retries、join(資料夾之清除組其內之路徑)供收尾使用; tmp為已建立而尚未取代目標之暫存檔(tmpId為其建立後之識別鍵, null為不比對), stage為已建立之暫存資料夾(stageId為其建立後之識別鍵, null為取不到而清除時不刪除; moved為true代表已就位), 空字串代表無須清除; why為trace('done')之reason; leftovers為無法清除者
+//newState, Core之共享狀態: fs、trace、retries、join(資料夾之清除組其內之路徑)供收尾使用; tmp為已建立而尚未取代目標之暫存檔(tmpId為其建立後〔或建立中途失敗時〕之識別鍵, null為取不到: 就位時不比對, 清除時不刪除〔第802項③〕), stage為已建立之暫存資料夾(stageId為其建立後之識別鍵, null為取不到而清除時不刪除; moved為true代表已就位), 空字串代表無須清除; why為trace('done')之reason; leftovers為無法清除者
 function newState() {
     return { fs: null, trace: null, retries: 3, join: null, tmp: '', tmpId: null, stage: '', stageId: null, moved: false, why: 'prepare', leftovers: [] }
 }
 
 
-//ownedId, 本次以排他方式建立之暫存檔、暫存資料夾或本次移開之舊目標(資料夾)之識別鍵(lstatSync之bigint取得之dev與ino, _fsLink之fileId); 取不到(不存在、無ino、lstatSync拋錯)為null(暫存檔清除時不比對; 資料夾清除時不刪除, removeOwned之requireId)
+//ownedId, 本次以排他方式建立之暫存檔、暫存資料夾或本次移開之舊目標(資料夾)之識別鍵(lstatSync之bigint取得之dev與ino, _fsLink之fileId); 取不到(不存在、無ino、lstatSync拋錯)為null(清除時不刪除: removeOwned之requireId, 暫存檔與資料夾皆然〔第802項③〕; 就位與移回時不比對)
 function ownedId(fp, fs) {
     try {
         return fileId(statOrNull(fp, { fs }, { bigint: true }))
