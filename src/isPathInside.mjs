@@ -20,6 +20,10 @@ function platformPath() {
 }
 
 
+//MSG_NO_PATH, 未給可用之opt.path且執行環境取不到path(瀏覽器、Node 20.16與22.3以前)時之固定訊息(V19, 詞彙同R-FS-DEPS-01之'must be an object providing …', 不帶輸入值)
+let MSG_NO_PATH = 'invalid opt.path: must be an object providing relative, isAbsolute, sep'
+
+
 //isPathModule, 是否提供relative、isAbsolute函數與非空字串sep
 function isPathModule(p) {
     return Boolean(p) && typeof p.relative === 'function' && typeof p.isAbsolute === 'function' && typeof p.sep === 'string' && p.sep !== ''
@@ -31,15 +35,15 @@ function isPathModule(p) {
  *
  * 根之比對：先以path.resolve解析兩路徑(與path.relative同一解析基準：相對路徑依執行行程之工作目錄)，解析後兩者之根皆完整而不同者一律為false：Windows之另一磁碟機、UNC之伺服器或分享不同(含伺服器名寫成磁碟代號形者，如'\\\\C:\\x')皆為不同之根；根依path之平台語意取得(同path.parse之root)，Windows之'/'與反斜線、大小寫、UNC根之尾端分隔字元不影響根之比對。相對路徑與絕對路徑混用者依解析後之位置判定(如工作目錄下之'./a'與其絕對路徑同根)。注入之path未提供resolve者以原字串取根，只在兩者之根皆完整時比對。根相同者以path.relative自基準資料夾起算分段判定(不以字串前綴比對)：結果為空字串(同一路徑)、'..'、以'..'加path.sep起首(上層或他處)，或為絕對路徑皆為false；只有名稱以'..'起首者(如'..a'、'...')仍在其內。只判斷路徑字串，不存取檔案系統：不解析符號連結、junction、8.3短名，亦不檢查是否存在
  *
- * 不於模組頂層匯入Node內建模組：未給opt.path時於呼叫時以process.getBuiltinModule取執行平台之path(Node 20.16、22.3起)；取不到(瀏覽器、較舊之Node)者一律回傳false，須給opt.path(如打包之path-browserify)。於Node端呼叫者亦宜給opt.path(如{ path }、path.win32、path.posix)，以固定平台語意且不依賴執行環境是否提供process.getBuiltinModule
+ * 不於模組頂層匯入Node內建模組：未給opt.path時於呼叫時以process.getBuiltinModule取執行平台之path(Node 20.16、22.3起)；取不到(瀏覽器、較舊之Node)且未給可用之opt.path者無從判定，同步拋出Error('invalid opt.path: must be an object providing relative, isAbsolute, sep')(fail-closed：原回傳false，對「在內則拒絕」之用法等同放行)，須給opt.path(如打包之path-browserify)。於Node端呼叫者亦宜給opt.path(如{ path }、path.win32、path.posix)，以固定平台語意且不依賴執行環境是否提供process.getBuiltinModule
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/isPathInside.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fdBase 輸入基準資料夾路徑字串，須為非空字串且不含NUL字元，否則回傳false
  * @param {String} fp 輸入欲判斷之路徑字串，須為非空字串且不含NUL字元，否則回傳false
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Object} [opt.path] 輸入path實作，可給path.win32或path.posix以指定平台語意(sep為反斜線者依Windows之根、其餘依posix之根)，須提供relative、isAbsolute函數與非空字串sep，選配resolve(供根之比對前解析，Node之path皆有)；未給或不合者使用執行平台之path(判斷函數不拋錯)，執行平台之path亦取不到者回傳false
- * @returns {Boolean} 回傳判斷布林值
+ * @param {Object} [opt.path] 輸入path實作，可給path.win32或path.posix以指定平台語意(sep為反斜線者依Windows之根、其餘依posix之根)，須提供relative、isAbsolute函數與非空字串sep，選配resolve(供根之比對前解析，Node之path皆有)；未給或不合者使用執行平台之path，執行平台之path亦取不到者(瀏覽器、Node 20.16與22.3以前)同步拋出Error('invalid opt.path: must be an object providing relative, isAbsolute, sep')
+ * @returns {Boolean} 回傳判斷布林值；兩路徑無效(非字串、空字串、含NUL)或注入之path拋錯時回傳false；只有環境不支援(未給可用之opt.path且取不到執行平台之path)時拋錯
  * @example
  * need test in nodejs.
  *
@@ -80,7 +84,7 @@ function isPathInside(fdBase, fp, opt = {}) {
         return false
     }
 
-    //pm, 注入之path須提供relative、isAbsolute與非空字串sep, 不合或讀取拋錯者用執行平台之path(呼叫時取得), 皆無者無從判定回false
+    //pm, 注入之path須提供relative、isAbsolute與非空字串sep, 不合或讀取拋錯者用執行平台之path(呼叫時取得); 皆無者無從判定, 拋錯(fail-closed, 主控裁定, 第754項: 原回false, 對「在內則拒絕」之用法為放行)
     let pm = null
     try {
         let p = get(opt, 'path')
@@ -93,7 +97,7 @@ function isPathInside(fdBase, fp, opt = {}) {
         pm = platformPath()
     }
     if (pm === null) {
-        return false
+        throw new Error(MSG_NO_PATH)
     }
 
     //isPathInsideCore, 注入之path拋錯者無法證明在其內, 回false

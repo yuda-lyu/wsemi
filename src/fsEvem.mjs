@@ -16,6 +16,7 @@ import fsWatchFolder from './fsWatchFolder.mjs'
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import getTrace from './getTrace.mjs'
+import getOptReader from './getOptReader.mjs'
 import optVal from './_optVal.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
@@ -73,7 +74,7 @@ function checkEvName(evName) {
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEvem.test.mjs Github}
  * @memberOf wsemi
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.fd='./_evps'] 輸入建置事件檔案所在資料夾路徑字串，須為非空字串且不含NUL字元，非預期之輸入(非字串、空字串、含NUL字元)視為未給而改用預設，不報錯，預設'./_evps'
+ * @param {String} [opt.fd='./_evps'] 輸入建置事件檔案所在資料夾路徑字串，須為非空字串且不含NUL字元；未給(undefined、null)取預設；決定寫入目標之鍵，給了而無效即同步拋出Error，不改用預設：非原始字串(含包裝String、Buffer)或讀取拋錯為'invalid opt.fd: must be a non-empty string'，空字串同，含NUL字元為'invalid opt.fd: must not contain a NUL character'(不帶輸入值)；讀此鍵故opt本身給了而非一般物件(陣列、類別實例、函數、字串等)或不可讀(已撤銷之Proxy)時同步拋出Error('invalid opt: must be a readable object')；皆先於建立資料夾，預設'./_evps'
  * @param {Boolean} [opt.polling=false] 輸入是否使用輪循布林值，代表chokidar的usePolling，預設為false
  * @param {Number|String} [opt.timeInterval=100] 輸入偵測檔案變更間隔時間，opt類參數(有效整數，正整數計時毫秒1~2147483647，須為整數〔交給chokidar〕，數字字串亦可，去頭尾空白後取值)，同時為內部週期輪詢事件資料夾是否存在之週期，與代表chokidar開啟polling時的interval，單位為毫秒ms，非預期之輸入(非有效數字、小數、0、負數、超過2147483647、Infinity、'0x10'、包裝物件等)視為未給而改用預設，不夾至上限、不報錯，預設為100
  * @param {Number|String} [opt.timeBinaryInterval=300] 輸入當polling為true時偵測二進位檔案變更間隔時間，opt類參數(規則同opt.timeInterval)，代表chokidar開啟polling時的binaryInterval，單位為毫秒ms，非預期之輸入視為未給而改用預設，不夾至上限、不報錯，預設為300
@@ -130,10 +131,12 @@ function checkEvName(evName) {
  */
 function fsEvem(opt = {}) {
 
-    //fd
-    let fd = get(opt, 'fd')
-    if (typeof fd !== 'string' || !isestr(fd) || chkFsPath(fd, 'opt.fd') !== null) { //先以typeof排除非原始字串, 免得isestr讀取物件之Symbol.toStringTag拋錯 //路徑型opt鍵: 非字串、空字串、含NUL者視為非預期而改用預設(K3、R-FS-INVALID-PATH-01), 不再交fsWatchFolder拋錯
-        fd = './_evps'
+    //fd, 決定寫入目標(事件檔所在資料夾)之鍵, 為dspec K3之例外(主控裁定, 第784項; R-OPT-WRITE-TARGET-01): 未給(undefined、null)取預設'./_evps', 給了而無效(非原始字串、空字串、含NUL、讀取拋錯)即同步拋錯(V19, 不帶輸入值), 不改用預設; opt本身給了而非一般物件或不可讀亦拋錯(rd.strict, dspec §4 V4丙); 皆先於任何讀寫檔
+    let rd = getOptReader('wsemi fsEvem', opt, { keys: ['fd'] })
+    let fd = rd.strict('fd', './_evps', (v) => typeof v === 'string', 'a non-empty string')
+    let msgFd = chkFsPath(fd, 'opt.fd') //空字串、含NUL(R-FS-INVALID-PATH-01之訊息)
+    if (msgFd !== null) {
+        throw new Error(msgFd)
     }
 
     //polling

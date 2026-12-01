@@ -6,7 +6,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, chkCopyTree } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
-import { trimSep, tmpPathOf, readCoreOpt, targetKind, commitFolder, finish, newState } from './_fsSafe.mjs'
+import { trimSep, tmpPathOf, readCoreOpt, targetKind, commitFolder, finish, newState, ownedId } from './_fsSafe.mjs'
 
 
 //work, 複製主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsCopyFolderSafeCore統一轉為結果物件與收尾
@@ -56,6 +56,9 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         }
     }
 
+    //tarId, 判定為實體資料夾之既存目標之識別(dev與ino; 第793項): 移開後之清除只刪與之相同者(其間被換成他項者不刪), 取不到為null(不刪, fail-closed)
+    let tarId = kind === 'dir' ? ownedId(tar, fs) : null
+
     //check, 寫入任何項目之前走訪全部來源(R-FS-COPY-LINK-01規則1): 來源任一層含連結拒收; 暫存資料夾尚不存在, 其內無連結
     let stage = tmpPathOf(tar)
     let { link } = chkCopyTree(fpSrc, stage, { fs, join: (a, b) => path.resolve(a, b) })
@@ -72,17 +75,18 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         fs.mkdirSync(fd, { recursive: true })
     }
 
-    //stage, 以排他方式建立暫存資料夾(已存在者即失敗, 非本次建立者不清除), 再整份複製至其內(經fsCopyFolderCore: 不建立連結、不經連結寫入); 失敗時暫存資料夾由收尾清除
+    //stage, 以排他方式建立暫存資料夾(已存在者即失敗, 非本次建立者不清除), 建立後即記其識別(dev與ino; 第793項: 清除前比對, 被換成他項或取不到者不刪), 再整份複製至其內(經fsCopyFolderCore: 不建立連結、不經連結寫入); 失敗時暫存資料夾由收尾清除
     st.why = 'copy'
     fs.mkdirSync(stage)
     st.stage = stage
+    st.stageId = ownedId(stage, fs)
     let r = fsCopyFolderCore(fpSrc, stage, { fs, path, useSync: true })
     if (r.error) {
         throw r.error
     }
 
     //commit, 暫存資料夾改名就位; 取代既存目標者先移開舊目標, 就位失敗則移回, 成功後刪除舊目標
-    commitFolder(stage, tar, { exists: kind === 'dir', avoid: stage }, st)
+    commitFolder(stage, tar, { exists: kind === 'dir', avoid: stage, expectId: tarId }, st)
 
     return { success: 'done: ' + fpTar }
 }
@@ -100,6 +104,8 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不退回就地寫入
  *
  * 任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)
+ *
+ * 暫存資料夾於建立後、既存之舊目標於判定為實體資料夾時(移開之前)，即以lstatSync({ bigint: true })記其dev與ino；清除前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。比對只縮小、不能消除路徑式操作之競態(比對與刪除之間)
  *
  * 已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查目標不存在之後、就位之前目標才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
  *

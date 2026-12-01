@@ -477,7 +477,7 @@ describe(`isenum`, function() {
             })
         }
 
-        it(`should treat opt as {} when opt is a throwing Proxy / revoked Proxy / has a throwing Symbol.toStringTag`, function() {
+        it(`should treat opt as {} when opt is a throwing Proxy / revoked Proxy`, function() {
             let p = new Proxy({ use: 'ratio' }, {
                 ownKeys() {
                     throw new Error('trap')
@@ -490,13 +490,37 @@ describe(`isenum`, function() {
             let r = Proxy.revocable({ use: 'ratio' }, {})
             r.revoke()
             sameAs(isenum, r.proxy, {}, probes, 'revoked')
-            let t = {
-                use: 'ratio',
-                get [Symbol.toStringTag]() {
-                    throw new Error('tag')
-                },
+        })
+
+        //第792項: opt之一般物件判定同isPlainObj(R-PLAIN-OBJ-01: 只看原型、不讀Symbol.toStringTag; dspec §4 V4、表O1), 原自寫之判定另要求'[object Object]'標籤
+        it(`should read the keys of a plain object opt whatever its Symbol.toStringTag says or throws, and of an arguments object (isPlainObj; 第792項)`, function() {
+            let eff = { use: 'ratio' }
+            assert.ok(probes.some((v) => isenum(v, eff) !== isenum(v, {})), 'precondition: the probes tell use ratio from {}') //前提: 探測值分得出use是否生效
+            let rows = [
+                ['tag Array', { use: 'ratio', [Symbol.toStringTag]: 'Array' }],
+                ['tag Date', { use: 'ratio', [Symbol.toStringTag]: 'Date' }],
+                ['tag getter throws', {
+                    use: 'ratio',
+                    get [Symbol.toStringTag]() {
+                        throw new Error('tag')
+                    },
+                }],
+                ['null prototype with tag', Object.assign(Object.create(null), { use: 'ratio', [Symbol.toStringTag]: 'Map' })],
+                ['arguments object', (function() {
+                    let a = arguments
+                    a.use = 'ratio'
+                    return a
+                })()],
+            ]
+            for (let [title, opt] of rows) {
+                sameAs(isenum, opt, eff, probes, title)
             }
-            sameAs(isenum, t, {}, probes, 'toStringTag')
+        })
+
+        it(`should treat opt as {} when its prototype only imitates Object.prototype by an own isPrototypeOf (no native Object constructor; isPlainObj; 第792項)`, function() {
+            let fake = Object.create(Object.assign(Object.create(null), { isPrototypeOf() {} }))
+            fake.use = 'ratio'
+            sameAs(isenum, fake, {}, probes, 'fake prototype')
         })
 
         let rows = [

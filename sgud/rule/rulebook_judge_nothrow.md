@@ -92,14 +92,14 @@
   |---|---|---|---|
   | `src/ltdtmerge.mjs:19`(原 `isPlain`) | 原型 `Object.prototype`／null 或他 realm 原生 Object 原型,不讀標籤 | **改用**(`let isPlain = isPlainObj`) | 本規則之來源,語意相同;差異只在判型拋錯由外拋改回 false(該值改為直接取用)、`constructor` 為存取器者不再呼叫而判 false |
   | `src/importResources.mjs:17`(原 `isPlainObj`) | 原型為 null 或原型之原型為 null(O1) | **改用** | 註解所載語意即 O1;原寫法另收「原型為任一無原型物件」者(近似實作之缺口),改用後拒收(`invalid pathItems: …`);判型拋錯原由外層 try 轉為同一訊息,不變 |
-  | `src/_numOpt.mjs:160` | 另要求 `[object Object]` 標籤,原型之自有 `isPrototypeOf` | **不改** | 讀 `Symbol.toStringTag`(偽標籤之一般物件判 false),語意不同;為 `parseNumOpt` 之 opt 判定(`isenum`、`iseint` 之 opt 等;`git grep -l "from './_numOpt.mjs'" -- src` 8 檔,另經 `_optVal` 67 檔),改用即改變帶偽標籤之 opt 於上述函數之處置,不在本批範圍(V4 之各函數接線改到時套用) |
-  | `src/_cellText.mjs:144` | 同 `_numOpt`(註明「同 `_numOpt.mjs` 之判定」) | **不改** | 同上(要求標籤);用於差異比對系之 opt(`git grep -l "from './_cellText.mjs'" -- src` 7 檔),與 `_numOpt` 同步,單獨改會使兩者分歧 |
+  | `src/_numOpt.mjs:160`(原) | 另要求 `[object Object]` 標籤,原型之自有 `isPrototypeOf` | **改用**(2026-12-01 ws801,第 792 項;原 a774 列「不改」) | 原則 4(所有入口一致)、14(不留相容): 自寫判定刪除,`import isPlainObj`;只 `parseNumOpt` 用之(呼叫者只 `isenum`、`iseint`: `Grep "parseNumOpt\(" src/`),`_optVal` 之 `opt.debug` 讀取不經此判定.行為改變: 帶偽 `Symbol.toStringTag`(含讀標籤即拋錯)之一般物件與 `arguments` 物件改讀其鍵;原型只以自有 `isPrototypeOf` 仿 `Object.prototype`(無原生 Object 之 `constructor`)者改視為未給(破壞性變更第 99 項) |
+  | `src/_cellText.mjs:144`(原) | 同 `_numOpt` | **改用**(同上,第 792 項) | 與 `_numOpt` 同步改,不分歧;只 `readFill` 用之(`ltdtkeys2mat`、`ltdtkeysheads2mat` 之 `opt.empty`／`opt.emptyHead`、`matConcat` 之 `opt.empty`),行為改變同上 |
   | `src/cvOrmFind.mjs:243` | 非陣列、原型為**同 realm** `Object.prototype` 或 null、標籤 `[object Object]`、非 TypedArray | **不改** | 刻意不收他 realm 物件且要求標籤(w-orm 條件白名單之形狀檢核,`rulebook_orm-find.md` R-FIND-01;載入時取得之內建),語意不同 |
   | `src/clearXSS.mjs:41`(`newObj`)、`:240` | `newObj` 為 lodash `initCloneObject` 之複製原型規則;`:240` 為快速路徑之 `[object Object]` 且同 realm `Object.prototype` | **不改** | 非一般物件判定(前者決定複本之原型,後者為快速路徑之條件,其餘走慢路徑),語意不同 |
-- **站點**: `src/isPlainObj.mjs`(新,對外)、`src/_plainKind.mjs`(新,內部);`src/index.mjs` 重產增 1 行.使用: `src/getOptReader.mjs`、`src/ltdtmerge.mjs`、`src/importResources.mjs`.
+- **站點**: `src/isPlainObj.mjs`(新,對外)、`src/_plainKind.mjs`(新,內部);`src/index.mjs` 重產增 1 行.使用: `src/getOptReader.mjs`、`src/ltdtmerge.mjs`、`src/importResources.mjs`;2026-12-01 ws801(第 792 項)增 `src/_numOpt.mjs`、`src/_cellText.mjs`.測試另見 `test/isenum.test.mjs`、`test/iseint.test.mjs`(E7／I8 之「第792項」2 案,原「讀標籤即拋錯之一般物件視為 {}」之斷言改為讀其鍵)、`test/elemLevelRulesB3.test.mjs`(第792項 1 案).
 - **盤點指令**: `Grep "getPrototypeOf" src/`(自寫原型判定之候選),逐處對照上表;新增者須用 `isPlainObj` 或寫明不同之理由.
 - **測試**: `test/isPlainObj.test.mjs`(P1 一般物件 18 種、P2 偽標籤與讀標籤拋錯、原始值、非一般物件 23 種、他 realm 之 constructor 判準 5 種、P3 惡意值集與判型拋錯 4 種、P4 陷阱計數與存取器不呼叫、P5 全域改寫);`test/getOptReader.test.mjs`(rd.opt 與 `isPlainObj` 同一判定);`test/ltdtmerge.test.mjs`(判型拋錯之 Proxy 直接取用、他 realm 與偽標籤依鍵合併)、`test/importResources.test.mjs`(`protoNullProto` 拒收);`test/isThrowFree.test.mjs`(本函數之例外).變異 M17～M21、M28、M29 全殺.
-- **變更紀錄**: 2026-11-30 a774 新建(破壞性變更第 97 項).
+- **變更紀錄**: 2026-11-30 a774 新建(破壞性變更第 97 項).2026-12-01 ws801(第 792 項): `_numOpt`、`_cellText` 改用(上表);修前紅 5/5(isenum 2、iseint 2、elemLevelRulesB3 1),變異 2/2 殺(還原標籤判定: `_numOpt` 使 isenum／iseint 之第792項案紅 2、`_cellText` 使 elemLevelRulesB3 紅 1);破壞性變更第 99 項.
 
 ## R-CHKPATH-01 路徑參數與路徑之一段之單一判定 `chkPath(v, name, { segment })`(排程第 770 項②;2026-11-30 a774)
 

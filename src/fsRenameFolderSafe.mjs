@@ -8,7 +8,7 @@ import { runCore } from './fsRenameFolderSafeCore.mjs'
  *
  * 新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時整份取代既存之實體資料夾(舊目標先改名移開、原資料夾改名就位、刪除舊目標；就位失敗則移回舊目標)，目標為檔案、連結或特殊項目者回傳'invalid fdNew: must be a folder or not exist'。新舊路徑相同或互相包含者回傳'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入
  *
- * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原資料夾不刪除、目標維持原內容；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFolderSafeCore
+ * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原資料夾不刪除、目標維持原內容；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。移開之舊目標於清除前比對判定種類時所記之dev與ino，已被他方換成另一項目或取不到識別者不刪除而記入leftovers(fail-closed)。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFolderSafeCore
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs Github}
  * @memberOf wsemi

@@ -1,4 +1,5 @@
 import o2j from './o2j.mjs'
+import isPlainObj from './isPlainObj.mjs'
 
 
 //本檔為內部使用, 不由index匯出
@@ -140,27 +141,6 @@ function numOf(v) {
 }
 
 
-//isPlainObj, 一般物件(原型為null, 或原型之原型為null且原型自有isPrototypeOf), 同_numOpt.mjs之判定; dspec §4 V4: opt非一般物件視為未給
-function isPlainObj(o) {
-    if (typeof o !== 'object' || o === null) {
-        return false
-    }
-    try {
-        if (Object.prototype.toString.call(o) !== '[object Object]') {
-            return false
-        }
-        let p = Object.getPrototypeOf(o)
-        if (p === null) {
-            return true
-        }
-        return Object.getPrototypeOf(p) === null && Object.prototype.hasOwnProperty.call(p, 'isPrototypeOf')
-    }
-    catch (err) {
-        return false
-    }
-}
-
-
 //canon, 對JSON.parse所得之值(只含null、布林、數字、字串、陣列、物件)輸出鍵排序後之JSON字串, 陣列依原順序
 function canon(x) {
     if (Array.isArray(x)) {
@@ -209,7 +189,7 @@ function getOwn(o, k) {
 
 
 /**
- * 讀取opt之填充值類鍵(如opt.empty、opt.emptyHead; dspec〈輸入參數之檢測機制〉§4): opt非一般物件(含陣列、Date、類別實例)視為未給(V4); 鍵只讀一次, 讀取拋錯或undefined取預設; 函數值視為null(不執行、不複製); null與其他值原樣(中性、可設定之預設值)
+ * 讀取opt之填充值類鍵(如opt.empty、opt.emptyHead; dspec〈輸入參數之檢測機制〉§4): opt非一般物件(含陣列、Date、類別實例)視為未給(V4; 判定經isPlainObj, R-PLAIN-OBJ-01: 只看原型、不讀Symbol.toStringTag, 第792項起); 鍵只讀一次, 讀取拋錯或undefined取預設; 函數值視為null(不執行、不複製); null與其他值原樣(中性、可設定之預設值)
  *
  * @param {Object} opt 輸入設定物件
  * @param {String} key 輸入鍵名

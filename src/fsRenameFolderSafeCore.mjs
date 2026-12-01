@@ -4,7 +4,7 @@ import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { isOverlap } from './_fsOverlap.mjs'
-import { trimSep, readCoreOpt, targetKind, commitFolder, finish, newState } from './_fsSafe.mjs'
+import { trimSep, readCoreOpt, targetKind, commitFolder, finish, newState, ownedId } from './_fsSafe.mjs'
 
 
 //固定訊息(不帶路徑): 新舊路徑相同或互相包含
@@ -58,6 +58,9 @@ function work(fdOld, fdNew, opt, st, fixed) {
         }
     }
 
+    //tarId, 判定為實體資料夾之既存目標之識別(dev與ino; 第793項): 移開後之清除只刪與之相同者(其間被換成他項者不刪), 取不到為null(不刪, fail-closed)
+    let tarId = kind === 'dir' ? ownedId(tar, fs) : null
+
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(同R-FS-ATOMIC-01規則1)
     let fd = fsParentDir(tar, { path })
     if (fd !== '') {
@@ -65,7 +68,7 @@ function work(fdOld, fdNew, opt, st, fixed) {
     }
 
     //commit, 原資料夾改名就位; 取代既存目標者先移開舊目標, 就位失敗則移回, 成功後刪除舊目標; 原資料夾於任何失敗路徑皆不刪除
-    commitFolder(fdOld, tar, { exists: kind === 'dir', avoid: '' }, st)
+    commitFolder(fdOld, tar, { exists: kind === 'dir', avoid: '', expectId: tarId }, st)
 
     return { success: 'done: ' + fdNew }
 }
@@ -81,6 +84,8 @@ function work(fdOld, fdNew, opt, st, fixed) {
  * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒)；非占用類錯誤(含跨磁碟之EXDEV，不退回複製加刪除)立即停止不重試。重試用盡即回傳error
  *
  * 任何失敗路徑皆不刪除原資料夾，且目標維持原內容；例外：commit與restore皆失敗時，舊目標之內容留在其暫存名(不刪除)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形結果物件另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)
+ *
+ * 既存之舊目標於判定為實體資料夾時(移開之前)即以lstatSync({ bigint: true })記其dev與ino；cleanup前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。比對只縮小、不能消除路徑式操作之競態(比對與刪除之間)
  *
  * 已知限制：取代時目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查新路徑不存在之後、rename之前才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；只改大小寫之改名(Windows)以重疊拒收(fsRenameFolder以已存在拒收)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
  *

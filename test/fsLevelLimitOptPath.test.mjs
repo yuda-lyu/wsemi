@@ -11,7 +11,7 @@ import { runChildCase } from './tools/runChildCase.mjs'
 //W-11(排程第492項第2批 ws492c)之fs列舉家族10函數部分已由R-LEVEL-LIMIT-02取代(第2參數改為opt, 未給opt.levelLimit即窮舉全部), 其測試移至test/fsLevelLimitOpt.test.mjs
 //  內部需全部層級者(fsGetFolderBasicHash、fsSyncFolder)改為不給opt.levelLimit, 行為不變(本檔保留)
 //  fsTask之opt.levelLimit(預設1)不在R-LEVEL-LIMIT-02之列, 行為不變(本檔保留)
-//W-12: 路徑型opt鍵(fsSrlog.fdLog、fsTask.fdStorage、fsEvem.fd)非字串、空字串、含NUL視為非預期, 改用預設
+//W-12(第784項起改): 路徑型opt鍵(fsSrlog.fdLog、fsTask.fdStorage、fsEvem.fd)決定寫入目標, 給了而無效(非字串、空字串、含NUL、讀取拋錯)即同步拋錯, 未給取預設(R-OPT-WRITE-TARGET-01)
 describe(`內部全部層級、fsTask之levelLimit與路徑型opt鍵(W-11、W-12)`, function() {
 
     let fd = path.resolve('./test/_tmp/fsLevelLimitOptPath')
@@ -103,8 +103,9 @@ describe(`內部全部層級、fsTask之levelLimit與路徑型opt鍵(W-11、W-12
         })
     })
 
-    //======== W-12 路徑型opt鍵 ========
-    describe(`路徑型opt鍵(fsSrlog.fdLog、fsEvem.fd、fsTask.fdStorage): 非字串、空字串、含NUL視為非預期而改用預設`, function() {
+    //======== 決定寫入目標之路徑型opt鍵(原W-12改用預設; 第784項主控裁定: dspec K3之例外, 給了而無效即拒; R-OPT-WRITE-TARGET-01) ========
+    //規格: fsSrlog之opt.fdLog、fsEvem之opt.fd、fsTask之opt.fdStorage之JSDoc: 未給(undefined、null)取預設; 給了而無效(非原始字串、空字串、含NUL、讀取拋錯)即同步拋出Error(V19, 不帶輸入值), 不改用預設; opt本身非一般物件或不可讀拋'invalid opt: must be a readable object'; 皆先於建立資料夾
+    describe(`決定寫入目標之路徑型opt鍵(fsSrlog.fdLog、fsEvem.fd、fsTask.fdStorage): 給了而無效即拒、未給取預設(第784項)`, function() {
 
         let fdRun = path.resolve('./test/_tmp/fsLevelLimitOptPath_run')
         let runner = path.resolve('./test/tools/fsOptPathRunner.mjs')
@@ -120,19 +121,44 @@ describe(`內部全部層級、fsTask之levelLimit與路徑型opt鍵(W-11、W-12
         })
 
         let cases = [
-            ['srlog', 'syslog', 'fsSrlog opt.fdLog'],
-            ['evem', '_evps', 'fsEvem opt.fd'],
-            ['task', '_tkfs', 'fsTask opt.fdStorage'],
+            ['srlog', 'fdLog', 'syslog', 'fsSrlog opt.fdLog'],
+            ['evem', 'fd', '_evps', 'fsEvem opt.fd'],
+            ['task', 'fdStorage', '_tkfs', 'fsTask opt.fdStorage'],
         ]
-        for (let [caseName, def, label] of cases) {
-            it(`${label}: 非預期之輸入(含NUL、空字串、數字、物件、包裝String、Buffer、null、未給)皆改用預設./${def}, 不拋錯`, function() {
+        for (let [caseName, key, def, label] of cases) {
+            it(`${label}: 給了而無效(含NUL、空字串、數字、物件、包裝String、Buffer、讀取拋錯)即同步拋錯且不建立資料夾; opt非一般物件或不可讀亦拋錯; null、未給取預設./${def}; 有效字串照用`, function() {
                 this.timeout(120000)
                 let r = runCase(caseName)
-                assert.strictEqual(Object.keys(r).length, 13)
+                let MSG_NUL = `invalid opt.${key}: must not contain a NUL character`
+                let MSG_STR = `invalid opt.${key}: must be a non-empty string`
+                let MSG_OPT = 'invalid opt: must be a readable object'
+                let want = {
+                    nul: [MSG_NUL, []],
+                    nulOnly: [MSG_NUL, []],
+                    empty: [MSG_STR, []],
+                    num: [MSG_STR, []],
+                    zero: [MSG_STR, []],
+                    obj: [MSG_STR, []],
+                    arr: [MSG_STR, []],
+                    true: [MSG_STR, []],
+                    strobj: [MSG_STR, []],
+                    buffer: [MSG_STR, []],
+                    badTag: [MSG_STR, []],
+                    getterThrows: [MSG_STR, []],
+                    inherited: [MSG_OPT, []],
+                    optArray: [MSG_OPT, []],
+                    optClass: [MSG_OPT, []],
+                    optString: [MSG_OPT, []],
+                    optRevoked: [MSG_OPT, []],
+                    null: ['', [def]],
+                    undef: ['', [def]],
+                    optNull: ['', [def]],
+                    valid: ['', ['given']],
+                }
+                assert.deepStrictEqual(Object.keys(r).sort(), Object.keys(want).sort())
                 for (let [k, v] of Object.entries(r)) {
-                    assert.strictEqual(v.threw, '', `${k}: must not throw, got ${v.threw}`)
                     let items = v.items.filter((n) => n !== 'watch')
-                    assert.deepStrictEqual(items, [def], `${k}: default folder must be created, no stray folder`)
+                    assert.deepStrictEqual([v.threw, items], want[k], `${k}: [message, created folders]`) //拋錯者不建立任何資料夾(不改用預設), 未給者建立預設資料夾
                 }
             })
         }

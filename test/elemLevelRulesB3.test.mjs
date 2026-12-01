@@ -1083,6 +1083,34 @@ describe(`外審補案(ws430c2): 裁定表「其餘不變」之邊界與檢查�
         assert.strict.deepStrictEqual(matConcat([[1], []], [], dobj), [[1], [null]])
     })
 
+    it(`(第792項) should read opt.empty and opt.emptyHead of a plain object whatever its Symbol.toStringTag says or throws, and of an arguments object (一般物件之判定同isPlainObj: 只看原型, dspec §4 V4、表O1)`, function() {
+        let mk = (o) => Object.assign(o, { empty: 'E', emptyHead: 'H' })
+        let rows = [
+            ['tag Array', mk({ [Symbol.toStringTag]: 'Array' })],
+            ['tag Date', mk({ [Symbol.toStringTag]: 'Date' })],
+            ['tag getter throws', mk({
+                get [Symbol.toStringTag]() {
+                    throw new Error('tag')
+                },
+            })],
+            ['null prototype with tag', mk(Object.assign(Object.create(null), { [Symbol.toStringTag]: 'Map' }))],
+            ['arguments object', mk((function() {
+                return arguments
+            })())],
+        ]
+        for (let [title, o] of rows) {
+            assert.strict.deepStrictEqual(matConcat([[1], []], [], o), [[1], ['E']], `matConcat ${title}`)
+            assert.strict.deepStrictEqual(ltdtkeys2mat([{}], ['a'], o), [['E']], `ltdtkeys2mat ${title}`)
+            assert.strict.deepStrictEqual(ltdtkeysheads2mat([{ a: 1 }], ['a', 'b'], { a: 'A' }, o), [['A', 'H'], [1, 'E']], `ltdtkeysheads2mat ${title}`)
+        }
+
+        //原型只以自有isPrototypeOf仿Object.prototype(無原生Object之constructor)者非一般物件: 視為未給
+        let fake = mk(Object.create(Object.assign(Object.create(null), { isPrototypeOf() {} })))
+        assert.strict.deepStrictEqual(matConcat([[1], []], [], fake), [[1], [null]])
+        assert.strict.deepStrictEqual(ltdtkeys2mat([{}], ['a'], fake), [['']])
+        assert.strict.deepStrictEqual(ltdtkeysheads2mat([{ a: 1 }], ['a', 'b'], { a: 'A' }, fake), [['A', ''], [1, '']])
+    })
+
     it(`〈一-1〉〈二-2〉〈四-2〉〈六-1〉〈八-1〉〈九-7〉〈十-3〉〈十一-5〉(外審T13) should use the rows as checked (each row is read once), even when reading a row twice would give another value`, function() {
         assert.strict.deepStrictEqual(keysmat2ltdt(['a'], changingAt([[0]], 0, [42], null), S), { state: 'success', msg: [{ a: 42 }] })
         assert.strict.deepStrictEqual(mat2ltdt(changingAt([['a'], [0]], 1, [42], null), S), { state: 'success', msg: [{ a: 42 }] })

@@ -214,16 +214,34 @@ describe(`isPathInside`, function() {
         assert.strict.deepStrictEqual(bare.filter((s) => builtins.has(s)), [])
     })
 
-    it(`without process.getBuiltinModule (browser, older Node) it needs opt.path, otherwise it is false; with Node the default equals the platform path`, function() {
+    //規格: isPathInside之JSDoc(第754項, 主控裁定): 取不到執行平台之path且未給可用之opt.path時無從判定, 同步拋出固定訊息之Error(fail-closed; 原回false, 對「在內則拒絕」之用法為放行); 有給opt.path者照常判定
+    it(`without process.getBuiltinModule (browser, older Node) it needs opt.path, otherwise it throws a fixed message (fail-closed, 第754項); with Node the default equals the platform path`, function() {
+        let MSG = /^Error: invalid opt\.path: must be an object providing relative, isAbsolute, sep$/
         assert.strict.strictEqual(isPathInside('/base', '/base/a'), isPathInside('/base', '/base/a', { path }))
         assert.strict.strictEqual(isPathInside('C:\\x', '\\\\C:\\x\\y'), isPathInside('C:\\x', '\\\\C:\\x\\y', { path }))
         let desc = Object.getOwnPropertyDescriptor(process, 'getBuiltinModule')
         assert.ok(desc && typeof process.getBuiltinModule === 'function', 'precondition: this Node provides process.getBuiltinModule')
-        Object.defineProperty(process, 'getBuiltinModule', { value: undefined, configurable: true, writable: true })
+        let thrower = () => {
+            throw new Error('no')
+        }
+        let stubs = [
+            ['undefined', { value: undefined, configurable: true, writable: true }],
+            ['not a function', { value: 1, configurable: true, writable: true }],
+            ['throws', { value: thrower, configurable: true, writable: true }],
+            ['returns a non-path', { value: () => ({ relative: () => 'a' }), configurable: true, writable: true }],
+        ]
         try {
-            assert.strict.strictEqual(isPathInside('/base', '/base/a'), false)
-            assert.strict.strictEqual(isPathInside('/base', '/base/a', { path: path.posix }), true)
-            assert.strict.strictEqual(isPathInside('C:\\base', 'C:\\base\\a', { path: path.win32 }), true)
+            for (let [title, d] of stubs) {
+                Object.defineProperty(process, 'getBuiltinModule', d)
+                for (let o of [undefined, {}, null, { path: null }, { path: {} }, { path: { relative: () => 'a', isAbsolute: () => false } }]) { //未給或給了不可用之opt.path
+                    assert.throws(() => isPathInside('/base', '/base/a', o), MSG, `${title}: ${JSON.stringify(o)}`)
+                    assert.throws(() => isPathInside('/base', '/elsewhere', o), MSG, `${title} (outside): ${JSON.stringify(o)}`) //不論在內與否皆拋, 不回false
+                }
+                assert.strict.strictEqual(isPathInside('/base', '/base/a', { path: path.posix }), true, title)
+                assert.strict.strictEqual(isPathInside('/base', '/elsewhere', { path: path.posix }), false, title)
+                assert.strict.strictEqual(isPathInside('C:\\base', 'C:\\base\\a', { path: path.win32 }), true, title)
+                assert.strict.strictEqual(isPathInside(1, '/base/a'), false, `${title}: invalid paths are still false (checked first)`)
+            }
         }
         finally {
             Object.defineProperty(process, 'getBuiltinModule', desc)

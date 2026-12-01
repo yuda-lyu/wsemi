@@ -1,9 +1,12 @@
 {
   "name": "wsemi",
-  "version": "1.9.91",
+  "version": "1.9.92",
   "main": "dist/wsemi.umd.js",
+  "engines": {
+    "node": "^20.16.0 || >=22.3.0"
+  },
   "dependencies": {
-    "@zumer/snapdom": "^3.8.2",
+    "@zumer/snapdom": "^3.8.3",
     "chokidar": "^6.0.0",
     "crypto-js": "^4.2.0",
     "dayjs": "^1.11.23",

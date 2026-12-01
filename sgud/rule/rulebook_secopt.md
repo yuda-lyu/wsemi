@@ -1,6 +1,6 @@
 # 規則帳本(安全相關 opt 為 K3 之例外、fs 系錯誤訊息不帶值、原生錯誤固定詞彙)
 
-本檔收排程第 492 項第 3 批(ws492d,2026-11-17,主控任務 20261116102625;盤點報告 W-08、W-09、W-23 與〈不符清單〉N-C 之 fs 函數、第 2 批交件裁定併入之「12 個對外函數之 `undefined` 取預設」)之處置規則.索引見 `sgud/rule/rulebook.md`〈索引〉.依據: 輸入規格 `C:\opensrcOper\dspec\輸入參數之檢測機制.md` K2、K3、V5、V19、V20、S3、§9、§11(〈安全相關 opt 為 K3 之例外〉,使用者 2026-11-16「W-08、W-09:照建議」;W-23「A＋C」)與專案原則 1(預設拒絕)、8(只收回不多給)、14(自有套件不做舊版相容,破壞性變更由下游連帶修正).
+本檔收排程第 492 項第 3 批(ws492d,2026-11-17,主控任務 20261116102625;盤點報告 W-08、W-09、W-23 與〈不符清單〉N-C 之 fs 函數、第 2 批交件裁定併入之「12 個對外函數之 `undefined` 取預設」)之處置規則.索引見 `sgud/rule/rulebook.md`〈索引〉.依據: 主控之跨套件規格〈輸入參數之檢測機制〉K2、K3、V5、V19、V20、S3、§9、§11(〈安全相關 opt 為 K3 之例外〉,使用者 2026-11-16「W-08、W-09:照建議」;W-23「A＋C」)與專案原則 1(預設拒絕)、8(只收回不多給)、14(自有套件不做舊版相容,破壞性變更由下游連帶修正).
 
 ## R-HASH-TYPE-01 雜湊演算法 `opt.type`／`opt.typeHash` 為安全相關 opt: 給了而無效即拒絕(fail-closed),不改用預設
 
@@ -25,6 +25,19 @@
 - **站點**: `src/fsEnsureBinsCore.mjs` `buildCtx`(選項檢核段)、`src/fsDownloadFileVerifyCore.mjs` `buildCtx`／`normExpected`;`fsEnsureBins`、`fsDownloadFileVerify` 對外包裝只展開 opt 並以 `_mergeInject` 取內建(見 R-FS-DEPS-01 規則 5).
 - **測試**: `test/fsSecurityOpts.test.mjs`〈fsEnsureBins(Core) 之opt(W-09)〉16 個無效值案(皆斷言 `E_ARG`、固定訊息、未發請求、未建任何檔)、`names: []`、非安全 opt 忽略、`undefined`／`null` 視為未給、Core 同規則;〈fsDownloadFileVerify 之安全相關參數〉(`opt.fetch` 非函數、包裝物件 4 種);`test/fsDownloadFileVerify.test.mjs`(包裝物件不解包、布林取預設,依新契約更新)、`test/fsEnsureBins.test.mjs`(`argBads`、`argIgnored`、`names: []`).
 - **已知限制**: ①`fsDownloadFileVerify` 之 `retryOnMismatch`／`useShare`／`useSkipIfMatch` 是否亦屬安全相關,主控未列,依 K3 處理(`useSkipIfMatch` 之預設 `false` 為每次下載,偏安全方向);②下游經查 `names` 皆非空字面陣列、`offline` 皆字面布林,無站點受影響;w-canvas 原樣轉傳 `offline`／`mirror`／`cacheDir`(依賴本層檢查,與新行為相符);③規格 §10.5 之 `fsEnsureBins(E_ARG)` 範本依 §11 改寫(dspec 由主控改).
+
+## R-OPT-WRITE-TARGET-01 決定寫入目標之路徑型 opt 鍵為 K3 之例外: 未給取預設,給了而無效即同步拋錯(不改用預設),以 `getOptReader` 之 `rd.strict` 讀取
+
+- **依據**: 第 784 項(主控裁定: 屬 dspec K3 例外〔決定寫入目標〕,給了而無效即拒,未給仍取預設);dspec〈輸入參數之檢測機制〉§11〈寫入或刪除目標之路徑 opt 比照〉(主控 2026-11-30 定)、§4 V4 丙(讀 K3 例外之鍵者以 `rd.strict` 讀,即自動拒非一般物件之 opt)、§6 V19／V20.原 W-12(ws492c)為依 K3 改用預設;其風險為使用端給錯路徑時事件、log、紀錄被靜默寫到工作目錄下之預設夾.
+- **規則**(2026-12-01 ws801):
+  1. **站點**: `fsEvem` 之 `opt.fd`(預設 `'./_evps'`)、`fsSrlog` 之 `opt.fdLog`(預設 `'./syslog'`)、`fsTask` 之 `opt.fdStorage`(預設 `'./_tkfs'`).
+  2. **讀取**: `getOptReader('wsemi <fn>', opt, { keys: [<鍵>] })` 後 `rd.strict(<鍵>, <預設>, (v) => typeof v === 'string', 'a non-empty string')`,再以 `_chkFsPath(v, 'opt.<鍵>')` 判空字串與 NUL(沿 R-FS-INVALID-PATH-01 之兩句訊息);`undefined`、`null` 取預設.
+  3. **訊息**(V19、不帶輸入值,同步 `throw new Error(...)`,三函數之原通道皆為建構時同步拋錯): 非原始字串(含包裝 `String`、`Buffer`、型別標籤拋錯之物件)或鍵之讀取拋錯 → `invalid opt.<鍵>: must be a non-empty string`;空字串同;含 NUL → `invalid opt.<鍵>: must not contain a NUL character`;opt 本身給了而非一般物件(陣列、類別實例、函數、字串、原型非 `Object.prototype`／`null` 之物件)或不可讀(已撤銷之 Proxy) → `invalid opt: must be a readable object`(`rd.strict` 之 V4 丙).
+  4. **時點**: 先於建立任何資料夾;`fsSrlog`、`fsTask` 把此鍵之讀取移到其他 opt 鍵(lodash `get` 之讀取)之前(`fsTask` 在必須參數 `fd` 之檢查之後、`opt.typeHash` 之前),使 opt 本身之判定先於任何會拋原生 `TypeError` 之讀取;`fsEvem` 原即最先讀.只讀自有屬性(V4 丙;繼承之鍵不讀,原型非 `Object.prototype` 之物件整份拒).
+- **盤點**(同形之他鍵,ws801 子代理盤 `src/*.mjs` 568 檔,搜 `get(opt, '(fd|fp|dir|out|cache|tmp|storage|log|path|file|…)`、`opt\.(fd|fp|out|cache|tmp|dir|…)`、`getOptReader` 之使用): 除上列 3 處外,只 `fsEnsureBinsCore` 之 `opt.cacheDir`(下載快取之寫入位置;非字串或含 NUL 者靜默改走 `opt.env.W_BIN_CACHE` 再 `<pkgRoot>/bin-cache`)近似同形——R-SEC-OPT-01 與 dspec §10.5 列為非安全 opt 依 K3、dspec §11 之寫入目標條另載「只供讀取之路徑 opt(快取…)仍依 K3」,本輪不改,列報告待主控裁示;`execCliJsonFile` 之 `opt.outputPath` 已拒收(必要);`fsSrlog` 之 `opt.fdSys` 只用於計算相對位置(非寫入目標);其餘 fs 函數之寫入目標皆為位置參數.
+- **測試**: `test/fsLevelLimitOptPath.test.mjs`〈決定寫入目標之路徑型opt鍵…(第784項)〉3 案(經子行程 `test/tools/fsOptPathRunner.mjs`,每函數 21 種 opt: 鍵之值 14 種〔含 NUL 2、空字串、數字 2、物件、陣列、布林、包裝 String、Buffer、型別標籤拋錯之物件、null、undefined、有效字串〕、鍵之 getter 拋錯、繼承之鍵、opt 為陣列／類別實例／字串／已撤銷之 Proxy／null;斷言訊息與「拋錯者不建立任何資料夾、未給者建立預設夾、有效者建立所給之夾」);修前紅 3/3,變異 6/6 殺(三函數各「`rd.strict` 改寬鬆 `rd`」與「空字串／NUL 改回預設」).
+- **已知限制**: `rd.strict` 之 check 與 `_chkFsPath` 皆判「原始字串」,兩層重疊(拿掉 check 之變異為等價: 非字串改由 `_chkFsPath` 回同一訊息;讀取拋錯與 opt 本身之判定仍在 `rd.strict`),保留以使訊息分層.
+- **變更紀錄**: 2026-12-01 ws801 新建(破壞性變更第 99 項).
 
 ## R-FS-ERRMSG-01 Node 原生錯誤一律改固定詞彙加錯誤碼,不回傳含路徑、網址、輸入值之原文
 

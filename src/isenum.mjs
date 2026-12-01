@@ -92,7 +92,7 @@ let SPEC = {
  *      未列經緯度, 多數座標為投影座標, 視需要再加。
  *    - 未給opt(或opt為undefined、null)時不配置物件, 為最快路徑。
  * 3. opt之非預期輸入視為未給、改用預設, 一律不拋錯(對v與對opt皆然; 使用者2026-10-31: opt給了而不屬該鍵之種類者, 大部分是給回預設值, 直接報錯應只用於必須參數):
- *    - opt不是一般物件(陣列、類別實例、包裝物件、Date、數字、字串等)時, 整份視為{}。因此 `['1', '2'].filter(isenum)` 可用(第二引數為索引, 被視為未給)。
+ *    - opt不是一般物件(陣列、類別實例、包裝物件、Date、數字、字串等)時, 整份視為{}。因此 `['1', '2'].filter(isenum)` 可用(第二引數為索引, 被視為未給)。一般物件之判定同isPlainObj(只看原型、不讀Symbol.toStringTag: 帶偽標籤之一般物件、arguments物件仍讀其鍵)。
  *    - use不是上列之值, 視為未給(不限定範圍); min、max、gt、lt不是有效數字, 該鍵視為未給; 範圍為空(min > max、gt >= lt、min >= lt、gt >= max等, 或與use之交集為空, 如use為'ratio'而min為2), 則min、max、gt、lt皆視為未給(use保留)。
  *    - 含未宣告之鍵(如誤拼之minExlusive)忽略; 本函式不轉傳opt, 故於debug時提示。
  *    - opt.debug為true時(非布林視為false), 另輸出警告說明哪個鍵因非預期而改用預設; 警告出口為opt.funLog(函數, 以(msg, { fn, reason, key })呼叫), 未給則為console.warn;
