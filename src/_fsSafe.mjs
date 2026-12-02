@@ -24,20 +24,24 @@ let MSG_FILE_PATH = 'invalid fp: must be a file path'
 let MSG_DEL_DIR = 'invalid fd: must be a folder or not exist'
 
 
-//固定訊息(不帶路徑; 非輸入錯誤, 不用'invalid <名>'): 暫存檔已非本次建立者(dev與ino不同: 被他方換掉)——清除時不刪除而記入leftovers(MSG_NOT_OWNED), 就位前不改名而失敗(MSG_TMP_REPLACED); 取不到暫存檔之識別(lstatSync拋錯、無ino)者清除時亦不刪除而記入leftovers(MSG_NO_ID, fail-closed, 第802項③: 與資料夾一致)
+//固定訊息(不帶路徑; 非輸入錯誤, 不用'invalid <名>'): 暫存檔已非本次建立者(dev與ino不同, 或已非一般檔案〔被換成資料夾、連結等, 第805項〕: 被他方換掉)——清除時不刪除而記入leftovers(MSG_NOT_OWNED), 就位前不改名而失敗(MSG_TMP_REPLACED); 取不到暫存檔之識別(lstatSync拋錯、無ino)者清除時亦不刪除而記入leftovers(MSG_NO_ID, fail-closed, 第802項③: 與資料夾一致)
 let MSG_NOT_OWNED = 'not removed: the temporary file was replaced by another entry'
 let MSG_TMP_REPLACED = 'not committed: the temporary file was replaced by another entry'
 let MSG_NO_ID = 'not removed: the temporary file identity is unavailable'
 
 
-//固定訊息(不帶路徑; 非輸入錯誤): 資料夾之清除(暫存資料夾、移開之舊目標)一律比對建立或移開時所記之識別(dev與ino, 第793項)——已非本次建立或移開者(被他方換成另一實體資料夾)不刪除(MSG_DIR_NOT_OWNED), 取不到識別(lstatSync拋錯、無ino)者亦不刪除(MSG_DIR_NO_ID, fail-closed), 皆記入leftovers
+//固定訊息(不帶路徑; 非輸入錯誤): 資料夾之清除(暫存資料夾、移開之舊目標)一律比對建立或移開時所記之識別(dev與ino, 第793項)——已非本次建立或移開者不刪除(MSG_DIR_NOT_OWNED: 被他方換成另一實體資料夾〔dev或ino不同〕, 或換成連結、檔案等種類不同者〔第805項③: 原為刪除之種類訊息'invalid fd: must be a folder or not exist', 改為同一訊息〕), 取不到識別(lstatSync拋錯、無ino)者亦不刪除(MSG_DIR_NO_ID, fail-closed), 皆記入leftovers
 let MSG_DIR_NOT_OWNED = 'not removed: the folder was replaced by another entry'
 let MSG_DIR_NO_ID = 'not removed: the folder identity is unavailable'
 
 
-//固定訊息(不帶路徑; 非輸入錯誤): 資料夾之就位(commit: 暫存資料夾改名為目標)與移回(restore: 移開之舊目標改名回目標)前比對所記之識別(第802項②, 比照commitTmp)——已被他方換成另一項目者不改名(不把他方之項目搬到目標), 就位者失敗(MSG_DIR_NOT_COMMITTED), 移回者記入leftovers(MSG_DIR_NOT_RESTORED)
+//固定訊息(不帶路徑; 非輸入錯誤): 資料夾之就位(commit: 暫存資料夾或原資料夾改名為目標)與移回(restore: 移開之舊目標改名回目標)前比對所記之識別(第802項②、第805項①, 比照commitTmp)——已被他方換成另一項目者不改名(不把他方之項目搬到目標), 就位者失敗(MSG_DIR_NOT_COMMITTED), 移回者記入leftovers(MSG_DIR_NOT_RESTORED)
 let MSG_DIR_NOT_COMMITTED = 'not committed: the folder was replaced by another entry'
 let MSG_DIR_NOT_RESTORED = 'not restored: the folder was replaced by another entry'
+
+
+//固定訊息(不帶路徑; 非輸入錯誤): 移回(restore)前重判目標之種類(第805項②)——目標已被他方放入項目(檔案、資料夾、連結等)者不移回(Windows之rename可把資料夾改名蓋掉既存之檔案), 移開之舊目標留在其暫存名而記入leftovers
+let MSG_DIR_RESTORE_TAKEN = 'not restored: the target already exists'
 
 
 //codeOf, 取錯誤碼字串, 讀取不可靠之錯誤值(null、無原型物件、已撤銷之Proxy)不拋錯, 無碼為''
@@ -315,13 +319,11 @@ function addLeftover(st, fp, err, step) {
 
 //removeOwned, 清除本次建立之暫存檔(isDir為false: 只刪一般檔案)或暫存資料夾、移開之舊目標(isDir為true: 只刪實體資料夾, 不進入其內之連結, 連結本身不刪), 經removeEntry(同fsDeleteFileSafeCore、fsDeleteFolderSafeCore之判種類、刪除與重試; step 'cleanup'), 已不存在視為完成; 種類不合、已非本次建立或移開者(id不符)、識別取不到(id為null)或失敗不拋錯而記入leftovers
 //  資料夾者以st.join組其內之路徑(資料夾版之Core設定); id見removeEntry; 一律須比對識別(requireId): 資料夾第793項(只依種類判定時, 其間被換成另一實體資料夾者會被遞迴刪除), 暫存檔第802項③(原只依種類清除: 774b之已知限制; 取不到識別者改為不刪而記入leftovers, 與資料夾一致)
+//  種類不合(本次建立之暫存檔或暫存資料夾、移開之舊目標已成為連結、資料夾、檔案等: 即被他方換掉)與識別不符同一訊息: 資料夾MSG_DIR_NOT_OWNED(第805項③)、暫存檔MSG_NOT_OWNED(第805項主控裁定需裁示1⇒A: 原為刪除之種類訊息MSG_DEL_FILE, 原子寫入家族與fsCopyFileSafeCore)
 function removeOwned(fp, isDir, st, id = null) {
     try {
         let out = removeEntry(fp, { isDir, fs: st.fs, join: st.join, retries: st.retries, trace: st.trace, step: 'cleanup', id, requireId: true })
-        if (out === 'kind') {
-            throw isDir ? MSG_DEL_DIR : MSG_DEL_FILE
-        }
-        if (out === 'foreign') {
+        if (out === 'kind' || out === 'foreign') {
             throw isDir ? MSG_DIR_NOT_OWNED : MSG_NOT_OWNED
         }
         if (out === 'noid') {
@@ -350,12 +352,14 @@ function chkMoveId(fp, id, fs, msg) {
 
 //commitFolder, 以資料夾from改名取代資料夾to(fsCopyFolderSafeCore、fsRenameFolderSafeCore共用), 各步之rename與刪除皆經retryBusy:
 //  ①exists(to為既存之實體資料夾且呼叫端已同意取代)時先把to改名移開至同資料夾之暫存名(step 'backup'), 失敗即拋錯(to不動)
-//  ②from改名為to(step 'commit'; 每次嘗試前比對fromId, 已被換成他項者拋MSG_DIR_NOT_COMMITTED而不就位); 失敗時把移開者改名移回to(step 'restore'; 每次嘗試前比對bakId, 已被換成他項者不移回)再拋出commit之錯誤; 移回失敗或不移回者, 移開之位置之項目不刪除, 記入leftovers(step 'restore')
+//  ②from改名為to(step 'commit'; 每次嘗試前先以targetKind重判to之種類, 非'none'者拋tarMsg(種類)而不就位〔第805項②, 比照commitTmp: Windows之rename可把資料夾改名蓋掉其間出現之檔案, 其他平台可取代其間出現之空資料夾〕, 再比對fromId, 已被換成他項者拋MSG_DIR_NOT_COMMITTED而不就位); 失敗時把移開者改名移回to(step 'restore'; 每次嘗試前比對bakId, 已被換成他項者不移回; 再重判to之種類, 非'none'者〔他方於其間放入項目〕不移回而記MSG_DIR_RESTORE_TAKEN〔第805項②: 否則移回會蓋掉他方之檔案〕)再拋出commit之錯誤; 移回失敗或不移回者, 移開之位置之項目不刪除, 記入leftovers(step 'restore')
 //  ③成功後刪除移開者(step 'cleanup', 經removeOwned, 不進入其內之連結; 比對expectId, 已被換成他項或識別取不到者不刪), 刪除失敗不視為失敗(新內容已就位), 記入leftovers
+//  兩項重判與比對皆為字串之錯誤(錯誤碼為'', retryBusy不重試), 只縮小而不能消除路徑式操作之競態(重判與rename之間)
 //  expectId為呼叫端判定目標種類為實體資料夾時所記之識別(ownedId; 第793項): 判定之後、移回或清除之前(含移開之前, 如複製至暫存資料夾之期間)目標被換成他項者, 移開之物與之不符而不移回(第802項②)、不刪; null為取不到(移回時不比對, 清除時不刪: fail-closed只用於不可回復之刪除)
-//  fromId為from之識別(fsCopyFolderSafeCore之暫存資料夾於建立後所記之st.stageId; 第802項②), null為不比對(取不到、或from為呼叫端之原資料夾: fsRenameFolderSafeCore)
+//  fromId為from之識別(fsCopyFolderSafeCore之暫存資料夾於建立後所記之st.stageId, 第802項②; fsRenameFolderSafeCore之原資料夾於入口判定為實體資料夾時所記者, 第805項①), null為取不到而不比對(改名不刪除內容)
+//  tarMsg為(種類)=>呼叫端之目標訊息(就位前目標已非'none'時之error; 呼叫端以入口判定同一組訊息: 未同意取代或其間出現之實體資料夾為「不得已存在」, 同意取代而為檔案、連結、特殊項目為種類訊息)
 //  st.why依步驟更新('backup'、'rename'、'restore'), 成功為'replaced'(取代既有)或'renamed'; st.moved於from已成為to時設為true
-function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null }, st) {
+function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null, tarMsg }, st) {
     let { fs, retries, trace } = st
 
     //backup, 既有目標先移開; 移回與清除時比對判定種類時所記之識別(檢查之值即使用之值)
@@ -369,10 +373,14 @@ function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null 
         bakId = expectId
     }
 
-    //commit, 就位前比對from之識別(不把他方之資料夾搬到目標), 失敗則restore
+    //commit, 就位前重判目標之種類(不蓋掉他方其間放入之項目)並比對from之識別(不把他方之資料夾搬到目標), 失敗則restore
     st.why = 'rename'
     try {
         retryBusy(() => {
+            let k = targetKind(to, { fs })
+            if (k !== 'none') {
+                throw tarMsg(k)
+            }
             chkMoveId(from, fromId, fs, MSG_DIR_NOT_COMMITTED)
             fs.renameSync(from, to)
         }, { retries, trace, step: 'commit' })
@@ -382,6 +390,9 @@ function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null 
             try {
                 retryBusy(() => {
                     chkMoveId(bak, bakId, fs, MSG_DIR_NOT_RESTORED) //移開者已被他方換掉者不移回(他方之資料夾不得被搬到目標)
+                    if (targetKind(to, { fs }) !== 'none') {
+                        throw MSG_DIR_RESTORE_TAKEN //目標已被他方放入項目者不移回(不蓋掉他方之項目)
+                    }
                     fs.renameSync(bak, to)
                 }, { retries, trace, step: 'restore' })
             }

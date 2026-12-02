@@ -6,11 +6,18 @@
 
 ## 索引(哪類查哪檔)
 
+### ws805 修正輪(2026-12-02,排程第 805 項〔ws802 需裁示 1、2 主控裁 A、vws802 注記 N1、第 795 項 df795c 回饋〕;1.9.93 之工作樹,未提交未發布;全套由主控於發布時跑)之現況:
+
+- **已做**: ①`fsRenameFolderSafe(Core)` 之原資料夾於入口判定其為實體資料夾之前即記 `dev`／`ino`,commit 之每次嘗試前比對,不符即 `not committed: the folder was replaced by another entry`(取不到不比對);②`fsCopyFolderSafe(Core)`、`fsRenameFolderSafe(Core)` 之 commit 與 restore 之每次嘗試前重判目標種類(`commitFolder` 之 `tarMsg`,入口同一組訊息;restore 時目標已被放入項目者不移回,`leftovers` 之 `not restored: the target already exists`);③兩函數清除時資料夾已成為連結、檔案等者之 `leftovers` 訊息改為 `not removed: the folder was replaced by another entry`(改程式,不改文件);④`getOptReader` 增 `rd.strictInt`(`rd.int` 不變).R-FS-SAFE-01 規則 9、10、11、R-OPT-READER-01 規則 12;破壞性變更第 101 項(`rulebook_breaking_96on.md`),README〈Next release〉4 項.
+- **測試**: `test/fsRenameFolderSafe.test.mjs`〈原資料夾之識別比對與目標種類之重判(第805項①②③)〉17 案、`test/fsCopyFolderSafe.test.mjs`〈就位與移回前重判目標之種類…(第805項②③)〉11 案＋既有「清除前換成 junction」1 案改寫、`test/getOptReader.test.mjs`〈R13 rd.strictInt〉10 案;修前紅 38/39(1 案為移回時檢查順序之守門,修前亦綠,由變異證其鑑別力)、變異 16/17 殺(1 項等價),受影響之測試 37 檔 2517 passing,數字見 ws805 報告.
+- **ws805b(最末輪,需裁示 1 主控裁 A)**: 暫存檔(原子寫入家族、`fsCopyFileSafe`)清除時已非一般檔案者之 `leftovers` 訊息改為 `not removed: the temporary file was replaced by another entry`(與③同一句式;R-FS-SAFE-01 規則 11、破壞性變更第 101 項③之二、README 1 項);測試 4 檔 6 案,修前紅 6/6,受影響之測試 35 檔 2427 passing,變異 18/19 殺(1 等價),數字見 ws805b 報告.
+- **未做/待辦**: backup 之目的暫存名不重判(已知限制);下游可改用 `rd.strictInt` 之 6 站點由各套件改(只列不改,見破壞性變更第 101 項⑤).
+
 ### ws802 修正輪(2026-12-01,排程第 802 項〔第 801 項 ws801 需裁示 1～5,主控皆裁 A〕;1.9.92 之工作樹,未提交未發布;全套由主控於發布時跑)之現況:
 
 - **已做**: ①`fsEnsureBins(Core)`、`fsEnsureBinsBudget` 之 `opt.cacheDir` 給了而無效(非原始字串、空字串、含 NUL)即 `E_ARG`,未給(`undefined`／`null`)照舊(R-OPT-WRITE-TARGET-01 規則 1、R-SEC-OPT-01 規則 3);②`fsCopyFolderSafe(Core)` 之就位前比對暫存資料夾之識別、兩函數之移回前比對移開者之識別,不符即不改名(就位失敗 `not committed: …`;不移回而入 `leftovers` `not restored: …`;識別取不到者不比對)(R-FS-SAFE-01 規則 10);③原子寫入家族與 `fsCopyFileSafe(Core)` 之暫存檔識別取不到者不刪而入 `leftovers`(`not removed: the temporary file identity is unavailable`),寫入／複製中途失敗者於失敗當下記識別(規則 11);④`fsEvem.clear()` 只刪本實例寫入之事件檔(識別比對),事件資料夾只在由本實例建立且已空時 `rmdirSync`(新規則 R-FS-EVEM-CLEAR-01,`rulebook_fs.md`);⑤`isPathInside` 之 `path` 之方法拋錯時拋 `invalid opt.path: must be an object whose methods do not throw`(R-FS-INSIDE-01).破壞性變更第 100 項(`rulebook_breaking_96on.md`),README〈Next release〉5 項.
 - **測試**: `test/fsEnsureBins.test.mjs`(① 6 案,原釘住舊行為 4 處改寫)、`test/fsSecurityOpts.test.mjs`(① 1 案,原 2 案改寫)、`test/fsCopyFolderSafe.test.mjs`(② 7 案)、`test/fsRenameFolderSafe.test.mjs`(② 4 案)、`test/fsWriteTextAtomicCore.test.mjs`(③ 4 案)、`test/fsCopyFileSafe.test.mjs`(③ 4 案)、`test/fsWriteBufferAtomicCore.test.mjs`(③ 1 案)、`test/fsEvem.test.mjs`(④ 8 案,頂層 describe)、`test/isPathInside.test.mjs`(⑤ 1 案,原「拋錯回 false」之斷言移除).修前紅 32/32(另 4 案為決策守門,修前亦綠)、變異 22/22 殺,受影響之測試 97 檔 4498 passing,數字見 ws802 報告.
-- **未做/待辦**: 同形而未改(列 ws802 報告待裁示): `fsRenameFolderSafeCore` 之 commit 不比對原資料夾 `fdOld` 之識別;資料夾版之 commit 前不重判目標種類(`commitTmp` 有);`fsEnsureBins` 之 `opt.env.W_BIN_CACHE` 非字串或空者視為未設(環境變數之慣例);下游 w-canvas 之 JSDoc 載 `opt.cacheDir=''` 為預設位置而原樣轉傳(由該套件改,只列不改).
+- **未做/待辦**: 同形而未改(列 ws802 報告待裁示): `fsRenameFolderSafeCore` 之 commit 不比對原資料夾 `fdOld` 之識別;資料夾版之 commit 前不重判目標種類(`commitTmp` 有)——此兩項已於 ws805 處置(見上節);`fsEnsureBins` 之 `opt.env.W_BIN_CACHE` 非字串或空者視為未設(環境變數之慣例);下游 w-canvas 之 JSDoc 載 `opt.cacheDir=''` 為預設位置而原樣轉傳(由該套件改,只列不改).
 
 ### ws801 修正輪(2026-12-01,排程第 801 項〔併第 793、792、784、754 項與第 796 項之 snapdom 3.8.3〕;1.9.91 之工作樹,未提交未發布;全套由主控於發布時跑)之現況:
 

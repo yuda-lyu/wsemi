@@ -509,6 +509,36 @@ describe(`fsWriteTextAtomicCore`, function() {
             }
         }
 
+        //規格(第805項, 主控裁定需裁示1⇒A; R-FS-SAFE-01規則11): fsWriteTextAtomicCore之JSDoc「暫存檔已被他方換掉(dev與ino不同, 或已非一般檔案〔被換成資料夾、連結(含junction)等〕)者不刪而記入leftovers」, 訊息'not removed: the temporary file was replaced by another entry'; 原種類不合者為'invalid fp: must be a file or not exist'
+        it(`should report a temp file replaced by a folder at the commit attempt as 'replaced by another entry' in leftovers, not removing the folder (第805項)`, function() {
+            let d = newDir()
+            let fp = join(d, 'a.txt')
+            fs.writeFileSync(fp, 'old')
+            let { fs: f, count, calls } = mkFs()
+            let tmpW = ''
+            let { evs, onTrace } = mkTrace()
+            let r = fsWriteTextAtomicCore(fp, 'NEW', {
+                fs: f,
+                onTrace: (e) => {
+                    onTrace(e)
+                    if (tmpW === '' && e.type === 'attempt' && e.step === 'commit') {
+                        tmpW = calls.filter((c) => c[0] === 'writeFileSync')[0][1]
+                        fs.rmSync(tmpW)
+                        fs.mkdirSync(tmpW) //他方於就位前把暫存檔換成資料夾
+                        fs.writeFileSync(join(tmpW, 'keep.txt'), '他方')
+                    }
+                },
+            })
+            assert.ok(tmpW !== '', 'the swap happened at the commit attempt') //前提: 注入確實發生
+            assert.strict.deepStrictEqual(r.error, 'not committed: the temporary file was replaced by another entry')
+            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmpW, 'not removed: the temporary file was replaced by another entry']])
+            assert.strict.deepStrictEqual([count('renameSync'), count('unlinkSync')], [0, 0]) //未就位、未刪除
+            assert.strict.deepStrictEqual(rd(join(tmpW, 'keep.txt')), '他方')
+            assert.strict.deepStrictEqual(rd(fp), 'old')
+            assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'leftover'), [{ type: 'leftover', step: 'cleanup', code: '' }])
+            fs.rmSync(tmpW, { recursive: true })
+        })
+
     })
 
     //規格: 輸入參數之檢測機制 K2(必須參數不合即回報,fs系家族以結果物件的error回報、不拋)/K3

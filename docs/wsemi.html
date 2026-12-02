@@ -53022,7 +53022,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 <p>目標與來源為同一檔(兩路徑字串相同，或跟進連結後dev與ino相同)時回成功而不寫入(R-FS-SAMEFILE-01，同fsCopyFile)；其餘情形之目標須不存在或為一般檔案，為資料夾、連結(符號連結、junction、掛載點型目錄連結；不經之寫入其指向，亦不取代連結本身)或特殊項目(FIFO、socket等)者回傳error說明字串'invalid fpTar: must be a file or not exist'，不寫入(Windows具名管道等裝置路徑於入口即以'invalid fpTar: must be a file path'拒收，見@returns)</p>
 <p>Windows下目標檔被任何行程開著(即使只讀，如串流下載、防毒掃描、同步軟體)時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒，如3次300毫秒、14次5250毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，目標維持原內容，不退回就地覆寫(會失去原子性)</p>
 <p>建立暫存檔後以lstatSync({ bigint: true })記其dev與ino；每次rename嘗試前(該次attempt事件之後)重判目標種類與暫存檔之識別(同fsWriteTextAtomicCore)：目標已變為資料夾、連結或特殊項目者回傳'invalid fpTar: must be a file or not exist'且不重試，暫存檔已被他方換掉者不就位而回傳'not committed: the temporary file was replaced by another entry'</p>
-<p>任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；已被他方換掉者不刪而記入leftovers，訊息'not removed: the temporary file was replaced by another entry'；複製中途失敗者於失敗當下記其識別後同樣比對；取不到識別(lstatSync拋錯、檔案系統不提供ino)者不刪除(fail-closed)而記入leftovers，訊息'not removed: the temporary file identity is unavailable'；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomic，使用端既有之暫存檔過濾仍適用)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
+<p>任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；已被他方換掉者(dev或ino不同，或已非一般檔案〔被換成資料夾、連結(含junction)等〕)不刪而記入leftovers，訊息'not removed: the temporary file was replaced by another entry'；複製中途失敗者於失敗當下記其識別後同樣比對；取不到識別(lstatSync拋錯、檔案系統不提供ino)者不刪除(fail-closed)而記入leftovers，訊息'not removed: the temporary file identity is unavailable'；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomic，使用端既有之暫存檔過濾仍適用)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFileSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -54280,7 +54280,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs原子複製資料夾(先整份複製至同層之暫存資料夾，再以rename就位)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾</p>
 <p>複製中途中止或失敗時，目標不會是新舊混雜或複製一半之資料夾(fsCopyFolder逐檔寫入目標，失敗時已寫入之檔保留)。目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(本函數不合併)；opt.overwrite為true時整份取代既存之實體資料夾(舊目標先改名移開、新資料夾改名就位、刪除舊目標；就位失敗則移回舊目標)，目標為檔案、連結或特殊項目者回傳'invalid fpTar: must be a folder or not exist'。來源與目標相同或互相包含、來源含連結者皆於寫入前拒收(同fsCopyFolder之訊息)</p>
-<p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；重試用盡即回傳error，目標維持原內容。任何失敗路徑皆清除暫存資料夾；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。暫存資料夾與移開之舊目標於清除前比對建立時或判定種類時所記之dev與ino，已被他方換成另一項目或取不到識別者不刪除而記入leftovers(fail-closed)；就位前與移回前亦比對，暫存資料夾已被換掉者不就位(error為'not committed: the folder was replaced by another entry')、移開之舊目標已被換掉者不移回(leftovers之'not restored: the folder was replaced by another entry')。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsCopyFolderSafeCore</p>
+<p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；重試用盡即回傳error，目標維持原內容。任何失敗路徑皆清除暫存資料夾；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。暫存資料夾與移開之舊目標於清除前比對建立時或判定種類時所記之dev與ino，已被他方換成另一項目(另一實體資料夾、連結、檔案等)或取不到識別者不刪除而記入leftovers(fail-closed；被換掉者訊息為'not removed: the folder was replaced by another entry')；就位前與移回前亦比對，暫存資料夾已被換掉者不就位(error為'not committed: the folder was replaced by another entry')、移開之舊目標已被換掉者不移回(leftovers之'not restored: the folder was replaced by another entry')；就位前與移回前另重判目標之種類，目標於其間被他方放入項目者不就位(error為目標已存在或種類不合之說明字串，同入口之檢查)、不移回(leftovers之'not restored: the target already exists')，不蓋掉他方之項目。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsCopyFolderSafeCore</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -54771,16 +54771,16 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 <p>目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(與fsCopyFolder之合併寫入不同，本函數不合併)；opt.overwrite為true時，目標須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fpTar: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名(backup)、暫存資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)</p>
 <p>來源與目標相同或互相包含(含經連結、大小寫不同寫法等到達)回傳error說明字串'invalid fpTar: must not be the same as, inside, or contain fpSrc'(R-FS-OVERLAP-01)；來源任一層含連結回傳'invalid fpSrc: must not contain a link'(R-FS-COPY-LINK-01)；以上檢查皆先於任何寫入</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不退回就地寫入</p>
-<p>任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit失敗而restore失敗或因識別不符而不移回時，移開之位置之內容留在其暫存名(不刪除)，目標不存在；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a>。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)</p>
-<p>暫存資料夾於建立後、既存之舊目標於判定為實體資料夾時(移開之前)，即以lstatSync({ bigint: true })記其dev與ino；清除前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。就位(commit)與移回(restore)亦於每次嘗試之rename前(該次attempt事件之後)重取比對：暫存資料夾已被他方換掉者不就位而回傳error說明字串'not committed: the folder was replaced by another entry'(他方之項目不搬到目標，其後之清除依上述比對不刪而記入leftovers)；移開之舊目標已被他方換掉者不移回而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者就位與移回時不比對(照常改名；改名不刪除任何內容，故不比照清除之fail-closed)。比對只縮小、不能消除路徑式操作之競態(比對與改名、刪除之間)</p>
-<p>已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查目標不存在之後、就位之前目標才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
+<p>任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit失敗而restore失敗或因識別不符、目標已被他方放入項目而不移回時，移開之位置之內容留在其暫存名(不刪除)，目標不存在(或為他方放入之項目)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a>。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)</p>
+<p>暫存資料夾於建立後、既存之舊目標於判定為實體資料夾時(移開之前)，即以lstatSync({ bigint: true })記其dev與ino；清除前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同，或已非實體資料夾〔被換成連結(含junction)、檔案等〕；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。就位(commit)與移回(restore)亦於每次嘗試之rename前(該次attempt事件之後)重取比對：暫存資料夾已被他方換掉者不就位而回傳error說明字串'not committed: the folder was replaced by another entry'(他方之項目不搬到目標，其後之清除依上述比對不刪而記入leftovers)；移開之舊目標已被他方換掉者不移回而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者就位與移回時不比對(照常改名；改名不刪除任何內容，故不比照清除之fail-closed)。就位與移回亦於每次嘗試之rename前以lstatSync重判目標之種類(就位時先於識別之比對，移回時後於之)(第805項②，同fsCopyFileSafe之就位)：目標於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位，error為入口檢查同一組說明字串(opt.overwrite非true或放入者為實體資料夾：'invalid fpTar: must not already exist'，未移開者非本次判定之目標而不取代；opt.overwrite為true而放入者為檔案、連結或特殊項目：'invalid fpTar: must be a folder or not exist')，不重試(Windows之rename可把資料夾改名蓋掉既存之檔案，遇資料夾、junction回EPERM，皆不得當成占用而重試)；移回時目標已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers，訊息'not restored: the target already exists'(移開之舊目標留在其暫存名，目標為他方之項目，error仍為commit之錯誤)。比對與重判只縮小、不能消除路徑式操作之競態(比對、重判與改名、刪除之間)</p>
+<p>已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；就位前之重判與rename之間目標才出現者，Windows回EPERM(重試時重判即以上述種類訊息失敗)，其他平台之rename可取代空資料夾；舊目標之移開(backup)至本次新取之暫存名，不重判該暫存名(名稱含行程pid、時間與隨機碼)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCopyFolderSafeCore.mjs.html">fsCopyFolderSafeCore.mjs</a>, <a href="fsCopyFolderSafeCore.mjs.html#line131">line 131</a>
+        <a href="fsCopyFolderSafeCore.mjs.html">fsCopyFolderSafeCore.mjs</a>, <a href="fsCopyFolderSafeCore.mjs.html#line132">line 132</a>
     </li></ul></dd>
     
 
@@ -55261,7 +55261,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，格式為(e)=&gt;{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(暫存資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標或暫存資料夾))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、來源非資料夾、重疊、目標已存在或種類不合、來源含連結、上層資料夾無法建立)、'copy'(建立暫存資料夾或複製失敗)、'backup'(舊目標無法移開)、'rename'(就位失敗〔含暫存資料夾已被他方換掉〕而舊目標已移回或原不存在)、'restore'(就位失敗而舊目標無法移回或已被他方換掉而不移回))</p></td>
+            <td class="description last"><p>輸入觀察回調函數，格式為(e)=&gt;{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(暫存資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標或暫存資料夾))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、來源非資料夾、重疊、目標已存在或種類不合、來源含連結、上層資料夾無法建立)、'copy'(建立暫存資料夾或複製失敗)、'backup'(舊目標無法移開)、'rename'(就位失敗〔含暫存資料夾已被他方換掉、目標於其間被他方放入項目〕而舊目標已移回或原不存在)、'restore'(就位失敗而舊目標無法移回、已被他方換掉或目標已被他方放入項目而不移回))</p></td>
         </tr>
 
     
@@ -75096,7 +75096,7 @@ await test()
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs重新命名資料夾(rename)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾</p>
 <p>新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時整份取代既存之實體資料夾(舊目標先改名移開、原資料夾改名就位、刪除舊目標；就位失敗則移回舊目標)，目標為檔案、連結或特殊項目者回傳'invalid fdNew: must be a folder or not exist'。新舊路徑相同或互相包含者回傳'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入</p>
-<p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原資料夾不刪除、目標維持原內容；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。移開之舊目標於清除前比對判定種類時所記之dev與ino，已被他方換成另一項目或取不到識別者不刪除而記入leftovers(fail-closed)；移回前亦比對，已被換掉者不移回(leftovers之'not restored: the folder was replaced by another entry')。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFolderSafeCore</p>
+<p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原資料夾不刪除、目標維持原內容；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。移開之舊目標於清除前比對判定種類時所記之dev與ino，已被他方換成另一項目(另一實體資料夾、連結、檔案等)或取不到識別者不刪除而記入leftovers(fail-closed；被換掉者訊息為'not removed: the folder was replaced by another entry')；移回前亦比對，已被換掉者不移回(leftovers之'not restored: the folder was replaced by another entry')。原資料夾於入口判定其為實體資料夾之前亦記其dev與ino，就位前比對，其間被換成連結、他方之資料夾或檔案者不改名(error為'not committed: the folder was replaced by another entry')；就位前與移回前另重判目標之種類，目標於其間被他方放入項目者不就位(error為目標已存在或種類不合之說明字串，同入口之檢查)、不移回(leftovers之'not restored: the target already exists')，不蓋掉他方之項目。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFolderSafeCore</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -75586,16 +75586,16 @@ await test()
 <p>以rename搬移資料夾，故目標不會是搬移一半之資料夾。新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時，新路徑須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fdNew: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(backup)、原資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)</p>
 <p>新舊路徑相同或互相包含(含經連結、大小寫不同寫法等到達；新路徑尚不存在者以其最近之既存上層判定)回傳error說明字串'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入(不先建立位於原資料夾內之上層)</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒)；非占用類錯誤(含跨磁碟之EXDEV，不退回複製加刪除)立即停止不重試。重試用盡即回傳error</p>
-<p>任何失敗路徑皆不刪除原資料夾，且目標維持原內容；例外：commit失敗而restore失敗或因識別不符而不移回時，移開之位置之內容留在其暫存名(不刪除)，目標不存在；cleanup失敗時新目標已就位而結果為成功；以上兩種情形結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a></p>
-<p>既存之舊目標於判定為實體資料夾時(移開之前)即以lstatSync({ bigint: true })記其dev與ino；cleanup前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。restore亦於每次嘗試之rename前(該次attempt事件之後)重取比對：移開之舊目標已被他方換掉者不移回(他方之項目不搬到目標)而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者移回時不比對(改名不刪除任何內容)。commit所改名者為呼叫端之原資料夾(入口已判定為實體資料夾)，不比對識別。比對只縮小、不能消除路徑式操作之競態(比對與改名、刪除之間)</p>
-<p>已知限制：取代時目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；檢查新路徑不存在之後、rename之前才出現者，Windows回EPERM(重試後失敗)，其他平台之rename可取代空資料夾；只改大小寫之改名(Windows)以重疊拒收(fsRenameFolder以已存在拒收)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
+<p>任何失敗路徑皆不刪除原資料夾，且目標維持原內容；例外：commit失敗而restore失敗或因識別不符、新路徑已被他方放入項目而不移回時，移開之位置之內容留在其暫存名(不刪除)，目標不存在(或為他方放入之項目)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形結果物件另帶leftovers為<a href="fp%E7%82%BA%E6%AE%98%E7%95%99%E4%B9%8B%E8%B7%AF%E5%BE%91%EF%BC%8Cerror%E4%B8%8D%E5%B8%B6%E8%B7%AF%E5%BE%91">{ fp, error }</a></p>
+<p>既存之舊目標於判定為實體資料夾時(移開之前)即以lstatSync({ bigint: true })記其dev與ino；cleanup前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同，或已非實體資料夾〔被換成連結(含junction)、檔案等〕；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。restore亦於每次嘗試之rename前(該次attempt事件之後)重取比對：移開之舊目標已被他方換掉者不移回(他方之項目不搬到目標)而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者移回時不比對(改名不刪除任何內容)。原資料夾於入口判定其為實體資料夾之前(緊接其前；Windows具名管道路徑不取狀態)亦以lstatSync({ bigint: true })記其dev與ino(判定之後才被換掉者於就位前比對不符，記錄之後、判定之前被換掉者由判定拒收或於就位前比對不符)，commit之每次嘗試之rename前(該次attempt事件之後)重取比對：其間被他方換成連結(含junction)或他方之資料夾、檔案者不改名而回傳error說明字串'not committed: the folder was replaced by another entry'(第805項①，同fsCopyFolderSafe之暫存資料夾；他方之項目留在原路徑，取代時舊目標照常移回)；識別取不到者不比對(照常改名)。commit與restore亦於每次嘗試之rename前以lstatSync重判目標之種類(commit時先於識別之比對，restore時後於之；第805項②)：新路徑於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位，error為入口檢查同一組說明字串(opt.overwrite非true或放入者為實體資料夾：'invalid fdNew: must not already exist'，未移開者非本次判定之目標而不取代；opt.overwrite為true而放入者為檔案、連結或特殊項目：'invalid fdNew: must be a folder or not exist')，不重試(Windows之rename可把資料夾改名蓋掉既存之檔案，遇資料夾、junction回EPERM，皆不得當成占用而重試)；restore時新路徑已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers，訊息'not restored: the target already exists'。比對與重判只縮小、不能消除路徑式操作之競態(比對、重判與改名、刪除之間)</p>
+<p>已知限制：取代時目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；就位前之重判與rename之間新路徑才出現者，Windows回EPERM(重試時重判即以上述種類訊息失敗)，其他平台之rename可取代空資料夾；舊目標之移開(backup)至本次新取之暫存名，不重判該暫存名(名稱含行程pid、時間與隨機碼)；只改大小寫之改名(Windows)以重疊拒收(fsRenameFolder以已存在拒收)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsRenameFolderSafeCore.mjs.html">fsRenameFolderSafeCore.mjs</a>, <a href="fsRenameFolderSafeCore.mjs.html#line111">line 111</a>
+        <a href="fsRenameFolderSafeCore.mjs.html">fsRenameFolderSafeCore.mjs</a>, <a href="fsRenameFolderSafeCore.mjs.html#line117">line 117</a>
     </li></ul></dd>
     
 
@@ -76076,7 +76076,7 @@ await test()
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，格式為(e)=&gt;{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(原資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、原路徑非資料夾、重疊、目標已存在或種類不合、上層資料夾無法建立)、'backup'(舊目標無法移開)、'rename'(就位失敗而舊目標已移回或原不存在)、'restore'(就位失敗而舊目標無法移回或已被他方換掉而不移回))</p></td>
+            <td class="description last"><p>輸入觀察回調函數，格式為(e)=&gt;{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(原資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、原路徑非資料夾、重疊、目標已存在或種類不合、上層資料夾無法建立)、'backup'(舊目標無法移開)、'rename'(就位失敗〔含原資料夾已被他方換掉、新路徑於其間被他方放入項目〕而舊目標已移回或原不存在)、'restore'(就位失敗而舊目標無法移回、已被他方換掉或新路徑已被他方放入項目而不移回))</p></td>
         </tr>
 
     
@@ -83371,7 +83371,7 @@ test()
 <p>目標須不存在或為一般檔案(含硬連結)；為資料夾、連結(符號連結、junction、掛載點型目錄連結；不經之寫入其指向，亦不取代連結本身)或特殊項目(FIFO、socket等)者回傳error說明字串'invalid fp: must be a file or not exist'，不建立資料夾亦不寫入(同fsCopyFileSafeCore之fpTar)</p>
 <p>Windows下目標檔被任何行程開著(即使只讀，如防毒、同步軟體或編輯器)時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50<em>n毫秒(同步阻塞等待，r次重試合計25</em>r*(r+1)毫秒，如3次300毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，目標維持原內容，不退回就地覆寫(會失去原子性；原opt.fallbackOverwrite已移除)</p>
 <p>建立暫存檔後以lstatSync({ bigint: true })記其dev與ino；每次rename嘗試前(該次attempt事件之後)重判目標種類與暫存檔之識別：目標已變為資料夾、連結或特殊項目者回傳'invalid fp: must be a file or not exist'且不重試，暫存檔已被他方換掉者不就位而回傳'not committed: the temporary file was replaced by another entry'(只縮小、不能消除路徑式操作之競態)</p>
-<p>任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；暫存檔已被他方換掉(dev與ino不同)者不刪而記入leftovers，訊息'not removed: the temporary file was replaced by another entry'；建立中途失敗者於失敗當下記其識別後同樣比對；取不到識別(lstatSync拋錯、檔案系統不提供ino)者不刪除(fail-closed)而記入leftovers，訊息'not removed: the temporary file identity is unavailable'；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」，以排他方式建立(同名項目已存在即失敗，不經之寫入亦不清除)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長(接近檔案系統上限約255字元)時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除</p>
+<p>任何失敗路徑皆清除本次建立之暫存檔(清除遇占用類錯誤亦重試；暫存檔已被他方換掉(dev與ino不同，或已非一般檔案〔被換成資料夾、連結(含junction)等〕)者不刪而記入leftovers，訊息'not removed: the temporary file was replaced by another entry'；建立中途失敗者於失敗當下記其識別後同樣比對；取不到識別(lstatSync拋錯、檔案系統不提供ino)者不刪除(fail-closed)而記入leftovers，訊息'not removed: the temporary file identity is unavailable'；仍無法清除者於結果物件附leftovers)，不同步拋錯，一律以結果物件回報。暫存檔名為「目標檔名.行程pid-時間戳base36-隨機4碼.tmp」，以排他方式建立(同名項目已存在即失敗，不經之寫入亦不清除)，若行程於建立暫存檔後、rename前被強制終止，暫存檔會殘留(無從清理)；暫存檔名比目標檔名多約24字，目標檔名極長(接近檔案系統上限約255字元)時暫存檔建立會失敗而回傳error；自動建立之上層資料夾於其後失敗時不移除</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsWriteTextAtomicCore.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -92924,7 +92924,7 @@ heic之acp為image/heic，heif之acp為image/heif</p>
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>取得opt之讀取函數: opt須為一般物件、只讀其自有屬性且每鍵只取一次、讀取拋錯與非預期之輸入視為未給而改用預設(寬鬆)，或以rd.strict遇無效即拋錯(嚴格，K3例外之鍵)、opt.debug為true時另輸出警告(輸入參數之檢測機制K3、V4、V5、V11、K9)</p>
-<p>供套件於入口讀其opt：getOptReader與其回傳之rd、rd.read、rd.status、rd.int永不拋錯；只有rd.strict會拋錯(K3例外之鍵：安全相關、影響下單數量、決定資料口徑或寫入目標)。
+<p>供套件於入口讀其opt：getOptReader與其回傳之rd、rd.read、rd.status、rd.int永不拋錯；只有rd.strict與rd.strictInt會拋錯(K3例外之鍵：安全相關、影響下單數量、決定資料口徑、寫入目標、刪除時機或可重現性)。
 規則:</p>
 <ol>
 <li>opt本身(V4，使用者2026-11-30裁示丙)：undefined、null為未給(rd.opt為'absent')；須為一般物件(原型為Object.prototype或null，含他realm之原生Object原型；不讀Symbol.toStringTag，判定同isPlainObj)，此時rd.opt為'object'；給了而非一般物件(陣列、函數〔含已撤銷之函數Proxy，typeof即為function而不經陷阱〕、數字、字串、布林、類別實例、Map等)為'invalid'，判型即拋錯(已撤銷之Proxy、getPrototypeOf陷阱拋錯)為'unreadable'；'invalid'與'unreadable'時一般之鍵全部視為未給(取預設，不警告；opt.debug亦讀不到而為false)，rd.strict即拋'invalid opt: must be a readable object'</li>
@@ -92936,6 +92936,7 @@ heic之acp為image/heic，heif之acp為image/heif</p>
 <li>opt.debug須恰為true才輸出警告(非布林或'true'視為false)：rd、rd.int遇非預期之輸入(未通過check或讀取拋錯)另輸出一則警告，格式為'[tag] invalid opt.key: must be desc, using default defDesc'，只含程式常數(tag、key、desc、defDesc)，不含傳入之值(K9)；出口為opt.funLog(函數，以(msg, { fn, reason, key })呼叫，fn為tag，reason為'invalid'(未通過check)或'unreadable'(讀取拋錯)，其拋錯與回傳之rejection皆忽略)，未給則console.warn；同一tag、同一key每個行程只警告一次(去重表與wsemi內部之opt警告共用，上限256筆)</li>
 <li>警告之訊息與去重不含輸入值，故不需經getDiag之遮罩</li>
 <li>通過檢測之值原樣回傳(陣列、物件以參照回傳，不複製)：陣列型之鍵要使用「檢測當下之副本」者(檢測之後陣列被改寫、元素為存取器或經Proxy而每次讀取可能不同)，於check內先複製、檢測副本，通過時把副本存於外部變數並回傳true，其後只用該副本(見範例)；複製拋錯同check拋錯，視為非預期</li>
+<li>rd.strictInt(key, def, spec, desc)嚴格版之整數讀取(K3例外之整數鍵，如決定刪除時機、資料口徑或可重現性之整數)：判定同規則6(iseint(v, spec)，spec為iseint之範圍設定如{ use, min, max })，拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'；key非字串拋'invalid opt.?: must be <desc>'；讀取拋錯或未通過判定拋'invalid opt.<key>: must be <desc>'；訊息不含傳入之值，不警告)；未給(undefined、null)原樣回傳def；有效者以cint轉為數值後回傳(-0為0)。rd.int之行為不變(無效一律取預設、不拋錯)</li>
 </ol>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/getOptReader.test.mjs">Github</a></p></li></ul></dd>
     
@@ -92943,7 +92944,7 @@ heic之acp為image/heic，heif之acp為image/heif</p>
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="getOptReader.mjs.html">getOptReader.mjs</a>, <a href="getOptReader.mjs.html#line212">line 212</a>
+        <a href="getOptReader.mjs.html">getOptReader.mjs</a>, <a href="getOptReader.mjs.html#line232">line 232</a>
     </li></ul></dd>
     
 
@@ -93017,6 +93018,18 @@ catch (err) {
     console.log(err.message)
 }
 // => invalid opt.fdData: must be a non-empty string
+
+//嚴格版之整數讀取(K3例外之整數鍵): 有效者轉為數值, 未給取預設, 給了而無效即拋錯
+let rdn = getOptReader('w-demo run', { keep: '30', seed: 1.5 })
+console.log(rdn.strictInt('keep', 0, { min: 0 }, 'a non-negative integer'), rdn.strictInt('gap', 5, { min: 0 }, 'a non-negative integer'))
+// => 30 5
+try {
+    rdn.strictInt('seed', null, {}, 'a safe integer')
+}
+catch (err) {
+    console.log(err.message)
+}
+// => invalid opt.seed: must be a safe integer
 
 //opt非一般物件(陣列、函數、類別實例)或不可讀(已撤銷之Proxy): 一般之鍵視為未給, 嚴格讀取拋錯
 let p = Proxy.revocable({}, {})
@@ -93393,7 +93406,7 @@ console.log(names)
 
         
 <div class="param-desc">
-    <p>回傳讀取函數rd(key, def, check, desc, defDesc)：key為鍵名字串，def為未給或非預期時回傳之預設值，check為檢測函數(v)=&gt;布林值(回傳須恰為true才算有效)，desc為種類描述字串(如'a boolean')，defDesc為預設值描述字串(如'false')；rd帶有屬性rd.strict(key, def, check, desc)(嚴格讀取，規則5)、rd.int(key, def, spec, desc)(整數類，規則6)、rd.status(key)(回傳'absent'、'given'或'unreadable'，opt非一般物件時一律'absent')、rd.read(key)(快照之原值，不檢測不警告，讀取拋錯為undefined，供轉傳之鍵使用)、rd.opt(opt本身之狀態字串'absent'、'object'、'invalid'或'unreadable')、rd.debug(布林值)與rd.funLog(函數或null，僅debug為true時才有值，供轉傳給下層函數之呼叫端沿用而不再讀opt)；另有getOptReader.resetWarned()重設已警告之紀錄，僅供測試使用</p>
+    <p>回傳讀取函數rd(key, def, check, desc, defDesc)：key為鍵名字串，def為未給或非預期時回傳之預設值，check為檢測函數(v)=&gt;布林值(回傳須恰為true才算有效)，desc為種類描述字串(如'a boolean')，defDesc為預設值描述字串(如'false')；rd帶有屬性rd.strict(key, def, check, desc)(嚴格讀取，規則5)、rd.int(key, def, spec, desc)(整數類，規則6)、rd.strictInt(key, def, spec, desc)(嚴格版之整數讀取，規則10)、rd.status(key)(回傳'absent'、'given'或'unreadable'，opt非一般物件時一律'absent')、rd.read(key)(快照之原值，不檢測不警告，讀取拋錯為undefined，供轉傳之鍵使用)、rd.opt(opt本身之狀態字串'absent'、'object'、'invalid'或'unreadable')、rd.debug(布林值)與rd.funLog(函數或null，僅debug為true時才有值，供轉傳給下層函數之呼叫端沿用而不再讀opt)；另有getOptReader.resetWarned()重設已警告之紀錄，僅供測試使用</p>
 </div>
 
 
@@ -152547,7 +152560,7 @@ console.log(u8arr2u16arr('abc', { returnWithStateAndMsg: true }))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 01 2026 20:16:11 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 02 2026 08:55:19 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

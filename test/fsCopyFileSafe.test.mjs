@@ -431,6 +431,72 @@ describe(`fsCopyFileSafe`, function() {
             assert.strictEqual(rd(path.join(d2, 't.txt')), 'o')
         })
 
+        //規格(第805項, 主控裁定需裁示1⇒A; R-FS-SAFE-01規則11): fsCopyFileSafeCore之JSDoc「已被他方換掉者(dev或ino不同, 或已非一般檔案〔被換成資料夾、連結(含junction)等〕)不刪而記入leftovers, 訊息'not removed: the temporary file was replaced by another entry'」; 原種類不合者為'invalid fp: must be a file or not exist'
+        it(`should report a temp file replaced by a folder at the commit attempt as 'replaced by another entry' in leftovers (not removed; was the delete kind message, 第805項)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 't.txt': 'o' })
+            let info = { tmp: '' }
+            let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), {
+                onTrace: (e) => {
+                    if (info.tmp === '' && e.type === 'attempt' && e.step === 'commit') {
+                        info.tmp = path.join(d, tmpsIn(d)[0])
+                        fs.renameSync(info.tmp, path.join(d, 'moved.tmp-away'))
+                        put(info.tmp, { 'keep.txt': '他方' }) //他方於就位前把暫存檔換成資料夾
+                    }
+                },
+            })
+            assert.ok(info.tmp !== '', 'the swap happened at the commit attempt') //前提: 注入確實發生
+            assert.strictEqual(r.error, 'not committed: the temporary file was replaced by another entry')
+            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.tmp, 'not removed: the temporary file was replaced by another entry']])
+            assert.deepStrictEqual(tree(info.tmp), ['f keep.txt=他方']) //他方之資料夾不刪
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
+            fs.rmSync(info.tmp, { recursive: true })
+        })
+
+        it(`should report a temp file replaced by a junction before its cleanup as 'replaced by another entry' in leftovers (the link and its target are kept, 第805項)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 't.txt': 'o', 'outside/keep.txt': 'k' })
+            let info = { tmp: '' }
+            let fsx = {
+                ...fs,
+                renameSync: (a) => {
+                    info.tmp = a
+                    fs.renameSync(a, path.join(d, 'moved.tmp-away'))
+                    makeLink(path.join(d, 'outside'), a) //他方於清除前把暫存檔換成junction
+                    throw mkErr('EIO')
+                },
+            }
+            let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: fsx })
+            assert.ok(info.tmp !== '', 'the swap happened at the rename')
+            assert.strictEqual(r.error.code, 'EIO') //主操作之錯誤不被遮蔽
+            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.tmp, 'not removed: the temporary file was replaced by another entry']])
+            assert.ok(fs.lstatSync(info.tmp).isSymbolicLink())
+            assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k']) //連結之指向不變
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
+            fs.rmdirSync(info.tmp)
+        })
+
+        it(`fsCopyFileSafe (built-in fs): should report a temp file replaced by a folder at the commit attempt as 'replaced by another entry' (接線)`, function() {
+            let d = dir()
+            put(d, { 's.txt': 'n', 't.txt': 'o' })
+            let info = { tmp: '' }
+            let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 't.txt'), {
+                onTrace: (e) => {
+                    if (info.tmp === '' && e.type === 'attempt' && e.step === 'commit') {
+                        info.tmp = path.join(d, tmpsIn(d)[0])
+                        fs.renameSync(info.tmp, path.join(d, 'moved.tmp-away'))
+                        put(info.tmp, { 'keep.txt': '他方' })
+                    }
+                },
+            })
+            assert.ok(info.tmp !== '', 'the swap happened at the commit attempt')
+            assert.strictEqual(r.error, 'not committed: the temporary file was replaced by another entry')
+            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.tmp, 'not removed: the temporary file was replaced by another entry']])
+            assert.deepStrictEqual(tree(info.tmp), ['f keep.txt=他方'])
+            assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
+            fs.rmSync(info.tmp, { recursive: true })
+        })
+
         it(`should give results that chkFsResult converts: success text returned, failure thrown with the system code (R-FS-RESULT-THROW-01)`, function() {
             let d = dir()
             put(d, { 's.txt': 'n', 't.txt': 'o' })

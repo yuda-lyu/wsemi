@@ -474,6 +474,346 @@ describe(`fsRenameFolderSafe`, function() {
 
     })
 
+    describe(`原資料夾之識別比對與目標種類之重判(第805項①②③)`, function() {
+
+        //規格: fsRenameFolderSafeCore之JSDoc「原資料夾於入口判定為實體資料夾時(緊接其後)亦以lstatSync({ bigint: true })記其dev與ino, commit之每次嘗試之rename前(該次attempt事件之後)重取比對: 其間被他方換成連結(含junction)或他方之資料夾、檔案者不改名而回傳error說明字串'not committed: the folder was replaced by another entry'(…他方之項目留在原路徑, 取代時舊目標照常移回); 識別取不到者不比對(照常改名)」
+        //  「commit與restore亦於每次嘗試之rename前以lstatSync重判目標之種類: 新路徑於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位, error為入口檢查同一組說明字串(opt.overwrite非true或放入者為實體資料夾: 'invalid fdNew: must not already exist'…; opt.overwrite為true而放入者為檔案、連結或特殊項目: 'invalid fdNew: must be a folder or not exist'), 不重試; restore時新路徑已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers, 訊息'not restored: the target already exists'」
+        //  「cleanup前…已被他方換成另一項目(dev或ino不同, 或已非實體資料夾〔被換成連結(含junction)、檔案等〕)者不刪除而記入leftovers, 訊息'not removed: the folder was replaced by another entry'」; R-FS-SAFE-01規則9、10、11
+        let MSG_NOT_COMMITTED = 'not committed: the folder was replaced by another entry'
+        let MSG_TAKEN = 'not restored: the target already exists'
+        let MSG_FOREIGN = 'not removed: the folder was replaced by another entry'
+        let MSG_EXISTS = 'invalid fdNew: must not already exist'
+        let MSG_KIND = 'invalid fdNew: must be a folder or not exist'
+        let FOREIGN = ['d inner', 'f inner/keep.txt=他方', 'f keep.txt=F']
+        let renames = (rig, step) => rig.calls.filter((c) => c.method === 'renameSync' && c.step === step).length
+        let gone = (fp) => {
+            try {
+                fs.lstatSync(fp)
+                return false
+            }
+            catch (err) {
+                return true
+            }
+        }
+        let mkForeignDir = (fp) => put(fp, { 'keep.txt': 'F', 'inner/keep.txt': '他方' })
+        let mkForeignFile = (fp) => fs.writeFileSync(fp, '他方之檔', 'utf8')
+
+        //at, 於第一個符合之事件時執行一次act(真實之檔案操作, 不令fs謊報)
+        let at = (rigTrace, match, act) => {
+            let info = { done: false }
+            let onTrace = (e) => {
+                rigTrace(e)
+                if (!info.done && match(e)) {
+                    info.done = true
+                    act()
+                }
+            }
+            return { onTrace, info }
+        }
+        let isCommit = (e) => e.type === 'attempt' && e.step === 'commit'
+
+        //swapOld, 原資料夾改名移走, 原路徑放入他方之項目(make)
+        let swapOld = (d, make) => () => {
+            fs.renameSync(path.join(d, 'a'), path.join(d, 'a-moved'))
+            make(path.join(d, 'a'))
+        }
+
+        it(`①should not rename an old folder replaced by another real folder at the commit attempt; the target is not created and both folders are kept`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let rig = mkRig()
+            let sw = at(rig.onTrace, isCommit, swapOld(d, mkForeignDir))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace })
+            assert.ok(sw.info.done, 'the swap happened at the commit attempt') //前提: 注入確實發生
+            assert.deepStrictEqual(r, { error: MSG_NOT_COMMITTED }) //原路徑之他方項目非本次建立者, 不清除亦無leftovers
+            assert.ok(gone(path.join(d, 'b')), 'the foreign folder is not moved to the target')
+            assert.deepStrictEqual(tree(path.join(d, 'a')), FOREIGN)
+            assert.deepStrictEqual(tree(path.join(d, 'a-moved')), A_TREE) //原資料夾不受影響
+            assert.strictEqual(renames(rig, 'commit'), 0) //未對他方之資料夾呼叫rename
+            assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:rename')
+        })
+
+        it(`①should not rename an old folder replaced by a junction at the commit attempt (the target does not become a link)`, function() {
+            let d = dir()
+            put(d, { ...OLDDIR, 'outside/keep.txt': 'k' })
+            let rig = mkRig()
+            let sw = at(rig.onTrace, isCommit, swapOld(d, (fp) => makeLink(path.join(d, 'outside'), fp)))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace })
+            assert.ok(sw.info.done, 'the swap happened at the commit attempt')
+            assert.deepStrictEqual(r, { error: MSG_NOT_COMMITTED })
+            assert.ok(gone(path.join(d, 'b')), 'the junction is not moved to the target')
+            assert.ok(fs.lstatSync(path.join(d, 'a')).isSymbolicLink())
+            assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k']) //連結之指向不變
+            assert.strictEqual(renames(rig, 'commit'), 0)
+            fs.rmdirSync(path.join(d, 'a'))
+        })
+
+        it(`①should not rename an old folder replaced by a file at the commit attempt`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let rig = mkRig()
+            let sw = at(rig.onTrace, isCommit, swapOld(d, mkForeignFile))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace })
+            assert.ok(sw.info.done, 'the swap happened at the commit attempt')
+            assert.deepStrictEqual(r, { error: MSG_NOT_COMMITTED })
+            assert.ok(gone(path.join(d, 'b')))
+            assert.strictEqual(fs.readFileSync(path.join(d, 'a'), 'utf8'), '他方之檔')
+            assert.strictEqual(renames(rig, 'commit'), 0)
+        })
+
+        it(`①should move the old target back when the old folder was replaced at the commit (overwrite): the target keeps its old content`, function() {
+            let d = dir()
+            put(d, { ...OLDDIR, 'b/old.txt': 'O' })
+            let rig = mkRig()
+            let sw = at(rig.onTrace, isCommit, swapOld(d, mkForeignDir))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true })
+            assert.ok(sw.info.done, 'the swap happened at the commit attempt')
+            assert.deepStrictEqual(r, { error: MSG_NOT_COMMITTED })
+            assert.deepStrictEqual(tree(path.join(d, 'b')), ['f old.txt=O']) //舊目標之識別相符而移回
+            assert.deepStrictEqual(tree(path.join(d, 'a')), FOREIGN)
+            assert.deepStrictEqual(tmpsIn(d), [])
+            assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:rename')
+        })
+
+        it(`①should record the old folder identity right at the entry check: an old folder replaced later during the target check (before any attempt event) is not renamed`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let tarPath = path.join(d, 'b')
+            let info = { done: false }
+            let lstatSync = (p, o) => {
+                if (!info.done && String(p) === tarPath) { //入口之目標種類判定(原資料夾已判定之後, 任何attempt事件之前): 他方換掉原資料夾
+                    info.done = true
+                    swapOld(d, mkForeignDir)()
+                }
+                return fs.lstatSync(p, o)
+            }
+            let rig = mkRig({}, { ...fs, lstatSync })
+            let r = core(path.join(d, 'a'), tarPath, { fs: rig.fs, onTrace: rig.onTrace })
+            assert.ok(info.done, 'the swap happened at the target check')
+            assert.deepStrictEqual(r, { error: MSG_NOT_COMMITTED })
+            assert.ok(gone(tarPath))
+            assert.deepStrictEqual(tree(path.join(d, 'a')), FOREIGN)
+            assert.deepStrictEqual(tree(path.join(d, 'a-moved')), A_TREE)
+            assert.strictEqual(renames(rig, 'commit'), 0)
+        })
+
+        it(`①should record the old folder identity before it is checked to be a real folder: an old folder replaced right after the check is not renamed (no window between check and record)`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let oldPath = path.join(d, 'a')
+            let info = { done: false }
+            let lstatSync = (p, o) => {
+                let s = fs.lstatSync(p, o)
+                if (!info.done && !(o && o.bigint) && String(p) === oldPath) { //入口之實體資料夾判定之lstat(非bigint)取得之後: 他方換掉原資料夾
+                    info.done = true
+                    swapOld(d, mkForeignDir)()
+                }
+                return s
+            }
+            let rig = mkRig({}, { ...fs, lstatSync })
+            let r = core(oldPath, path.join(d, 'b'), { fs: rig.fs, onTrace: rig.onTrace })
+            assert.ok(info.done, 'the swap happened right after the folder check')
+            assert.deepStrictEqual(r, { error: MSG_NOT_COMMITTED })
+            assert.ok(gone(path.join(d, 'b')))
+            assert.deepStrictEqual(tree(oldPath), FOREIGN)
+            assert.deepStrictEqual(tree(path.join(d, 'a-moved')), A_TREE)
+        })
+
+        it(`①should record and compare the same entry when fdOld ends with a separator (replaced at the commit → not renamed; untouched → renamed)`, function() {
+            let d1 = dir()
+            put(d1, OLDDIR)
+            let rig1 = mkRig()
+            let sw1 = at(rig1.onTrace, isCommit, swapOld(d1, mkForeignDir))
+            let r1 = core(path.join(d1, 'a') + path.sep, path.join(d1, 'b'), { fs: rig1.fs, onTrace: sw1.onTrace })
+            assert.ok(sw1.info.done, 'the swap happened at the commit attempt')
+            assert.deepStrictEqual(r1, { error: MSG_NOT_COMMITTED })
+            assert.ok(gone(path.join(d1, 'b')))
+            assert.deepStrictEqual(tree(path.join(d1, 'a')), FOREIGN)
+
+            let d2 = dir()
+            put(d2, OLDDIR)
+            let r2 = core(path.join(d2, 'a') + path.sep, path.join(d2, 'b'))
+            assert.deepStrictEqual(r2, { success: 'done: ' + path.join(d2, 'b') })
+            assert.deepStrictEqual(tree(path.join(d2, 'b')), A_TREE)
+        })
+
+        it(`①should compare the old folder identity on every commit attempt: replaced during the retry after a busy failure is not renamed`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let rig = mkRig({ commit: { codes: ['EBUSY'] } })
+            let sw = at(rig.onTrace, (e) => e.type === 'retry' && e.step === 'commit', swapOld(d, mkForeignDir))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace, retries: 2 })
+            assert.ok(sw.info.done, 'the swap happened at the commit retry')
+            assert.ok(rig.events.map(evOf).includes('retry:commit:2:50:EBUSY')) //前提: 第1次就位以占用失敗
+            assert.deepStrictEqual(r, { error: MSG_NOT_COMMITTED })
+            assert.ok(gone(path.join(d, 'b')))
+            assert.deepStrictEqual(tree(path.join(d, 'a')), FOREIGN)
+            assert.strictEqual(renames(rig, 'commit'), 1) //第2次嘗試比對不符而不呼叫rename
+        })
+
+        it(`①should still rename when the old folder identity is unavailable at the entry (rename deletes nothing; same decision as 第802項)`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let oldPath = path.join(d, 'a')
+            let cnt = { n: 0 }
+            let lstatSync = (p, o) => {
+                if (o && o.bigint && String(p) === oldPath) {
+                    cnt.n++
+                    let s = fs.lstatSync(p, o)
+                    if (cnt.n === 1) { //只有入口之記錄取不到(無ino); 其後之比對可取得: 「null仍比對」之實作即判為不符而不改名
+                        return Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ino: 0n })
+                    }
+                    return s
+                }
+                return fs.lstatSync(p, o)
+            }
+            let rig = mkRig({}, { ...fs, lstatSync })
+            let r = core(oldPath, path.join(d, 'b'), { fs: rig.fs, onTrace: rig.onTrace })
+            assert.deepStrictEqual(r, { success: 'done: ' + path.join(d, 'b') })
+            assert.deepStrictEqual(tree(path.join(d, 'b')), A_TREE)
+            assert.ok(cnt.n >= 1, 'the identity was requested') //前提: 注入之fs有作用
+        })
+
+        it(`②should not rename onto a file put at the new path after the entry check (no overwrite): error 'must not already exist', the file is kept`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let rig = mkRig()
+            let sw = at(rig.onTrace, isCommit, () => mkForeignFile(path.join(d, 'b')))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace })
+            assert.ok(sw.info.done, 'the file was put at the commit attempt')
+            assert.deepStrictEqual(r, { error: MSG_EXISTS })
+            assert.strictEqual(fs.readFileSync(path.join(d, 'b'), 'utf8'), '他方之檔') //Windows之rename可把資料夾改名蓋掉既存之檔案: 不得發生
+            assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE)
+            assert.strictEqual(renames(rig, 'commit'), 0)
+            assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:rename')
+        })
+
+        it(`②should not rename onto a real folder put at a missing new path even with overwrite: error 'must not already exist' (not the target checked at entry)`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let rig = mkRig()
+            let sw = at(rig.onTrace, isCommit, () => mkForeignDir(path.join(d, 'b')))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true })
+            assert.ok(sw.info.done, 'the folder was put at the commit attempt')
+            assert.deepStrictEqual(r, { error: MSG_EXISTS })
+            assert.deepStrictEqual(tree(path.join(d, 'b')), FOREIGN) //其他平台之rename可取代空資料夾: 不取代
+            assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE)
+            assert.strictEqual(renames(rig, 'commit'), 0)
+        })
+
+        it(`②should not rename onto a file put after the old target was moved aside (overwrite), and not move the old target back over it: leftovers 'not restored: the target already exists'`, function() {
+            let d = dir()
+            put(d, { ...OLDDIR, 'b/old.txt': 'O' })
+            let rig = mkRig()
+            let sw = at(rig.onTrace, isCommit, () => mkForeignFile(path.join(d, 'b'))) //backup之後
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true })
+            assert.ok(sw.info.done, 'the file was put at the commit attempt')
+            assert.strictEqual(r.error, MSG_KIND)
+            let lo = r.leftovers || []
+            assert.deepStrictEqual(lo.map((v) => v.error), [MSG_TAKEN])
+            assert.deepStrictEqual(tree(lo[0].fp), ['f old.txt=O']) //舊目標留在其暫存名, 不刪除
+            assert.strictEqual(fs.readFileSync(path.join(d, 'b'), 'utf8'), '他方之檔') //不被移回之舊目標蓋掉
+            assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE)
+            assert.strictEqual(renames(rig, 'commit'), 0)
+            assert.strictEqual(renames(rig, 'restore'), 0)
+            assert.ok(rig.events.map(evOf).includes('leftover:restore:'))
+            assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:restore')
+            fs.rmSync(lo[0].fp, { recursive: true })
+        })
+
+        it(`②should not rename onto a junction put after the old target was moved aside (overwrite): error 'must be a folder or not exist'`, function() {
+            let d = dir()
+            put(d, { ...OLDDIR, 'b/old.txt': 'O', 'outside/keep.txt': 'k' })
+            let rig = mkRig()
+            let sw = at(rig.onTrace, isCommit, () => makeLink(path.join(d, 'outside'), path.join(d, 'b')))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true })
+            assert.ok(sw.info.done, 'the junction was put at the commit attempt')
+            assert.strictEqual(r.error, MSG_KIND)
+            assert.deepStrictEqual((r.leftovers || []).map((v) => v.error), [MSG_TAKEN])
+            assert.ok(fs.lstatSync(path.join(d, 'b')).isSymbolicLink())
+            assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
+            assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE)
+            fs.rmdirSync(path.join(d, 'b'))
+            fs.rmSync(r.leftovers[0].fp, { recursive: true })
+        })
+
+        it(`②should re-check the new path on every commit attempt: a file put during the retry after a busy failure stops the commit without further retry`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let rig = mkRig({ commit: { codes: ['EBUSY'] } })
+            let sw = at(rig.onTrace, (e) => e.type === 'retry' && e.step === 'commit', () => mkForeignFile(path.join(d, 'b')))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace, retries: 3 })
+            assert.ok(sw.info.done, 'the file was put at the commit retry')
+            assert.deepStrictEqual(r, { error: MSG_EXISTS })
+            assert.strictEqual(fs.readFileSync(path.join(d, 'b'), 'utf8'), '他方之檔')
+            assert.strictEqual(renames(rig, 'commit'), 1) //第2次嘗試重判即失敗, 不呼叫rename
+            assert.ok(!rig.events.map(evOf).includes('attempt:commit:3'), 'no retry after the kind failure') //種類不合不重試
+        })
+
+        it(`②should not move the old target back over a file put at the new path before the restore (commit failed otherwise)`, function() {
+            let d = dir()
+            put(d, { ...OLDDIR, 'b/old.txt': 'O' })
+            let rig = mkRig({ commit: { always: 'EIO' } })
+            let sw = at(rig.onTrace, (e) => e.type === 'attempt' && e.step === 'restore', () => mkForeignFile(path.join(d, 'b')))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true, retries: 0 })
+            assert.ok(sw.info.done, 'the file was put at the restore attempt')
+            assert.strictEqual(r.error.code, 'EIO') //error仍為commit之錯誤
+            let lo = r.leftovers || []
+            assert.deepStrictEqual(lo.map((v) => v.error), [MSG_TAKEN])
+            assert.deepStrictEqual(tree(lo[0].fp), ['f old.txt=O'])
+            assert.strictEqual(fs.readFileSync(path.join(d, 'b'), 'utf8'), '他方之檔')
+            assert.strictEqual(renames(rig, 'restore'), 0)
+            assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:restore')
+            fs.rmSync(lo[0].fp, { recursive: true })
+        })
+
+        it(`③should report a moved-aside old target replaced by a junction before its cleanup as 'replaced by another entry' (not removed, the link target is kept)`, function() {
+            let d = dir()
+            put(d, { ...OLDDIR, 'b/old.txt': 'O', 'outside/keep.txt': 'k' })
+            let rig = mkRig()
+            let info = { fp: '', moved: '' }
+            let onTrace = (e) => {
+                rig.onTrace(e)
+                if (info.fp === '' && e.type === 'attempt' && e.step === 'cleanup') {
+                    info.fp = path.join(d, tmpsIn(d)[0])
+                    info.moved = path.join(d, 'moved-away')
+                    fs.renameSync(info.fp, info.moved)
+                    makeLink(path.join(d, 'outside'), info.fp)
+                }
+            }
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace, overwrite: true })
+            assert.ok(info.fp !== '', 'the swap happened at the cleanup attempt')
+            assert.strictEqual(r.success, 'done: ' + path.join(d, 'b'))
+            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.fp, MSG_FOREIGN]]) //原為刪除之種類訊息'invalid fd: must be a folder or not exist'
+            assert.ok(fs.lstatSync(info.fp).isSymbolicLink())
+            assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
+            assert.deepStrictEqual(tree(info.moved), ['f old.txt=O'])
+            fs.rmdirSync(info.fp)
+            fs.rmSync(info.moved, { recursive: true })
+        })
+
+        it(`fsRenameFolderSafe (built-in fs): ①an old folder replaced at the commit attempt is not renamed, ②a file put at the new path is not overwritten (接線)`, function() {
+            let d1 = dir()
+            put(d1, OLDDIR)
+            let sw1 = at(() => {}, isCommit, swapOld(d1, mkForeignDir))
+            let r1 = fsRenameFolderSafe(path.join(d1, 'a'), path.join(d1, 'b'), { onTrace: sw1.onTrace })
+            assert.ok(sw1.info.done, 'the swap happened at the commit attempt')
+            assert.deepStrictEqual(r1, { error: MSG_NOT_COMMITTED })
+            assert.ok(gone(path.join(d1, 'b')))
+            assert.deepStrictEqual(tree(path.join(d1, 'a')), FOREIGN)
+
+            let d2 = dir()
+            put(d2, OLDDIR)
+            let sw2 = at(() => {}, isCommit, () => mkForeignFile(path.join(d2, 'b')))
+            let r2 = fsRenameFolderSafe(path.join(d2, 'a'), path.join(d2, 'b'), { onTrace: sw2.onTrace })
+            assert.ok(sw2.info.done, 'the file was put at the commit attempt')
+            assert.deepStrictEqual(r2, { error: MSG_EXISTS })
+            assert.strictEqual(fs.readFileSync(path.join(d2, 'b'), 'utf8'), '他方之檔')
+            assert.deepStrictEqual(tree(path.join(d2, 'a')), A_TREE)
+        })
+
+    })
+
     describe(`Windows真實占用: 子行程開著原資料夾內之檔`, function() {
 
         it(`(win32) should retry while a file inside the old folder is open and rename after release`, async function() {

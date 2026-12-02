@@ -7,6 +7,7 @@ import fsWriteBufferAtomicCore from '../src/fsWriteBufferAtomicCore.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
+import { makeLink } from './tools/linkSandbox.mjs'
 
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
@@ -1043,6 +1044,32 @@ describe(`fsWriteBufferAtomicCore`, function() {
             assert.strict.deepStrictEqual([count('renameSync'), count('unlinkSync')], [0, 0])
             eq(rd(fp), OLD, 'target kept, foreign content not committed')
             assert.strict.deepStrictEqual(fs.readFileSync(tmp, 'utf8'), 'OTHER')
+        })
+
+        //規格(第805項, 主控裁定需裁示1⇒A; R-FS-SAFE-01規則11): 同fsWriteTextAtomicCore之JSDoc「暫存檔已被他方換掉(dev與ino不同, 或已非一般檔案〔被換成資料夾、連結(含junction)等〕)者不刪而記入leftovers」, 訊息'not removed: the temporary file was replaced by another entry'; 原種類不合者為'invalid fp: must be a file or not exist'
+        it(`should report a temp file replaced by a junction before its cleanup as 'replaced by another entry' in leftovers, keeping the link and its target (第805項)`, function() {
+            let d = newDir()
+            let fp = join(d, 'a.bin')
+            fs.writeFileSync(fp, OLD)
+            let outside = join(d, 'outside')
+            fs.mkdirSync(outside)
+            fs.writeFileSync(join(outside, 'keep.txt'), 'k')
+            let { fs: f, count } = mkFs({
+                renameSync: (orig, a) => {
+                    fs.rmSync(a[0])
+                    makeLink(outside, a[0]) //他方於清除前把暫存檔換成junction
+                    throw err('EIO')
+                },
+            })
+            let r = fsWriteBufferAtomicCore(fp, NEW12, { fs: f, retries: 0 })
+            let tmp = (r.leftovers || [{ fp: '' }])[0].fp
+            assert.strict.deepStrictEqual(r.error.code, 'EIO') //主操作之錯誤不被遮蔽
+            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => v.error), ['not removed: the temporary file was replaced by another entry'])
+            assert.ok(basename(tmp).endsWith('.tmp') && fs.lstatSync(tmp).isSymbolicLink(), 'the junction is kept at the temp name')
+            assert.strict.deepStrictEqual(fs.readFileSync(join(outside, 'keep.txt'), 'utf8'), 'k') //連結之指向不變
+            assert.strict.deepStrictEqual(count('unlinkSync'), 0)
+            eq(rd(fp), OLD, 'target kept')
+            fs.rmdirSync(tmp)
         })
 
         it(`should re-check the target kind before every rename attempt: a target that became a folder after the first check is rejected with the kind message, without retrying (Windows EPERM is not a busy case here)`, function() {

@@ -188,6 +188,30 @@ describe(`fsWriteTextAtomic`, function() {
             assert.strict.deepStrictEqual(tmps(d), [])
         })
 
+        //規格(第805項, 主控裁定需裁示1⇒A): fsWriteTextAtomicCore之JSDoc「暫存檔已被他方換掉(dev與ino不同, 或已非一般檔案〔被換成資料夾、連結(含junction)等〕)者不刪而記入leftovers」, 訊息'not removed: the temporary file was replaced by another entry'(對外函數經同一流程; 接線)
+        it(`should report a temp file replaced by a folder at the commit attempt as 'replaced by another entry' in leftovers, not removing the folder (第805項, 接線)`, function() {
+            let d = newDir()
+            let fp = join(d, 'a.txt')
+            fs.writeFileSync(fp, 'old')
+            let tmpW = ''
+            let r = fsWriteTextAtomic(fp, 'NEW', {
+                onTrace: (e) => {
+                    if (tmpW === '' && e.type === 'attempt' && e.step === 'commit') {
+                        tmpW = join(d, tmps(d)[0])
+                        fs.rmSync(tmpW)
+                        fs.mkdirSync(tmpW) //他方於就位前把暫存檔換成資料夾
+                        fs.writeFileSync(join(tmpW, 'keep.txt'), '他方')
+                    }
+                },
+            })
+            assert.ok(tmpW !== '', 'the swap happened at the commit attempt') //前提: 注入確實發生
+            assert.strict.deepStrictEqual(r.error, 'not committed: the temporary file was replaced by another entry')
+            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmpW, 'not removed: the temporary file was replaced by another entry']])
+            assert.strict.deepStrictEqual(rd(join(tmpW, 'keep.txt')), '他方')
+            assert.strict.deepStrictEqual(rd(fp), 'old')
+            fs.rmSync(tmpW, { recursive: true })
+        })
+
     })
 
     //規格: 輸入參數之檢測機制 K2(必須參數不合即回報,fs系家族以結果物件error回報、不拋)/K3(opt非預期改用預設)
