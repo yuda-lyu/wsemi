@@ -161,6 +161,13 @@ function runCheck(check, v) {
 }
 
 
+//toInt, rd.int與rd.strictInt之轉值(已通過iseint者): cint轉為數值, -0為0
+function toInt(v) {
+    let n = cint(v)
+    return n === 0 ? 0 : n
+}
+
+
 //defText, rd.int之警告用預設值描述: 數字、布林、bigint、null、undefined以String轉(-0為'0'), 其餘為undefined(改用固定詞彙)
 function defText(def) {
     let t = typeof def
@@ -174,7 +181,7 @@ function defText(def) {
 /**
  * 取得opt之讀取函數: opt須為一般物件、只讀其自有屬性且每鍵只取一次、讀取拋錯與非預期之輸入視為未給而改用預設(寬鬆)，或以rd.strict遇無效即拋錯(嚴格，K3例外之鍵)、opt.debug為true時另輸出警告(輸入參數之檢測機制K3、V4、V5、V11、K9)
  *
- * 供套件於入口讀其opt：getOptReader與其回傳之rd、rd.read、rd.status、rd.int永不拋錯；只有rd.strict會拋錯(K3例外之鍵：安全相關、影響下單數量、決定資料口徑或寫入目標)。
+ * 供套件於入口讀其opt：getOptReader與其回傳之rd、rd.read、rd.status、rd.int永不拋錯；只有rd.strict與rd.strictInt會拋錯(K3例外之鍵：安全相關、影響下單數量、決定資料口徑、寫入目標、刪除時機或可重現性)。
  * 規則:
  * 1. opt本身(V4，使用者2026-11-30裁示丙)：undefined、null為未給(rd.opt為'absent')；須為一般物件(原型為Object.prototype或null，含他realm之原生Object原型；不讀Symbol.toStringTag，判定同isPlainObj)，此時rd.opt為'object'；給了而非一般物件(陣列、函數〔含已撤銷之函數Proxy，typeof即為function而不經陷阱〕、數字、字串、布林、類別實例、Map等)為'invalid'，判型即拋錯(已撤銷之Proxy、getPrototypeOf陷阱拋錯)為'unreadable'；'invalid'與'unreadable'時一般之鍵全部視為未給(取預設，不警告；opt.debug亦讀不到而為false)，rd.strict即拋'invalid opt: must be a readable object'
  * 2. 只讀一般物件之自有屬性(含不可列舉者；不讀繼承鍵；鍵須為字串，Symbol等非字串之鍵為程式誤用而視為未給)：每鍵只取一次描述子(Object.getOwnPropertyDescriptor；Proxy只觸發getOwnPropertyDescriptor陷阱，get與ownKeys陷阱不被諮詢)，資料屬性取其值，存取器以opt為this呼叫getter一次；結果快取，rd、rd.strict、rd.read、rd.status、rd.int共用同一份(同鍵不再重讀)；值為undefined或null為未給(rd.status為'absent'，rd.read照回其值)；取描述子或getter拋錯為讀取拋錯(rd.status為'unreadable')
@@ -185,6 +192,7 @@ function defText(def) {
  * 7. opt.debug須恰為true才輸出警告(非布林或'true'視為false)：rd、rd.int遇非預期之輸入(未通過check或讀取拋錯)另輸出一則警告，格式為'[tag] invalid opt.key: must be desc, using default defDesc'，只含程式常數(tag、key、desc、defDesc)，不含傳入之值(K9)；出口為opt.funLog(函數，以(msg, { fn, reason, key })呼叫，fn為tag，reason為'invalid'(未通過check)或'unreadable'(讀取拋錯)，其拋錯與回傳之rejection皆忽略)，未給則console.warn；同一tag、同一key每個行程只警告一次(去重表與wsemi內部之opt警告共用，上限256筆)
  * 8. 警告之訊息與去重不含輸入值，故不需經getDiag之遮罩
  * 9. 通過檢測之值原樣回傳(陣列、物件以參照回傳，不複製)：陣列型之鍵要使用「檢測當下之副本」者(檢測之後陣列被改寫、元素為存取器或經Proxy而每次讀取可能不同)，於check內先複製、檢測副本，通過時把副本存於外部變數並回傳true，其後只用該副本(見範例)；複製拋錯同check拋錯，視為非預期
+ * 10. rd.strictInt(key, def, spec, desc)嚴格版之整數讀取(K3例外之整數鍵，如決定刪除時機、資料口徑或可重現性之整數)：判定同規則6(iseint(v, spec)，spec為iseint之範圍設定如{ use, min, max })，拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'；key非字串拋'invalid opt.?: must be &lt;desc>'；讀取拋錯或未通過判定拋'invalid opt.&lt;key>: must be &lt;desc>'；訊息不含傳入之值，不警告)；未給(undefined、null)原樣回傳def；有效者以cint轉為數值後回傳(-0為0)。rd.int之行為不變(無效一律取預設、不拋錯)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getOptReader.test.mjs Github}
  * @memberOf wsemi
@@ -194,7 +202,7 @@ function defText(def) {
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給或非函數則用console.warn，預設null
  * @param {Object} [ropt={}] 輸入讀取設定物件(程式常數)，預設{}
  * @param {Array} [ropt.keys=[]] 輸入於本函數呼叫時依序預讀之鍵名字串陣列(至多1024個，非字串之元素略過)，預設[]
- * @returns {Function} 回傳讀取函數rd(key, def, check, desc, defDesc)：key為鍵名字串，def為未給或非預期時回傳之預設值，check為檢測函數(v)=>布林值(回傳須恰為true才算有效)，desc為種類描述字串(如'a boolean')，defDesc為預設值描述字串(如'false')；rd帶有屬性rd.strict(key, def, check, desc)(嚴格讀取，規則5)、rd.int(key, def, spec, desc)(整數類，規則6)、rd.status(key)(回傳'absent'、'given'或'unreadable'，opt非一般物件時一律'absent')、rd.read(key)(快照之原值，不檢測不警告，讀取拋錯為undefined，供轉傳之鍵使用)、rd.opt(opt本身之狀態字串'absent'、'object'、'invalid'或'unreadable')、rd.debug(布林值)與rd.funLog(函數或null，僅debug為true時才有值，供轉傳給下層函數之呼叫端沿用而不再讀opt)；另有getOptReader.resetWarned()重設已警告之紀錄，僅供測試使用
+ * @returns {Function} 回傳讀取函數rd(key, def, check, desc, defDesc)：key為鍵名字串，def為未給或非預期時回傳之預設值，check為檢測函數(v)=>布林值(回傳須恰為true才算有效)，desc為種類描述字串(如'a boolean')，defDesc為預設值描述字串(如'false')；rd帶有屬性rd.strict(key, def, check, desc)(嚴格讀取，規則5)、rd.int(key, def, spec, desc)(整數類，規則6)、rd.strictInt(key, def, spec, desc)(嚴格版之整數讀取，規則10)、rd.status(key)(回傳'absent'、'given'或'unreadable'，opt非一般物件時一律'absent')、rd.read(key)(快照之原值，不檢測不警告，讀取拋錯為undefined，供轉傳之鍵使用)、rd.opt(opt本身之狀態字串'absent'、'object'、'invalid'或'unreadable')、rd.debug(布林值)與rd.funLog(函數或null，僅debug為true時才有值，供轉傳給下層函數之呼叫端沿用而不再讀opt)；另有getOptReader.resetWarned()重設已警告之紀錄，僅供測試使用
  * @example
  *
  * let isbol = (v) => typeof v === 'boolean'
@@ -224,6 +232,18 @@ function defText(def) {
  *     console.log(err.message)
  * }
  * // => invalid opt.fdData: must be a non-empty string
+ *
+ * //嚴格版之整數讀取(K3例外之整數鍵): 有效者轉為數值, 未給取預設, 給了而無效即拋錯
+ * let rdn = getOptReader('w-demo run', { keep: '30', seed: 1.5 })
+ * console.log(rdn.strictInt('keep', 0, { min: 0 }, 'a non-negative integer'), rdn.strictInt('gap', 5, { min: 0 }, 'a non-negative integer'))
+ * // => 30 5
+ * try {
+ *     rdn.strictInt('seed', null, {}, 'a safe integer')
+ * }
+ * catch (err) {
+ *     console.log(err.message)
+ * }
+ * // => invalid opt.seed: must be a safe integer
  *
  * //opt非一般物件(陣列、函數、類別實例)或不可讀(已撤銷之Proxy): 一般之鍵視為未給, 嚴格讀取拋錯
  * let p = Proxy.revocable({}, {})
@@ -341,11 +361,13 @@ function getOptReader(tag, opt, ropt) {
     //int, 整數類執行參數(iseint判定, cint轉數值, -0為0)
     rd.int = (key, def, spec, desc) => {
         let v = rd(key, undefined, (x) => iseint(x, spec), desc, defText(def))
-        if (v === undefined) {
-            return def
-        }
-        let n = cint(v)
-        return n === 0 ? 0 : n
+        return v === undefined ? def : toInt(v)
+    }
+
+    //strictInt, 嚴格版之整數讀取(K3例外之整數鍵; 第805項④): 判定同rd.int(iseint), 拋錯之條件與訊息同rd.strict(經之, 不另寫一份); 未給原樣回傳def, 有效者以cint轉數值(-0為0); 不警告
+    rd.strictInt = (key, def, spec, desc) => {
+        let v = rd.strict(key, undefined, (x) => iseint(x, spec), desc)
+        return v === undefined ? def : toInt(v)
     }
 
     //status, 鍵之狀態
@@ -386,7 +408,7 @@ export default getOptReader
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 01 2026 20:16:11 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 02 2026 08:55:19 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
