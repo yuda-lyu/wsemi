@@ -2,6 +2,14 @@
 
 本檔 2026-11-27(wsr1)新建(`state_dom與資料.md` 已約 37.8KB,另開類型檔);帶時區者之前一輪(第 430 項第三批〈十四〉〈十五〉)之現況見 `sgud/state/state_結構函數.md`(2026-11-27 wsr2 自 `state_dom與資料.md` 抽出).只記現況、不寫過程(過程見 `sgud/exp/experience.md`);索引見 `sgud/state/state.md`.新增之現況附於本檔最前.
 
+## 日曆日加減與月末日、`getTimeBetween` 起訖相同(排程第 846 項;ws846,2026-12-03;package.json version 1.9.96 之工作樹,未提交未發布)
+
+- **已做**(規則 `sgud/rule/rulebook_elem_b3.md` R-DAY-CALC-01;破壞性變更第 105 項):
+  - 新增 `addDay(g, n)`、`addYear(g, n)`(2/29 落在非閏年取 2/28)、`getMonthLastDay(g)`(`'YYYY-MM'` 或 `'YYYY-MM-DD'`);`g` 同 `isday`／`ismonth` 之逐欄驗證、`n` 同 `addMonth`(`iseint` safe,數字字串可),無效或結果年份超出 0000～9999 回 `''`;日曆運算經 `_tz.utcDay`(新,內部),不經本機時間、不經 dayjs(dayjs 不可用時仍可用).index 匯出,README〈Next release〉2 項.
+  - `getTimeBetween`: 起訖相同回 `[tstart]`(`tstart >= tend` → `tstart > tend`),其餘不變;JSDoc 與範例同步.
+- **測試**: 新 `test/addDay.test.mjs`、`test/addYear.test.mjs`、`test/getMonthLastDay.test.mjs`、`test/dayCalc846.test.mjs`(8 時區子行程＋參考解自驗＋dayjs 不可用案)、參考解 `test/tools/civilDays.mjs`;改 `test/getTimeBetween.test.mjs`(起訖相同 14 案、起大於訖 7 案、相同而無效 10 案;既有 6 個標題 `''` 更正為 `[]`)、`test/timeBetween675.test.mjs`(起訖相同之期望)、`test/tools/timeBetweenRunner.mjs`(新函數、模組缺漏不中斷、限制註記).修前紅、變異(21 項 20 殺死、1 等價)、窮舉與全套之數字見 ws846 報告與 R-DAY-CALC-01.
+- **已知缺口/待辦**: 下游改用(w-dwdata-fng 之 `a === b` 補丁可移除、w-dwdata-twexch 之 `monthsOf`／`addDays`／`addYears`／`lastDayOf` 等可改用;各套件自寫曆法之改寫對照見 ws846 報告〈改寫對照〉,由主控分批派工).星期幾等其他曆法函數未收(無裁示).`timeBetweenRunner` 之鑑別前提對年份 0～99 與半小時夏令會誤判(未用於現有案例,擴充時須先改寫).
+
 ## `getTimeBetween`／`getTimeObject` 不經本機時間、日曆差(排程第 675 項〔中〕;主控任務 20261127121903 wsr3,2026-11-27;package.json version 1.9.82 之工作樹,未提交未發布)
 
 - **已改**(規則 `sgud/rule/rulebook_elem_b3.md` R-TZ-WALL-01〈擴及 getTimeBetween、getTimeObject 與日曆差〉;破壞性變更第 86 項①②):

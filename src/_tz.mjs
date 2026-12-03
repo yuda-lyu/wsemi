@@ -178,6 +178,27 @@ function parseWallUnit(t, unit) {
 }
 
 
+/**
+ * 以年、月、日欄位取日曆日字串(供addDay、addYear、getMonthLastDay; 排程第846項): 以setUTCFullYear(y, mo - 1, d)建立UTC之Date(年份0~99不對映為1900~1999),
+ * 月、日超出範圍者由內建Date依格里曆進位(如d為0即前一月之末日、d為32即次月),不經本機時間,故結果不受執行環境之時區影響;
+ * 結果年份須在0000~9999,超出(或欄位非有限數、超出Date可表示之範圍)回傳''
+ *
+ * @param {Number} y 輸入年
+ * @param {Number} mo 輸入月(1起算)
+ * @param {Number} d 輸入日(1起算, 可超出該月天數或為0、負數, 依格里曆進位)
+ * @returns {String} 回傳日字串'YYYY-MM-DD',結果年份超出0000~9999或無效時回傳''
+ */
+function utcDay(y, mo, d) {
+    let dt = new Date(0)
+    dt.setUTCFullYear(y, mo - 1, d)
+    let yr = dt.getUTCFullYear()
+    if (!(yr >= 0 && yr <= 9999)) { //NaN亦不通過
+        return ''
+    }
+    return dt.toISOString().slice(0, 10) //年份0000~9999之toISOString為4位數年份
+}
+
+
 //isValidOffset(判斷時區是否為有效偏移)已移除: 排程第428項起istimeTZ、istimemsTZ對checkTZ所收之全部時區(有效偏移與'|08:00'、'+99:99'等)皆以isWallTime逐欄驗證, 不再分流
 
 
@@ -190,6 +211,7 @@ let tz = {
     isWallDay,
     isWallMonth,
     parseWallUnit,
+    utcDay,
 }
 
 

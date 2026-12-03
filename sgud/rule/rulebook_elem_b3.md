@@ -70,6 +70,22 @@
   5. **測試**: `test/timeBetween675.test.mjs`(8 時區 × 3 案 ＋ 前提案 ＋ dayjs 不可用案 ＋ 同環境案,共 27 案;子行程 `test/tools/timeBetweenRunner.mjs`,期望值為手寫序列,各時區皆同;前提案確認各空窗輸入於其時區確不存在、重疊輸入出現兩次,於 UTC 皆否;`WSEMI_TIME675_SRC` 指向修前 src 時修前 12 failing／15 passing)、`test/timemsTZ2dayDiff675.test.mjs`(7 案: Cairo、Sao_Paulo 午夜起跳之日、New_York、Taipei、UTC 之天周月年,`calDayDiff` 之月底夾取與閏日;修前 3 failing／4 passing)、既有 `getTimeBetween`／`getTimeObject`／`timemsTZ2past`／`expire`／`timeTZ2past`／`expire`／`dateYear0000` 全綠.差分(`tmp` 腳本,已清除): `getTimeBetween`／`getTimeObject` 新舊於 UTC 與 Asia/Taipei 各 7752 次呼叫 0 處不同;`calDayDiff` 對 dayjs 於 UTC 37.8 萬對 0 處不同(年份 0000 閏日一例為 dayjs 之年份 0～99 對映所致,以本函數為正).
   4. 等價證據: 新舊差分(`tmp` 腳本,已清除;數字存於本輪報告)7 時區(UTC、Asia/Taipei、America/New_York、Europe/London、Australia/Sydney、Pacific/Apia、America/Sao_Paulo)× 每時區 5444307 次呼叫(23 個函數,結構化欄位組合含越界值、6 萬筆隨機時刻、16 種畸形寫法,含毫秒與 9 種時區後綴):修後結果之雜湊 7 時區相同;UTC 與 Asia/Taipei 新舊 0 處不同;其餘 5 時區之差異共 2300 次,皆為修前失敗(`false`、`''`、error)而修後成功,0 處反向.
 
+- **擴及日曆日加減、月末日與 `getTimeBetween` 起訖相同(排程第 846 項,ws846 2026-12-03;使用者同日裁示甲)**: 見下 R-DAY-CALC-01.
+
+## R-DAY-CALC-01 日曆日之加減與月末日不經本機時間、不經 dayjs(`addDay`、`addYear`、`getMonthLastDay`);`getTimeBetween` 頭尾皆含
+
+- **出處**: 排程第 846 項,使用者 2026-12-03 裁示(皆甲): ①`getTimeBetween` 起訖相同回 `[tstart]`;②比照 `addMonth` 新增加減日、加減年(2/29 落在非閏年夾至 2/28)、月末日;③dayjs 由 wsemi 統一提供、自有套件日期處理優先用 wsemi 之日期函數(主控之跨套件規格〈自有套件之共用依賴宣告〉二).需求來自使用端之自寫曆法盤查(約 28 套件).
+- **規則**:
+  1. `addDay(g, n)`、`addYear(g, n)`: `g` 以 `isestr` ＋ `_tz.isWallDay` 判定(同 `isday` 之逐欄驗證,不呼叫 `assertDayjs`);`n` 以 `iseint(n, { use: 'safe' })` 判定後只用 `Number(n)`(dspec K4、K6、K7);無效回 `''`(dspec §5.3 C3,同 `addMonth`).`getMonthLastDay(g)`: `g` 為 `_tz.isWallMonth` 或 `_tz.isWallDay` 所收者(日須存在),其餘回 `''`.
+  2. 日曆運算一律經 `_tz.utcDay(y, mo, d)`(單一擁有者):`setUTCFullYear(y, mo - 1, d)`(年 0～99 不對映為 1900～1999)後由內建 `Date` 依格里曆進位,結果年份不在 0000～9999(含 NaN、超出 Date 可表示之範圍)回 `''`.加減日 = 日欄位加 n;加減年 = 年加 n(先判 0000～9999)、日取 `min(d, 次月第 0 日)`;月末日 = 次月第 0 日.不經本機時間,各時區結果相同.
+  3. `getTimeBetween`: 唯一改動為 `tstart >= tend` → `tstart > tend`(`src/getTimeBetween.mjs:58`);起訖相同經既有計算得 n = 1 而回 `[tstart]`;其餘行為不變.
+- **外部套件查核(dspec〈函數歸屬與數值計算來源〉二)**: dayjs 1.11.23(已依賴)有 `add(n, 'day'|'year')` 與 `endOf('month')`,但①本機模式受執行環境時區影響(Pacific/Apia 之 `dayjs('2011-12-29').add(1, 'day')` 得 `2011-12-31`);②utc 外掛須 `dayjs.extend` 改全域原型(37 → 40 個自有屬性),UMD 亦須另列外部;③utc 模式之 `daysInMonth`／`endOf('month')` 經 `Date.UTC` 把年 0～99 對映為 1900～1999:`0000-02` 末日得 `1900-02-28`、`0004-02-29` 減 4 年得 `0000-02-28`(0000 年為閏年)——屬「外部實作有已知缺陷而無法以包裝避開」.故以內建 `Date` 之 UTC 方法包裝(閏年規則由 ECMAScript `Date` 之 proleptic Gregorian 提供,未自寫閏年演算法).
+- **驗證**: 參考解 `test/tools/civilDays.mjs`(Hinnant 整數算法,不經 Date)＋逐日列舉索引(第二種獨立算法)互證,另以 dayjs utc 對年份 100～9999 交叉;窮舉(UTC、Pacific/Apia 各一次): `addDay` 全部 3652425 日 × 13 種 n(4748 萬次)、`addYear` × 8 種 n(2922 萬次,夾取 5025 次)、`getMonthLastDay` 12 萬月＋365 萬日,對參考解 0 處不同;dayjs utc 交叉 631 萬次 0 處不同.
+- **測試**: `test/addDay.test.mjs`、`test/addYear.test.mjs`、`test/getMonthLastDay.test.mjs`(手寫期望＋邊界年段對參考解掃描)、`test/dayCalc846.test.mjs`(參考解自驗;8 時區子行程〔`test/tools/timeBetweenRunner.mjs`〕之手寫期望與鑑別前提;dayjs 不可用案;同環境案)、`test/getTimeBetween.test.mjs`〈start equal to end〉、`test/timeBetween675.test.mjs`(起訖相同之期望改 `[tstart]`).修前: `getTimeBetween.test` 11 failing、`timeBetween675` 8 failing,新函數之測試檔為載入失敗(模組不存在).變異 16 項 15 殺死,M02(拿掉 `tstart > tend`)為等價(起大於訖時項數 ≤ 0 而 `times` 回 `[]`;隨機對拍 24975 次〔反序 14975〕0 處不同);M04(只改為本機時間)只被多時區矩陣殺死.
+- **站點全集**: `src/addDay.mjs`、`src/addYear.mjs`、`src/getMonthLastDay.mjs`、`src/_tz.mjs`(`utcDay`)、`src/getTimeBetween.mjs`;`src/index.mjs` 匯出 3 個新函數.
+- **刻意不做**: 三函數不收 `Date` 物件、時間戳與帶時刻之字串(dspec §3.5 T1);`addYear` 不收 `'YYYY'`、`'YYYY-MM'`(年月加減請用 `addMonth(g, 12 * n)`);星期幾等其他曆法函數未收(無裁示).
+- **下游**: 見破壞性變更第 105 項.
+
 ## 測試
 
 - `test/timeWallGap428.test.mjs`(16 案,第 428 項;子行程 `test/tools/timeWallGapRunner.mjs` 於 7 時區執行,期望值取自 JSDoc〔有效即 true、轉換即字串欄位〕;另有「各空窗輸入於其時區確為不存在之本地時刻、於 UTC 則否」之鑑別前提案;`WSEMI_TIME428_SRC` 指向修前 src 時子行程改載該處:修前 6 failing／10 passing〔6 個有空窗之時區全紅,UTC 與對照組綠〕,修後 16 passing;變異 M01～M10 中 9 項被殺、M04〔ismonth〕等價).

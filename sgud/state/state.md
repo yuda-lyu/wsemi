@@ -6,6 +6,10 @@
 
 ## 索引(哪類查哪檔)
 
+### ws846 修正輪(2026-12-03,排程第 846 項;1.9.96 之工作樹,未提交未發布)之現況:
+
+- 見 `sgud/state/state_時間判斷與轉換.md` 首節: 新增 `addDay`、`addYear`、`getMonthLastDay`(R-DAY-CALC-01,不經本機時間、不經 dayjs),`getTimeBetween` 起訖相同改回 `[tstart]`(破壞性變更第 105 項).
+
 ### ws836 合併輪(2026-12-03,排程第 836 項〔第 835 項需裁示 ①,主控裁甲〕併第 167 項;1.9.95 之工作樹,未提交未發布)之現況:
 
 - **已做(836)**: `isfun` 改 `typeof`(lodash `isFunction` 自 `src/` 移除);`isblob`／`isfile` 改內建存取器(`src/_slotKind.mjs` 之 `isBlobSlot`／`isFileSlot`:全域只讀一次且受保護、存取器自檢〔對一般物件須拋錯、對新建實例須回應有型別〕才採用、載入時取並於延後出現時再取、取得後快取;原型為 `Object.prototype`／`null` 者拒〔擋 Node 之自有 Symbol 屬性複製〕;無全域 File 退為真 Blob＋File 標籤);`_browserData.isBlobBrand` 改指同一實作;`isarr`／`isobj`／`ispm`／`isErr` 只補 JSDoc;以 `isfun` 判函數參數之 6 檔 JSDoc 與 `pmThrottle`／`importResources`／`setTimeoutHp`／`setIntervalHp` 之註解更正;`chkReadable` JSDoc 更正(`opt.fun` 不再與 `isfun` 同源).規則: R-JUDGE-NATIVE-01 規則 3、4,R-JUDGE-SOURCE-01,R-PM-ARG-01〈第 836 項之影響〉;破壞性變更第 104 項.

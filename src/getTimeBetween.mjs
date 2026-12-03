@@ -5,7 +5,9 @@ import tz from './_tz.mjs'
 
 
 /**
- * 輸入兩時間，單位皆為unit，由兩時間之間回傳以unit分切的時間點，回傳時間單位一樣為unit
+ * 輸入兩時間，單位皆為unit，由兩時間之間回傳以unit分切的時間點(頭尾皆含)，回傳時間單位一樣為unit
+ *
+ * 起訖相同(且皆有效、格式與unit相符)時回傳只含該時間之陣列[tstart](頭尾皆含之語意，如'2017'~'2019'回傳3項、'2019'~'2019'回傳1項；排程第846項起，原回傳[])
  *
  * 計算方式：兩時間為不含時區之牆鐘時刻，逐欄驗證後以日曆欄位運算(牆鐘時刻之加減於UTC進行)，不經本機時間，故結果不受執行環境之時區(含夏令空窗與重疊時段、整日被跳過之日)影響：各時區之結果皆相同，序列不缺項、不重複(如hours單位於America/New_York之'2026-03-08T00'至'2026-03-08T04'為T00至T04共5項)
  *
@@ -14,7 +16,7 @@ import tz from './_tz.mjs'
  * @param {String} tstart 輸入開始時間字串，不含時區
  * @param {String} tend 輸入結束時間字串，不含時區
  * @param {String} [unit='days'] 輸入切分單位字串，可選'years'、'months'、'days'、'hours'、'minutes'、'seconds'，其他值(含null、數字、布林、物件、陣列、包裝物件、不在可選集合之字串)視為未給而改用預設'days'，不報錯，預設為'days'
- * @returns {Array} 回傳切分後各時間陣列；回傳[]代表無可切分之時間點，包含tstart或tend無效(或其格式與unit不符)，以及起訖相同或起始時間大於結束時間(字串比較tstart >= tend)，故[]不單指輸入無效
+ * @returns {Array} 回傳切分後各時間陣列(頭尾皆含)，起訖相同時回傳[tstart]；回傳[]代表無可切分之時間點，包含tstart或tend無效(或其格式與unit不符)，以及起始時間大於結束時間(字串比較tstart > tend)，故[]不單指輸入無效
  * @example
  *
  * console.log(getTimeBetween('2017', '2019', 'years'))
@@ -27,7 +29,10 @@ import tz from './_tz.mjs'
  * // => ['2019-01-01', '2019-01-02', '2019-01-03']
  *
  * console.log(getTimeBetween('2019-01-03', '2019-01-03'))
- * // => []
+ * // => ['2019-01-03']
+ *
+ * console.log(getTimeBetween('2019', '2019', 'years'))
+ * // => ['2019']
  *
  * console.log(getTimeBetween('2019-01-03', '2019-01-01'))
  * // => []
@@ -48,7 +53,9 @@ function getTimeBetween(tstart, tend, unit = 'days') {
     if (p1 === null || p2 === null) {
         return []
     }
-    if (tstart >= tend) {
+    //起始時間大於結束時間回傳[]; 起訖相同時往下得n為1, 回傳[tstart](頭尾皆含, 排程第846項, 使用者2026-12-03裁示; 原以tstart >= tend回傳[])
+    //兩者已通過同一unit之標準寫法驗證(固定寬度), 字串比較即時間先後
+    if (tstart > tend) {
         return []
     }
 
