@@ -578,7 +578,9 @@ function cache(opt = {}) {
         }
 
         //timeExpired, 有效則取Number(v), 非預期(含Infinity)改用預設, 不代表永不過期
-        let timeExpired = optVal(loGet(opt, 'timeExpired'), 5000, RULE_TIME_EXPIRED, opt)
+        //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+        let col = optVal.defer()
+        let timeExpired = col.take(loGet(opt, 'timeExpired'), 5000, RULE_TIME_EXPIRED)
 
         //timeFrom
         let timeFrom = loGet(opt, 'timeFrom')
@@ -597,6 +599,8 @@ function cache(opt = {}) {
         if (!isbol(useCloneDeep)) {
             useCloneDeep = true
         }
+
+        col.flush(opt)
 
         //save
         data[key] = {

@@ -67,7 +67,10 @@ let RULE_MS = { fn: 'evEmitDelay', name: 'opt.ms', kind: 'eint', chk: { use: 'ti
 function evEmitDelay(ev, name, args = [], opt = {}) {
 
     //ms, 有效則取Number(v), 非預期(含Infinity、超出計時器上限)改用預設, 不夾至上限
-    let ms = optVal(opt.ms, 1, RULE_MS, opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①); 其後evEmit(於計時器內)才讀logDetail、funLog, 不讀debug
+    let col = optVal.defer()
+    let ms = col.take(opt.ms, 1, RULE_MS)
+    col.flush(opt)
 
     //setTimeout, 於新堆疊內仍以evEmit派發, 故監聽器之同步拋錯有攔截
     let t = setTimeout(() => {

@@ -146,10 +146,12 @@ function fsEvem(opt = {}) {
     }
 
     //timeInterval, opt類參數(預設100), 須為有效數字且為正數計時毫秒(0<值<=2147483647, 可帶小數), 非預期(含Infinity、超過上限)視為未給、改用預設, 不夾至上限
-    let timeInterval = optVal(get(opt, 'timeInterval'), 100, RULE_TIME_INTERVAL, opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let timeInterval = col.take(get(opt, 'timeInterval'), 100, RULE_TIME_INTERVAL)
 
     //timeBinaryInterval, opt類參數(預設300), 同timeInterval
-    let timeBinaryInterval = optVal(get(opt, 'timeBinaryInterval'), 300, RULE_TIME_BINARY_INTERVAL, opt)
+    let timeBinaryInterval = col.take(get(opt, 'timeBinaryInterval'), 300, RULE_TIME_BINARY_INTERVAL)
 
     //keySys
     let keySys = get(opt, 'keySys')
@@ -167,15 +169,26 @@ function fsEvem(opt = {}) {
     let written = new Map()
 
     //fdOwn、fdId, 事件資料夾(建立時之絕對路徑)與其由本實例建立時(建立前不存在)之識別鍵: clear時只在識別相同且已空時移除該夾(rmdirSync只移除空資料夾, 不遞迴); 原已存在或取不到識別者為null(不移除)
-    let fdOwn = path.resolve(fd)
+    let fdOwn = null //於下方try內解析(解析拋錯時亦經finally警告, 外審sol第2輪#11)
     let fdId = null
 
     //check, 事件資料夾不存在則建立, 由本實例建立者記其識別
-    if (!fsIsFolder(fd)) {
-        fsCreateFolder(fd)
-        if (fsIsFolder(fd)) {
-            fdId = ownedId(fdOwn, fs)
+    //optDiag, 診斷之兩鍵(opt.logDetail須===true、opt.funLog須為函數, 其餘視為未給; 建立時讀一次), 轉傳給內部之fsWatchFolder(其停止監看錯誤之記錄與監聽器拋錯之通報), 並為本函數自身派發給使用端監聽器時之拋錯通報(evEmit)所用之同一快照(排程第621項①, R-DIAG-01規則20); 讀取時點同修前(建立事件資料夾之後)
+    //flush, opt之讀取皆已完成(最後為pickDiagOpt)後才警告非預期之數值鍵(排程第437項①); 建立資料夾拋錯時亦於finally警告(同修前: 警告不因其後之失敗而遺失)
+    //  debug與funLog取自入口之getOptReader(其已讀一次, 不再讀opt)
+    let optDiag = null
+    try {
+        fdOwn = path.resolve(fd)
+        if (!fsIsFolder(fd)) {
+            fsCreateFolder(fd)
+            if (fsIsFolder(fd)) {
+                fdId = ownedId(fdOwn, fs)
+            }
         }
+        optDiag = pickDiagOpt(opt)
+    }
+    finally {
+        col.flush({ debug: rd.debug, funLog: rd.funLog })
     }
 
     //writeEventFile
@@ -222,9 +235,6 @@ function fsEvem(opt = {}) {
         }
 
     }
-
-    //optDiag, 診斷之兩鍵(opt.logDetail須===true、opt.funLog須為函數, 其餘視為未給; 建立時讀一次), 轉傳給內部之fsWatchFolder(其停止監看錯誤之記錄與監聽器拋錯之通報), 並為本函數自身派發給使用端監聽器時之拋錯通報(evEmit)所用之同一快照(排程第621項①, R-DIAG-01規則20)
-    let optDiag = pickDiagOpt(opt)
 
     //optWatch
     let optWatch = {

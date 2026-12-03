@@ -382,7 +382,10 @@ function pmQueue(takeLimit = 0, takeLast = false, opt = {}) {
         let nRun = 0
 
         //takeLimit, 有效則取Number(v), 非預期(含Infinity)改用預設0(無限制)
-        takeLimit = optVal(takeLimit, 0, RULE_TAKE_LIMIT, opt)
+        //  數值類opt判定時只收集, opt之其他讀取(getTrace)已完成, 才至多讀一次opt.debug(V11, 排程第437項①)
+        let col = optVal.defer()
+        takeLimit = col.take(takeLimit, 0, RULE_TAKE_LIMIT)
+        col.flush(opt)
 
         //takeLast
         if (!isbol(takeLast)) {

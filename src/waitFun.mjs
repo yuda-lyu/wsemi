@@ -147,10 +147,13 @@ async function waitFun(fun, opt = {}) {
     }
 
     //attemptNum, 有效則取Number(v), 非預期(含Infinity、超過個數上限)改用預設
-    let attemptNum = optVal(get(opt, 'attemptNum', null), 200, RULE_ATTEMPT_NUM, opt)
+    //  數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let attemptNum = col.take(get(opt, 'attemptNum', null), 200, RULE_ATTEMPT_NUM)
 
     //timeInterval, 有效則取Number(v), 非預期(含Infinity、超出計時器上限)改用預設, 不夾至上限
-    let timeInterval = optVal(get(opt, 'timeInterval', null), 1000, RULE_TIME_INTERVAL, opt)
+    let timeInterval = col.take(get(opt, 'timeInterval', null), 1000, RULE_TIME_INTERVAL)
+    col.flush(opt)
 
     //setInterval, 每個週期計1次; 前一次呼叫未完成時該週期只計次不呼叫fun(輪詢不重疊), 逾次仍於呼叫完成時判定
     let n = 0

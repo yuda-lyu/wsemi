@@ -994,6 +994,7 @@ function buildCtx(urlIn, fpOut, expected, opt) {
     //opt, 讀取置於try內: opt本身或其屬性(含所傳模組之方法)不可讀(getter拋錯、已撤銷之Proxy)時以參數錯誤reject
     let o = {}
     o.refs = [] //所取出之原始方法(綁定前), 供共用判定: 同一模組物件於兩次呼叫間被換了方法者不共用
+    let col = optVal.defer() //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①); 其後之鍵讀取拋錯而以參數錯誤回報時亦於回報前警告(同修前)
     try {
 
         //fs
@@ -1038,10 +1039,10 @@ function buildCtx(urlIn, fpOut, expected, opt) {
         if (o.fetchRaw !== undefined && o.fetchRaw !== null && !isfun(o.fetchRaw)) {
             throw bad(`invalid opt.fetch: must be a function`)
         }
-        o.maxAttempts = optVal(get(opt, 'maxAttempts', null), 3, RULE_MAX_ATTEMPTS, opt)
-        o.retryDelayMs = optVal(get(opt, 'retryDelayMs', null), 1000, RULE_RETRY_DELAY_MS, opt)
-        o.stallMs = optVal(get(opt, 'stallMs', null), 30000, RULE_STALL_MS, opt)
-        o.totalMs = optVal(get(opt, 'totalMs', null), 600000, RULE_TOTAL_MS, opt)
+        o.maxAttempts = col.take(get(opt, 'maxAttempts', null), 3, RULE_MAX_ATTEMPTS)
+        o.retryDelayMs = col.take(get(opt, 'retryDelayMs', null), 1000, RULE_RETRY_DELAY_MS)
+        o.stallMs = col.take(get(opt, 'stallMs', null), 30000, RULE_STALL_MS)
+        o.totalMs = col.take(get(opt, 'totalMs', null), 600000, RULE_TOTAL_MS)
         o.retryOnMismatch = get(opt, 'retryOnMismatch') //布林類opt: 非原始布林(含包裝布林new Boolean, W-20)視為未給, 改用預設(K3)
         o.useShare = get(opt, 'useShare')
         o.useSkipIfMatch = get(opt, 'useSkipIfMatch')
@@ -1049,8 +1050,12 @@ function buildCtx(urlIn, fpOut, expected, opt) {
 
         //trace, 觀察回調(opt.onTrace), 未給時為null; 置於其他選項之讀取之後, 使opt不可讀之既有失敗路徑不變
         o.trace = getTrace(opt)
+
+        //opt之讀取皆已完成, 至多讀一次debug
+        col.flush(opt)
     }
     catch (err) {
+        col.flush(opt) //已收集之數值鍵警告(flush只讀debug、funLog, 讀取拋錯一律視為未給, 不外拋)
         if (isOwnErr(err)) {
             throw err
         }

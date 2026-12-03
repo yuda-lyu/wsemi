@@ -1,6 +1,6 @@
 {
   "name": "wsemi",
-  "version": "1.9.94",
+  "version": "1.9.95",
   "main": "dist/wsemi.umd.js",
   "engines": {
     "node": "^20.16.0 || >=22.3.0"
@@ -22,7 +22,6 @@
     "lodash-es": "^4.18.1",
     "seamless-scroll-polyfill": "^2.3.4",
     "tippy.js": "^6.3.7",
-    "tree-kill": "^1.2.2",
     "ua-parser-js": "^2.0.10",
     "uuid": "^14.0.3",
     "viewerjs": "^1.15.2",
@@ -32,7 +31,7 @@
   "devDependencies": {
     "core-js": "^3.49.0",
     "playwright-core": "1.65.1",
-    "w-package-tools": "^1.1.33"
+    "w-package-tools": "^1.1.34"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",

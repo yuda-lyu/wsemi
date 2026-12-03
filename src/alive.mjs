@@ -132,14 +132,19 @@ function alive(opt = {}) {
     let entered = new Set() //已發出enter且尚未leave之單元key, 供clear回傳
     let cleared = false //是否已clear, clear為終態
 
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+
     //timeAlive, 有效則取Number(v), 非預期(含Infinity)改用預設, 不代表永不斷線
-    let timeAlive = optVal(get(opt, 'timeAlive'), 10000, RULE_TIME_ALIVE, opt)
+    let timeAlive = col.take(get(opt, 'timeAlive'), 10000, RULE_TIME_ALIVE)
 
     //timeDetect, 有效則取Number(v), 非預期(含Infinity、超出計時器上限)改用預設, 不夾至上限
-    let timeDetect = optVal(get(opt, 'timeDetect'), 50, RULE_TIME_DETECT, opt)
+    let timeDetect = col.take(get(opt, 'timeDetect'), 50, RULE_TIME_DETECT)
 
     //trace, 觀察回調(opt.onTrace), 未給時為null
     let trace = getTrace(opt)
+
+    col.flush(opt)
 
     function detect() {
         if (cleared) {

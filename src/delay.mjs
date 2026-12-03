@@ -28,10 +28,14 @@ let RULE_MS = { fn: 'delay', name: 'ms', kind: 'enum', chk: { use: 'timer' } }
 function delay(ms = 10, opt = null) {
 
     //check, 有效則取Number(ms), 非預期(含超出計時器上限、Infinity)改用預設, 不夾至上限
-    ms = optVal(ms, 10, RULE_MS, opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    ms = col.take(ms, 10, RULE_MS)
 
     //trace, 觀察回調(opt.onTrace), 未給時為null; 本函數被多處以delay(ms)呼叫, 未傳opt時不取回調(免多一次取值與預設物件)
     let trace = opt ? getTrace(opt) : null
+
+    col.flush(opt)
 
     let pm = genPm()
     if (trace) {

@@ -171,10 +171,14 @@ function queue(takeLimit = 0, opt = {}) {
     let qs = []
 
     //check, 有效則取Number(v), 非預期(含Infinity、小數)改用預設0(無限制)
-    takeLimit = optVal(takeLimit, 0, RULE_TAKE_LIMIT, opt)
+    //  數值類opt判定時只收集, opt之讀取(getTrace)全部完成後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    takeLimit = col.take(takeLimit, 0, RULE_TAKE_LIMIT)
 
     //trace, 觀察回調(opt.onTrace), 未給時為null
     let trace = getTrace(opt)
+
+    col.flush(opt)
 
     //ev
     let ev = evem() //message監聽器通常為async, 其reject須由監聽器自行處理; 同步拋錯則由派發處以evEmit攔截

@@ -107,7 +107,9 @@ async function domConvertToPic(ele, opt = {}) {
     }
 
     //scale, 有效且不小於1則取Number(v), 非預期(含Infinity、'0x10'、包裝物件、小於1)一律改用預設1(K3超出範圍亦同, W-13)
-    let scale = optVal(get(opt, 'scale', null), 1, RULE_SCALE, opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let scale = col.take(get(opt, 'scale', null), 1, RULE_SCALE)
 
     //picType
     let picType = get(opt, 'picType', null)
@@ -120,6 +122,8 @@ async function domConvertToPic(ele, opt = {}) {
     if (!isbol(toBase64)) {
         toBase64 = true
     }
+
+    col.flush(opt)
 
     //body, 取不到body時reject(值為字串, 同上述各檢測), 須先於任何DOM作業
     let body = document.querySelector('body')

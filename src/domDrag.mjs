@@ -692,8 +692,10 @@ function domDrag(ele, opt = {}) {
     }
 
     //num, 數字選項可為數字或數字字串(如網頁輸入、表格轉存之資料), 非預期者用預設
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
     let num = (k, def, rule) => {
-        return optVal(get(opt, k, null), def, rule, opt)
+        return col.take(get(opt, k, null), def, rule)
     }
 
     //o
@@ -729,6 +731,8 @@ function domDrag(ele, opt = {}) {
 
     //trace, 觀察回調(opt.onTrace), 未給時為null; 內部建立之domDragPreview不轉傳, 各自只通知自己之事件
     let trace = getTrace(opt)
+
+    col.flush(opt)
 
     //ev, inst
     let ev = evem()

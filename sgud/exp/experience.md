@@ -194,3 +194,13 @@
 - **種類判定與識別記錄是兩次 lstat 時,先記識別再判定**: 初版於 `fsIsFolderCore` 判定為實體資料夾之後才 `ownedId`,兩者之間被換成連結者記到的是連結之識別、其後比對相符而被改名(內部複審指出);改為判定之前先記: 記錄後被換掉者,判定看到換入者而拒收,或判定後被換掉而就位前比對不符.以注入之 `lstatSync` 於判定之 lstat(非 bigint)取得結果之後真實換掉原資料夾,「判定後才記」之變異即被殺.先記時須避開判定本身刻意不取狀態之路徑(Windows 具名管道,取 lstat 會耗用連線).
 - **「識別記錄之時點」在無事件可掛時以 fs 呼叫為注入點**: 改名版於 commit 前無任何 `attempt` 事件(未取代時),「入口即記」與「commit 前才記」以事件無法區分;以注入之 `lstatSync` 於第一次查目標路徑時(原資料夾已判定、任何事件之前)真實改名移走原資料夾,「晚記」之變異即被殺(§9.2: 於指定 fs 呼叫時做真實操作,不令查詢謊報).
 - **轉值之冗餘正規化為等價變異**: `rd.int`／`rd.strictInt` 之 `n === 0 ? 0 : n` 拿掉後全綠——`cint` 本身於回傳前把 `String(r) === '0'` 者設為 `0`(`src/cint.mjs` 之 check -0),探測 7 種 `-0` 寫法皆回 `0`;記為等價(附讀碼與探測),不為它補案.
+
+## ws835 輪(2026-12-03;第 835 項,併第 816、487、218、160、437、466 項)
+
+- **移除第三方相依前,先 Grep 測試目錄內該相依之名與其行為之替身**: 改寫 `execProcessKillPid` 之 POSIX 路徑並移除 tree-kill 後,`test/execProcessKillPid681.test.mjs` 仍有「非 Windows 走 tree-kill 之 ps/pgrep」之斷言與子行程站點數(釘 1 處)、兩個執行器之 ps 替身回離開碼 1(tree-kill 之「無子行程」),全套首跑才紅 2 案;改動前以 `Grep 'tree-kill|pgrep|ps\b'` 掃 `test/` 數秒即可列出.
+- **派工之事項先核實是否已完成**: 主控所列第 218 項(`preciseNum` 改 15 位)與第 160 項(`getPathParent` 之 UNC)於前輪已落實(218 由使用者改定 12 位,不可改回 15),以實測與 `git log -S` 確認後只補案與修前紅(以修正前之提交跑 `git archive <提交>^ src`),不重做.
+- **接縫之形狀要對照使用端之實際接管碼,不只對照需求句**: 初版只給同步之 `stopRetryIf` 與只回逾時之 `retryTimeoutMs`,外審讀了使用端之接管碼才指出其判斷需等待(非同步之截斷判定)、且有期限時每次重試前要再過非同步守門並可中止;改為可回 Promise 之兩回調(`beforeRetry` 回 `{ timeoutMs, stop }`).回調以 `new Promise((r) => r(fn(...)))` 承接(同 `validate`),同步拋錯、reject、回傳值之 `then` getter 拋錯皆不外洩——先 `typeof v.then` 再呼叫之寫法在 getter 拋錯時使整個函數 reject.
+- **延後讀取之改造不得順手移動其他鍵之讀取時點**: 子代理把 `pickDiagOpt`、`opt.concurrent`、`consecutiveCharsMinMatch` 前移以便 flush 先於副作用,兩位外審皆指出讀取時點與警告之有無因而改變;改回原時點,以 `try/finally`(其後有副作用而可能拋錯者)或第二個收集器沿用第一次之 debug(`flush` 回傳 `read`)處理.讀取中途拋錯而例外直接外拋者之警告遺失列已知限制(全面補須逐函數把宣告移出區塊).
+- **事件欄位只放原始值(R-TRACE-01),要給陣列明細時走回傳值之選項**: `returnDetail` 不放進 `onTrace` 之 `result` 事件,改為選項回明細物件;測試以「各來源明細與 `result` 事件逐項相同」與「給不給選項事件序列相同」兩個獨立通道交叉核對.
+- **POSIX 程序樹之列舉要嚴格解析並限 pid 範圍**: 只取「可解析之列」會把部分壞掉之輸出當成完整清單而漏殺;pid 0(macOS kernel_task)不得成為 `process.kill` 之對象;ps 懸置須有逾時.以子行程執行器換 `process.platform` 為 `'linux'`、攔截 `cp.spawn` 與 `process.kill`,修前之 tree-kill 於 `error` 事件即使子行程崩潰(無結果行),可作修前紅.
+- **看似重複之檢查要以變異分辨「獨有之防護」與「不可達之防禦」,不先假設互為備援**: 原以為 `parsePs` 之略過 pid 0 與發 signal 前之範圍檢查互為備援;變異顯示前者有獨有之作用——不略過時 pid 0 成為子孫,再經它走訪到 pid 0 之子(init 等)而對 init 發 signal(W2q 被殺,案例之輸出含 `1 0` 列);後者在解析已排除 0 與超限、入口已驗根 pid 之下不可達(W2r 存活,以 pid 0、超限之輸入實跑皆不進該分支),記為等價之防禦.

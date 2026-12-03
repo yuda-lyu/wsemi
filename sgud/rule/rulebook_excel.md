@@ -28,6 +28,6 @@
   - 2019-05~2020-05: `sheet_to_csv` 取顯示文字(日期依格式顯示,長整數失精度,含換行之儲存格切斷整列).
   - 2020-05-30~2026-08-17(SheetJS): 原值轉字串,日期為序號字串(如 `'45293'`),錯誤格為 `''`.
   - 2026-08-17(改用 hucre): 日期原值變為 Date,`cstr` 回 `''` 致日期遺失(退化);錯誤格成錯誤文字.
-  - 2026-10-06: 日期轉 `YYYY-MM-DDTHH:mm:ss.SSS`(規則 2);csv 之日期不再為空;表頭轉換後空鍵跳過;`isDate` 新增 `opt.onlyCheckDateObject`.
+  - 2026-10-06: 日期轉 `YYYY-MM-DDTHH:mm:ss.SSS`(規則 2);csv 之日期不再為空;表頭轉換後空鍵跳過;`isDate` 新增 `opt.onlyCheckDateObject`.(輸出格式之改變,2026-12-03 ws835 追補入破壞性帳本第 103 項①,`rulebook_breaking_102on.md`;排程第 466 項)
   - 2026-11-01: 移除保留函數 `getDataFromExcelFileU8ArrDyn`(原委派本函數,差異僅在錯誤時 reject 而非 resolve `{ error }`;破壞性變更紀錄第 48 項): 使用端改呼叫 `getDataFromExcelFileU8Arr` 並自行檢查回傳之 `error`.
   - 2026-11-26(排程第 670 項,Gitea #221): 新增 `opt.keepEmptyHeader`(規則 6,非破壞性擴充,預設行為不變);1.8.73(2026-08-17)改用 hucre 後空表頭之欄位整欄跳過(SheetJS 時代為 `__EMPTY` 系命名而保留值),以合併儲存格跨多欄之表頭其被合併之欄之值遺失,需要者以 `keepEmptyHeader: true` 取回.主控裁定: 參數名、預設 `false`、碰撞規則(真實表頭不改名)、空白定義沿用現行、重複表頭不在本案(另案).

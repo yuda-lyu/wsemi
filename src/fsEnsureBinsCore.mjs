@@ -653,7 +653,7 @@ function normManifest(raw, nopt) {
 
 
 //buildCtx, 檢核opt與環境變數; 所傳入之模組方法於此一次取出, 之後不再讀取opt
-function buildCtx(opt) {
+function buildCtx(opt, col) {
     let bad = (msg, cause) => {
         let extra = { step: 'argument' }
         if (cause !== undefined) {
@@ -743,8 +743,9 @@ function buildCtx(opt) {
         o.retryDelayMs = get(opt, 'retryDelayMs')
         o.stallMs = get(opt, 'stallMs')
         o.totalMs = get(opt, 'totalMs')
-        o.manifestMs = optVal(o.stallMs, 30000, RULE_STALL_MS, opt) //取主幹清單之上限同停滯毫秒數
-        o.extractMs = optVal(o.totalMs, 600000, RULE_TOTAL_MS, opt) //解壓之上限同每檔整體時間上限
+        //數值類opt判定時只收集(col由呼叫端建立), 業務鍵全部讀完後才由呼叫端至多讀一次opt.debug(V11, 排程第437項①)
+        o.manifestMs = col.take(o.stallMs, 30000, RULE_STALL_MS) //取主幹清單之上限同停滯毫秒數
+        o.extractMs = col.take(o.totalMs, 600000, RULE_TOTAL_MS) //解壓之上限同每檔整體時間上限
         if (!isStr(o.pkgRoot)) {
             throw bad(`invalid opt.pkgRoot: must be a non-empty string`)
         }
@@ -3339,7 +3340,13 @@ async function fsEnsureBinsCore(manifest, opt = {}) {
         //check, 清單檔路徑須為非空字串且不含NUL(R-FS-INVALID-PATH-01), 先於讀取opt
         checkManifestArg(manifest)
 
-        ctx = buildCtx(opt)
+        let col = optVal.defer()
+        try {
+            ctx = buildCtx(opt, col)
+        }
+        finally {
+            col.flush(opt) //opt之讀取(getTrace與buildCtx)皆已完成, 至多讀一次debug; buildCtx因其後之鍵無效而拋錯時亦flush, 已收集之警告不遺失
+        }
         ctx.trace = trace
         return await ensureMain(ctx, manifest, trace)
     }
@@ -3623,14 +3630,23 @@ function viewEntry(e) {
 //參數與清單之檢核同fsEnsureBinsCore(同一組函數: checkManifestArg、buildCtx、loadBase、selectEntries), 無效時同步拋出同樣之E_ARG、E_MANIFEST(帶code之Error); 不連網、不建資料夾、不讀快取
 function fsEnsureBinsBudgetCore(manifest, opt = {}) {
     checkManifestArg(manifest)
-    let ctx = buildCtx(opt)
-    let base = loadBase(ctx, manifest)
-    let sel = selectEntries(ctx, base)
+    let col = optVal.defer()
+    let ctx = null
+    let base = null
+    let sel = null
     let concurrent = false
     try {
-        concurrent = opt.concurrent === true
+        ctx = buildCtx(opt, col)
+        base = loadBase(ctx, manifest)
+        sel = selectEntries(ctx, base)
+        try {
+            concurrent = opt.concurrent === true
+        }
+        catch (err) {}
     }
-    catch (err) {}
+    finally {
+        col.flush(opt) //opt之讀取(buildCtx與opt.concurrent; 讀取時點同修前)皆已完成, 至多讀一次debug; 其間拋錯時亦於finally警告(同修前: 警告不因其後之失敗而遺失, 排程第437項①)
+    }
     let sum = 0
     for (let e of sel) {
         sum += lockBudget(ctx, e)

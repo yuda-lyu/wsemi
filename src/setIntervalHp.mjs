@@ -49,13 +49,17 @@ function setIntervalHp(fun, interval = 1, opt = {}) {
     }
 
     //interval, opt類參數(預設1), 須為有效數字且大於0(不設上限, 不交給原生計時器), 非預期(含0、負數、Infinity)視為未給、改用預設1並照常啟動
-    interval = optVal(interval, 1, RULE_INTERVAL, opt)
+    //  數值類opt判定時只收集, opt之讀取(getTrace、getDiag)全部完成後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    interval = col.take(interval, 1, RULE_INTERVAL)
 
     //trace, 觀察回調(opt.onTrace), 未給時為null
     let trace = getTrace(opt)
 
     //diag, 診斷輸出出口(opt.logDetail、opt.funLog, 建立時取快照; fun拋出之值不原樣console輸出, R-DIAG-01規則14、20; 永不拋錯)
     let diag = getDiag(opt)
+
+    col.flush(opt)
 
     //g
     let g = getGlobal()

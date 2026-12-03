@@ -190,14 +190,19 @@ function cacheBd(fun, opt = {}) {
         throw new Error('invalid fun: must be a function')
     }
 
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+
     //nMax, 有效則取Number(v), 非預期(含Infinity)改用預設
-    let nMax = optVal(get(opt, 'nMax'), 200, RULE_N_MAX, opt)
+    let nMax = col.take(get(opt, 'nMax'), 200, RULE_N_MAX)
 
     //nTrigger, 有效則取Number(v), 非預期(含Infinity)改用預設
-    let nTrigger = optVal(get(opt, 'nTrigger'), 3, RULE_N_TRIGGER, opt)
+    let nTrigger = col.take(get(opt, 'nTrigger'), 3, RULE_N_TRIGGER)
 
     //觀察回調, 未傳時為null, 各站點以if (trace)略過而不組事件物件
     let trace = getTrace(opt)
+
+    col.flush(opt)
     let nCall = 0 //getFromCache呼叫序號, 僅於通知時遞增
 
     //快取, 是否已有快取以hasCc判定(fun成功回傳之任何值皆算, 含null與undefined), 不以值判定

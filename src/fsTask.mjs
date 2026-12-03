@@ -228,13 +228,18 @@ function fsTask(fd, opt = {}) {
     }
 
     //levelLimit, 有效則取Number(v), 非預期(含0、負數、小數、Infinity、'0x10'、包裝物件、null)改用預設1
-    let levelLimit = optVal(get(opt, 'levelLimit', null), 1, RULE_LEVEL_LIMIT, opt)
+    //  數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let levelLimit = col.take(get(opt, 'levelLimit', null), 1, RULE_LEVEL_LIMIT)
 
     //timeInterval, 有效則取Number(v)(小數直接使用, 不四捨五入), 非預期(含0、負數、Infinity、超過計時器上限、'0x10'、包裝物件)改用預設1min, 不夾至上限
-    let timeInterval = optVal(get(opt, 'timeInterval', null), 60 * 1000, RULE_TIME_INTERVAL, opt)
+    let timeInterval = col.take(get(opt, 'timeInterval', null), 60 * 1000, RULE_TIME_INTERVAL)
 
     //trace, 觀察回調(opt.onTrace), 未給時為null; clear後設為null不再通知
     let trace = getTrace(opt)
+
+    //opt之讀取皆已完成, 警告非預期之數值鍵; debug與funLog取自入口之getOptReader(其已讀一次, 不再讀opt)
+    col.flush({ debug: rd.debug, funLog: rd.funLog })
 
     //fsCreateFolder, 紀錄資料夾無法建立或使用時同步拋錯(C20, 先於啟動計時器): 否則紀錄讀寫皆靜默失敗, 每輪掃描都視為新增而重複派發同一檔(實測6輪派發6次)
     //  可用判定: 該路徑經stat(跟隨連結)為資料夾(指向資料夾之符號連結、junction雖使fsCreateFolder回{ error }, 仍可正常讀寫, 不拒), 且紀錄檔位置(fpHash.json、fpResult.json)若已存在須為一般檔案(已是資料夾者永遠寫不進)

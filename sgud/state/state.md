@@ -6,6 +6,13 @@
 
 ## 索引(哪類查哪檔)
 
+### ws835 合併輪(2026-12-03,排程第 835 項併第 816、487、218、160、437、466 項;1.9.94 之工作樹,未提交未發布)之現況:
+
+- **已做**: ①`execProcessPortPids(Sync)` 新增 `opt.returnDetail`(查詢結果回 `{ ok, src, pids, msg, sources }`,useBoth 時 PowerShell 失敗仍可得 netstat 之 PID;R-PORT-PIDS-01 規則 11);②`execCli` 新增 `opt.stopRetryIf`、`opt.beforeRetry`(可回 Promise,`done` 之 `reason` `'stopped'`;R-EXEC-RETRY-SEAM-01);③`execProcessKillPid` 於 Linux/macOS 自行 `ps -A -o pid=,ppid=` 列舉(15 秒逾時、嚴格解析、pid 0 不發、ps 不可用仍對 pid 發出後 reject),`tree-kill` 自相依與打包設定移除(R-EXEC-KILLTREE-01);④`optVal` 第 4 參數移除,全庫 46 檔經 `optVal.defer()`,debug 於業務鍵讀完後至多讀一次(R-OPT-VAL-DEFER-01);⑤`preciseNum`(12 位)與 `getPathParent` 之 UNC 經核實已於前輪落實,補 `judge` 之小數值／大數值案;⑥破壞性帳本第 102、103 項(新檔 `rulebook_breaking_102on.md`;第 103 項追補只記於〈變更紀錄〉之 2026-10-06～10-14 等輸出改變,含 R-EXCEL-READ-01),處理要點第 6 節(帳本之收錄範圍).README〈Next release〉4 項.
+- **測試**: 新增 `test/execProcessPortPidsReturnDetail.test.mjs`(9)、`test/execCliRetrySeam.test.mjs`(9)、`test/execProcessKillPidPosix.test.mjs`(14,子行程 `test/tools/killPosixRunner.mjs`)、`test/optValDeferDebug.test.mjs`(10)、`test/judgePreciseMagnitude.test.mjs`(3);改 `test/execProcessKillPid681.test.mjs`(非 Windows 案與站點數)、`test/tools/killWinRunner.mjs`、`test/tools/execArgGuardRunner.mjs`(ps 替身);盤點工具 `test/tools/scanOptValCalls.mjs`.全套與變異之數字見 ws835 報告.
+- **W5②(第 662 項同題)只盤點未改**: `isblob`／`isfile`／`isarr`／`isobj`／`ispm` 仍以標籤判型(偽造 `Symbol.toStringTag` 可通過),`isfun`／`isErr` 經 lodash;`isu8arr`／`isu16arr`／`isab`／`isDate`／`isstr` 已為內部槽或原生判定.可行性與下游影響見 ws835 報告〈W5②〉,待主控裁示.
+- **未做/待辦**: 讀取中途拋錯而例外直接外拋之函數不輸出已收集之 debug 警告(已知限制,R-OPT-VAL-DEFER-01);下游 4 套件之 `toolg/gDistRollup.mjs` 仍列 `'tree-kill'` 為 external(無害殘留,由各套件改);使用端派工套件刪除其重試接管與自寫樹殺(依 R-EXEC-RETRY-SEAM-01〈使用端改用對照〉,由該套件改).
+
 ### ws805 修正輪(2026-12-02,排程第 805 項〔ws802 需裁示 1、2 主控裁 A、vws802 注記 N1、第 795 項 df795c 回饋〕;1.9.93 之工作樹,未提交未發布;全套由主控於發布時跑)之現況:
 
 - **已做**: ①`fsRenameFolderSafe(Core)` 之原資料夾於入口判定其為實體資料夾之前即記 `dev`／`ino`,commit 之每次嘗試前比對,不符即 `not committed: the folder was replaced by another entry`(取不到不比對);②`fsCopyFolderSafe(Core)`、`fsRenameFolderSafe(Core)` 之 commit 與 restore 之每次嘗試前重判目標種類(`commitFolder` 之 `tarMsg`,入口同一組訊息;restore 時目標已被放入項目者不移回,`leftovers` 之 `not restored: the target already exists`);③兩函數清除時資料夾已成為連結、檔案等者之 `leftovers` 訊息改為 `not removed: the folder was replaced by another entry`(改程式,不改文件);④`getOptReader` 增 `rd.strictInt`(`rd.int` 不變).R-FS-SAFE-01 規則 9、10、11、R-OPT-READER-01 規則 12;破壞性變更第 101 項(`rulebook_breaking_96on.md`),README〈Next release〉4 項.

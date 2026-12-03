@@ -17,13 +17,18 @@ let node = process.execPath
 
 //--- 攔截替身(須先於載入被測模組) ---
 let calls = [] //本案例迄今之呼叫記錄(字串)
-let mkChild = (code = 0) => {
+let mkChild = (code = 0, out = '') => {
     let c = new EventEmitter()
     c.stdout = new EventEmitter()
     c.stderr = new EventEmitter()
     c.pid = 4242
     c.kill = () => true
-    setImmediate(() => c.emit('close', code))
+    setImmediate(() => {
+        if (out !== '') {
+            c.stdout.emit('data', Buffer.from(out))
+        }
+        c.emit('close', code)
+    })
     return c
 }
 let lastFn = (a) => {
@@ -37,8 +42,8 @@ let lastFn = (a) => {
 let realExec = cp.exec
 cp.spawn = (...a) => {
     calls.push(`spawn ${typeof a[0] === 'string' ? a[0].slice(0, 12) : '?'} ${Array.isArray(a[1]) ? a[1].map((x) => String(x).slice(0, 12)).join(' ') : ''}`.trim())
-    //POSIX之tree-kill以ps/pgrep找子行程, 無子行程時其離開碼為1(離開碼0而無輸出時tree-kill內部對null呼叫forEach); 其餘(execProcess之子進程)離開碼0
-    return mkChild((a[0] === 'ps' || a[0] === 'pgrep') ? 1 : 0)
+    //POSIX之execProcessKillPid以`ps -A -o pid=,ppid=`列出全部程序(排程第487項①, 不再經tree-kill): 替身回一列無關之程序(init)、離開碼0, 即被殺之pid無子孫; 其餘(execProcess之子進程)離開碼0
+    return a[0] === 'ps' ? mkChild(0, '    1     0\n') : mkChild(0)
 }
 //同步版與fork亦一律攔截(不呼叫真實函數)
 cp.spawnSync = () => {

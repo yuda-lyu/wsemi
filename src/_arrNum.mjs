@@ -66,7 +66,11 @@ function getBase(opt, def, fn) {
     catch (err) {
         v = undefined
     }
-    return optVal(v, def, { fn, name: 'opt.base', kind: 'enum' }, opt)
+    //opt之業務鍵只有base, 已讀畢; 數值類判定時只收集, 之後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let r = col.take(v, def, { fn, name: 'opt.base', kind: 'enum' })
+    col.flush(opt)
+    return r
 }
 
 

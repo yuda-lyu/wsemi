@@ -506,13 +506,18 @@ function getErrorMessage(err, opt = {}) {
     }
 
     //levelCauseMax, 非預期改用預設8, 有效則取轉換值
-    let levelCauseMax = optVal(get(opt, 'levelCauseMax', null), 8, RULE_LEVEL_CAUSE_MAX, opt)
+    //  數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let levelCauseMax = col.take(get(opt, 'levelCauseMax', null), 8, RULE_LEVEL_CAUSE_MAX)
 
     //levelJsonMax, 非預期改用預設6, 有效則取轉換值
-    let levelJsonMax = optVal(get(opt, 'levelJsonMax', null), 6, RULE_LEVEL_JSON_MAX, opt)
+    let levelJsonMax = col.take(get(opt, 'levelJsonMax', null), 6, RULE_LEVEL_JSON_MAX)
 
     //lengthMessageMax, 非預期改用預設0(不限制長度), 有效則取轉換值
-    let lengthMessageMax = optVal(get(opt, 'lengthMessageMax', null), 0, RULE_LENGTH_MESSAGE_MAX, opt)
+    let lengthMessageMax = col.take(get(opt, 'lengthMessageMax', null), 0, RULE_LENGTH_MESSAGE_MAX)
+
+    //opt之讀取皆已完成, 至多讀一次debug
+    col.flush(opt)
 
     //optCore
     let optCore = {

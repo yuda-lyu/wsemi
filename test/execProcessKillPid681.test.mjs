@@ -68,11 +68,13 @@ describe(`排程第681項: execProcessKillPid之子行程不開視窗(windowsHid
             assert.strict.deepStrictEqual(o.events, ['start', 'fail'])
         })
 
-        it(`should keep tree-kill (ps and pgrep, no taskkill, no window concern) on a non-Windows platform`, function() {
+        it(`should list processes with ps (spawn, windowsHide, no shell; no taskkill) on a non-Windows platform`, function() {
+            //排程第487項①(ws835): 非Windows改以`ps -A -o pid=,ppid=`列舉後逐一發signal(不再經tree-kill之ps/pgrep), ps亦以spawn起且帶windowsHide: true、不經shell
             let o = runCase('linux')
             assert.strict.deepStrictEqual(o.r.s, 'resolve')
-            let names = o.calls.filter((c) => c.fn === 'spawn' || c.fn === 'exec' || c.fn === 'execFile').map((c) => c.file)
-            assert.ok(names.length > 0 && names.every((n) => n === 'ps' || n === 'pgrep'), JSON.stringify(names))
+            let started = o.calls.filter((c) => c.fn === 'spawn' || c.fn === 'exec' || c.fn === 'execFile')
+            assert.strict.deepStrictEqual(started.map((c) => [c.fn, c.file, c.args.join(' ')]), [['spawn', 'ps', '-A -o pid=,ppid=']])
+            assert.strict.deepStrictEqual([started[0].opts.windowsHide, started[0].opts.shell], [true, false])
             assert.ok(!o.calls.some((c) => /taskkill/.test(c.file) || c.args.includes('taskkill')), JSON.stringify(o.calls))
         })
 
@@ -115,7 +117,7 @@ describe(`排程第681項: execProcessKillPid之子行程不開視窗(windowsHid
                 'execCli.mjs': 1,
                 'execCliSession.mjs': 1,
                 'execProcess.mjs': 3,
-                'execProcessKillPid.mjs': 1,
+                'execProcessKillPid.mjs': 2, //taskkill(Windows)與ps(Linux/macOS, 排程第487項①起不經tree-kill)各1處
             })
         })
 

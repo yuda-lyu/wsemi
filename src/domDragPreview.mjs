@@ -62,7 +62,9 @@ function domDragPreview(opt = {}) {
     }
 
     //containerOpacity, 數字或數字字串, 非預期者用預設
-    let containerOpacity = optVal(get(opt, 'containerOpacity', null), 0.4, RULE_CONTAINER_OPACITY, opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let containerOpacity = col.take(get(opt, 'containerOpacity', null), 0.4, RULE_CONTAINER_OPACITY)
 
     //containerBackground
     let containerBackground = get(opt, 'containerBackground', null)
@@ -71,13 +73,15 @@ function domDragPreview(opt = {}) {
     }
 
     //containerBorderWidth, 數字或數字字串, 非預期者用預設
-    let containerBorderWidth = optVal(get(opt, 'containerBorderWidth', null), 1, RULE_CONTAINER_BORDER_WIDTH, opt)
+    let containerBorderWidth = col.take(get(opt, 'containerBorderWidth', null), 1, RULE_CONTAINER_BORDER_WIDTH)
 
     //containerBorderColor
     let containerBorderColor = get(opt, 'containerBorderColor', null)
     if (!isestr(containerBorderColor)) {
         containerBorderColor = '#f26'
     }
+
+    col.flush(opt)
 
     //pid
     let pid = `c${genID(8)}`

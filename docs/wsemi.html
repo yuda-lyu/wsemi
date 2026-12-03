@@ -28260,7 +28260,7 @@ window.addEventListener('touchstart', (e) => {
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domDetect.mjs.html">domDetect.mjs</a>, <a href="domDetect.mjs.html#line807">line 807</a>
+        <a href="domDetect.mjs.html">domDetect.mjs</a>, <a href="domDetect.mjs.html#line818">line 818</a>
     </li></ul></dd>
     
 
@@ -44036,7 +44036,7 @@ Windows下npm全域安裝之命令為.cmd批次檔，Node.js spawn無法直接�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execCli.mjs.html">execCli.mjs</a>, <a href="execCli.mjs.html#line620">line 620</a>
+        <a href="execCli.mjs.html">execCli.mjs</a>, <a href="execCli.mjs.html#line679">line 679</a>
     </li></ul></dd>
     
 
@@ -44649,6 +44649,86 @@ Windows下npm全域安裝之命令為.cmd批次檔，Node.js spawn無法直接�
 
         <tr>
             
+                <td class="name"><code>stopRetryIf</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否中止重試之判定函數，格式為(result, info)=&gt;Boolean或回傳Promise(以其resolve值判定)，於某次嘗試失敗而依規則將重試(非不可重試之錯誤且尚有重試次數)時，在發出retry事件與等待重試間隔之前呼叫並等待其結果；result為該次嘗試之結果物件之凍結淺複本(欄位同回傳之結果物件，attempts為至今之嘗試次數)，info為凍結物件{ n(至今之嘗試次數，由1起算)、maxRetries(重試次數之採用值)、delayMs(若重試將等待之毫秒數)、timeoutMs(該次嘗試之逾時毫秒數) }；結果恰為true時不再重試，以該次結果為最終結果(attempts為n，觀察回調之done事件reason為'stopped')，其他值、拋錯或reject皆視為繼續重試(不外拋、不使本函數reject)；回傳之Promise不受timeoutMs約束，永不落定時本函數亦不落定(同validate，由呼叫端負責)；不帶接收者呼叫；maxRetries為0、嘗試成功、遇不可重試之錯誤或重試次數已用完者不呼叫；非函數視為未給，預設null</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>beforeRetry</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入重試啟動前之回調函數，格式為(info)=&gt;{ timeoutMs, stop }或回傳Promise(以其resolve值判定)，於每次重試(第2次起之嘗試)等待重試間隔之後、發出attempt事件與啟動子進程之前呼叫並等待其結果，info為凍結物件{ n(即將啟動之嘗試序號，由2起算)、maxRetries(重試次數之採用值)、timeoutMs(opt.timeoutMs之採用值) }；結果為物件時：stop恰為true則不啟動該次重試，以上次之結果為最終結果(attempts不變，done事件reason為'stopped')，timeoutMs依opt.timeoutMs之同一規則判定(1至2147483647之有效整數，可為字串型數字)，有效即為該次重試之逾時、否則用opt.timeoutMs之採用值(不警告)；結果非物件、讀取其鍵拋錯、拋錯或reject皆視為{}(照常以opt.timeoutMs啟動)；供呼叫端於每次重試前依期限封頂逾時、重新排隊或中止；回傳之Promise不受timeoutMs約束，永不落定時本函數亦不落定；不帶接收者呼叫；未給時各次重試沿用opt.timeoutMs；非函數視為未給，預設null</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
                 <td class="name"><code>debug</code></td>
             
 
@@ -44762,7 +44842,7 @@ Windows下npm全域安裝之命令為.cmd批次檔，Node.js spawn無法直接�
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'attempt'時為即將啟動第n次嘗試(含n，由1起算)，'retry'時為上次嘗試失敗而即將等待ms毫秒後啟動第n次嘗試(含n、ms；n由2起算，ms即實際間隔)，'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數、size為處理後該串流已累積之字元數、kept為該段是否被累積；累積量已達maxBuffer者kept為false且size不變；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'full'時為該串流累積量首次達到maxBuffer(含stream、size)，'timeout'時為timeoutMs逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺(含pid)，'settle'時為本次嘗試即將定案(含reason：'ok'為離開碼0且通過驗證，'exit'為非零離開碼或被訊號終止，'timeout'為逾時樹殺後close，'validate'為驗證失敗，'error'為子進程未能啟動，'stuck'為樹殺後3秒仍未收到close而強制定案；另含code為離開碼數字或null、signal為終止訊號字串或null)，'done'時為整個呼叫即將回傳(含n為實際嘗試次數、ok、reason：成功為'ok'，失敗為'spawn'(無法啟動子進程之同步錯誤)、'enoent'(命令不存在)、'code2'(離開碼2)等不可重試者，其餘含maxRetries為0者為'exhausted')；command無效或opt不可讀而在啟動前即回報者無事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'attempt'時為即將啟動第n次嘗試(含n，由1起算)，'retry'時為上次嘗試失敗而即將等待ms毫秒後啟動第n次嘗試(含n、ms；n由2起算，ms即實際間隔)，'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數、size為處理後該串流已累積之字元數、kept為該段是否被累積；累積量已達maxBuffer者kept為false且size不變；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'full'時為該串流累積量首次達到maxBuffer(含stream、size)，'timeout'時為timeoutMs逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺(含pid)，'settle'時為本次嘗試即將定案(含reason：'ok'為離開碼0且通過驗證，'exit'為非零離開碼或被訊號終止，'timeout'為逾時樹殺後close，'validate'為驗證失敗，'error'為子進程未能啟動，'stuck'為樹殺後3秒仍未收到close而強制定案；另含code為離開碼數字或null、signal為終止訊號字串或null)，'done'時為整個呼叫即將回傳(含n為實際嘗試次數、ok、reason：成功為'ok'，失敗為'spawn'(無法啟動子進程之同步錯誤)、'enoent'(命令不存在)、'code2'(離開碼2)等不可重試者，'stopped'為opt.stopRetryIf或opt.beforeRetry中止重試，其餘含maxRetries為0者為'exhausted')；command無效或opt不可讀而在啟動前即回報者無事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null</p></td>
         </tr>
 
     
@@ -48284,14 +48364,14 @@ if (true) {
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>強制關閉指定PID程序及其子孫程序（跨平台，Windows/Linux/macOS）</p>
-<p>實作：Windows自行以spawn起taskkill(/pid PID /T /F，windowsHide: true，不開視窗；由無主控台之背景行程如detached行程、服務、排程呼叫時不會閃出主控台視窗)；Linux/macOS以tree-kill(ps/pgrep遞迴尋找子pid後逐一發signal)</p>
+<p>實作：Windows自行以spawn起taskkill(/pid PID /T /F，windowsHide: true，不開視窗；由無主控台之背景行程如detached行程、服務、排程呼叫時不會閃出主控台視窗)；Linux/macOS自行以spawn起<code>ps -A -o pid=,ppid=</code>一次取得全部程序之父子關係，求出PID之子孫後由深至淺逐一發SIGKILL，最後發給PID本身(已不存在之程序(ESRCH)略過；其他錯誤如EPERM不中斷其餘程序，全部送完後以第一個錯誤reject)；ps無法啟動(如不存在)、離開碼非0、逾時(15秒，逾時即強制結束ps)、輸出超過16MB或任一列無法解析(每列須為pid與ppid兩個整數)時無法得知子孫，仍對PID本身發SIGKILL，其後reject(訊息註明只對PID本身發出，或對其發出亦失敗)，不使呼叫端崩潰；子孫之pid為0者(如macOS之kernel_task)不發signal</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessKillPid.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execProcessKillPid.mjs.html">execProcessKillPid.mjs</a>, <a href="execProcessKillPid.mjs.html#line86">line 86</a>
+        <a href="execProcessKillPid.mjs.html">execProcessKillPid.mjs</a>, <a href="execProcessKillPid.mjs.html#line297">line 297</a>
     </li></ul></dd>
     
 
@@ -48415,7 +48495,7 @@ if (true) {
                 </td>
             
 
-            <td class="description last"><p>輸入程序pid，必須參數，須為1至2147483647(作業系統pid_t之上限，大於其者經int轉換會環繞成負值而殺行程群組)之整數，可為十進位數字字串(去頭尾空白後轉為數字使用，如' 12 '為12，'+12'為12，'1.0'為1，'4.2e5'為420000，判定同iseint)；0、負數、小數(如1.5)、超出範圍、'0x10'等非十進位寫法、尾綴雜字、''、null、undefined、布林、陣列、物件、NaN、Infinity、BigInt、Symbol、包裝物件皆無效，無效時於呼叫tree-kill(殺任何程序)之前reject，不做任何殺程序之動作(POSIX之kill(0)、kill(-1)為殺行程群組或全部可殺之程序，故不得以轉型放行)</p></td>
+            <td class="description last"><p>輸入程序pid，必須參數，須為1至2147483647(作業系統pid_t之上限，大於其者經int轉換會環繞成負值而殺行程群組)之整數，可為十進位數字字串(去頭尾空白後轉為數字使用，如' 12 '為12，'+12'為12，'1.0'為1，'4.2e5'為420000，判定同iseint)；0、負數、小數(如1.5)、超出範圍、'0x10'等非十進位寫法、尾綴雜字、''、null、undefined、布林、陣列、物件、NaN、Infinity、BigInt、Symbol、包裝物件皆無效，無效時於殺任何程序之前reject，不做任何殺程序之動作(POSIX之kill(0)、kill(-1)為殺行程群組或全部可殺之程序，故不得以轉型放行)</p></td>
         </tr>
 
     
@@ -48518,7 +48598,7 @@ if (true) {
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'start'時為即將終止程序樹(Windows為taskkill、其餘為tree-kill；含pid為傳給它之數字，pid無效時不會發出)，'done'時為終止程序樹回報成功而即將resolve(含pid)，'fail'時為終止程序樹回報失敗或pid無效而即將reject(含pid，pid無效者為null；msg為reject訊息中冒號後之錯誤訊息字串，pid無效者為整句固定訊息)；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數；opt或onTrace不可讀(getter拋錯、已撤銷之Proxy)時視同未給回調，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'start'時為即將終止程序樹(Windows為taskkill、其餘為ps列舉後逐一發signal；含pid為傳給它之數字，pid無效時不會發出)，'done'時為終止程序樹回報成功而即將resolve(含pid)，'fail'時為終止程序樹回報失敗或pid無效而即將reject(含pid，pid無效者為null；msg為reject訊息中冒號後之錯誤訊息字串，pid無效者為整句固定訊息)；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數；opt或onTrace不可讀(getter拋錯、已撤銷之Proxy)時視同未給回調，預設null</p></td>
         </tr>
 
     
@@ -48593,14 +48673,14 @@ if (true) {
 <p>Windows：先執行<code>netstat -ano</code>(通常數百毫秒；不加-p TCP，該參數只列IPv4會漏掉以::監聽者)，查到即採用；查無或失敗時再以PowerShell確認，其查無才判無人。netstat之查無不採信，故netstat失敗與查無同樣轉查PowerShell，最終之查無以其結果為準。opt.useBoth為true時兩者皆查並取聯集(netstat可能只列出部分監聽列，須確認「監聽者恰為某程序」時使用)。執行檔以%SystemRoot%下之絕對路徑呼叫，不依PATH</p>
 <p>Windows之PowerShell資料來源與耗時：優先以Reflection.Emit動態定義P/Invoke，呼叫作業系統之GetExtendedTcpTable(IPv4與IPv6各取一次，含所有狀態之列，只輸出本地埠相符之列)；不編譯C#、不產生暫存檔，耗時為PowerShell啟動加一次查表(通常不到1秒)，不隨系統內TCP連線數明顯增加，系統忙碌時亦無編譯階段之拖累，子指令被逾時強制結束也不在暫存夾遺留檔案；Reflection.Emit或該API失敗(如受限語言模式)時退回<code>Get-NetTCPConnection -LocalPort &lt;埠&gt;</code>，其耗時隨系統內TCP連線數增加(連線數千至上萬、系統忙碌時可達十數秒，可能超過opt.timeout而得失敗)。兩者皆只輸出數值與位址欄位，不受字碼頁影響，不依狀態</p>
 <p>Linux/macOS：<code>lsof -nP -iTCP:&lt;埠&gt; -sTCP:LISTEN -t</code>，lsof查無時以離開碼1結束視為無人；非root時lsof看不到他人帳號之程序，故此時之空陣列不代表他人帳號無人監聽(lsof之限制)</p>
-<p>失敗與無人嚴格分開：resolve之空陣列代表已確認無人監聽；查詢失敗(指令不存在或無法啟動、逾時、非預期之離開碼、輸出無法解析、埠號不合法、opt不可讀)一律reject錯誤訊息字串，絕不以空陣列表示失敗，呼叫端可據以fail-closed。本函數不同步拋錯</p>
+<p>失敗與無人嚴格分開：resolve之空陣列代表已確認無人監聽；查詢失敗(指令不存在或無法啟動、逾時、非預期之離開碼、輸出無法解析、埠號不合法、opt不可讀)一律reject錯誤訊息字串(opt.returnDetail為true時查詢之結果〔含查詢失敗〕改resolve明細物件，見該鍵)，絕不以空陣列表示失敗，呼叫端可據以fail-closed。本函數不同步拋錯</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessPortPids.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execProcessPortPids.mjs.html">execProcessPortPids.mjs</a>, <a href="execProcessPortPids.mjs.html#line50">line 50</a>
+        <a href="execProcessPortPids.mjs.html">execProcessPortPids.mjs</a>, <a href="execProcessPortPids.mjs.html#line59">line 59</a>
     </li></ul></dd>
     
 
@@ -48665,6 +48745,14 @@ if (true) {
     //確認監聽者恰為自建之子程序, 兩者皆查取聯集, 查詢失敗即fail-closed
     let pids = await execProcessPortPids(8080, { useBoth: true })
     let owned = pids.length === 1 &amp;&amp; pids[0] === child.pid
+}
+
+if (true) {
+    //兩者皆查並取各來源明細: 另一來源失敗時仍可依已查得之PID判定「監聽者不是本程序」
+    let d = await execProcessPortPids(8080, { useBoth: true, returnDetail: true })
+    let seen = d.sources.filter((s) => s.ok).flatMap((s) => s.pids)
+    let notMine = seen.some((pid) => pid !== child.pid)
+    let allFailed = d.sources.every((s) => !s.ok)
 }</code></pre>
 
 
@@ -48874,7 +48962,47 @@ if (true) {
                 </td>
             
 
-            <td class="description last"><p>輸入Windows下netstat有查到時是否仍以PowerShell(作業系統API，退回Get-NetTCPConnection)再查並取聯集，為true時PowerShell查詢失敗即reject(不以netstat之部分結果代替)，預設false</p></td>
+            <td class="description last"><p>輸入Windows下netstat有查到時是否仍以PowerShell(作業系統API，退回Get-NetTCPConnection)再查並取聯集，為true時PowerShell查詢失敗即reject(不以netstat之部分結果代替；netstat已查得之PID可由opt.returnDetail取得)，預設false</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>returnDetail</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否改resolve各資料來源之明細物件，布林，非布林視為false。為true時查詢之結果(成功或失敗)一律resolve物件{ ok, src, pids, msg, sources }(查詢失敗亦resolve，不reject)：ok為整體判定(同未給本鍵時之成敗，useBoth時PowerShell失敗仍為false)、src為採用之資料來源字串(失敗為null)、pids為PID數字陣列(失敗為null)、msg為失敗訊息字串(同未給本鍵時之reject訊息，成功為空字串)、sources為依執行順序之各資料來源明細陣列，每項{ src, ok, reason, code, pids }(reason、code同opt.onTrace之result事件，pids為該來源查得之PID數字陣列，該來源失敗為null)；據此可區分「全部來源皆失敗」(sources之ok皆為false)與「查到0個」(ok為true且pids為空陣列)，並於整體失敗時取得已成功之來源所查得之PID(如useBoth時netstat查得、PowerShell逾時)。埠號不合法與opt不可讀仍reject(同未給本鍵)，預設false</p></td>
         </tr>
 
     
@@ -49027,7 +49155,7 @@ if (true) {
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳PID數字陣列(去重、由小到大)，空陣列代表無人監聽；reject回傳錯誤訊息字串：埠號不合法為<code>invalid port: must be an integer from 1 to 65535</code>，opt不可讀為<code>invalid opt: must be a readable object</code>(不含呼叫端所拋出之文字)，查詢失敗為<code>port[N] listener query failed: 各資料來源之說明</code>(說明之格式不保證固定，呼叫端勿解析)</p>
+    <p>回傳Promise，resolve回傳PID數字陣列(去重、由小到大)，空陣列代表無人監聽；reject回傳錯誤訊息字串：埠號不合法為<code>invalid port: must be an integer from 1 to 65535</code>，opt不可讀為<code>invalid opt: must be a readable object</code>(不含呼叫端所拋出之文字)，查詢失敗為<code>port[N] listener query failed: 各資料來源之說明</code>(說明之格式不保證固定，呼叫端勿解析)；opt.returnDetail為true時查詢之結果(含查詢失敗)改resolve明細物件(見opt.returnDetail)</p>
 </div>
 
 
@@ -49054,7 +49182,7 @@ if (true) {
 
     
 
-    <h4 class="name" id=".execProcessPortPidsSync"><span class="type-signature type-signature-static">(static) </span>execProcessPortPidsSync<span class="signature">(port, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Array|null}</span></h4>
+    <h4 class="name" id=".execProcessPortPidsSync"><span class="type-signature type-signature-static">(static) </span>execProcessPortPidsSync<span class="signature">(port, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Array|Object|null}</span></h4>
 
     
 
@@ -49067,14 +49195,14 @@ if (true) {
     <dd class="tag-description"><ul class="dummy"><li><p>查詢監聽指定TCP埠之程序PID之同步版（跨平台，Windows/Linux/macOS），供行程之exit、signal處理器等不可非同步之處使用，非同步版見execProcessPortPids</p>
 <p>判定規則、資料來源與其順序同execProcessPortPids(兩者共用同一套解析與判定流程)：監聽列為TCP、本地埠相符、遠端位址為萬用位址(0.0.0.0、::、[::]、<em>)且遠端埠為0(或</em>)、PID大於0，不依狀態欄；Windows先<code>netstat -ano</code>，查無或失敗時以PowerShell確認(優先以Reflection.Emit動態定義P/Invoke呼叫作業系統之GetExtendedTcpTable，不編譯C#、不產生暫存檔，通常不到1秒且不隨系統內TCP連線數明顯增加；Reflection.Emit或該API失敗，如受限語言模式，退回<code>Get-NetTCPConnection -LocalPort &lt;埠&gt;</code>，其耗時隨連線數增加，連線數千至上萬、系統忙碌時可達十數秒)，其查無才判無人；Linux/macOS為<code>lsof -nP -iTCP:&lt;埠&gt; -sTCP:LISTEN -t</code>(非root時看不到他人帳號之程序，此時之空陣列不代表他人帳號無人監聽)</p>
 <p>子指令以child_process.spawnSync執行，期間阻塞事件迴圈，Windows下最久約為2倍opt.timeout(預設各10000毫秒)；PowerShell路徑退回Get-NetTCPConnection時耗時可能顯著增加，逾時即視為失敗(回傳null)</p>
-<p>失敗與無人嚴格分開：回傳空陣列代表已確認無人監聽；查詢失敗(指令不存在或無法啟動、逾時、非預期之離開碼、輸出無法解析、埠號不合法、opt不可讀)一律回傳null，絕不以空陣列表示失敗，呼叫端可據以fail-closed；失敗之訊息字串(同execProcessPortPids之reject訊息)可由opt.onTrace之settle事件之msg取得。本函數不拋錯</p>
+<p>失敗與無人嚴格分開：回傳空陣列代表已確認無人監聽；查詢失敗(指令不存在或無法啟動、逾時、非預期之離開碼、輸出無法解析、埠號不合法、opt不可讀)一律回傳null(opt.returnDetail為true時查詢之結果改回傳明細物件，見該鍵)，絕不以空陣列表示失敗，呼叫端可據以fail-closed；失敗之訊息字串(同execProcessPortPids之reject訊息)可由opt.onTrace之settle事件之msg取得。本函數不拋錯</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessPortPidsSync.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execProcessPortPidsSync.mjs.html">execProcessPortPidsSync.mjs</a>, <a href="execProcessPortPidsSync.mjs.html#line46">line 46</a>
+        <a href="execProcessPortPidsSync.mjs.html">execProcessPortPidsSync.mjs</a>, <a href="execProcessPortPidsSync.mjs.html#line54">line 54</a>
     </li></ul></dd>
     
 
@@ -49140,6 +49268,13 @@ if (true) {
         let pids = execProcessPortPidsSync(8080, { onTrace: (e) => { if (e.type === 'settle') { msg = e.msg } } })
         console.log(pids, msg)
     })
+}
+
+if (true) {
+    //兩者皆查, 另一來源失敗時仍可依已查得之PID判定「監聽者不是本程序」
+    let d = execProcessPortPidsSync(8080, { useBoth: true, returnDetail: true })
+    let seen = d === null ? [] : d.sources.filter((s) => s.ok).flatMap((s) => s.pids)
+    let notMine = seen.some((pid) => pid !== process.pid)
 }</code></pre>
 
 
@@ -49349,7 +49484,47 @@ if (true) {
                 </td>
             
 
-            <td class="description last"><p>輸入Windows下netstat有查到時是否仍以PowerShell(作業系統API，退回Get-NetTCPConnection)再查並取聯集，為true時PowerShell查詢失敗即回傳null(不以netstat之部分結果代替)，預設false</p></td>
+            <td class="description last"><p>輸入Windows下netstat有查到時是否仍以PowerShell(作業系統API，退回Get-NetTCPConnection)再查並取聯集，為true時PowerShell查詢失敗即回傳null(不以netstat之部分結果代替；netstat已查得之PID可由opt.returnDetail取得)，預設false</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>returnDetail</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否改回傳各資料來源之明細物件，布林，非布林視為false。為true時查詢之結果(成功或失敗)一律回傳物件{ ok, src, pids, msg, sources }：ok為整體判定(同未給本鍵時之成敗，useBoth時PowerShell失敗仍為false)、src為採用之資料來源字串(失敗為null)、pids為PID數字陣列(失敗為null)、msg為失敗訊息字串(成功為空字串)、sources為依執行順序之各資料來源明細陣列，每項{ src, ok, reason, code, pids }(reason、code同opt.onTrace之result事件，pids為該來源查得之PID數字陣列，該來源失敗為null)；據此可區分「全部來源皆失敗」(sources之ok皆為false)與「查到0個」(ok為true且pids為空陣列)，並於整體失敗時取得已成功之來源所查得之PID(如useBoth時netstat查得、PowerShell逾時)。埠號不合法與opt不可讀仍回傳null(同未給本鍵)，預設false</p></td>
         </tr>
 
     
@@ -49502,7 +49677,7 @@ if (true) {
 
         
 <div class="param-desc">
-    <p>回傳PID數字陣列(去重、由小到大)，空陣列代表無人監聽；查詢失敗回傳null</p>
+    <p>回傳PID數字陣列(去重、由小到大)，空陣列代表無人監聽；查詢失敗回傳null；opt.returnDetail為true時查詢之結果改回傳明細物件(見opt.returnDetail)</p>
 </div>
 
 
@@ -49514,6 +49689,9 @@ if (true) {
     <dd>
         
 <span class="param-type">Array</span>
+|
+
+<span class="param-type">Object</span>
 |
 
 <span class="param-type">null</span>
@@ -60706,7 +60884,7 @@ await test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDownloadFileVerifyCore.mjs.html">fsDownloadFileVerifyCore.mjs</a>, <a href="fsDownloadFileVerifyCore.mjs.html#line1226">line 1226</a>
+        <a href="fsDownloadFileVerifyCore.mjs.html">fsDownloadFileVerifyCore.mjs</a>, <a href="fsDownloadFileVerifyCore.mjs.html#line1231">line 1231</a>
     </li></ul></dd>
     
 
@@ -63092,7 +63270,7 @@ console.log(fsEnsureBinsBudget(manifest, { pkgRoot: '.', mirror: '', offline: fa
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsEnsureBinsCore.mjs.html">fsEnsureBinsCore.mjs</a>, <a href="fsEnsureBinsCore.mjs.html#line3327">line 3327</a>
+        <a href="fsEnsureBinsCore.mjs.html">fsEnsureBinsCore.mjs</a>, <a href="fsEnsureBinsCore.mjs.html#line3328">line 3328</a>
     </li></ul></dd>
     
 
@@ -152560,7 +152738,7 @@ console.log(u8arr2u16arr('abc', { returnWithStateAndMsg: true }))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 02 2026 08:55:19 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 03 2026 11:09:10 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

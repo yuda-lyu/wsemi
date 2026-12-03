@@ -145,13 +145,17 @@ function debounce(ms = 300, opt = {}) {
         let tLast = Date.now() //先初始化, 之後由每次run覆蓋
 
         //ms, 有效則取Number(ms), 非預期(含Infinity)改用預設
-        ms = optVal(ms, 300, RULE_MS, opt)
+        //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+        let col = optVal.defer()
+        ms = col.take(ms, 300, RULE_MS)
 
         //trace, 觀察回調(opt.onTrace), 未給時為null
         let trace = getTrace(opt)
 
         //diag, 診斷輸出出口(opt.logDetail、opt.funLog, 建構時取快照; 任務拋出之值與固定詞彙之記錄皆經此, 不原樣console輸出)
         let diag = getDiag(opt)
+
+        col.flush(opt)
 
         function detect() {
             if (t !== null) {

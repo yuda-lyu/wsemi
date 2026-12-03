@@ -417,7 +417,10 @@ function pmMap(rs, fun, takeLimit = 0, opt = {}) {
     }
 
     //takeLimit, 同queue之正規化: 有效則取Number(v), 非預期(含Infinity、小數、負數)改用預設0(無限制)
-    takeLimit = optVal(takeLimit, 0, RULE_TAKE_LIMIT, opt)
+    //  數值類opt判定時只收集, opt之其他讀取(getTrace)已完成, 才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    takeLimit = col.take(takeLimit, 0, RULE_TAKE_LIMIT)
+    col.flush(opt)
 
     //不經queue而以索引自行派發(同時執行數至多takeLimit), 以完成計數判定全部完成並只resolve一次(原每次完成皆size(ts)、每個finally皆values(ts)而成平方)
     let n = rs.length

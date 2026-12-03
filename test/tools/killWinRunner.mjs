@@ -7,7 +7,7 @@
 //    spawnerr win32: spawn發出error事件(如ENOENT), 其後不再發close
 //    both     win32: 先發error再發close(只能落定一次)
 //    emfile   win32: spawn提前返回(EMFILE), child.stdout與child.stderr為null, 下一個tick發出error事件(不得同步拋、不得有未接之error)
-//    linux    以process.platform='linux'載入: 走tree-kill之ps/pgrep路徑(不得建taskkill)
+//    linux    以process.platform='linux'載入: 走ps列舉之路徑(排程第487項①起不經tree-kill; 修前為tree-kill之ps/pgrep; 不得建taskkill)
 //  結果以一行'@@R@@'開頭之JSON輸出至stdout
 import cp from 'child_process'
 import path from 'path'
@@ -36,7 +36,9 @@ let mkChild = (kind) => {
             c.emit('error', Object.assign(new Error('spawn taskkill EMFILE'), { code: 'EMFILE' }))
         }
         else if (kind === 'ps') {
-            c.emit('close', 1) //POSIX之tree-kill以ps/pgrep找子行程, 無子行程時離開碼為1
+            //POSIX以`ps -A -o pid=,ppid=`列出全部程序(排程第487項①, 不再經tree-kill): 回一列無關之程序(init)、離開碼0, 即被殺之pid無子孫
+            c.stdout.emit('data', Buffer.from('    1     0\n'))
+            c.emit('close', 0)
         }
         else if (mode === 'ok') {
             c.emit('close', 0)

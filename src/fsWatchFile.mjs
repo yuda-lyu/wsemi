@@ -122,10 +122,12 @@ function fsWatchFile(fp, opt = {}) {
     }
 
     //timeInterval, opt類參數(預設100), 須為有效數字且為正數計時毫秒(0<值<=2147483647, 可帶小數), 非預期(含Infinity、超過上限)視為未給、改用預設, 不夾至上限
-    let timeInterval = optVal(get(opt, 'timeInterval'), 100, RULE_TIME_INTERVAL, opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let timeInterval = col.take(get(opt, 'timeInterval'), 100, RULE_TIME_INTERVAL)
 
     //timeBinaryInterval, opt類參數(預設300), 同timeInterval
-    let timeBinaryInterval = optVal(get(opt, 'timeBinaryInterval'), 300, RULE_TIME_BINARY_INTERVAL, opt)
+    let timeBinaryInterval = col.take(get(opt, 'timeBinaryInterval'), 300, RULE_TIME_BINARY_INTERVAL)
 
     //ev
     let ev = evem() //change事件於chokidar回呼內派發, 監聽器出錯不得殺行程, 故派發處以evEmit攔截
@@ -138,6 +140,9 @@ function fsWatchFile(fp, opt = {}) {
 
     //optDiag, opt.logDetail、opt.funLog之快照(各讀一次; 停止監看錯誤之診斷與監聽器拋錯之通報〔evEmit〕共用, R-DIAG-01規則14、20)
     let optDiag = pickDiagOpt(opt)
+
+    //opt之讀取皆已完成(最後為pickDiagOpt), 至多讀一次debug
+    col.flush(opt)
 
     //diag, 診斷輸出出口(停止監看錯誤不原樣console輸出; 永不拋錯)
     let diag = getDiag(optDiag)

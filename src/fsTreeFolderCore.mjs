@@ -67,7 +67,10 @@ function fsTreeFolderCore(fd, opt = {}) {
     //optDbg、levelLimit讀取拋錯(存取器、陷阱拋錯)視為未給(K3; 第663項)
     let optLv = pickOpt(opt, ['optDbg', 'levelLimit'], [])
     let optDbg = optLv.optDbg
-    let levelLimit = optVal(optLv.levelLimit, null, RULE_LEVEL_LIMIT, optDbg !== undefined ? optDbg : opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次debug來源之opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let levelLimit = col.take(optLv.levelLimit, null, RULE_LEVEL_LIMIT)
+    col.flush(optDbg !== undefined ? optDbg : opt)
 
     //tree
     function tree(fd) {

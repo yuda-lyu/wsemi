@@ -93,10 +93,13 @@ async function domShowImages(eleImg, eleGroup = null, opt = {}) {
     }
 
     //disTouchMoveToHide, 有效則取Number(v), 非預期(含負數、小數、Infinity、'0x10'、包裝物件)改用預設4
-    let disTouchMoveToHide = optVal(get(opt, 'disTouchMoveToHide', null), 4, RULE_DIS_TOUCH_MOVE_TO_HIDE, opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①); 其後opt之讀取僅merge(cloneDeep(opt)), 故提早reject之路徑於回傳前flush, 其餘於cloneDeep後flush
+    let col = optVal.defer()
+    let disTouchMoveToHide = col.take(get(opt, 'disTouchMoveToHide', null), 4, RULE_DIS_TOUCH_MOVE_TO_HIDE)
 
     //img and check one
     if (!isEle(eleImg)) {
+        col.flush(opt)
         pm.reject('invalid eleImg: must be an element')
         return pm
     }
@@ -118,6 +121,7 @@ async function domShowImages(eleImg, eleGroup = null, opt = {}) {
         let imgs = eleGroup.querySelectorAll('img')
         let n = size(imgs)
         if (n === 0) {
+            col.flush(opt)
             pm.reject('invalid eleGroup: must contain at least one img element')
             return pm
         }
@@ -131,7 +135,9 @@ async function domShowImages(eleImg, eleGroup = null, opt = {}) {
     if (!one) {
         useOpt = optMuti()
     }
-    useOpt = merge(useOpt, cloneDeep(opt))
+    let cOpt = cloneDeep(opt)
+    useOpt = merge(useOpt, cOpt)
+    col.flush(cOpt) //debug、funLog取自複本(cloneDeep已讀過呼叫端之opt一次, 不重讀; 函數值之funLog保留同一參照)
 
     //shown
     useOpt.shown = function () {

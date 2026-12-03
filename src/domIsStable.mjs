@@ -77,16 +77,20 @@ function domIsStable(ele, opt = {}) {
     }
 
     //tolerance, 位置容許誤差(px)
-    let tolerance = optVal(get(opt, 'tolerance', null), 0, RULE_TOLERANCE, opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let tolerance = col.take(get(opt, 'tolerance', null), 0, RULE_TOLERANCE)
 
     //timeDiff, 位置前後比對的時間差(ms), 0為有效(使用端如w-component-vue之v-domstable允許0), 負數為非預期之輸入, 依K3改用預設100(ws492j; 原視為0)
-    let timeDiff = optVal(get(opt, 'timeDiff', null), 100, RULE_TIME_DIFF, opt)
+    let timeDiff = col.take(get(opt, 'timeDiff', null), 100, RULE_TIME_DIFF)
 
     //timeDetect, 偵測時間差(ms), 須大於0, 否則為高頻輪詢
-    let timeDetect = optVal(get(opt, 'timeDetect', null), 50, RULE_TIME_DETECT, opt)
+    let timeDetect = col.take(get(opt, 'timeDetect', null), 50, RULE_TIME_DETECT)
 
     //trace, 觀察回調(opt.onTrace), 未給時為null
     let trace = getTrace(opt)
+
+    col.flush(opt)
 
     //getRect: 取螢幕位置與尺寸(getBoundingClientRect的left/top會反映transform位移)
     let getRect = () => {

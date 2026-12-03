@@ -92,6 +92,10 @@ function execProcess(prog, args, opt = {}) {
     let timeout = null
     let cwd
     let trace = null
+    let dbg = { debug: false, funLog: null, read: false }
+
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①); 其後之鍵讀取拋錯而reject時亦於reject前警告(同修前); codeCmd之警告於原時點(必須參數檢查之後)才讀, 已讀過者沿用(dbg.read)
+    let col = optVal.defer()
     try {
         let v
 
@@ -120,7 +124,7 @@ function execProcess(prog, args, opt = {}) {
 
         //timeout, 有效則取Number(v), 非預期(含Infinity、超出計時器上限、0、負數)改用預設null(不限時), 不夾至上限
         v = get(opt, 'timeout')
-        timeout = optVal(v, null, RULE_TIMEOUT, opt)
+        timeout = col.take(v, null, RULE_TIMEOUT)
 
         //cwd, 非空字串才採用(同execCli), 否則為undefined即本進程之工作目錄(同未給時之既有行為)
         v = get(opt, 'cwd')
@@ -129,8 +133,12 @@ function execProcess(prog, args, opt = {}) {
         //trace, 觀察回調(opt.onTrace), 未給時為null; 置於其餘選項之讀取之後, 使opt不可讀之既有失敗路徑不變
         trace = getTrace(opt)
 
+        //opt之讀取皆已完成, 至多讀一次debug與funLog
+        dbg = col.flush(opt)
+
     }
     catch (err) {
+        col.flush(opt) //已收集之數值鍵警告(readDbg讀取拋錯一律視為未給, 不外拋)
         pm.reject('invalid opt: must be a readable object') //固定訊息, 不含呼叫端getter所拋出之文字(V20)
         return pm
     }
@@ -212,7 +220,9 @@ function execProcess(prog, args, opt = {}) {
 
     //codeCmd非預期(有效字串但不支援之編碼)已改用預設, opt.debug為true時警告一次(固定詞彙, 不含標籤之值; 警告出口為opt.funLog或console.warn; 讀取debug與funLog拋錯一律視為不警告)
     if (bCodeCmdBad) {
-        let dbg = optVal.readDbg(opt)
+        if (!dbg.read) {
+            dbg = optVal.readDbg(opt)
+        }
         if (dbg.debug) {
             parseNumOpt.warnOnce('execProcess|invalid|opt.codeCmd', `[wsemi execProcess] invalid opt.codeCmd: must be a supported encoding label, 'system' or 'auto', using default 'utf8'`, { fn: 'execProcess', reason: 'invalid', key: 'opt.codeCmd' }, dbg.funLog)
         }

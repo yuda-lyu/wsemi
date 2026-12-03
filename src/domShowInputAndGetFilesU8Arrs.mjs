@@ -50,7 +50,10 @@ function domShowInputAndGetFilesU8Arrs(opt = {}) {
     }
 
     //sizeMbLimit = 1000, 有效則取Number(v), 非預期(含Infinity、'0x10'、包裝物件)改用預設1000
-    let sizeMbLimit = optVal(get(opt, 'sizeMbLimit', null), 1000, RULE_SIZE_MB_LIMIT, opt)
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+    let sizeMbLimit = col.take(get(opt, 'sizeMbLimit', null), 1000, RULE_SIZE_MB_LIMIT)
+    col.flush(opt)
 
     //pm
     let pm = genPm()

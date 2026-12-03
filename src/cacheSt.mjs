@@ -107,13 +107,18 @@ let RULE_WAIT_TIME_INTERVAL = { fn: 'cacheSt', name: 'optWait.timeInterval', kin
  */
 function cacheSt(opt = {}) {
 
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
+    let col = optVal.defer()
+
     //timeExpire, 有效則取Number(v), 非預期(含Infinity)改用預設, 不代表永不過期
-    let timeExpire = optVal(get(opt, 'timeExpire', null), 30 * 60 * 1000, RULE_TIME_EXPIRE, opt)
+    let timeExpire = col.take(get(opt, 'timeExpire', null), 30 * 60 * 1000, RULE_TIME_EXPIRE)
 
     //timeDetect, 有效則取Number(v), 非預期(含Infinity、超出計時器上限)改用預設, 不夾至上限
-    let timeDetect = optVal(get(opt, 'timeDetect', null), 2000, RULE_TIME_DETECT, opt)
+    let timeDetect = col.take(get(opt, 'timeDetect', null), 2000, RULE_TIME_DETECT)
 
     let trace = getTrace(opt) //觀察回調, 未傳時為null, 各站點以if (trace)略過而不組事件物件
+
+    col.flush(opt)
     let nDetect = 0 //偵測週期序號, 僅於通知時遞增
     let released = false //clear後不再通知(含正在進行之偵測週期之餘下部分)
     let ev = evem() //detect事件於setInterval內派發, 其餘於呼叫端同步堆疊或await之後派發且監聽器可能為async, 監聽器出錯不得殺行程, 故派發處以evEmit攔截
@@ -209,10 +214,12 @@ function cacheSt(opt = {}) {
     let _waitExist = async (key, optWait = {}) => {
 
         //attemptNum, 有效則取Number(v), 非預期(含Infinity)改用預設, 不代表無限次輪詢
-        let attemptNum = optVal(get(optWait, 'attemptNum', null), 30, RULE_WAIT_ATTEMPT_NUM, optWait)
+        let colWait = optVal.defer()
+        let attemptNum = colWait.take(get(optWait, 'attemptNum', null), 30, RULE_WAIT_ATTEMPT_NUM)
 
         //timeInterval, 有效則取Number(v), 非預期(含Infinity、超出計時器上限)改用預設, 不夾至上限
-        let timeInterval = optVal(get(optWait, 'timeInterval', null), 100, RULE_WAIT_TIME_INTERVAL, optWait)
+        let timeInterval = colWait.take(get(optWait, 'timeInterval', null), 100, RULE_WAIT_TIME_INTERVAL)
+        colWait.flush(optWait)
 
         evEmit(ev, 'waitExist', [{ state: 'start' }], { tag: 'cacheSt' })
 
@@ -234,10 +241,12 @@ function cacheSt(opt = {}) {
     let _waitNotExist = async (key, optWait = {}) => {
 
         //attemptNum, 同waitExist
-        let attemptNum = optVal(get(optWait, 'attemptNum', null), 30, RULE_WAIT_ATTEMPT_NUM, optWait)
+        let colWait = optVal.defer()
+        let attemptNum = colWait.take(get(optWait, 'attemptNum', null), 30, RULE_WAIT_ATTEMPT_NUM)
 
         //timeInterval, 同waitExist
-        let timeInterval = optVal(get(optWait, 'timeInterval', null), 100, RULE_WAIT_TIME_INTERVAL, optWait)
+        let timeInterval = colWait.take(get(optWait, 'timeInterval', null), 100, RULE_WAIT_TIME_INTERVAL)
+        colWait.flush(optWait)
 
         evEmit(ev, 'waitNotExist', [{ state: 'start' }], { tag: 'cacheSt' })
 
