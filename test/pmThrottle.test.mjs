@@ -454,11 +454,11 @@ describe(`pmThrottle 非函數任務(dspec §11 W-15甲②; 原R-PM-SETTLE-01規
         r = runPmSettle('nonFunThrottle').r
     })
 
-    it(`非函數之任務(12值,含isfun拋錯之已撤銷Proxy)回傳Promise並以固定字串'invalid fun: must be a function'被reject(不同步拋錯、不回顯值) [W-15甲②]`, function() {
+    it(`非函數之任務(10值,含已撤銷之物件Proxy)回傳Promise並以固定字串'invalid fun: must be a function'被reject(不同步拋錯、不回顯值) [W-15甲②]`, function() {
         //dspec §11 W-15甲②「執行期提交之工作無效即以固定訊息(V19)reject該工作(pmQueue、pmThrottle維持並改訊息格式)」; JSDoc pmThrottle「輸入非函數時不排入佇列，回傳之Promise以固定字串'invalid fun: must be a function'被reject」
         //(已撤銷之Proxy原於run內因isfun拋錯而同步外拋, 非回傳reject之Promise)
         let rj = { s: 'reject', v: 'invalid fun: must be a function' }
-        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'asyncGen', 'revokedObj', 'revokedFn']
+        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'revokedObj']
         assert.strict.deepStrictEqual(r.out.out, Object.fromEntries(keys.map((k) => [k, rj])))
     })
 
@@ -484,11 +484,12 @@ describe(`pmThrottle 通過檢測後才被撤銷之任務(ws492g2 第1點: 執�
         r = runPmSettle('throttleRevokedAfterCheck').r
     })
 
-    it(`任務於run()通過檢測後、輪到執行前被撤銷(函數Proxy revoke): 該任務以'invalid fun: must be a function'reject, 事件序為push→start→run→done(ok為false)→stop(計時器停止) [W-15甲②]`, function() {
-        //ws492g2 第1點「執行點以isFunSafe再驗, 無效則該任務以'invalid fun: must be a function'reject, 佇列續行、計時器照常停止」
-        //修前: 計時器回呼內pm2resolve(m.func)同步拋TypeError → 該任務永不settle('pending')、running停在true、無'done'/'stop'事件
-        assert.strict.deepStrictEqual({ a: r.out.a, aStop: r.out.aStop, aEvents: r.out.aEvents }, {
-            a: { s: 'reject', v: 'invalid fun: must be a function' },
+    it(`任務於run()通過檢測後、輪到執行前被撤銷(函數Proxy revoke): 第836項起isfun(typeof)仍為true而呼叫之, 該任務以呼叫時之TypeError reject(不懸置), 事件序為push→start→run→done(ok為false)→stop(計時器停止) [W-15甲②]`, function() {
+        //ws492g2 第1點「佇列續行、計時器照常停止」; 第836項: 執行點之isfun不再判已撤銷之函數Proxy為無效, 改由呼叫時之TypeError使該任務reject(訊息為引擎之原文, 只斷言其為撤銷之TypeError)
+        //ws492g2之修前: 計時器回呼內pm2resolve(m.func)同步拋TypeError → 該任務永不settle('pending')、running停在true、無'done'/'stop'事件
+        let a = r.out.a
+        assert.strict.deepStrictEqual({ a: { s: a.s, revoked: typeof a.v === 'string' && a.v.includes('revoked') }, aStop: r.out.aStop, aEvents: r.out.aEvents }, {
+            a: { s: 'reject', revoked: true },
             aStop: 'stop',
             aEvents: ['push:1', 'start', 'run:1', 'done:1:fail', 'stop'],
         })
@@ -504,8 +505,11 @@ describe(`pmThrottle 通過檢測後才被撤銷之任務(ws492g2 第1點: 執�
     })
 
     it(`節流語意不變: 先排入有效任務、最後排入通過檢測後撤銷者, 先者被取消、最後者執行時被判無效; 撤銷者非最後排入時依節流被取消(不被呼叫), 其後之有效任務照常; 收尾後再提交仍照常`, function() {
-        assert.strict.deepStrictEqual({ c: r.out.c, cStop: r.out.cStop, d: r.out.d, dStop: r.out.dStop, e: r.out.e }, {
-            c: { x: { s: 'reject', reason: 'cancelled' }, last: { s: 'reject', v: 'invalid fun: must be a function' } },
+        //第836項: 最後者執行時以呼叫之TypeError reject(原為'invalid fun: must be a function')
+        let c = r.out.c
+        let cn = { x: c.x, last: { s: c.last.s, revoked: typeof c.last.v === 'string' && c.last.v.includes('revoked') } }
+        assert.strict.deepStrictEqual({ c: cn, cStop: r.out.cStop, d: r.out.d, dStop: r.out.dStop, e: r.out.e }, {
+            c: { x: { s: 'reject', reason: 'cancelled' }, last: { s: 'reject', revoked: true } },
             cStop: 'stop',
             d: { revokedNotLast: { s: 'reject', reason: 'cancelled' }, last: { s: 'resolve', v: 'e' } },
             dStop: 'stop',

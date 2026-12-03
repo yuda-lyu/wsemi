@@ -16,7 +16,7 @@ import getTrace from './getTrace.mjs'
  * @memberOf wsemi
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；n為依呼叫順序由1起算之任務序號；type為'push'時為任務排入佇列(含n，輸入非函數時不排入故不通知)，'start'時為開始偵測(每20ms檢查一次是否有待處理之任務)，'cancel'時為任務n因有較後排入者而即將被取消(含n)，'run'時為即將執行該次偵測所取之最後排入任務(含n)，'done'時為被執行之任務已執行完畢而即將依結果resolve或reject其Promise(含n、ok為是否成功)，'stop'時為佇列已空而停止偵測；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響節流，預設null
- * @returns {Function} 回傳Function，輸入為非同步函數與其輸入，會推入佇列後並循序等待執行，回傳為Promise，resolve回傳成功結果而reject回傳失敗訊息；輸入非函數時(執行期提交之工作，不同步拋錯)不排入佇列，回傳之Promise以固定字串'invalid fun: must be a function'被reject(拒絕值同pmQueue)，不影響已排入之任務；通過檢測後、輪到執行前才失效者(如函數Proxy被撤銷)於執行點再驗，無效者不呼叫，該任務同以此固定字串reject，佇列續行、其後之任務照常、計時器照常停止，不產生未處理之rejection
+ * @returns {Function} 回傳Function，輸入為非同步函數與其輸入，會推入佇列後並循序等待執行，回傳為Promise，resolve回傳成功結果而reject回傳失敗訊息；輸入非函數時(執行期提交之工作，不同步拋錯)不排入佇列，回傳之Promise以固定字串'invalid fun: must be a function'被reject(拒絕值同pmQueue)，不影響已排入之任務；通過檢測後、輪到執行前才被撤銷之函數Proxy仍為函數(isfun以typeof判定)而被呼叫，呼叫時之TypeError使該任務reject，佇列續行、其後之任務照常、計時器照常停止，不產生未處理之rejection
  * @example
  *
  * async function topAsync() {
@@ -312,7 +312,7 @@ function pmThrottle(opt = {}) {
                     trace('run', { n: m.n })
                 }
 
-                //fun, 執行點再驗: run()通過檢測後、輪到執行前(最長一個偵測週期)函數可能已失效(如函數Proxy被revoke, isfun對其回false而不拋錯), 此處不可假設m.func仍為函數;
+                //fun, 執行點再驗(防禦): isfun以typeof判定(第836項), run()通過檢測者之typeof不會改變, 已被revoke之函數Proxy仍為函數而被呼叫, 其TypeError經pm2resolve轉為error;
                 //無效者不呼叫, 該任務以固定字串reject(同run()之拒絕值, 不回顯值), 佇列續行、running照常釋放、計時器照常停止; 判定拋錯亦視為無效, 不於計時器回呼內外拋
                 let res = null
                 if (isfun(m.func)) {

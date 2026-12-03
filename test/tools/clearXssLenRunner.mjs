@@ -9,45 +9,61 @@ let x = '<script>alert(1)</script>'
 let fx = '&lt;script>alert(1)&lt;/script>'
 
 //heapUsed與耗時, 先呼叫一次載入js-xss並gc, 使增量只反映該次clearXSS
-function measure(inp) {
+//  第167項: 另量同一行程內同種類小length(16)之CPU時間(cpuSmall, 行程user+system微秒, 取3次最小)與受測length之CPU時間(cpuBig), 供測試比較複雜度(不以牆鐘門檻); 小length之量測置於heapMB量測之後, 不汙染heapMB
+function measure(build, len) {
     clearXSS({ b: x })
+    let inp = build(len)
     if (typeof global.gc === 'function') {
         global.gc()
     }
     let h0 = process.memoryUsage().heapUsed
     let t0 = process.hrtime.bigint()
+    let c0 = process.cpuUsage()
     let r = clearXSS(inp)
+    let cu = process.cpuUsage(c0)
+    let cpuBig = cu.user + cu.system
     let ms = Number(process.hrtime.bigint() - t0) / 1e6
     let heapMB = (process.memoryUsage().heapUsed - h0) / 1048576
-    return { r, ms, heapMB }
+    let cpuSmall = Infinity
+    for (let i = 0; i < 3; i++) {
+        let small = build(16)
+        let c = process.cpuUsage()
+        clearXSS(small)
+        let d = process.cpuUsage(c)
+        cpuSmall = Math.min(cpuSmall, d.user + d.system)
+    }
+    return { r, ms, cpuSmall, cpuBig, heapMB }
 }
 
 let caseName = process.argv[2] || ''
 let [kind, sn] = caseName.split(':')
 let len = Number(sn)
-let inp
+let build
 if (kind === 'len') {
-    inp = { length: len, a: x }
+    build = (n) => ({ length: n, a: x })
 }
 else if (kind === 'tag') {
-    inp = { [Symbol.toStringTag]: 'Array', length: len, a: x }
+    build = (n) => ({ [Symbol.toStringTag]: 'Array', length: n, a: x })
 }
 else if (kind === 'nest') {
-    inp = { p: [{ q: { length: len, a: x } }], b: x }
+    build = (n) => ({ p: [{ q: { length: n, a: x } }], b: x })
 }
 else if (kind === 'keys') {
-    inp = { length: len }
-    for (let i = 0; i < 100; i++) {
-        inp['k' + i] = x
+    build = (n) => {
+        let o = { length: n }
+        for (let i = 0; i < 100; i++) {
+            o['k' + i] = x
+        }
+        return o
     }
 }
 else {
     throw new Error('unknown case: ' + caseName)
 }
 
-let { r, ms, heapMB } = measure(inp)
+let { r, ms, cpuSmall, cpuBig, heapMB } = measure(build, len)
 
-let out = { kind, len, ms, heapMB, keys: Object.keys(r), hasIndexKeys: false, cleaned: false, lengthKept: false }
+let out = { kind, len, ms, cpuSmall, cpuBig, heapMB, keys: Object.keys(r), hasIndexKeys: false, cleaned: false, lengthKept: false }
 if (kind === 'len' || kind === 'tag') {
     out.cleaned = r.a === fx
     out.lengthKept = r.length === len

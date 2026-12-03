@@ -6,6 +6,7 @@ import merge from 'lodash-es/merge.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import ltdtmerge from '../src/ltdtmerge.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { scaleOk } from './tools/workScale.mjs'
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -908,7 +909,9 @@ describe('ltdtmerge', function() {
                         assert.strict.strictEqual(rc.status, 0, `status=${rc.status} signal=${rc.signal} stderr=${String(rc.stderr).split('\n').find((l) => /FATAL|Error/.test(l)) || ''}`)
                         assert.ok(rc.r !== null, 'no result line')
                         assert.strict.deepStrictEqual(rc.r.out, variants[v].exp(len))
-                        assert.ok(rc.r.ms < 1000, `ms=${rc.r.ms}`)
+                        //第167項: 不以牆鐘門檻; 同一行程內小length(16)與受測length之CPU時間比(正確實作約1, 依length走訪者為length/16倍)
+                        let sc = scaleOk(rc.r.cpuSmall, rc.r.cpuBig, 20, 16000)
+                        assert.ok(sc.ok, sc.msg)
                         assert.ok(rc.r.heapMB < 4, `heapMB=${rc.r.heapMB}`)
                     })
                 }

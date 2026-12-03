@@ -3,6 +3,7 @@ import obj2u8arr from '../src/obj2u8arr.mjs'
 import u8arr2obj from '../src/u8arr2obj.mjs'
 import { thrower, thrownCases } from './tools/codecThrown.mjs'
 import { showDeep } from './tools/caseKit.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 describe(`obj2u8arr`, function() {
@@ -116,21 +117,27 @@ describe(`obj2u8arr`, function() {
         assert.strict.deepStrictEqual(r, o)
     })
 
-    it(`should merge many blocks in linear time (not quadratic)`, function() {
-        //原以逐次concatU8arr合併, 每次都重新配置並複製已累積全部, 總計為O(n^2); 須先算總長一次配置後依偏移寫入
-        //實測(4MB): 修前1024塊約484ms、4096塊約1938ms; 修後皆為個位數ms, 故200ms之門檻對修後有數十倍餘裕
+    it(`should merge many blocks in linear time (not quadratic), by the process CPU time ratio of 8 times the blocks`, function() {
+        //原以逐次concatU8arr合併, 每次都重新配置並複製已累積全部, 總計為O(n^2); 須先算總長一次配置後依偏移寫入(src/obj2u8arr.mjs mergeU8arrs)
+        //第167項: 原以牆鐘門檻(200ms)判定, 全機高負載時以274ms失敗; 改為同一行程內256塊與2048塊(各4KB, 8倍)之CPU時間比: 線性約8倍、平方約64倍, 上限取24倍
+        //下限16ms(Windows之CPU時間一格約15.6ms, 小規模常讀為0): 上限至少384ms; 實測正確實作之2048塊約62ms, 改回逐次concat者約3秒
         this.timeout(60000)
-        let n = 1024
         let sz = 4096
-        let o = {}
-        for (let i = 0; i < n; i++) {
-            o[`b${i}`] = new Uint8Array(sz)
+        let mk = (n) => {
+            let o = {}
+            for (let i = 0; i < n; i++) {
+                o[`b${i}`] = new Uint8Array(sz)
+            }
+            return o
         }
-        let t0 = Date.now()
-        let r = obj2u8arr(o)
-        let ms = Date.now() - t0
-        assert.strict.deepStrictEqual(r.length > n * sz, true)
-        assert.strict.deepStrictEqual(ms < 200, true, `${n}個分塊之合併應為線性, 實測 ${ms} ms`)
+        let oa = mk(256)
+        let ob = mk(2048)
+        let r = obj2u8arr(ob)
+        assert.strict.deepStrictEqual(r.length > 2048 * sz, true)
+        let a = minCpuUs(() => obj2u8arr(oa))
+        let b = minCpuUs(() => obj2u8arr(ob))
+        let s = scaleOk(a, b, 24, 16000)
+        assert.ok(s.ok, `合併應為線性: ${s.msg}`)
     })
 
     it(`should encode a single-element array whose only element is an empty value`, function() {

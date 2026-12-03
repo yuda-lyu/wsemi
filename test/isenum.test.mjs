@@ -5,6 +5,7 @@ import isenum from '../src/isenum.mjs'
 import iseint from '../src/iseint.mjs'
 import isnum from '../src/isnum.mjs'
 import { resetWarned, capture, stubWarn, sameAs } from './tools/numOptKit.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 //規格: 主控dspec〈輸入參數之檢測機制〉§7.1(isenum 判定表、〈isenum 之範圍〉、〈兩函數共通〉)、§3.1(數字字串之格式)、§5.3 C2(判斷類)、§6 V19/V20(訊息格式、不帶值)
@@ -220,31 +221,40 @@ describe(`isenum`, function() {
 
     describe(`E4b format check is linear (no quadratic backtracking)`, function() {
         //規格原式\d+\.?\d*於長串數字後接非法字元時為O(n^2)回溯, 50000位約需數秒; 線性實作約1ms
-        it(`should reject a 50000-digit string with a trailing invalid char quickly`, function() {
-            let s = '1'.repeat(50000) + 'x'
-            let t0 = Date.now()
-            let r = isenum(s)
-            let dt = Date.now() - t0
-            assert.strict.deepStrictEqual(r, false)
-            assert.strict.deepStrictEqual(dt < 250, true, `elapsed ${dt}ms`)
+        //第167項: 原以牆鐘門檻(250ms)判定; 改為同一行程內5000與50000(10倍)長度之CPU時間比: 線性約10倍、平方約100倍, 上限取40倍(下限4ms, 即上限至少160ms; Windows之CPU時間一格約15.6ms, 正確實作之大規模讀值實測為0, 改回平方回溯之正則者達數秒)
+        let linear = (mk) => {
+            let run = (n) => {
+                let s = mk(n)
+                return () => {
+                    for (let i = 0; i < 5; i++) {
+                        isenum(s)
+                    }
+                }
+            }
+            let a = minCpuUs(run(5000))
+            let b = minCpuUs(run(50000))
+            return scaleOk(a, b, 40, 4000)
+        }
+
+        it(`should reject a 50000-digit string with a trailing invalid char in linear time (CPU time ratio)`, function() {
+            let mk = (n) => '1'.repeat(n) + 'x'
+            assert.strict.deepStrictEqual(isenum(mk(50000)), false)
+            let s = linear(mk)
+            assert.ok(s.ok, s.msg)
         })
 
-        it(`should reject a 50000-digit string with a trailing invalid exponent quickly`, function() {
-            let s = '1'.repeat(50000) + 'e+'
-            let t0 = Date.now()
-            let r = isenum(s)
-            let dt = Date.now() - t0
-            assert.strict.deepStrictEqual(r, false)
-            assert.strict.deepStrictEqual(dt < 250, true, `elapsed ${dt}ms`)
+        it(`should reject a 50000-digit string with a trailing invalid exponent in linear time (CPU time ratio)`, function() {
+            let mk = (n) => '1'.repeat(n) + 'e+'
+            assert.strict.deepStrictEqual(isenum(mk(50000)), false)
+            let s = linear(mk)
+            assert.ok(s.ok, s.msg)
         })
 
-        it(`should reject a 50000-char whitespace + invalid string quickly`, function() {
-            let s = ' '.repeat(50000) + 'x'
-            let t0 = Date.now()
-            let r = isenum(s)
-            let dt = Date.now() - t0
-            assert.strict.deepStrictEqual(r, false)
-            assert.strict.deepStrictEqual(dt < 250, true, `elapsed ${dt}ms`)
+        it(`should reject a 50000-char whitespace + invalid string in linear time (CPU time ratio)`, function() {
+            let mk = (n) => ' '.repeat(n) + 'x'
+            assert.strict.deepStrictEqual(isenum(mk(50000)), false)
+            let s = linear(mk)
+            assert.ok(s.ok, s.msg)
         })
 
         it(`should accept a 100000-digit integer string only when finite (1e5 digits is Infinity)`, function() {

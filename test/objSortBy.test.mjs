@@ -8,6 +8,7 @@ import iseobj from '../src/iseobj.mjs'
 import isfun from '../src/isfun.mjs'
 import arrSort from '../src/arrSort.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { scaleOk } from './tools/workScale.mjs'
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -417,7 +418,9 @@ describe(`objSortBy`, function() {
                         assert.strict.strictEqual(r.a, 3)
                         assert.strict.strictEqual(r.b, 1)
                     }
-                    assert.ok(r.ms < 1000, `ms=${r.ms}`)
+                    //第167項: 不以牆鐘門檻; 同一行程內同種類小length(16)與受測length之CPU時間比(正確實作約1, 依length走訪者為length/16倍; fun呼叫數另由calls鎖定)
+                    let sc = scaleOk(r.cpuSmall, r.cpuBig, 20, 16000)
+                    assert.ok(sc.ok, sc.msg)
                     assert.ok(r.heapMB < 4, `heapMB=${r.heapMB}`)
                 })
             }

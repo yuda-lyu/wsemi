@@ -162,29 +162,21 @@ describe(`isfun`, function() {
 })
 
 
-//判斷函數不應拋錯(使用者2026-11-16 批6裁定③; dspec〈輸入參數之檢測機制〉§5.3 C2): isfun本身對已撤銷之Proxy等使lodash isFunction拋錯者回false
+//判斷函數不應拋錯(使用者2026-11-16 批6裁定③; dspec〈輸入參數之檢測機制〉§5.3 C2): isfun對任何輸入皆不拋錯(第836項起以typeof判定, 已撤銷之函數Proxy為true)
 //  原內部模組_isFunSafe(test/_isFunSafe.test.mjs)之案移至此, _isFunSafe已移除, 其使用站點改回isfun
 describe(`isfun 不拋錯(原_isFunSafe之案, dspec §11 W-15、批6裁定③)`, function() {
 
-    it(`函數(一般、箭頭、async、generator、class、內建)為true`, function() {
+    it(`函數(一般、箭頭、async、generator、async generator、class、內建)為true`, function() {
         class C {}
-        for (let f of [function() {}, () => {}, async () => {}, function* () {}, C, Math.max, Object, class extends C {}]) {
+        for (let f of [function() {}, () => {}, async () => {}, function* () {}, async function* () {}, C, Math.max, Object, class extends C {}]) {
             assert.strict.deepStrictEqual(isfun(f), true)
         }
     })
 
-    it(`非函數(12值)為false: async generator函數維持現行為false; 已撤銷之Proxy(物件與函數)亦為false, 不外拋`, function() {
-        //前提: 已撤銷之函數Proxy使lodash之isFunction拋TypeError(若此前提不成立, 此案應先失敗, 避免下方之false只是lodash本身回false)
-        assert.strict.throws(() => isFunction(revokedFn()), TypeError)
+    it(`非函數(10值)為false, 已撤銷之物件Proxy亦為false, 不外拋`, function() {
         for (let [k, v] of nonFunValues()) {
             assert.strict.deepStrictEqual([k, isfun(v)], [k, false])
         }
-    })
-
-    it(`async generator函數維持現行(false), 與修前isfun一致`, function() {
-        //批6裁定③: async generator 之結果維持現行 isfun
-        assert.strict.deepStrictEqual(isfun(async function* () {}), false)
-        assert.strict.deepStrictEqual(isFunction(async function* () {}), false)
     })
 
     it(`回傳值恆為布林值(不回傳truthy之其他值)`, function() {
@@ -193,22 +185,89 @@ describe(`isfun 不拋錯(原_isFunSafe之案, dspec §11 W-15、批6裁定③)`
         }
     })
 
-    it(`惡意值(已撤銷之Proxy、陷阱全拋錯之Proxy、讀取標籤即拋錯之物件)皆回false且不拋錯`, function() {
+    it(`惡意值(已撤銷之Proxy、陷阱全拋錯之Proxy、讀取標籤即拋錯之物件)皆不拋錯, 結果同typeof(函數之Proxy為true, 其餘為false)`, function() {
+        //第836項: isfun以typeof判定, typeof不觸發Proxy之陷阱, 已撤銷或陷阱全拋錯之函數Proxy仍為'function'
+        let nFun = 0
         for (let h of hostileValues()) {
             let r = null
             assert.doesNotThrow(() => {
                 r = isfun(h.value)
             }, h.name)
-            assert.strict.deepStrictEqual([h.name, r], [h.name, false])
+            let isF = typeof h.value === 'function'
+            nFun += isF ? 1 : 0
+            assert.strict.deepStrictEqual([h.name, r], [h.name, isF])
         }
+        //前提: 惡意值集含函數之Proxy(否則上方之true分支未被檢驗)
+        assert.ok(nFun >= 2, 'hostileValues must contain function proxies')
     })
 
-    it(`有效之函數Proxy(未撤銷)為true`, function() {
+    it(`有效之函數Proxy(未撤銷)為true, 撤銷後typeof仍為function故仍為true`, function() {
         assert.strict.deepStrictEqual(isfun(new Proxy(function() {}, {})), true)
         let r = Proxy.revocable(function() {}, {})
         assert.strict.deepStrictEqual(isfun(r.proxy), true)
         r.revoke()
-        assert.strict.deepStrictEqual(isfun(r.proxy), false)
+        assert.strict.deepStrictEqual(isfun(r.proxy), true)
+    })
+
+})
+
+
+//第836項(主控裁甲): isfun由lodash isFunction(內部標籤)改為typeof; 以下各案修前(lodash版)皆紅
+describe(`isfun 以typeof判定(第836項)`, function() {
+
+    it(`async generator函數為true(lodash isFunction為false)`, function() {
+        let ag = async function* () {}
+        assert.strict.deepStrictEqual(isFunction(ag), false) //前提: 舊判定為false, 使本案有鑑別力
+        assert.strict.deepStrictEqual(isfun(ag), true)
+        let o = {
+            async * m() {},
+        }
+        assert.strict.deepStrictEqual(isfun(o.m), true)
+    })
+
+    it(`已撤銷之函數Proxy為true且不拋錯(lodash isFunction拋TypeError)`, function() {
+        let p = revokedFn()
+        assert.strict.throws(() => isFunction(p), TypeError) //前提
+        assert.strict.deepStrictEqual(isfun(p), true)
+        assert.strict.throws(() => p(), TypeError) //呼叫時才拋, 由使用端承接
+    })
+
+    it(`偽造標籤之非函數物件為false: 不可寫之Symbol.toStringTag為Function、AsyncFunction、GeneratorFunction、Proxy者(lodash isFunction為true)`, function() {
+        for (let t of ['Function', 'AsyncFunction', 'GeneratorFunction', 'Proxy']) {
+            let o = {}
+            Object.defineProperty(o, Symbol.toStringTag, { value: t, writable: false })
+            assert.strict.deepStrictEqual([t, isFunction(o)], [t, true]) //前提
+            assert.strict.deepStrictEqual([t, isfun(o)], [t, false])
+        }
+        //原型上之存取器型偽標籤(類別實例)
+        class C {
+            get [Symbol.toStringTag]() {
+                return 'Function'
+            }
+        }
+        assert.strict.deepStrictEqual([isFunction(new C()), isfun(new C())], [true, false])
+    })
+
+    it(`設有不可寫之偽標籤之真函數為true(lodash isFunction為false)`, function() {
+        let f = function() {}
+        Object.defineProperty(f, Symbol.toStringTag, { value: 'Object', writable: false })
+        assert.strict.deepStrictEqual(isFunction(f), false) //前提
+        assert.strict.deepStrictEqual(isfun(f), true)
+    })
+
+    it(`不讀被檢測值之任何屬性與陷阱(Proxy之全部陷阱皆不被觸發)`, function() {
+        let n = 0
+        let h = new Proxy({}, {
+            get() {
+                n++
+                return () => {
+                    throw new Error('trap')
+                }
+            },
+        })
+        let pf = new Proxy(function() {}, h)
+        let po = new Proxy({}, h)
+        assert.strict.deepStrictEqual([isfun(pf), isfun(po), n], [true, false, 0])
     })
 
 })

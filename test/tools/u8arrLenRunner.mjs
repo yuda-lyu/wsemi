@@ -21,8 +21,18 @@ function build(headerText, dataText) {
     return r
 }
 
+//cpuOnce, 解碼一次(含returnWithStateAndMsg與否兩種呼叫, 同受測呼叫)之行程CPU時間(微秒, user+system)
+function cpuOnce(pkt) {
+    let c = process.cpuUsage()
+    u8arr2obj(pkt, { returnWithStateAndMsg: true })
+    u8arr2obj(pkt)
+    let d = process.cpuUsage(c)
+    return d.user + d.system
+}
+
 //heapUsed與耗時, 先以合法封包與小標頭暖機並gc, 使增量只反映該次解碼
-function measure(pkt) {
+//  第167項: base為同種類之小規模封包之建構函數, 同一行程內量其CPU時間(cpuSmall, 取3次最小)與受測封包之CPU時間(cpuBig)供測試比較複雜度(不以牆鐘門檻); 小規模之量測置於heapMB與extMB量測之後, 不汙染之
+function measure(pkt, base) {
     u8arr2obj(obj2u8arr({ a: 1 }), { returnWithStateAndMsg: true })
     u8arr2obj(build('{"length":1}', '{"a":1}'), { returnWithStateAndMsg: true })
     if (typeof global.gc === 'function') {
@@ -31,12 +41,30 @@ function measure(pkt) {
     let h0 = process.memoryUsage().heapUsed
     let e0 = process.memoryUsage().arrayBuffers
     let t0 = process.hrtime.bigint()
+    let c0 = process.cpuUsage()
     let rs = u8arr2obj(pkt, { returnWithStateAndMsg: true })
     let rp = u8arr2obj(pkt)
+    let cu = process.cpuUsage(c0)
+    let cpuBig = cu.user + cu.system
     let ms = Number(process.hrtime.bigint() - t0) / 1e6
     let heapMB = (process.memoryUsage().heapUsed - h0) / 1048576
     let extMB = (process.memoryUsage().arrayBuffers - e0) / 1048576
-    return { rs, rp, ms, heapMB, extMB }
+    let cpuSmall = Infinity
+    for (let i = 0; i < 3; i++) {
+        cpuSmall = Math.min(cpuSmall, cpuOnce(base()))
+    }
+    return { rs, rp, ms, cpuSmall, cpuBig, heapMB, extMB }
+}
+
+//mkAbref, 一個KB千位元組之分塊, 主區塊為n個同一ArrayBuffer標記
+function mkAbref(kb, n) {
+    let main = '[' + Array.from({ length: n }, () => '"[BlazeForArrayBuffer]::0"').join(',') + ']'
+    let bin = new Uint8Array(kb * 1024)
+    let mainBytes = enc.encode(main)
+    let data = new Uint8Array(mainBytes.length + bin.length)
+    data.set(mainBytes, 0)
+    data.set(bin, mainBytes.length)
+    return build(`[${mainBytes.length},${bin.length}]`, data)
 }
 
 let caseName = process.argv[2] || ''
@@ -44,37 +72,36 @@ let [kind, sn, sn2] = caseName.split(':')
 if (!/^\d+$/.test(sn || '')) {
     throw new Error('unknown case: ' + caseName)
 }
-let header
-let pkt = null
+let pkt
+let base //小規模封包之建構函數(同種類之錯誤路徑, 規模為受測者之1/10或小常數)
 if (kind === 'zero') {
     pkt = build('[7' + ',0'.repeat(Number(sn)) + ']', '{"a":1}')
+    base = () => build('[7' + ',0'.repeat(Math.max(3, Math.floor(Number(sn) / 10))) + ']', '{"a":1}') //規模1/10, 線性比約10
 }
 else if (kind === 'abref') {
     if (!/^\d+$/.test(sn2 || '')) {
         throw new Error('unknown case: ' + caseName)
     }
-    let main = '[' + Array.from({ length: Number(sn2) }, () => '"[BlazeForArrayBuffer]::0"').join(',') + ']'
-    let bin = new Uint8Array(Number(sn) * 1024)
-    let mainBytes = enc.encode(main)
-    let data = new Uint8Array(mainBytes.length + bin.length)
-    data.set(mainBytes, 0)
-    data.set(bin, mainBytes.length)
-    pkt = build(`[${mainBytes.length},${bin.length}]`, data)
+    pkt = mkAbref(Number(sn), Number(sn2))
+    base = () => mkAbref(Number(sn), 2) //2次引用即觸發重複引用之錯誤
 }
 else if (kind === 'len') {
-    header = `{"length":${sn}}`
+    pkt = build(`{"length":${sn}}`, '{"a":1}')
+    base = () => build('{"length":16}', '{"a":1}')
 }
 else if (kind === 'item') {
-    header = `[${sn}]`
+    pkt = build(`[${sn}]`, '{"a":1}')
+    base = () => build('[16]', '{"a":1}')
 }
 else if (kind === 'items') {
-    header = `[7,${sn},${sn}]`
+    pkt = build(`[7,${sn},${sn}]`, '{"a":1}')
+    base = () => build('[7,16,16]', '{"a":1}')
 }
 else {
     throw new Error('unknown case: ' + caseName)
 }
 
-let { rs, rp, ms, heapMB, extMB } = measure(pkt !== null ? pkt : build(header, '{"a":1}'))
+let { rs, rp, ms, cpuSmall, cpuBig, heapMB, extMB } = measure(pkt, base)
 
-let out = { kind, len: Number(sn), ms, heapMB, extMB, state: rs.state, msg: rs.msg, plainKeys: Object.keys(rp) }
+let out = { kind, len: Number(sn), ms, cpuSmall, cpuBig, heapMB, extMB, state: rs.state, msg: rs.msg, plainKeys: Object.keys(rp) }
 console.log('@@R@@' + JSON.stringify(out))

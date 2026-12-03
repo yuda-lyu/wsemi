@@ -290,7 +290,7 @@ describe(`pmHook 回傳型別與非函數(dspec §11 W-15甲①; 原R-PM-SETTLE-
         assert.strict.deepStrictEqual(await f(1), 2)
     })
 
-    it(`fun非函數(12值,含isfun拋錯之已撤銷Proxy)時同步拋Error('invalid fun: must be a function'), 不回傳null、不回顯值 [W-15甲①]`, function() {
+    it(`fun非函數(10值,含已撤銷之物件Proxy)時同步拋Error('invalid fun: must be a function'), 不回傳null、不回顯值 [W-15甲①]`, function() {
         //dspec §11 W-15甲①「建立物件或立即啟動之參數無效即同步拋錯、先於任何副作用(…pmHook／pmHookReject不再回null)」; V19格式、V20不回顯值
         for (let [k, v] of nonFunValues()) {
             let e = null
@@ -307,7 +307,7 @@ describe(`pmHook 回傳型別與非函數(dspec §11 W-15甲①; 原R-PM-SETTLE-
         }
     })
 
-    it(`cb非函數(12值,含isfun拋錯之已撤銷Proxy)視為未給: 照常包裝與呼叫, 不拋錯 [K3, W-15甲①之cb為選填]`, async function() {
+    it(`cb非函數(10值,含已撤銷之物件Proxy)視為未給: 照常包裝與呼叫, 不拋錯 [K3, W-15甲①之cb為選填]`, async function() {
         //cb為選填之回調(opt類參數), 依K3非預期之輸入視為未給、改用預設(空回調)
         for (let [k, v] of nonFunValues()) {
             let f = pmHook(async (a) => a + 1, v)

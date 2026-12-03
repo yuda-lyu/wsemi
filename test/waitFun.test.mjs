@@ -280,8 +280,8 @@ describe(`waitFun 輪詢不重疊(R-PM-SETTLE-01規則13)`, function() {
         assert.strict.deepStrictEqual(Object.values(recs).every((v) => v.events.every((e) => Object.isFrozen(e))), true)
     })
 
-    it(`fun非函數(7值)時reject字串'invalid fun: must be a function' [規則12]`, async function() {
-        for (let v of [undefined, null, 0, 'abc', {}, Promise.resolve(1), async function* () {}]) {
+    it(`fun非函數(6值)時reject字串'invalid fun: must be a function' [規則12]`, async function() {
+        for (let v of [undefined, null, 0, 'abc', {}, Promise.resolve(1)]) {
             let r = await waitFun(v).then(() => 'resolve', (e) => e)
             //R-PM-SETTLE-01 規則12: waitFun reject字串(寫入JSDoc); JSDoc waitFun:26「fun非函數時reject字串'invalid fun: must be a function'」
             assert.strict.deepStrictEqual(r, 'invalid fun: must be a function')

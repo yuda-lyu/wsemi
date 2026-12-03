@@ -107,10 +107,21 @@ else if (typeof calls[key] === 'function') {
     }
     let h0 = process.memoryUsage().heapUsed
     let t0 = process.hrtime.bigint()
+    let c0 = process.cpuUsage()
     let out = call(len)
+    let cu = process.cpuUsage(c0)
+    let cpuBig = cu.user + cu.system
     let ms = Number(process.hrtime.bigint() - t0) / 1e6
     let heapMB = (process.memoryUsage().heapUsed - h0) / 1048576
-    await emit({ fn, variant, len, ms, heapMB, out })
+    //第167項: 同一行程內以小length(16)量CPU時間(行程user+system, 微秒, 取3次最小, cpuSmall), 與受測length之CPU時間(cpuBig)供測試比較複雜度(不以牆鐘門檻); 置於heapMB量測之後, 不汙染heapMB
+    let cpuSmall = Infinity
+    for (let i = 0; i < 3; i++) {
+        let c = process.cpuUsage()
+        call(16)
+        let d = process.cpuUsage(c)
+        cpuSmall = Math.min(cpuSmall, d.user + d.system)
+    }
+    await emit({ fn, variant, len, ms, cpuSmall, cpuBig, heapMB, out })
     process.exit(0)
 
 }

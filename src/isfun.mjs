@@ -1,16 +1,16 @@
-import isFunction from 'lodash-es/isFunction.js'
-
-
 /**
  * 判斷是否為函數
  *
- * 委派lodash之isFunction，一般函數、箭頭函數、async函數、generator函數與class皆為true；async generator函數(async function*)於lodash 4判為false，屬其已知限制
- * 對任何輸入皆不拋錯：已撤銷之Proxy、讀取內部標籤即拋錯之物件使lodash之isFunction拋出TypeError時，一律回傳false(判斷函數不應拋錯，dspec〈輸入參數之檢測機制〉§5.3 C2)
+ * 以語言原生之typeof判定(可呼叫者即為函數)：一般函數、箭頭函數、async函數、generator函數、async generator函數(async function*)、class、bound函數、內建函數與函數之Proxy皆為true；不讀Symbol.toStringTag
+ *
+ * 與以內部標籤判型(如lodash之isFunction)之差：async generator函數為true；已撤銷之函數Proxy之typeof仍為'function'故為true(呼叫時才拋TypeError，使用端須自行承接呼叫之錯誤)；設有不可寫之偽標籤之函數仍為true；偽造標籤([object Function]等)之非函數物件為false
+ *
+ * 對任何輸入皆不拋錯(typeof不觸發Proxy之陷阱，已撤銷之物件Proxy為false)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/isfun.test.mjs Github}
  * @memberOf wsemi
  * @param {*} v 輸入任意資料
- * @returns {Boolean} 回傳判斷布林值，判定拋錯(如已撤銷之Proxy)時回傳false
+ * @returns {Boolean} 回傳判斷布林值
  * @example
  *
  * console.log(isfun('1.25'))
@@ -19,19 +19,17 @@ import isFunction from 'lodash-es/isFunction.js'
  * console.log(isfun(function() {}))
  * // => true
  *
+ * console.log(isfun(async function* () {}))
+ * // => true
+ *
  * let r = Proxy.revocable(function() {}, {})
  * r.revoke()
  * console.log(isfun(r.proxy))
- * // => false (已撤銷之Proxy, 不拋錯)
+ * // => true (已撤銷之函數Proxy, typeof仍為'function', 不拋錯)
  *
  */
 function isfun(v) {
-    try {
-        return isFunction(v) === true
-    }
-    catch (err) {
-        return false
-    }
+    return typeof v === 'function'
 }
 
 

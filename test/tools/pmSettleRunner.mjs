@@ -161,7 +161,7 @@ function delay(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-//nonFuns, 非函數之任務/函數參數值軸(R-PM-SETTLE-01規則12; ws492g W-15), 單一定義於caseKit之nonFunValues(12值, 含isfun拋錯之已撤銷Proxy)
+//nonFuns, 非函數之任務/函數參數值軸(R-PM-SETTLE-01規則12; ws492g W-15), 單一定義於caseKit之nonFunValues(10值, 含已撤銷之物件Proxy; 第836項起async generator函數與已撤銷之函數Proxy為函數, 不在本軸)
 let nonFuns = nonFunValues
 
 //mkTask, 依呼叫序k(由0起)決定耗時ms與結果之任務函數, 記錄呼叫次數、執行中數與最大並行數

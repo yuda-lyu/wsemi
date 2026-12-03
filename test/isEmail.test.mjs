@@ -1,5 +1,6 @@
 import assert from 'assert'
 import isEmail from '../src/isEmail.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 describe(`isEmail`, function() {
@@ -353,16 +354,37 @@ describe(`isEmail`, function() {
 
     //--- performance ---
 
-    it(`should reject long invalid input in linear time instead of backtracking`, function() {
-        //舊正則對 'abc@' 加 30 個字母需回溯 4 秒以上, 60 個字母則永遠算不完
-        let t0 = Date.now()
+    it(`should reject long invalid input in linear time instead of backtracking, by the process CPU time ratio of 10 times the length`, function() {
+        //舊正則對 'abc@' 加 30 個字母需回溯 4 秒以上, 60 個字母則永遠算不完(回溯者此處即懸置而由逾時判紅)
         let r1 = isEmail('abc@' + 'x'.repeat(60))
         let r2 = isEmail('a'.repeat(200) + '!')
         let r3 = isEmail('a@' + 'a.'.repeat(120) + '1')
         let r4 = isEmail('abc@' + 'x'.repeat(100000) + '.com')
-        let dt = Date.now() - t0
         assert.strict.deepStrictEqual([r1, r2, r3, r4], [false, false, false, false])
-        assert.strict.deepStrictEqual(dt < 200, true, `dt=${dt}`)
+        //第167項: 原以牆鐘門檻(200ms)判定; 改為同一行程內10倍長度(皆在254碼之全長上限內而實際交給正則)之CPU時間比: 線性約10倍(含固定開銷而實測約3~8倍)、平方約100倍, 上限取25倍(下限16ms);
+        //兩側皆迴圈100000次, 使小規模亦跨越數個CPU計時格(Windows一格約15.6ms), 上限不因小規模讀為0或1格而跳動(ws836外審sol #13)
+        let shapes = [
+            ['domain run', (n) => 'abc@' + 'x'.repeat(n)],
+            ['dotted labels', (n) => 'a@' + 'a.'.repeat(n / 2) + '1'],
+        ]
+        for (let [nm, mk] of shapes) {
+            let run = (n) => {
+                let s = mk(n)
+                return () => {
+                    //單次呼叫為微秒級(長度至多254碼), 迴圈100000次使小規模之耗時跨越數個計時格, 比值才反映長度之影響
+                    for (let i = 0; i < 100000; i++) {
+                        isEmail(s)
+                    }
+                }
+            }
+            let small = mk(24)
+            let big = mk(240)
+            assert.ok(big.length <= 254 && small.length < big.length, `${nm}: lengths ${small.length} ${big.length}`) //前提: 不被全長上限提前拒絕
+            let a = minCpuUs(run(24))
+            let b = minCpuUs(run(240))
+            let s = scaleOk(a, b, 25, 16000)
+            assert.ok(s.ok, `${nm}: ${s.msg}`)
+        }
     })
 
 })

@@ -6,6 +6,13 @@
 
 ## 索引(哪類查哪檔)
 
+### ws836 合併輪(2026-12-03,排程第 836 項〔第 835 項需裁示 ①,主控裁甲〕併第 167 項;1.9.95 之工作樹,未提交未發布)之現況:
+
+- **已做(836)**: `isfun` 改 `typeof`(lodash `isFunction` 自 `src/` 移除);`isblob`／`isfile` 改內建存取器(`src/_slotKind.mjs` 之 `isBlobSlot`／`isFileSlot`:全域只讀一次且受保護、存取器自檢〔對一般物件須拋錯、對新建實例須回應有型別〕才採用、載入時取並於延後出現時再取、取得後快取;原型為 `Object.prototype`／`null` 者拒〔擋 Node 之自有 Symbol 屬性複製〕;無全域 File 退為真 Blob＋File 標籤);`_browserData.isBlobBrand` 改指同一實作;`isarr`／`isobj`／`ispm`／`isErr` 只補 JSDoc;以 `isfun` 判函數參數之 6 檔 JSDoc 與 `pmThrottle`／`importResources`／`setTimeoutHp`／`setIntervalHp` 之註解更正;`chkReadable` JSDoc 更正(`opt.fun` 不再與 `isfun` 同源).規則: R-JUDGE-NATIVE-01 規則 3、4,R-JUDGE-SOURCE-01,R-PM-ARG-01〈第 836 項之影響〉;破壞性變更第 104 項.
+- **已做(167)**: 效能時限類測試改相對比較(`test/tools/workScale.mjs` 之行程 CPU 時間比)或決定性計數,新規則 R-TEST-PERF-01(`rulebook_test.md`,含站點全集、刻意不套之計時器類、Windows 15.6ms 解析度之下限原則).
+- **測試**: 新 `test/isfunCallableOdd.test.mjs`、`test/tools/slotEnvRunner.mjs`、`test/tools/workScale.mjs`;共用值軸 `nonFunValues()` 改 10 值並新增 `callableOddValues()`;改寫 `isfun`／`isblob`／`isfile`／`chkReadable`／`isThrowFree`／`judgeSourceGuard` 與 W-15 各檔之值軸,以及效能類 21 檔與 8 個執行器.修前紅、變異、負載試驗與全套之數字見 ws836 報告.
+- **未做/待辦**: 執行點之 `isfun` 再驗(`pmThrottle:318`、`importResources:162`、`setTimeoutHp`／`setIntervalHp` 之 `'invalid'`)於 `typeof` 下不可達而保留為防禦(需裁示);其他以 `isfun` 驗證之選填回呼於呼叫處未承接呼叫錯誤者(如 `domDragPointer` 之 `cancelTouchMove`),已撤銷之函數 Proxy 現與「會拋錯之函數」同處置,未逐站盤點 57 檔(需裁示);下游 w-guidechart 1 案、w-converhp 4 案、w-serv-webdata 4 案(另測試行程不結束)須各自調整(破壞性變更第 104 項⑥);既有路徑(範圍外): `pmHook` 之回調回傳拒絕中之 Promise 時其拒絕無人承接、`importResources` 信任陣列 Proxy 之 `length`.
+
 ### ws835 合併輪(2026-12-03,排程第 835 項併第 816、487、218、160、437、466 項;1.9.94 之工作樹,未提交未發布)之現況:
 
 - **已做**: ①`execProcessPortPids(Sync)` 新增 `opt.returnDetail`(查詢結果回 `{ ok, src, pids, msg, sources }`,useBoth 時 PowerShell 失敗仍可得 netstat 之 PID;R-PORT-PIDS-01 規則 11);②`execCli` 新增 `opt.stopRetryIf`、`opt.beforeRetry`(可回 Promise,`done` 之 `reason` `'stopped'`;R-EXEC-RETRY-SEAM-01);③`execProcessKillPid` 於 Linux/macOS 自行 `ps -A -o pid=,ppid=` 列舉(15 秒逾時、嚴格解析、pid 0 不發、ps 不可用仍對 pid 發出後 reject),`tree-kill` 自相依與打包設定移除(R-EXEC-KILLTREE-01);④`optVal` 第 4 參數移除,全庫 46 檔經 `optVal.defer()`,debug 於業務鍵讀完後至多讀一次(R-OPT-VAL-DEFER-01);⑤`preciseNum`(12 位)與 `getPathParent` 之 UNC 經核實已於前輪落實,補 `judge` 之小數值／大數值案;⑥破壞性帳本第 102、103 項(新檔 `rulebook_breaking_102on.md`;第 103 項追補只記於〈變更紀錄〉之 2026-10-06～10-14 等輸出改變,含 R-EXCEL-READ-01),處理要點第 6 節(帳本之收錄範圍).README〈Next release〉4 項.

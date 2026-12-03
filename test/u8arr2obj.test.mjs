@@ -14,6 +14,7 @@ import u8arr2str from '../src/u8arr2str.mjs'
 import stru8arr2obj from '../src/stru8arr2obj.mjs'
 import { showDeep } from './tools/caseKit.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { scaleOk } from './tools/workScale.mjs'
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -944,7 +945,9 @@ describe(`u8arr2obj 使用端物件之迭代(R-OBJ-ITER-01)`, function() {
                 assert.ok(rc.r !== null, 'no result line')
                 let r = rc.r
                 assert.strict.deepStrictEqual({ state: r.state, msg: r.msg, plainKeys: r.plainKeys }, { state: 'error', msg, plainKeys: [] })
-                assert.ok(r.ms < 1000, `ms=${r.ms}`)
+                //第167項: 不以牆鐘門檻; 同一行程內同種類小標頭(N=16)與受測N之CPU時間比(正確實作與N無關約1, 依N迭代或配置者為N/16倍)
+                let sc = scaleOk(r.cpuSmall, r.cpuBig, 20, 16000)
+                assert.ok(sc.ok, sc.msg)
                 assert.ok(r.heapMB < 4, `heapMB=${r.heapMB}`)
             })
         }
@@ -1064,17 +1067,19 @@ describe(`u8arr2obj 封包資源耗用: 二進位索引重複引用與分塊數�
         let runner = join(__dirname, 'tools', 'u8arrLenRunner.mjs')
         let cases = [
             //zero: 標頭JSON為70萬項之陣列, JSON.parse本身約配置5.4 MB(與封包大小成正比, 約4倍), 故堆積門檻放寬為16 MB; 修前每項再配置一個Uint8Array而崩潰(exit 134)
-            ['zero:700000', MANY, 16],
-            ['abref:64:512', REF, 4],
+            //第四欄為CPU時間比之上限: zero之小規模為1/10(700000對70000, 線性約10, 取30); abref之小規模為2次引用(正確實作約1, 取20; 每次引用複製之退化另由extMB<4鎖定)
+            ['zero:700000', MANY, 16, 30],
+            ['abref:64:512', REF, 4, 20],
         ]
-        for (let [name, msg, maxHeap] of cases) {
+        for (let [name, msg, maxHeap, factor] of cases) {
             it(`should fail fast with the reason and allocate (almost) nothing: ${name}`, function() {
                 let rc = runChildCase(runner, name, { execArgv: ['--expose-gc', '--max-old-space-size=64'], allowNoResult: true, timeout: 30000 })
                 assert.strict.strictEqual(rc.status, 0, `status=${rc.status} signal=${rc.signal} stderr=${String(rc.stderr).split('\n').find((l) => /FATAL|Error/.test(l)) || ''}`)
                 assert.ok(rc.r !== null, 'no result line')
                 let r = rc.r
                 assert.strict.deepStrictEqual({ state: r.state, msg: r.msg, plainKeys: r.plainKeys }, { state: 'error', msg, plainKeys: [] })
-                assert.ok(r.ms < 1000, `ms=${r.ms}`)
+                let sc = scaleOk(r.cpuSmall, r.cpuBig, factor, 16000) //第167項: 不以牆鐘門檻
+                assert.ok(sc.ok, sc.msg)
                 assert.ok(r.heapMB < maxHeap, `heapMB=${r.heapMB}`)
                 assert.ok(r.extMB < 4, `extMB=${r.extMB}`)
             })

@@ -4,20 +4,18 @@ import { scanCode, scanDir } from './tools/judgeSourceScan.mjs'
 
 
 //R-JUDGE-SOURCE-01(sgud/rule/rulebook_data.md; 排程第599項③補守門): src/內判斷布林與函數只經isbol/isfun,
-//  除src/isfun.mjs(委派lodash之isFunction)外不得取得lodash之isFunction, isBoolean無例外
+//  不得取得lodash之isFunction與isBoolean(第836項起isfun改以typeof判定, 不再委派lodash, 原唯一之例外src/isfun.mjs亦移除)
 //  掃描器以AST判定(test/tools/judgeSourceScan.mjs), 不計註解與字串; 允許之站點以各檔數釘住(新增或消失皆失敗)
 //  變異驗證: 環境變數WSEMI_JUDGE_SRC指向另一資料夾時改掃該處
 
 
 let SRC = process.env.WSEMI_JUDGE_SRC ? path.resolve(process.env.WSEMI_JUDGE_SRC) : path.resolve(import.meta.dirname, '..', 'src')
 
-//ALLOWED, 允許之站點: 檔名 → 站點名稱之陣列
-let ALLOWED = {
-    'isfun.mjs': ['isFunction'],
-}
+//ALLOWED, 允許之站點: 檔名 → 站點名稱之陣列(第836項起為空)
+let ALLOWED = {}
 
 
-describe(`R-JUDGE-SOURCE-01 lodash isFunction/isBoolean 之取得只在src/isfun.mjs`, function() {
+describe(`R-JUDGE-SOURCE-01 src/內不取得lodash isFunction/isBoolean(第836項起isfun亦不委派)`, function() {
 
     it(`scanner self-test: every known form of obtaining them is found, and comments, strings and other lodash functions are not`, function() {
         let pos = [
@@ -69,7 +67,7 @@ describe(`R-JUDGE-SOURCE-01 lodash isFunction/isBoolean 之取得只在src/isfun
         }
     })
 
-    it(`src/ should obtain lodash isFunction only in isfun.mjs (pinned per file) and isBoolean nowhere`, function() {
+    it(`src/ should obtain lodash isFunction and isBoolean nowhere (pinned per file; isfun.mjs uses typeof since item 836)`, function() {
         let r = scanDir(SRC)
         assert.ok(r.nFiles >= 500, `scanned files should cover src (got ${r.nFiles})`) //範圍壞了時(0檔或明顯偏少)不得採信空結果
         let got = {}

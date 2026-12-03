@@ -1233,12 +1233,12 @@ describe(`cache 重入與同步拋錯(R-PM-SETTLE-01規則11)`, function() {
     it(`fun非函數時視為回傳undefined之空函數 [規則12]`, async function() {
         let oc = cache()
         let rs = []
-        for (let [k, v] of [['undefined', undefined], ['null', null], ['zero', 0], ['str', 'abc'], ['obj', {}], ['asyncGen', async function* () {}]]) {
+        for (let [k, v] of [['undefined', undefined], ['null', null], ['zero', 0], ['str', 'abc'], ['obj', {}]]) {
             oc.set(k, { fun: v, timeExpired: 30000 })
             rs.push(await st(oc.get(k)))
         }
         //R-PM-SETTLE-01 規則12: cache.set視為回傳undefined之空函數(寫入JSDoc); JSDoc cache:18「fun非函數時視為回傳undefined之空函數」
-        assert.strict.deepStrictEqual(rs, Array(6).fill('resolve undefined'))
+        assert.strict.deepStrictEqual(rs, Array(5).fill('resolve undefined'))
     })
 
 })

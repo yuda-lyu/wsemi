@@ -24,7 +24,21 @@ let caseName = process.argv[2] || ''
 let [fn, kind, sn] = caseName.split(':')
 let len = Number(sn)
 
+//cpuOnce, 以小length(16)建立輸入後, 量一次call之行程CPU時間(微秒, user+system, 不含建立輸入; 丟錯亦計)
+function cpuOnce(build, call) {
+    let inp = build(16)
+    let t = process.cpuUsage()
+    try {
+        call(inp)
+    }
+    catch (e) {
+    }
+    let d = process.cpuUsage(t)
+    return d.user + d.system
+}
+
 //heapUsed與耗時, 先以小length暖機並gc, 使增量只反映該次呼叫
+//  第167項: 另量同一行程內同種類小length(16)之CPU時間(cpuSmall, 取3次最小, 由回傳之base()於檔尾最後才執行: 其建立輸入會重設calls與reads, 且先跑會改變堆積配置之節奏而汙染heapMB)與受測length之CPU時間(cpuBig), 供測試比較複雜度(不以牆鐘門檻)
 function measure(build, call) {
     try {
         call(build(2))
@@ -37,6 +51,7 @@ function measure(build, call) {
     let inp = build(len)
     let h0 = process.memoryUsage().heapUsed
     let t0 = process.hrtime.bigint()
+    let c0 = process.cpuUsage()
     let r = null
     let err = null
     try {
@@ -45,9 +60,18 @@ function measure(build, call) {
     catch (e) {
         err = e
     }
+    let cu = process.cpuUsage(c0)
+    let cpuBig = cu.user + cu.system
     let ms = Number(process.hrtime.bigint() - t0) / 1e6
     let heapMB = (process.memoryUsage().heapUsed - h0) / 1048576
-    return { r, err, ms, heapMB }
+    let base = () => {
+        let best = Infinity
+        for (let i = 0; i < 3; i++) {
+            best = Math.min(best, cpuOnce(build, call))
+        }
+        return best
+    }
+    return { r, err, ms, heapMB, cpuBig, base }
 }
 
 //原型上有length getter之class實例, 另帶指定自有資料
@@ -214,5 +238,7 @@ else {
 }
 
 res.ms = rc.ms
+res.cpuSmall = rc.base()
+res.cpuBig = rc.cpuBig
 res.heapMB = rc.heapMB
 out('@@R@@' + JSON.stringify(res))

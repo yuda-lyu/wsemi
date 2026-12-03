@@ -526,12 +526,12 @@ describe(`pmQueue settle(R-PM-SETTLE-01)`, function() {
 
 describe(`pmQueue 非函數任務(dspec §11 W-15甲②; 原R-PM-SETTLE-01規則12)`, function() {
 
-    it(`非函數之任務(12值,含isfun拋錯之已撤銷Proxy)以固定字串'invalid fun: must be a function'被reject(不同步拋錯、不回顯值), 後續任務照常 [W-15甲②]`, function() {
+    it(`非函數之任務(10值,含已撤銷之物件Proxy)以固定字串'invalid fun: must be a function'被reject(不同步拋錯、不回顯值), 後續任務照常 [W-15甲②]`, function() {
         let { r } = runPmSettle('nonFunQueue')
         //dspec §11 W-15甲②「執行期提交之工作無效即以固定訊息(V19)reject該工作(pmQueue、pmThrottle維持並改訊息格式)」; JSDoc pmQueue「第1參數(任務)非函數時…其Promise以固定字串'invalid fun: must be a function'被reject」
         //(原訊息'fun is not a function'; 已撤銷之Proxy原於佇列監聽器內因isfun拋錯而使該任務與其後任務懸置)
         let rj = { s: 'reject', v: 'invalid fun: must be a function' }
-        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'asyncGen', 'revokedObj', 'revokedFn']
+        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'revokedObj']
         assert.strict.deepStrictEqual(r.out, { ...Object.fromEntries(keys.map((k) => [k, rj])), next: { s: 'resolve', v: 'good' } })
         //R-PM-SETTLE-01 規則2
         assert.strict.deepStrictEqual({ unhandled: r.unhandled, uncaught: r.uncaught }, { unhandled: [], uncaught: [] })

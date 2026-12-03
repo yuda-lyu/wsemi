@@ -1,4 +1,5 @@
 //本檔為內部使用, 不由index匯出
+import { isBlobSlot } from './_slotKind.mjs'
 
 
 /**
@@ -25,17 +26,6 @@ let pTypedArray = typeof Uint8Array !== 'undefined' ? Object.getPrototypeOf(Uint
 let gTaBuffer = getter(pTypedArray, 'buffer')
 let gTaTag = getter(pTypedArray, Symbol.toStringTag) //%TypedArray%.prototype[@@toStringTag], 回內部名稱(非TypedArray回undefined)
 let gDvBuffer = typeof DataView !== 'undefined' ? getter(DataView.prototype, 'buffer') : null
-
-
-//Blob之size存取器, 於呼叫時才取(模組載入後才提供Blob之環境亦可用), 取得後快取
-//瀏覽器之Blob以內部槽判定(Proxy、以真Blob為原型之物件皆無效); Node之Blob以屬性(kHandle)判定, Proxy包裝之真Blob或以真Blob為原型之物件於Node會被接受(本系列需window與document, 實務上只在瀏覽器執行)
-let gBlobSize = null
-function getBlobSize() {
-    if (gBlobSize === null && typeof Blob !== 'undefined') {
-        gBlobSize = getter(Blob.prototype, 'size')
-    }
-    return gBlobSize
-}
 
 
 //call, 以內建存取器取值, 拋錯回undefined
@@ -122,13 +112,9 @@ function isU8arrBrand(v) {
 }
 
 
-//isBlobBrand, Blob(含File與其子類)
-function isBlobBrand(v) {
-    if (typeof v !== 'object' || v === null) {
-        return false
-    }
-    return typeof call(getBlobSize(), v) === 'number'
-}
+//isBlobBrand, Blob(含File與其子類), 與isblob同一判定(_slotKind之isBlobSlot: Blob.prototype.size存取器)
+//瀏覽器之Blob以內部槽判定(Proxy、以真Blob為原型之物件皆無效); Node之Blob以自有Symbol屬性(kHandle)判定, Proxy包裝之真Blob或以真Blob為原型之物件於Node會被接受(已知限制見isblob; 本系列需window與document, 實務上只在瀏覽器執行)
+let isBlobBrand = isBlobSlot
 
 
 //isBlobPart, 可直接作為Blob內容之資料: 原始字串(可空)、Blob、可用之ArrayBuffer、底層可用之ArrayBuffer檢視

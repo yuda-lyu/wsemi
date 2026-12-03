@@ -460,11 +460,11 @@ describe(`cacheBd 非函數(dspec §11 W-15甲①; 原R-PM-SETTLE-01規則12)`, 
         r = runPmSettle('nonFunCacheBd').r
     })
 
-    it(`fun非函數(12值,含isfun拋錯之已撤銷Proxy)時於cacheBd呼叫當下同步拋Error('invalid fun: must be a function'), 不再延後至get之TypeError與getFromCache之輪詢至nMax [W-15甲①]`, function() {
+    it(`fun非函數(10值,含已撤銷之物件Proxy)時於cacheBd呼叫當下同步拋Error('invalid fun: must be a function'), 不再延後至get之TypeError與getFromCache之輪詢至nMax [W-15甲①]`, function() {
         //dspec §11 W-15甲①「建立物件或立即啟動之參數無效即同步拋錯(…cacheBd之fun…)」; 原行為: get以TypeError reject、getFromCache吞下錯誤而輪詢至nMax(預設約200秒)才reject 'exceeded nMax[N]'
         //先於任何副作用: opt.nMax為無效值且opt.debug為true時funLog未收到警告(warns為[]), onTrace未收到任何事件(events為[]), 即fun之檢測先於opt之解析
         let bad = { threw: true, isError: true, msg: 'invalid fun: must be a function', warns: [], events: [] }
-        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'asyncGen', 'revokedObj', 'revokedFn']
+        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'revokedObj']
         assert.strict.deepStrictEqual(r.out.out, Object.fromEntries(keys.map((k) => [k, bad])))
     })
 

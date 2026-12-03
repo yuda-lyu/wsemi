@@ -11,6 +11,7 @@ import isarr from '../src/isarr.mjs'
 import isobj from '../src/isobj.mjs'
 import isestr from '../src/isestr.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { scaleOk } from './tools/workScale.mjs'
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -1578,7 +1579,9 @@ describe(`clearXSS`, function() {
                     assert.ok(r.inputIntact, 'input changed')
                     assert.ok(r.depthOut === n && r.depthIn === n, `depth out=${r.depthOut} in=${r.depthIn}`)
                     assert.ok(r.calls === 1, `calls=${r.calls}`)
-                    assert.ok(r.ms < 5000, `ms=${r.ms}`)
+                    //第167項: 不以牆鐘門檻; 同一行程內層數n/10與n之CPU時間比(線性約10而GC使實測約15~23, 每層重走之平方級約90~100, 取30); 小規模下限70000us(process.cpuUsage於Windows解析度約15.6ms; 實測小規模31000~47000us、全規模235000~702000us); calls===1另鎖定不重複清除葉
+                    let sc = scaleOk(r.cpuSmall, r.cpuBig, 30, 70000)
+                    assert.ok(sc.ok, sc.msg)
                     assert.ok(r.heapMB < 450, `heapMB=${r.heapMB}`)
                 })
             }
@@ -1592,7 +1595,9 @@ describe(`clearXSS`, function() {
                     assert.strict.strictEqual(r.calls, 1)
                     assert.ok(r.shared, 'not shared')
                     assert.ok(r.steps >= 1000, `steps=${r.steps}`)
-                    assert.ok(r.ms < 2000, `ms=${r.ms}`)
+                    //第167項: 不以牆鐘門檻; 同一行程內層數500與1000之CPU時間比(共用走一次約2, 展開為2^500而懸置被子行程逾時判紅, 取8); calls===1、shared、steps另鎖定
+                    let sc = scaleOk(r.cpuSmall, r.cpuBig, 8, 16000)
+                    assert.ok(sc.ok, sc.msg)
                 })
             }
 
@@ -1603,8 +1608,10 @@ describe(`clearXSS`, function() {
                 assert.ok(rc.r.cleaned && rc.r.closed && rc.r.inputIntact)
                 //處理量有界(效能上限類): 改量子行程於clearXSS呼叫期間之CPU時間(process.cpuUsage之user+system), 不斷言牆鐘
                 //(修前斷言牆鐘ms<5000: 他任務並行之高負載下行程被擱置, 牆鐘膨脹至7657ms而失敗; CPU時間不計入被擱置之時間, 工作量失控如指數或平方級重走時仍成比例增長)
-                //限值依實測訂定(本機8核): 無負載CPU 2.9~3.5s(牆鐘1.6~1.9s; CPU大於牆鐘因含GC等執行緒), 6個低優先權CPU壓力行程下CPU 3.8~4.8s(牆鐘2.4~3.3s); 限值12s為負載下最大值之2.5倍
-                assert.ok(rc.r.cpuMs < 12000, `cpuMs=${rc.r.cpuMs} (wall ms=${rc.r.ms})`)
+                //實測(本機8核): 無負載CPU 2.9~3.5s(牆鐘1.6~1.9s; CPU大於牆鐘因含GC等執行緒), 6個低優先權CPU壓力行程下CPU 3.8~4.8s(牆鐘2.4~3.3s)
+                //第167項: 原為CPU絕對上限12s; 改為同一行程內100000與1000000節點(10倍)之CPU時間比: 線性約10、平方級約100, 取40(下限16ms)
+                let sc = scaleOk(rc.r.cpuSmall, rc.r.cpuBig, 40, 16000)
+                assert.ok(sc.ok, `${sc.msg} (wall ms=${rc.r.ms})`)
             })
 
         })
@@ -1931,7 +1938,9 @@ describe(`clearXSS`, function() {
                     assert.ok(r.cleaned, 'strings not cleaned')
                     assert.ok(r.lengthKept, 'length changed')
                     assert.ok(!r.hasIndexKeys, `index keys added: ${r.keys.slice(0, 5)}`)
-                    assert.ok(r.ms < 1000, `ms=${r.ms}`)
+                    //第167項: 不以牆鐘門檻; 同一行程內同種類小length(16)與受測length之CPU時間比(正確實作約1, 依length走訪者為length/16倍)
+                    let sc = scaleOk(r.cpuSmall, r.cpuBig, 20, 16000)
+                    assert.ok(sc.ok, sc.msg)
                     assert.ok(r.heapMB < 4, `heapMB=${r.heapMB}`)
                     if (kind === 'keys') {
                         assert.strict.strictEqual(r.keys.length, 101)

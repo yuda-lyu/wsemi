@@ -1,0 +1,77 @@
+//workScale.mjs: 效能類測試之相對比較工具(第167項): 以行程CPU時間(user+system, 微秒)量同一工作於兩種規模之耗時, 斷言其比值, 不以牆鐘門檻
+//  為何不用牆鐘: 牆鐘含排程等待, 全機高負載時同一工作之牆鐘可膨脹數倍(2026-12-03 obj2u8arr 以274ms>200ms失敗); 行程CPU時間只計本行程實際執行之時間, 負載下膨脹小,
+//  且兩種規模於同一行程內、同一時段量測, 比值不受負載絕對值影響
+//  比值之下限floorUs: 小規模之耗時過短時以floorUs代之, 避免分母趨近0而放大雜訊
+//  解析度: Windows之行程CPU時間以時鐘中斷為單位(實測一格15000~16000µs), 短於一格之工作常讀為0(取最小值時更然); 故floorUs * factor須至少約3格(≥50000µs),
+//  且正確實作之大規模讀值須遠低於該上限(先實測讀值再定), 被防之退化之讀值須遠高於該上限(以變異實證)
+//  用法: 線性者大小規模之比為k時耗時比約k, 平方者約k^2; 依此取介於兩者之factor(如k=8時取24, 平方為64)
+//  與庫內既有寫法一致(maskDiagText、getDiag、maskDiagErr之「兩規模之CPU時間比」)
+
+/**
+ * 執行同步函數一次之行程CPU時間(微秒)
+ *
+ * @param {Function} fn 輸入同步函數
+ * @returns {Number} 回傳user+system之微秒數
+ */
+function cpuUs(fn) {
+    let t = process.cpuUsage()
+    fn()
+    let d = process.cpuUsage(t)
+    return d.user + d.system
+}
+
+
+/**
+ * 執行同步函數rounds次, 取最小之行程CPU時間(微秒); 首次另執行一次暖機(不計)
+ *
+ * @param {Function} fn 輸入同步函數
+ * @param {Number} [rounds=3] 輸入取樣次數
+ * @returns {Number} 回傳最小之微秒數
+ */
+function minCpuUs(fn, rounds = 3) {
+    fn()
+    let best = Infinity
+    for (let i = 0; i < rounds; i++) {
+        best = Math.min(best, cpuUs(fn))
+    }
+    return best
+}
+
+
+/**
+ * 執行非同步函數rounds次, 取最小之行程CPU時間(微秒); 首次另執行一次暖機(不計)
+ *
+ * @param {Function} fn 輸入回傳Promise之函數
+ * @param {Number} [rounds=3] 輸入取樣次數
+ * @returns {Promise} 回傳Promise, resolve最小之微秒數
+ */
+async function minCpuUsAsync(fn, rounds = 3) {
+    await fn()
+    let best = Infinity
+    for (let i = 0; i < rounds; i++) {
+        let t = process.cpuUsage()
+        await fn()
+        let d = process.cpuUsage(t)
+        best = Math.min(best, d.user + d.system)
+    }
+    return best
+}
+
+
+/**
+ * 判斷大規模之耗時是否在小規模耗時(以floorUs為下限)之factor倍內
+ *
+ * @param {Number} small 輸入小規模之微秒數
+ * @param {Number} big 輸入大規模之微秒數
+ * @param {Number} factor 輸入倍數上限
+ * @param {Number} floorUs 輸入小規模耗時之下限微秒數
+ * @returns {Object} 回傳{ ok, msg }, ok為布林值, msg為供斷言失敗訊息之字串
+ */
+function scaleOk(small, big, factor, floorUs) {
+    let ok = big <= Math.max(small, floorUs) * factor
+    let msg = `cpu small ${small}us, big ${big}us, limit max(small, ${floorUs}us) * ${factor} = ${Math.max(small, floorUs) * factor}us`
+    return { ok, msg }
+}
+
+
+export { cpuUs, minCpuUs, minCpuUsAsync, scaleOk }

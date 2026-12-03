@@ -4,6 +4,7 @@ import vm from 'vm'
 import iseint from '../src/iseint.mjs'
 import isint from '../src/isint.mjs'
 import { resetWarned, capture, stubWarn, sameAs } from './tools/numOptKit.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 //規格: 主控dspec〈輸入參數之檢測機制〉§7.1(iseint 判定、opt.use 表、例、〈兩函數共通〉、〈精度之處理〉)、K6(BigInt 與超出安全整數)、§5.3 C2/C11(判斷類、設定拋錯)、§6 V19/V20
@@ -246,16 +247,32 @@ describe(`iseint`, function() {
     })
 
     describe(`I5b long strings are handled in linear time`, function() {
-        it(`should reject/accept long digit strings quickly`, function() {
-            let t0 = Date.now()
-            assert.strict.deepStrictEqual(iseint('1'.repeat(50000) + 'x'), false)
-            assert.strict.deepStrictEqual(iseint('1'.repeat(50000)), false) //轉換後為Infinity
-            assert.strict.deepStrictEqual(iseint('0'.repeat(50000) + '5'), true) //前導零
-            assert.strict.deepStrictEqual(iseint('5' + '0'.repeat(50000) + 'e-50000'), true) //尾零加指數
-            assert.strict.deepStrictEqual(iseint('1.' + '0'.repeat(50000)), true) //小數全零
-            assert.strict.deepStrictEqual(iseint('1.' + '0'.repeat(50000) + '1'), false)
-            let dt = Date.now() - t0
-            assert.strict.deepStrictEqual(dt < 500, true, `elapsed ${dt}ms`)
+        it(`should reject/accept long digit strings in linear time (CPU time ratio of 10 times the length)`, function() {
+            //六種長字串之結果(規格): 長度n皆為50000
+            let shapes = [
+                ['trailing x', (n) => '1'.repeat(n) + 'x', false],
+                ['all ones', (n) => '1'.repeat(n), false], //轉換後為Infinity
+                ['leading zeros', (n) => '0'.repeat(n) + '5', true], //前導零
+                ['trailing zeros and exponent', (n) => '5' + '0'.repeat(n) + 'e-' + n, true], //尾零加指數
+                ['fraction zeros', (n) => '1.' + '0'.repeat(n), true], //小數全零
+                ['fraction zeros then 1', (n) => '1.' + '0'.repeat(n) + '1', false],
+            ]
+            for (let [nm, mk, exp] of shapes) {
+                assert.strict.deepStrictEqual([nm, iseint(mk(50000))], [nm, exp])
+            }
+            //第167項: 原以牆鐘門檻(500ms)判定六種合計; 改為同一行程內5000與50000(10倍)長度之CPU時間比: 線性約10倍、平方約100倍, 上限取40倍(下限4ms, 即上限至少160ms; Windows之CPU時間一格約15.6ms, 正確實作之大規模讀值實測為0)
+            let run = (n) => {
+                let ss = shapes.map(([, mk]) => mk(n))
+                return () => {
+                    for (let s of ss) {
+                        iseint(s)
+                    }
+                }
+            }
+            let a = minCpuUs(run(5000))
+            let b = minCpuUs(run(50000))
+            let s = scaleOk(a, b, 40, 4000)
+            assert.ok(s.ok, s.msg)
         })
     })
 

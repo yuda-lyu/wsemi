@@ -10,6 +10,7 @@ import isestr from '../src/isestr.mjs'
 import iseobj from '../src/iseobj.mjs'
 import cstr from '../src/cstr.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { scaleOk } from './tools/workScale.mjs'
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -683,7 +684,9 @@ describe(`replaceObj`, function() {
                         assert.ok(!r.threw, `threw: ${r.msg}`)
                         assert.strict.strictEqual(r.result, rr)
                     }
-                    assert.ok(r.ms < 1000, `ms=${r.ms}`)
+                    //第167項: 不以牆鐘門檻; 同一行程內同種類小length(16)與受測length之CPU時間比(正確實作約1, 依length走訪者為length/16倍或無限迴圈)
+                    let sc = scaleOk(r.cpuSmall, r.cpuBig, 20, 16000)
+                    assert.ok(sc.ok, sc.msg)
                     assert.ok(r.heapMB < 4, `heapMB=${r.heapMB}`)
                     if (kind === 'keys') {
                         //100個自有鍵之getter皆被讀取且各恰1次, 次數與length無關

@@ -9,6 +9,7 @@ import chkOrmStr from '../src/chkOrmStr.mjs'
 import ormStrCases from '../src/_cvOrmStrCases.mjs'
 import { srcBundle } from './tools/srcBundle.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 //規則見CLAUDE_rulebook.md R-ORMSTR-01; 案例表見src/_cvOrmStrCases.mjs
@@ -324,9 +325,23 @@ describe('chkOrmData 繼承可列舉屬性、Error 與 RegExp(規則3; 盤點證
             Object.defineProperty(P.prototype, `method${i}`, { value() {}, enumerable: false })
         }
         let list = Array.from({ length: 50000 }, (_, i) => new P(`v${i}`))
-        let t0 = Date.now()
         assert.strictEqual(chkOrmData(list), null)
-        assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`) //實測約50 ms(5萬個類別實例)
+        //相對比較(第167項, 取代牆鐘): 實例數固定2萬, 原型上不可列舉方法數4對400; 每原型只掃一次者與方法數無關(比值約1), 每實例重掃原型者約正比方法數(約100倍)
+        let mkList = (nm) => {
+            class Q {
+                constructor(v) {
+                    this.v = v
+                }
+            }
+            for (let i = 0; i < nm; i++) {
+                Object.defineProperty(Q.prototype, `method${i}`, { value() {}, enumerable: false })
+            }
+            return Array.from({ length: 20000 }, (_, i) => new Q(`v${i}`))
+        }
+        let listFew = mkList(4)
+        let listMany = mkList(400)
+        let s = scaleOk(minCpuUs(() => chkOrmData(listFew)), minCpuUs(() => chkOrmData(listMany)), 4, 20000)
+        assert.ok(s.ok, s.msg)
         list[49999].v = H
         assert.deepStrictEqual(chkOrmData(list), bad('data[49999].v'))
     })
@@ -535,9 +550,11 @@ describe('chkOrmData Map 與 Set(規則3; 盤點證據見帳本: lmdb 之 msgpac
             }
         }
         let list = Array.from({ length: 30000 }, (_, i) => new P(`v${i}`))
-        let t0 = Date.now()
         assert.strictEqual(chkOrmData(list), null)
-        assert.ok(Date.now() - t0 < 1500)
+        //相對比較(第167項, 取代牆鐘): 同數量(3萬)之類別實例對一般物件之CPU時間比; 每原型只分類一次者約1~1.5, 每實例重做內部槽判型(9次拋錯探測)者約100倍
+        let listPlain = Array.from({ length: 30000 }, (_, i) => ({ v: `v${i}` }))
+        let s = scaleOk(minCpuUs(() => chkOrmData(listPlain), 2), minCpuUs(() => chkOrmData(list), 2), 4, 40000)
+        assert.ok(s.ok, s.msg)
         //同一原型已判為一般物件者(以原型為單位記憶), 其後原型相同之內建物件亦當一般物件(此為極端構造: 內建物件被setPrototypeOf成類別原型, 複製後即不含項目)
         let m = new Map([['k', H]])
         Object.setPrototypeOf(m, P.prototype)
@@ -826,13 +843,20 @@ describe('chkOrmData 迭代、無上限、循環與共享參照(規則4)', funct
     })
 
     it('should walk a shared object once even when it is referenced exponentially often (DAG of 60 levels)', function() {
-        let node = { v: 'leaf' }
-        for (let i = 0; i < 60; i++) {
-            node = { l: node, r: node }
+        //相對比較(第167項, 取代牆鐘), 先於60層之呼叫(退化時該呼叫近乎懸置): 深度8對20之CPU時間比; 共享只走一次者約2.5倍(皆低於計時解析度), 展開者約4000倍
+        let mkDag = (depth) => {
+            let nd = { v: 'leaf' }
+            for (let i = 0; i < depth; i++) {
+                nd = { l: nd, r: nd }
+            }
+            return nd
         }
-        let t0 = Date.now()
+        let dagSmall = mkDag(8)
+        let dagBig = mkDag(20)
+        let s = scaleOk(minCpuUs(() => chkOrmData(dagSmall)), minCpuUs(() => chkOrmData(dagBig)), 24, 4000)
+        assert.ok(s.ok, 'shared references must not be expanded: ' + s.msg)
+        let node = mkDag(60)
         assert.strictEqual(chkOrmData(node), null)
-        assert.ok(Date.now() - t0 < 500, 'shared references must not be expanded')
         let leaf = { v: H }
         let node2 = leaf
         for (let i = 0; i < 60; i++) {
@@ -844,15 +868,25 @@ describe('chkOrmData 迭代、無上限、循環與共享參照(規則4)', funct
     })
 
     it('should walk sparse arrays by their real elements, not by length (length 2^32-1 with elements at 5 and 4e9)', function() {
+        //相對比較(第167項, 取代牆鐘), 先於2^32-1之呼叫(退化時該呼叫近乎懸置): 長度1e5對1e7(元素數相同)之CPU時間比; 依實有元素者約1, 依length迴圈者約100倍
+        let mkSp = (len) => {
+            let a = []
+            a.length = len
+            a[5] = 'ok'
+            a[len - 7] = 'ok2'
+            return { a }
+        }
+        let spSmall = mkSp(100000)
+        let spBig = mkSp(10000000)
+        let s = scaleOk(minCpuUs(() => chkOrmData(spSmall)), minCpuUs(() => chkOrmData(spBig)), 20, 4000)
+        assert.ok(s.ok, s.msg)
         let sp = []
         sp.length = 4294967295
         sp[5] = 'ok'
         sp[4000000000] = 'ok2'
-        let t0 = Date.now()
         assert.strictEqual(chkOrmData({ sp }), null)
         sp[4000000001] = H
         assert.deepStrictEqual(chkOrmData({ sp }), bad('data.sp[4000000001]'))
-        assert.ok(Date.now() - t0 < 1000)
         let sp2 = []
         sp2.length = 100000
         sp2[7] = L
@@ -1105,33 +1139,44 @@ describe('chkOrmData 純JS(規則3、4)', function() {
 
 describe('chkOrmData 成本(規則7)', function() {
 
-    it('should check a typical document (20 fields x 50 chars) within 30 microseconds (measured ~3 microseconds, 1.6x JSON.stringify of the same document)', function() {
+    it('should check a typical document (20 fields x 50 chars) at a cost comparable to JSON.stringify of the same document (measured ~1.6x; process CPU time ratio, limit 16x)', function() {
+        //第167項: 原以牆鐘(hrtime)之每份文件30微秒為門檻(實測約3微秒, 即10倍餘裕); 改為同一行程內與同一文件之JSON.stringify(同為逐欄走訪之參考工作)之CPU時間比,
+        //上限取16倍(實測約1.6倍之10倍, 同原門檻之餘裕); 兩側皆20000次以跨越多個CPU計時格(Windows一格約15.6ms), 下限16ms
         let doc = {}
         for (let i = 0; i < 20; i++) {
             doc[`field${i}`] = `${'v'.repeat(50)}${i}`
         }
         let n = 20000
-        for (let i = 0; i < 2000; i++) {
-            chkOrmData(doc)
-        }
-        let t0 = process.hrtime.bigint()
-        for (let i = 0; i < n; i++) {
-            chkOrmData(doc)
-        }
-        let us = Number(process.hrtime.bigint() - t0) / n / 1000
-        assert.ok(us < 30, `${us} us per document`)
+        let sink = 0
+        let ref = minCpuUs(() => {
+            for (let i = 0; i < n; i++) {
+                sink += JSON.stringify(doc).length
+            }
+        })
+        let chk = minCpuUs(() => {
+            for (let i = 0; i < n; i++) {
+                chkOrmData(doc)
+            }
+        })
+        assert.ok(sink > 0)
+        let s = scaleOk(ref, chk, 16, 16000)
+        assert.ok(s.ok, `chkOrmData vs JSON.stringify: ${s.msg}`)
     })
 
     let fpRunner = path.join(dirTest, 'tools', 'chkOrmDataRunner.mjs')
     //堆積上限(MB): 二十萬層巢狀之輸入本身加走訪框架約需64MB以上, 其餘64MB
-    for (let [name, mb] of [['array', 64], ['wide', 64], ['deep', 128], ['dag', 64], ['sparse', 64], ['map', 64], ['set', 64]]) {
+    //第三欄為CPU時間比上限(第167項, 不以牆鐘門檻; 執行器於同一行程內先量小規模再量全規模, 見執行器之smallFrac):
+    //  array、wide、deep、map、set之小規模為1/10(線性比約10, 平方級約100, 取40); dag之小規模為層數1/2(共用走一次比約2, 展開者為2^30倍, 取8); sparse之小規模為length之1/100(只依實際元素數比約1, 依length走訪者約100, 取20)
+    //第四欄為小規模CPU時間之下限(微秒): process.cpuUsage於Windows之解析度約15.6ms(一個排程時間片), 小規模實耗不足一片者讀為0或1片, 故下限不低於16000; array、wide、deep之小規模實耗約30~50ms(全規模約420~750ms), 下限取70000; 線性比約10~16、平方級約90~100, 故取30
+    for (let [name, mb, factor, floorUs] of [['array', 64, 30, 70000], ['wide', 64, 30, 70000], ['deep', 128, 30, 70000], ['dag', 64, 8, 16000], ['sparse', 64, 20, 16000], ['map', 64, 30, 16000], ['set', 64, 30, 16000]]) {
         it(`should walk the ${name} stress input in a child process with a ${mb} MB heap (no per-element retention, finds the bad string)`, function() {
             this.timeout(120000)
             let { r } = runChildCase(fpRunner, name, { execArgv: [`--max-old-space-size=${mb}`], timeout: 100000 })
             assert.deepStrictEqual(r.ok, true, JSON.stringify(r))
             assert.deepStrictEqual(r.clean, null)
             assert.deepStrictEqual(r.dirty.reason, LONE)
-            assert.ok(r.ms < 20000, `${r.ms} ms`)
+            let sc = scaleOk(r.cpuSmall, r.cpuBig, factor, floorUs)
+            assert.ok(sc.ok, `${name}: ${sc.msg}`)
         })
     }
 

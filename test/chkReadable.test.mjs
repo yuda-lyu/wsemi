@@ -7,6 +7,7 @@ import isearr from '../src/isearr.mjs'
 import isfun from '../src/isfun.mjs'
 import haskey from '../src/haskey.mjs'
 import { boom, revoked, allTrapsThrow, partialProxy, withGetter, hostileValues } from './tools/hostileValues.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 //chkReadable(可讀性探針, 排程第558項; 規則R-READABLE-01, sgud/rule/rulebook_readable.md)
@@ -68,13 +69,14 @@ describe('chkReadable', function() {
         }
     })
 
-    it('default (no opt): unreadable ⇔ unjudgeable, same source as the judgement functions (isobj, isarr, isfun read the same tag)', function() {
-        // 與判斷函數同源: 預設只讀內部標籤, 標籤不可讀者即為hostileValues之unjudgeable(任何判斷函數皆回false者)
+    it('default (no opt): unreadable ⇔ unjudgeable, same source as the tag-based judgement functions (isobj, isarr read the same tag; isfun is typeof since item 836)', function() {
+        // 與以標籤判型之判斷函數同源: 預設只讀內部標籤, 標籤不可讀者即為hostileValues之unjudgeable(以標籤判型者皆回false)
+        // 第836項: isfun改以typeof判定而不讀標籤, 函數之Proxy(含已撤銷、陷阱全拋錯者)為true, 其餘為false
         for (let h of hostileValues()) {
             let r = chkReadable(h.value)
             assert.strict.deepStrictEqual(r !== '', h.unjudgeable, h.name)
             if (h.unjudgeable) {
-                assert.strict.deepStrictEqual([isobj(h.value), isarr(h.value), isfun(h.value)], [false, false, false], h.name)
+                assert.strict.deepStrictEqual([isobj(h.value), isarr(h.value), isfun(h.value)], [false, false, typeof h.value === 'function'], h.name)
             }
         }
     })
@@ -259,9 +261,11 @@ describe('chkReadable', function() {
             assert.strict.deepStrictEqual(n, base)
             assert.strict.deepStrictEqual(sets, 0)
         })
-        it('isfun (same-source judgement) is false for the throwing Proxy and does not throw', function() {
+        it('isfun does not read Symbol.toStringTag since item 836 (typeof): true for the throwing function Proxy, does not throw, while opt.fun still reports it', function() {
+            // 第836項: isfun改以typeof判定, 不再做opt.fun所對應之讀取(lodash isFunction之has與描述子); opt.fun之行為不變, 供仍以標籤判函數型者(如lodash)事先探測
             let p = new Proxy(function() {}, { has: boom })
-            assert.strict.deepStrictEqual(isfun(p), false)
+            assert.strict.deepStrictEqual(isfun(p), true)
+            assert.strict.deepStrictEqual(chkReadable(p, { fun: true }), FUN)
         })
     })
 
@@ -367,11 +371,16 @@ describe('chkReadable', function() {
             }
         })
         it('all: too many elements (length over maxElements) is refused without reading elements (sparse array of 2**32-1 returns at once)', function() {
-            let t0 = Date.now()
+            //不依length迭代: 長度1e3與1e7(皆超過maxElements=9)之CPU時間比(第167項; 正確者兩者皆不讀元素, 比值約1; 逐元素讀取者約1萬倍), 先於2^32-1之呼叫(退化時該呼叫會近乎懸置)
+            let small = new Array(1000)
+            let big = new Array(10000000)
+            let fnSmall = () => chkReadable(small, { elements: 'all', maxElements: 9 })
+            let fnBig = () => chkReadable(big, { elements: 'all', maxElements: 9 })
+            let s = scaleOk(minCpuUs(fnSmall), minCpuUs(fnBig), 20, 4000)
+            assert.ok(s.ok, s.msg)
             assert.strict.deepStrictEqual(chkReadable(new Array(4294967295), { elements: 'all' }), MANY)
             assert.strict.deepStrictEqual(chkReadable(new Array(10), { elements: 'all', maxElements: 9 }), MANY)
             assert.strict.deepStrictEqual(chkReadable(new Array(10), { elements: 'all', maxElements: 10 }), '')
-            assert.ok(Date.now() - t0 < 5000)
         })
         it('accessor elements and holes are skipped (not called)', function() {
             let n = 0
@@ -750,14 +759,18 @@ describe('chkReadable: follow-ups of the independent review (ws492j)', function(
         assert.strict.deepStrictEqual(chkReadable(many, { deep: true }), '') //共約5萬次讀取, 未逾預設上限
         assert.strict.deepStrictEqual(chkReadable(many, { deep: true, maxReads: 10000 }), LARGE)
         assert.strict.deepStrictEqual(chkReadable(many, { deep: true, maxReads: Number.MAX_SAFE_INTEGER }), '')
+        let nGet = 0
         let mk = () => new Proxy({}, {
             ownKeys: () => ['a'],
             getOwnPropertyDescriptor: () => ({ value: 1, enumerable: true, configurable: true, writable: true }),
-            get: (t, k) => (typeof k === 'string' ? mk() : undefined),
+            get: (t, k) => {
+                nGet++
+                return typeof k === 'string' ? mk() : undefined
+            },
         })
-        let t0 = Date.now()
         assert.strict.deepStrictEqual(chkReadable(mk(), { deep: true, maxReads: 1000 }), LARGE)
-        assert.ok(Date.now() - t0 < 5000)
+        //決定性指標(第167項, 取代牆鐘): 陷阱之get呼叫次數隨maxReads有界(實測為maxReads+1)
+        assert.ok(nGet <= 1000 + 10, `get trap calls ${nGet}`)
         // 無效之maxReads視為未給(預設50000000)
         for (let m of [-1, 1.5, NaN, Infinity, '10', null]) {
             assert.strict.deepStrictEqual(chkReadable(many, { deep: true, maxReads: m }), '', String(m))

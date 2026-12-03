@@ -29,3 +29,22 @@
 - **盤點**: `Grep "browserKit" test/`(現只有 `test/domConvertToPic.test.mjs`);新增真瀏覽器測試檔沿用本基建,不另寫一份.
 - **已知限制**: 首次取得瀏覽器須連網(Playwright 之 CDN);全套之 `--parallel` 下僅此一檔起瀏覽器.
 - **變更紀錄**: 2026-11-25(t642)新增本規則.
+
+## R-TEST-PERF-01 效能類測試不以牆鐘門檻: 以同一行程內兩種規模之行程 CPU 時間比(`test/tools/workScale.mjs`)或決定性指標(讀取次數、呼叫次數)斷言
+
+- **依據**: 排程第 167 項(2026-12-03 升為中;ws836): `test/obj2u8arr.test.mjs`〈should merge many blocks in linear time〉以牆鐘 274ms > 200ms 失敗而擋下發布(全機 CPU 78%);全域技能 role-coder-for-test §8(計時器以事件同步、不以延時偵測;負載試驗為穩定之判準).
+- **規則**:
+  1. 受測者非計時器函數、而斷言「X 毫秒內完成」者(效能時限類),一律改為: ①**複雜度之相對比較**——同一行程內同一工作於兩種規模之行程 CPU 時間(`process.cpuUsage`,user+system)取多次最小值後之比值,上限取介於「正確實作之比值」與「被防之退化之比值」之間(例: 規模 ×8,線性約 8、平方約 64 → 24;與 length 無關者小 length 對大 length,正確約 1 → 20);或 ②**決定性指標**——輸入之讀取次數(Proxy 之 `get` 陷阱、getter 計數)、內建函式之呼叫次數(計數包裝),上限取規格之值加常數.不得只加大門檻、不得重試.
+  2. **解析度**: Windows 之行程 CPU 時間以時鐘中斷為單位(實測一格 15000～16000µs),短於一格之工作常讀為 0;`floorUs × factor` 至少約 50000µs(3 格以上),且先實測正確實作之大規模讀值(須遠低於上限)、以變異實證被防之退化之讀值(須遠高於上限).
+  3. 量測順序: 子行程執行器內之小規模基準須排在 heap 量測之後(避免基準之配置汙染 heapMB 之斷言);既有之決定性斷言(heapMB、extMB、離開碼、calls、nReads、結果)一律保留.
+  4. 計時器類函數(逾時、重試延遲、輪詢、等待上限、kill 逾時等,時間本身是規格)不在本規則,依 R-TRACE-01 與全域技能 §8(事件同步、假時鐘).
+- **工具**: `test/tools/workScale.mjs`(`cpuUs`、`minCpuUs`、`minCpuUsAsync`、`scaleOk(small, big, factor, floorUs)` 回 `{ ok, msg }`);既有同形寫法 `test/maskDiagText.test.mjs`、`test/getDiag.test.mjs`、`test/maskDiagErr.test.mjs`、`test/maskDiagCopy.test.mjs`(兩規模之 CPU 比)與 `test/clearXSS.test.mjs`〈cycle〉(CPU 絕對上限,舊寫法).
+- **站點全集與判準(2026-12-03 ws836,盤點: Grep `ms <`、`dt <`、`Date.now()` 差、`performance.now`、`hrtime`、`cpuUsage` 於 `test/` 與 `test/tools/`)**:
+  - 已套(同行程 15 處): `obj2u8arr`〈merge many blocks〉(256 對 2048 塊,24 倍,下限 16ms)、`isEmail`〈linear time〉(24 對 240 碼兩形,迴圈 20000 次,40 倍,4ms)、`isenum`〈E4b〉3 案(5000 對 50000,40 倍,4ms)、`iseint`〈I5b〉(六形合計,40 倍,4ms)、`chkOrmData` 4 案(原型方法數 4 對 400、類別實例對一般物件、DAG 8 對 20 層、稀疏陣列 length 1e5 對 1e7)、`chkReadable` 2 案(length 1e3 對 1e7;`maxReads` 改 `get` 陷阱計數 ≤ 1010)、`cvOrmFind` 2 案(共享參照深度 15 對 25;一般 find 之逐物件探針 `Map.prototype.has` 呼叫 0 次,對照 ≥ 100)、`objSortByKeys`／`treeToFilepath`〈fakes an Array〉(偽陣列 length 1e3 對 2e8／3e6).
+  - 已套(子行程執行器 12 個 `it` 模板): `clearXSS`〈within 1000 ms〉、`color`、`objSortBy`、`objSortByKeys` 2、`replaceObj`(`test/tools/objIterG3Runner.mjs`)、`keysmat2ltdt`、`ltdtmerge`、`mat2ltdt`(`objIterG4Runner.mjs`)、`pmMap`、`pmSeries`(`pmObjLenRunner.mjs`)、`u8arr2obj` 2(`u8arrLenRunner.mjs`): 基準為同種類小 length(16),20 倍,下限 16ms;`clearXSS`〈deep〉(深度 n/10 對 n,30 倍,70ms)、〈DAG〉(500 對 1000 層,8 倍)(`clearXssWalkRunner.mjs`);`cvOrmFind`〈rejectedFast〉與 2420／2430／2439／2443(`cvOrmFindRunner.mjs` 之 `twinOf` 小規模,20～30 倍);`chkOrmData`〈stress input〉7 種(`chkOrmDataRunner.mjs`,小規模 1/10 或 1/100,8～30 倍).
+  - 外審(sol)後追加之已套 4 處: `chkOrmData`〈成本(規則7)〉(原牆鐘每份文件 30µs → 與同一文件之 `JSON.stringify` 之 CPU 時間比,16 倍,兩側各 20000 次)、`cvOrmFind`〈cheap path for a single condition object〉(原牆鐘 4 倍比較 → 逐物件探針 `Map.prototype.has` 呼叫 0 次,對照 ≥ 1／≥ 4)、`clearXSS`〈cycle of 1000000 nodes〉(原 CPU 絕對上限 12s → 100000 對 1000000 節點之 CPU 比,40 倍)、`elemLevelRules`〈六-3〉(原 CPU 絕對上限 3s → 2000 對 20000 鍵之 CPU 比,40 倍);`cvOrmFindRunner` 之 twin 無「同路徑且較小」者(`dag:40`、`andlen:1001`、`str:5000000`)不比,由拒收訊息與 heapMB 負責(測試以清單釘住),CPU 與堆積之取樣緊接受測呼叫、不含結果檢查.
+  - 刻意不套(計時器類,時間是規格): `alive`(未 clear 時行程結束,另有 `getActiveResourcesInfo` 之決定性檢查)、`domConvertToPic`(圖片等待上限)、`execCli`／`execProcess`(逾時)、`execProcessKillPidPosix`(ps 逾時)、`pmTimeout`、`fsDownloadFileVerify`(逾時與關閉等待)、`intInputHangG5`(延遲上限退回預設).
+  - 已為兩規模之 CPU 比者(不改): `getDiag`、`maskDiag*`.
+- **測試與證據**: 上列 21 檔綠(全套 35774 passing);變異 27 項全殺(平方 concat、規格原式之平方回溯正則、`/\s+$/` 去尾空白、合成平方工作、原型與種類記憶失效、共享參照展開、依 length 走訪、上限放寬、快路徑關閉;其中 `clearXSS`〈DAG〉與〈cycle〉之 memo 失效變異由既有之 heap／離開碼斷言殺死,CPU 比為備援);負載試驗(6 個壓力行程)見 ws836 報告.
+- **已知限制**: length 家族之 `1e8`、`5e6` 等案,一般之依 length 走訪(1e8 次迴圈約 46ms)低於上限而抓不到,由 heapMB 與離開碼負責;`u8arr2obj`、`cvOrmFind` 部分案與 `chkOrmData` map／set 之 CPU 比無對應變異,實際攔住退化者為離開碼、逾時、heapMB、extMB 或結果斷言;`it` 標題之「within 1000 ms」等字樣未改(字面已過時).
+- **變更紀錄**: 2026-12-03(ws836)新增本規則.

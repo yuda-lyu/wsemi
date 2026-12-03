@@ -9,6 +9,7 @@ import cvOrmFindCases from '../src/_cvOrmFindCases.mjs'
 import oracle from './tools/cvOrmFindOracle.mjs'
 import ormFindRefIds from './tools/ormFindRef.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 import { srcBundle } from './tools/srcBundle.mjs'
 
 
@@ -672,13 +673,28 @@ describe('cvOrmFind 上限與opt(規則9)', function() {
     })
 
     it('should reject shared references that expand exponentially, fast', function() {
-        let x = { a: 1 }
-        for (let i = 0; i < 25; i++) {
-            x = { $and: [x, x] }
+        //相對比較(第167項, 取代牆鐘), 先於深度25之rej(退化時近乎懸置): 深度15(共約6.5萬節點, 未逾上限, 完整走訪)對25(2^25次展開, 於maxNodes即止)之拒收耗時比;
+        //節點上限有效者約0.8~2.5, 不設上限者約500倍
+        let mkX = (depth) => {
+            let y = { a: 1 }
+            for (let i = 0; i < depth; i++) {
+                y = { $and: [y, y] }
+            }
+            return y
         }
-        let t0 = Date.now()
+        let xSmall = mkX(15)
+        let x = mkX(25)
+        let run = (v) => () => {
+            try {
+                cvOrmFind(v)
+            }
+            catch (err) {
+                //超過節點上限而拒收為預期
+            }
+        }
+        let s = scaleOk(minCpuUs(run(xSmall), 2), minCpuUs(run(x), 2), 8, 20000)
+        assert.ok(s.ok, 'must fail fast: ' + s.msg)
         rej(() => x, 'condition is too large')
-        assert.ok(Date.now() - t0 < 5000, 'must fail fast')
         let y = fills(20)
         let big = { $in: y }
         let z = {}
@@ -2376,12 +2392,27 @@ describe('cvOrmFind 極大輸入(子行程, R-FIND-01)', function() {
 
     let run = (name, execArgv = ['--max-old-space-size=64', '--expose-gc'], timeout = 60000) => runChildCase(fpRunner, name, { execArgv, timeout })
 
+    //第167項: 效能類斷言不以牆鐘門檻, 改比同一子行程內「同種類較小規模(twin, 見執行器twinOf)」與受測規模之行程CPU時間(cpuSmall、cpuBig):
+    //  被上限拒收者, 正確實作之處理量由上限決定而與輸入宣稱之大小無關(比約1), 依大小配置或走訪者為規模比或懸置(被子行程逾時判紅); 被接受者之twin為小輸入或1/10規模
+    //  floorUs預設16000: process.cpuUsage於Windows之解析度約15.6ms(一個排程時間片), 實耗不足一片者讀為0或1片
+    //無同路徑且較小之twin者(執行器回cpuSmall為null)只限下列, 由拒收訊息、heapMB等決定性斷言負責(ws836外審sol #11)
+    let NO_TWIN = ['dag:40', 'andlen:1001', 'str:5000000']
+    let cpuRatioOk = (name, r, factor = 20, floorUs = 25000) => {
+        if (r.cpuSmall === null) {
+            assert.ok(NO_TWIN.includes(name), `${name}: no twin is allowed only for ${NO_TWIN.join(', ')}`)
+            return
+        }
+        assert.ok(!NO_TWIN.includes(name), `${name}: expected no twin`)
+        let sc = scaleOk(r.cpuSmall, r.cpuBig, factor, floorUs)
+        assert.ok(sc.ok, `${name}: ${sc.msg}`)
+    }
+
     let rejectedFast = (name, why, maxMB = 40) => {
         let { r, status } = run(name)
         assert.strictEqual(status, 0, name)
         assert.strictEqual(r.ok, false, `${name}: must reject`)
         assert.ok(r.err.startsWith('invalid find: ') && r.err.includes(why), `${name}: ${r.err}`)
-        assert.ok(r.ms < 5000, `${name}: ${r.ms} ms`)
+        cpuRatioOk(name, r)
         assert.ok(r.heapMB < maxMB, `${name}: ${r.heapMB} MB`)
     }
 
@@ -2417,7 +2448,7 @@ describe('cvOrmFind 極大輸入(子行程, R-FIND-01)', function() {
             assert.strictEqual(r.ok, true, `lenkey:${n}: ${r.err}`)
             assert.deepStrictEqual(r.keys, ['length', 'a'])
             assert.strictEqual(r.lengthKept, true)
-            assert.ok(r.ms < 1000, `${r.ms} ms`)
+            cpuRatioOk(`lenkey:${n}`, r)
             assert.ok(r.heapMB < 4, `${r.heapMB} MB`)
         }
     })
@@ -2427,7 +2458,7 @@ describe('cvOrmFind 極大輸入(子行程, R-FIND-01)', function() {
             let { r, status } = run(name)
             assert.strictEqual(status, 0, name)
             assert.strictEqual(r.ok, true, `${name}: ${r.err}`)
-            assert.ok(r.ms < 5000, `${name}: ${r.ms} ms`)
+            cpuRatioOk(name, r)
             assert.ok(r.heapMB < 40, `${name}: ${r.heapMB} MB`)
         }
     })
@@ -2436,11 +2467,11 @@ describe('cvOrmFind 極大輸入(子行程, R-FIND-01)', function() {
         let { r, status } = run('str:5000000', ['--max-old-space-size=96', '--expose-gc'])
         assert.strictEqual(status, 0)
         assert.strictEqual(r.ok, true, r.err)
-        assert.ok(r.ms < 5000, `${r.ms} ms`)
+        cpuRatioOk('str:5000000', r)
         let m = run('many:99999', ['--max-old-space-size=128', '--expose-gc'])
         assert.strictEqual(m.status, 0)
         assert.strictEqual(m.r.ok, true, m.r.err)
-        assert.ok(m.r.ms < 10000, `${m.r.ms} ms`)
+        cpuRatioOk('many:99999', m.r, 30, 30000) //twin為many:9999(1/10規模), 線性比約10; 全規模實測約234000us, 小規模不足一個時間片, 下限取30000
     })
 
 })
@@ -2588,25 +2619,33 @@ describe('cvOrmFind 內建品牌物件於任何位置與 Proxy 之處置(規則2
         ok(() => ({ big, $or: [{ g: 'A' }] }))
     })
 
-    it('should use the cheap path for a single condition object and for a typical find (the exact-probe path is far slower)', function() {
-        let best = (f) => {
-            let b = Infinity
-            for (let r = 0; r < 30; r++) {
-                let t0 = process.hrtime.bigint()
-                for (let i = 0; i < 40; i++) {
-                    f()
-                }
-                b = Math.min(b, Number(process.hrtime.bigint() - t0))
-            }
-            return b
+    it('should use the cheap path for a single condition object and for a typical find (the exact-probe path is not reached)', async function() {
+        //第167項: 原以牆鐘(hrtime, 各取30次最小值)比快路徑與逐物件探針之耗時(4倍); 改為決定性指標(同本檔〈cheap structured-clone path for ordinary finds〉):
+        //逐物件探針之首項為Map.prototype.has, 以計數包裝於載入時綁定之新實例, 快路徑0次, 樹內含Proxy而走精確探針者每個被記錄之物件至少1次
+        let realHas = Map.prototype.has
+        let nHas = 0
+        Map.prototype.has = function(...args) {
+            nHas++
+            return realHas.apply(this, args)
         }
+        let mod
+        try {
+            mod = await import(`../src/cvOrmFind.mjs?probe1=${Date.now()}`)
+        }
+        finally {
+            Map.prototype.has = realHas
+        }
+        let f = mod.default
         let typical = () => ({ name: 'a', age: { $gt: 20, $in: [21, 22] }, $or: [{ g: 'A' }, { g: null }] })
-        let fast1 = best(() => cvOrmFind({ g: 'A' }))
-        let slow1 = best(() => cvOrmFind(new Proxy({ g: 'A' }, {}))) //1個條件物件, 逐物件探針約25倍
-        let fast4 = best(() => cvOrmFind(typical()))
-        let slow4 = best(() => cvOrmFind({ $and: [new Proxy({ z: 1 }, {}), typical()] })) //約20倍
-        assert.ok(fast1 * 4 < slow1, `${fast1} vs ${slow1}`)
-        assert.ok(fast4 * 4 < slow4, `${fast4} vs ${slow4}`)
+        let count = (x) => {
+            nHas = 0
+            f(x)
+            return nHas
+        }
+        assert.deepStrictEqual([count({ g: 'A' }), count(typical())], [0, 0])
+        //對照: 1個條件物件為Proxy、或樹內含Proxy者改走逐物件探針(證明計數器有效)
+        assert.ok(count(new Proxy({ g: 'A' }, {})) >= 1, 'control: single proxy condition must reach the exact probes')
+        assert.ok(count({ $and: [new Proxy({ z: 1 }, {}), typical()] }) >= 4, 'control: a tree with a proxy must reach the exact probes for each recorded object')
     })
 
     it('should reject an empty-looking Proxy at the top: the only place where emptiness means "all" must be provably a real empty object', function() {
@@ -3004,26 +3043,39 @@ describe('cvOrmFind 內建品牌物件於任何位置與 Proxy 之處置(規則2
         assert.ok(calls <= 1, String(calls))
     })
 
-    it('should take the cheap structured-clone path for ordinary finds: a 50000-object tree and a 1000-element $or finish far below the exact-probe cost', function() {
+    it('should take the cheap structured-clone path for ordinary finds: a 50000-object tree and a 1000-element $or never reach the exact probes', async function() {
         this.timeout(120000)
+        //決定性指標(第167項, 取代牆鐘): 逐物件探針之首項為Map.prototype.has(每物件一次, 對一般物件拋錯後換下一項); 載入時以計數包裝取得之新實例,
+        //其mapHas即綁定該包裝, 走結構化複製者不呼叫(0次), 走精確探針者每個被記錄之物件至少1次
+        let realHas = Map.prototype.has
+        let nHas = 0
+        Map.prototype.has = function(...args) {
+            nHas++
+            return realHas.apply(this, args)
+        }
+        let mod
+        try {
+            mod = await import(`../src/cvOrmFind.mjs?probe=${Date.now()}`)
+        }
+        finally {
+            Map.prototype.has = realHas
+        }
+        let f = mod.default
         let big = { $and: Array.from({ length: 1000 }, (_, i) => ({ $or: Array.from({ length: 49 }, (_, j) => ({ a: i * 100 + j })) })) }
         let wide = { $or: Array.from({ length: 1000 }, (_, i) => ({ g: `x${i}` })) }
         let wideDate = { $or: Array.from({ length: 1000 }, (_, i) => ({ d: { $gte: new Date(i) }, e: new Date(i) })) } //Date於結構化複製之複本中仍屬合法
-        let min = (f, n) => {
-            let best = Infinity
-            for (let i = 0; i < n; i++) {
-                let t0 = process.hrtime.bigint()
-                f()
-                best = Math.min(best, Number(process.hrtime.bigint() - t0) / 1e6)
-            }
-            return best
+        //(舊牆鐘門檻之對應: big逐物件探針約6600 ms、wide約99 ms、wideDate約80 ms)
+        for (let [nm, x] of [['big', big], ['wide', wide], ['wideDate', wideDate]]) {
+            nHas = 0
+            f(x)
+            assert.strictEqual(nHas, 0, `${nm}: exact probes ran ${nHas} times`)
+            assert.deepStrictEqual(Object.keys(cvOrmFind(x)), Object.keys(x), nm)
         }
-        let msBig = min(() => cvOrmFind(big), 3) //逐物件探針實測約6600 ms
-        let msWide = min(() => cvOrmFind(wide), 10) //逐物件探針實測約99 ms
-        let msWideDate = min(() => cvOrmFind(wideDate), 10) //2000個條件物件, 逐物件探針約80 ms
-        assert.ok(msBig < 2500, `${msBig} ms`)
-        assert.ok(msWide < 40, `${msWide} ms`)
-        assert.ok(msWideDate < 50, `${msWideDate} ms`)
+        //對照: 樹內含Proxy(結構化複製拋錯)即改走逐物件探針, 證明計數器有效
+        let ctl = { $or: [...wide.$or.slice(0, 100), new Proxy({ g: 'p' }, {})] }
+        nHas = 0
+        f(ctl)
+        assert.ok(nHas >= 100, `control: exact probes ran ${nHas} times`)
     })
 
 })

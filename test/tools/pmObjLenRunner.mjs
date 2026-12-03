@@ -57,32 +57,48 @@ function delay(ms) {
 async function lenCase(fnName, kind, len) {
     let f = fnName === 'map' ? pmMap : pmSeries
     let fun = (v, k) => k + '=' + v
-    let inp
-    if (kind === 'len') {
-        inp = { length: len, a: 'x' }
-    }
-    else if (kind === 'tag') {
-        inp = { [Symbol.toStringTag]: 'Array', length: len, a: 'x' }
-    }
-    else if (kind === 'keys') {
-        inp = { length: len }
-        for (let i = 0; i < 100; i++) {
-            inp['k' + i] = 'x'
+    let mk = (n) => {
+        let o
+        if (kind === 'len') {
+            o = { length: n, a: 'x' }
         }
+        else if (kind === 'tag') {
+            o = { [Symbol.toStringTag]: 'Array', length: n, a: 'x' }
+        }
+        else if (kind === 'keys') {
+            o = { length: n }
+            for (let i = 0; i < 100; i++) {
+                o['k' + i] = 'x'
+            }
+        }
+        else {
+            throw new Error('unknown case: ' + caseName)
+        }
+        return o
     }
-    else {
-        throw new Error('unknown case: ' + caseName)
-    }
+    let inp = mk(len)
     await f({ a: 'x' }, fun) //暖機, 使增量只反映該次呼叫
     if (typeof global.gc === 'function') {
         global.gc()
     }
     let h0 = process.memoryUsage().heapUsed
     let t0 = process.hrtime.bigint()
+    let c0 = process.cpuUsage()
     let res = await f(inp, fun)
+    let cu = process.cpuUsage(c0)
+    let cpuBig = cu.user + cu.system
     let ms = Number(process.hrtime.bigint() - t0) / 1e6
     let heapMB = (process.memoryUsage().heapUsed - h0) / 1048576
-    return { fn: fnName, kind, len, ms, heapMB, res }
+    //第167項: 同一行程內以同種類小length(16)量CPU時間(行程user+system, 微秒, 含等待其落定, 取3次最小, cpuSmall), 與受測length之CPU時間(cpuBig)供測試比較複雜度(不以牆鐘門檻); 置於heapMB量測之後, 不汙染heapMB
+    let cpuSmall = Infinity
+    for (let i = 0; i < 3; i++) {
+        let small = mk(16)
+        let c = process.cpuUsage()
+        await f(small, fun)
+        let d = process.cpuUsage(c)
+        cpuSmall = Math.min(cpuSmall, d.user + d.system)
+    }
+    return { fn: fnName, kind, len, ms, cpuSmall, cpuBig, heapMB, res }
 }
 
 let cases = {

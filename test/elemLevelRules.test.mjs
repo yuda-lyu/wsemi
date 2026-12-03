@@ -17,6 +17,7 @@ import ltdtmerge from '../src/ltdtmerge.mjs'
 import dtpick from '../src/dtpick.mjs'
 import ltdtpick from '../src/ltdtpick.mjs'
 import parseNumOpt from '../src/_numOpt.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 //規格: 排程第430項第二批, 使用者2026-11-14逐函數裁定(主控任務20261114175457之裁定表); dspec〈輸入參數之檢測機制〉§11〈第二批〉、§4(opt.debug)、§6(訊息不帶輸入值)
@@ -392,22 +393,26 @@ describe(`裁定表〈六〉getltdtkeys`, function() {
         assert.strict.deepStrictEqual(getltdtkeys([row]), ['q'])
     })
 
-    it(`〈六-3〉should accumulate keys with a Set: 20000 distinct keys keep their order and finish far below the former ~12 s (CPU time < 3 s)`, function() {
-        let rows = []
-        let expected = []
-        for (let i = 0; i < 20000; i++) {
-            let k = `k${i}`
-            rows.push({ [k]: i, common: 1 })
-            expected.push(k)
-            if (i === 0) {
-                expected.push('common')
+    it(`〈六-3〉should accumulate keys with a Set: 20000 distinct keys keep their order, in linear time (CPU time ratio of 2000 and 20000 keys; the former quadratic way took ~12 s)`, function() {
+        let mk = (n) => {
+            let rows = []
+            let expected = []
+            for (let i = 0; i < n; i++) {
+                let k = `k${i}`
+                rows.push({ [k]: i, common: 1 })
+                expected.push(k)
+                if (i === 0) {
+                    expected.push('common')
+                }
             }
+            return { rows, expected }
         }
-        let c0 = process.cpuUsage()
-        let r = getltdtkeys(rows)
-        let c1 = process.cpuUsage(c0)
-        assert.strict.deepStrictEqual(r, expected)
-        assert.ok((c1.user + c1.system) / 1000 < 3000, `cpu ms ${(c1.user + c1.system) / 1000}`)
+        let a = mk(2000)
+        let b = mk(20000)
+        assert.strict.deepStrictEqual(getltdtkeys(b.rows), b.expected)
+        //第167項: 原為CPU絕對上限3s; 改為同一行程內2000與20000鍵(10倍)之CPU時間比: 線性約10、平方(以陣列includes累積)約100, 取40(下限16ms)
+        let s = scaleOk(minCpuUs(() => getltdtkeys(a.rows)), minCpuUs(() => getltdtkeys(b.rows)), 40, 16000)
+        assert.ok(s.ok, s.msg)
     })
 
 })

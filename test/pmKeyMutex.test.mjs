@@ -221,7 +221,7 @@ describe(`pmKeyMutex`, function() {
 
 describe(`pmKeyMutex 非函數之任務(dspec §11 W-15甲②; 比照pmQueue、pmThrottle)`, function() {
 
-    it(`fn非函數(12值,含isfun拋錯之已撤銷Proxy)時不同步拋錯, 回傳之Promise以固定字串'invalid fn: must be a function'被reject [W-15甲②]`, async function() {
+    it(`fn非函數(10值,含已撤銷之物件Proxy)時不同步拋錯, 回傳之Promise以固定字串'invalid fn: must be a function'被reject [W-15甲②]`, async function() {
         //dspec §11 W-15甲②「執行期提交之工作無效即以固定訊息(V19)reject該工作(…pmKeyMutex比照，不再排隊後拋原生TypeError)」; V20不回顯值
         let mx = pmKeyMutex()
         for (let [k, v] of nonFunValues()) {

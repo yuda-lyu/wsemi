@@ -40,12 +40,12 @@ describe(`setTimeoutHp settle(R-PM-SETTLE-01)`, function() {
 
 describe(`setTimeoutHp 非函數(dspec §11 W-15甲①; 原R-PM-SETTLE-01規則12)`, function() {
 
-    it(`fun非函數(12值)時同步拋Error('invalid fun: must be a function'), 不啟動計時器、不通知onTrace、不輸出opt.debug警告、不記錄 [W-15甲①]`, function() {
+    it(`fun非函數(10值)時同步拋Error('invalid fun: must be a function'), 不啟動計時器、不通知onTrace、不輸出opt.debug警告、不記錄 [W-15甲①]`, function() {
         let { r } = runPmSettle('nonFunHp')
         //dspec §11 W-15甲①「建立物件或立即啟動之參數無效即同步拋錯、先於任何副作用(setTimeoutHp／setIntervalHp不啟動計時器…)」; 訊息為V19固定格式不回顯值(V20)
         //替身計數計時器之啟動點(timers為0), onTrace未收到任何事件(events為[]), interval為無效值且opt.debug為true時funLog未收到警告(warns為[]): fun之檢測先於interval之檢測
         let bad = { threw: true, isError: true, msg: 'invalid fun: must be a function', timers: 0, warns: [], events: [] }
-        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'asyncGen', 'revokedObj', 'revokedFn']
+        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'revokedObj']
         let all = Object.fromEntries(keys.map((k) => [k, bad]))
         assert.strict.deepStrictEqual(r.out.out.timeout, all)
         assert.strict.deepStrictEqual(r.out.out.interval, all)
@@ -85,12 +85,12 @@ describe(`setTimeoutHp interval驗證`, function() {
 
 describe(`setTimeoutHp 觀察回調(onTrace)`, function() {
 
-    it(`should notify start, expiry and an invalid result once for a fun revoked after creation, log it once, never fire earlier than interval, and return null`, function() {
+    it(`should notify start, expiry and an error result once for a fun revoked after creation, log it once, never fire earlier than interval, and return null`, function() {
         let r = runHp('timeoutRevokedAfterStart')
         let { ret, seq, nLogsAt, minElapsed, after } = r.out
-        //JSDoc 回傳null; 'fire'僅通知一次、'result'的state為'invalid'(到期時fun已無法判定為函數, 如建立後才被撤銷之Proxy, 即將console.log記錄); 建立時之無效fun已同步拋錯(見nonFunHp案)
+        //JSDoc 回傳null; 'fire'僅通知一次; 第836項起isfun以typeof判定, 建立後才被撤銷之函數Proxy仍為函數而被調用, 調用即拋TypeError, 'result'之state為'error'(原為'invalid')並經診斷出口記錄一次; 建立時之無效fun已同步拋錯(見nonFunHp案)
         assert.strict.deepStrictEqual(ret, null)
-        assert.strict.deepStrictEqual(seq, ['start', 'fire', 'result:invalid'])
+        assert.strict.deepStrictEqual(seq, ['start', 'fire', 'result:error'])
         assert.strict.deepStrictEqual(nLogsAt, 1)
         //JSDoc elapsed「必不小於interval」(下界, 不受負載影響)
         assert.strict.deepStrictEqual(minElapsed >= 30, true)
@@ -112,14 +112,14 @@ describe(`setTimeoutHp 觀察回調(onTrace)`, function() {
         let pick = (o) => ({ seq: o.seq, order: o.order, calls: o.calls, logs: o.logs })
         //twsm1b(R-DIAG-01規則20): 記錄經getDiag出口, 預設為console.error之固定詞彙label與安全摘要, 拋出值之訊息(b1、b2)不輸出
         let TH = '[wsemi setTimeoutHp] fun threw {"errType":"Error"}'
-        let NC = '[wsemi setTimeoutHp] fun can not be called {"errType":"Error"}' //pm2resolve(pmConvertResolve)對已撤銷之函數Proxy同步拋Error('invalid fn: must be a function')
+        let THT = '[wsemi setTimeoutHp] fun threw {"errType":"TypeError"}' //第836項: 已撤銷之函數Proxy之typeof仍為function, 經isfun與pm2resolve之檢測後被調用, 調用即拋TypeError
         assert.strict.deepStrictEqual(Object.fromEntries(Object.entries(out).map(([k, v]) => [k, pick(v)])), {
             sync: ok('success', 1, []),
             async: ok('success', 1, []),
             syncThrow: ok('error', 1, [TH]),
             asyncReject: ok('error', 1, [TH]),
             cancelled: ok('cancelled', 1, []),
-            revoked: ok('invalid', 0, [NC]), //建立後才被撤銷之函數Proxy: 不調用、記錄一筆(只輸出label與錯誤類別)
+            revoked: ok('error', 0, [THT]), //建立後才被撤銷之函數Proxy: 調用即拋TypeError(未經包裝故calls為0), 記錄一筆(只輸出label與錯誤類別); 原為'invalid'
         })
         //JSDoc elapsed「必不小於interval」
         assert.strict.deepStrictEqual(Object.values(out).every((v) => v.minElapsed >= 20), true)

@@ -133,9 +133,10 @@ function revocableFn() {
 
 /**
  * 非函數值軸(計時與流程函數之函數參數無效值, dspec §11 W-15; 單一定義供測試檔與子行程執行器共用), 每項為[標籤, 值]
- * 含: undefined、null、0、數字、字串、布林、物件、陣列、Promise、async generator函數(isfun為false)、已撤銷之物件Proxy與函數Proxy(isfun拋TypeError)
+ * 含: undefined、null、0、數字、字串、布林、物件、陣列、Promise、已撤銷之物件Proxy(typeof為'object')
+ * 第836項起isfun改為typeof判定: async generator函數與已撤銷之函數Proxy之typeof為'function'即為函數, 不在本軸, 改列於callableOddValues
  *
- * @returns {Array} 回傳[標籤, 值]之陣列, 共12項
+ * @returns {Array} 回傳[標籤, 值]之陣列, 共10項
  */
 function nonFunValues() {
     return [
@@ -148,11 +149,23 @@ function nonFunValues() {
         ['obj', {}],
         ['arr', []],
         ['pm', Promise.resolve(1)],
-        ['asyncGen', async function* () {}],
         ['revokedObj', revoked()],
+    ]
+}
+
+
+/**
+ * 可呼叫而非一般函數之值軸(第836項): isfun(typeof)為true, 第836項前之isfun(lodash isFunction)為false或拋錯而視為非函數者, 每項為[標籤, 值]
+ * 含: async generator函數(呼叫回傳AsyncGenerator物件, 非Promise)、已撤銷之函數Proxy(呼叫即拋TypeError)
+ *
+ * @returns {Array} 回傳[標籤, 值]之陣列, 共2項
+ */
+function callableOddValues() {
+    return [
+        ['asyncGen', async function* () {}],
         ['revokedFn', revokedFn()],
     ]
 }
 
 
-export { safeStr, revoked, revokedFn, revocableFn, nonFunValues, showValue, showDeep, settleShown }
+export { safeStr, revoked, revokedFn, revocableFn, nonFunValues, callableOddValues, showValue, showDeep, settleShown }

@@ -6,6 +6,7 @@ import isarr from '../src/isarr.mjs'
 import isobj from '../src/isobj.mjs'
 import { runPmSettle } from './tools/pmSettleRun.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { scaleOk } from './tools/workScale.mjs'
 import { nonFunValues } from './tools/caseKit.mjs'
 
 
@@ -518,7 +519,9 @@ describe(`pmSeries 使用端物件之迭代(R-OBJ-ITER-01)`, function() {
                     exp.push('a=x')
                 }
                 assert.strict.deepStrictEqual(o.res, exp)
-                assert.ok(o.ms < 1000, `ms=${o.ms}`)
+                //第167項: 不以牆鐘門檻; 同一行程內同種類小length(16)與受測length之CPU時間比(正確實作約1, 依length走訪者為length/16倍)
+                let sc = scaleOk(o.cpuSmall, o.cpuBig, 20, 16000)
+                assert.ok(sc.ok, sc.msg)
                 assert.ok(o.heapMB < 4, `heapMB=${o.heapMB}`)
             })
         }
@@ -588,7 +591,7 @@ describe(`pmSeries 輸入於進入時取值(R-PM-SETTLE-01規則17)`, function()
 
 describe(`pmSeries 非函數之fun(dspec §11 W-15甲③: 清單處理之fun為選填, 視為未給)`, function() {
 
-    it(`fun非函數(12值,含isfun拋錯之已撤銷Proxy)視為未給: 不同步拋錯、不reject, rs之元素(一般值或Promise)原樣依序作為結果 [W-15甲③]`, async function() {
+    it(`fun非函數(10值,含已撤銷之物件Proxy)視為未給: 不同步拋錯、不reject, rs之元素(一般值或Promise)原樣依序作為結果 [W-15甲③]`, async function() {
         //dspec §11 W-15甲③「fun於JSDoc標為選填」「視為未給」; JSDoc pmSeries「@param {Function} [fun]…未給或非函數時rs之元素原樣作為各步之結果」
         //(已撤銷之Proxy原於isfun拋TypeError而使pmSeries同步外拋)
         for (let [k, v] of nonFunValues()) {

@@ -1,6 +1,6 @@
 //可讀性探針(單一擁有者), 規則見sgud/rule/rulebook_readable.md R-READABLE-01
 //
-//背景: 判斷函數(isobj、isarr、iseobj、isearr、isfun、haskey等)對「讀取即拋錯」之值(拋錯之Symbol.toStringTag、已撤銷之Proxy、陷阱拋錯之Proxy、元素讀取拋錯之陣列)一律回false而不拋錯(C2),
+//背景: 判斷函數(isobj、isarr、iseobj、isearr、haskey等; isfun於第836項起改以typeof判定, 不讀標籤)對「讀取即拋錯」之值(拋錯之Symbol.toStringTag、已撤銷之Proxy、陷阱拋錯之Proxy、元素讀取拋錯之陣列)一律回false而不拋錯(C2),
 //呼叫端因而無從分辨「型別不符」與「不可讀」; 使用端各自實作探針(w-dispatch-ai、w-converhp、w-orm-lowdb、w-orm-level、w-serv-webdata)使讀取範圍與詞彙分歧, 故收斂為本函數.
 //語意: 近驗證器(C11, 同chkOrmStr): 可讀回''、不可讀回固定原因字串(不回顯值、不帶原例外訊息), 永不拋錯; 不呼叫存取器(accessor)與toJSON, 不改寫受檢物.
 //讀取範圍與wsemi判斷函數之內部讀取同源(逐項見JSDoc), 呼叫端於判斷函數之前先探針, 可讀者才交判斷函數.
@@ -384,14 +384,14 @@ let readDeep = (root, max, maxReads) => {
 /**
  * 可讀性探針，回傳''(可讀)或固定原因字串(不可讀)
  *
- * 判斷函數(isobj、isarr、iseobj、isearr、isfun、haskey等)對「讀取即拋錯」之值(拋錯之Symbol.toStringTag、已撤銷之Proxy、陷阱拋錯之Proxy、元素讀取拋錯之陣列)一律回false而不拋錯，
+ * 判斷函數(isobj、isarr、iseobj、isearr、haskey等)對「讀取即拋錯」之值(拋錯之Symbol.toStringTag、已撤銷之Proxy、陷阱拋錯之Proxy、元素讀取拋錯之陣列)一律回false而不拋錯，
  * 呼叫端因而無從分辨「型別不符」與「不可讀」；本函數於判斷函數之前先探針：回''表示可讀(其後交判斷函數，false即為型別不符)，回原因字串表示不可讀(呼叫端依其失敗通道回報，不當成型別不符或未給)。
  *
  * 1. 永不拋錯：任何輸入(含已撤銷之Proxy、陷阱全拋錯之Proxy、讀取即拋錯之物件)與任何opt(null、非物件、存取器)皆不拋錯；opt非物件視為{}，各鍵只讀一次且只採自有資料屬性(存取器不呼叫、繼承值不採用)，非預期之鍵值視為未給改用預設。
  * 2. 不呼叫存取器(accessor)與toJSON：屬性與元素先取描述子，存取器者略過(不呼叫、不視為不可讀，其拋錯無從偵測)，toJSON只查描述子不讀值；不改寫受檢物。唯一會執行使用端程式者為Proxy之陷阱與Symbol.toStringTag之存取器(Object.prototype.toString之規格行為，與判斷函數同)。
  * 3. 原始值(null、undefined、數字、字串、布林、Symbol、BigInt)無可讀取者，一律回''。
- * 4. 預設(不給opt)之讀取範圍：對物件與函數讀內部標籤Object.prototype.toString.call(v)，與isobj、isarr、isnull、isfun之前置讀取同源；不可讀回'tag is unreadable'。
- * 5. opt.fun：另做函數型之讀取(isfun所用lodash isFunction之讀取，唯不讀Symbol.toStringTag之值、不暫時改寫)，即Symbol.toStringTag之has與描述子；不可讀回'function type is unreadable'。lodash之getRawTag另會暫時改寫與刪除Symbol.toStringTag，本函數不做(不改寫受檢物)，故僅壞set或deleteProperty陷阱之Proxy，isfun為false而本函數回''。
+ * 4. 預設(不給opt)之讀取範圍：對物件與函數讀內部標籤Object.prototype.toString.call(v)，與isobj、isarr、isnull之前置讀取同源；不可讀回'tag is unreadable'。isfun以typeof判定(不讀標籤、不觸發陷阱)，對任何值皆可判定，不受本函數之結果影響。
+ * 5. opt.fun：另做函數型之讀取(lodash isFunction之讀取，唯不讀Symbol.toStringTag之值、不暫時改寫)，即Symbol.toStringTag之has與描述子；不可讀回'function type is unreadable'。供仍以標籤判函數型者(如lodash之isFunction)事先探測；isfun以typeof判定，不做此讀取(函數之Proxy即使此處不可讀，isfun仍為true)。lodash之getRawTag另會暫時改寫與刪除Symbol.toStringTag，本函數不做(不改寫受檢物)，故僅壞set或deleteProperty陷阱之Proxy，lodash isFunction為false而本函數回''。
  * 6. opt.has：對各鍵k做k in v(haskey之讀取，觸發Proxy之has陷阱)；不可讀回'key is unreadable'；只收字串、Symbol與數字之鍵(數字同haskey轉為字串鍵)、至多1000個。
  * 7. opt.ownKeys：讀自有鍵(Reflect.ownKeys，觸發ownKeys陷阱)；標籤為[object Object]者另沿原型鏈逐層讀自有鍵與全部自有鍵(字串與Symbol)之描述子(觸發getPrototypeOf、getOwnPropertyDescriptor陷阱，為iseobj之for...in讀取之超集，原型鏈超過1000層視為不可讀)；不可讀回'keys are unreadable'。列舉有界：型別陣列(含Buffer)、DataView與String包裝物件之索引鍵為虛擬(Reflect.ownKeys會一次配置全部索引字串，長度大時耗盡記憶體)，且非Proxy之此類物件讀鍵不可能拋錯，故以內部槽判定後不列舉(原型鏈上之此類物件亦同，偽造Symbol.toStringTag者不受影響；Proxy包裝者照常經陷阱讀取)；描述子之讀取總量超過opt.maxReads回'structure is too large'。
  * 8. opt.elements：陣列之長度與元素。'none'(預設)不讀；'first'同isearr(讀length，為1時讀第0個元素)；'all'讀length(須為非負安全整數，否則回'length is not a non-negative safe integer'，超過opt.maxElements回'too many elements')並逐一讀取各元素(洞與存取器元素略過)。length不可讀回'length is unreadable'、元素不可讀回'element is unreadable'。'first'依內部標籤判陣列(同isarr)，'all'依Array.isArray；'first'以描述子加取值讀取，對Proxy較isearr(只讀length與[0])多觸發一次getOwnPropertyDescriptor陷阱(為其超集)。

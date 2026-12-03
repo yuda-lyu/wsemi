@@ -76,35 +76,19 @@ let leafOf = (v) => {
     return { v, d }
 }
 
-let out = { kind, sub, n }
-clearXSS({ b: x }) //先載入js-xss
-if (global.gc) {
-    global.gc()
-}
-
-if (kind === 'deep') {
+//mkDeep, 迭代建構層數為d之深巢狀(葉為字串)
+let mkDeep = (d) => {
     let inp = x
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < d; i++) {
         inp = wrap(sub, i, inp)
     }
-    let h0 = process.memoryUsage().heapUsed
-    calls = 0
-    let t0 = process.hrtime.bigint()
-    let r = clearXSS(inp)
-    out.ms = Number(process.hrtime.bigint() - t0) / 1e6
-    out.heapMB = (process.memoryUsage().heapUsed - h0) / 1048576
-    let lo = leafOf(r)
-    let li = leafOf(inp)
-    out.leafCleaned = lo.v === fx
-    out.inputIntact = li.v === x
-    out.depthOut = lo.d
-    out.depthIn = li.d
-    out.notSame = r !== inp
-    out.calls = calls
+    return inp
 }
-else if (kind === 'dag') {
+
+//mkDag, 每層兩個參照指向同一子結構, 層數為d
+let mkDag = (d) => {
     let cur = sub === 'map' ? new Map([['v', x]]) : sub === 'set' ? new Set([x]) : sub === 'arr' ? [x] : { v: x } //mixed之葉同obj
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < d; i++) {
         if (sub === 'obj') {
             cur = { l: cur, r: cur }
         }
@@ -121,9 +105,66 @@ else if (kind === 'dag') {
             cur = (i % 2 === 0) ? { l: cur, r: cur } : [cur, cur]
         }
     }
+    return cur
+}
+
+//cpuSmallOf, 第167項: 同一行程內以較小規模(同種類)量clearXSS之CPU時間(行程user+system, 微秒, 取3次最小), 供測試與受測規模之CPU時間(cpuBig)比較複雜度(不以牆鐘門檻); 置於heapMB量測之後, 不汙染heapMB
+//  deep之小規模為n/10(線性比約10, 每層重走者約100); dag之小規模為n/2(共用走一次比約2, 展開者為2^(n/2))
+let cpuSmallOf = (mk, d) => {
+    let best = Infinity
+    for (let i = 0; i < 3; i++) {
+        let small = mk(d)
+        let c = process.cpuUsage()
+        clearXSS(small)
+        let e = process.cpuUsage(c)
+        best = Math.min(best, e.user + e.system)
+    }
+    return best
+}
+
+let out = { kind, sub, n }
+clearXSS({ b: x }) //先載入js-xss
+if (global.gc) {
+    global.gc()
+}
+
+if (kind === 'deep') {
+    let inp = mkDeep(n)
+    let h0 = process.memoryUsage().heapUsed
     calls = 0
     let t0 = process.hrtime.bigint()
+    let c0 = process.cpuUsage()
+    let r = clearXSS(inp)
+    let cu = process.cpuUsage(c0)
+    out.cpuBig = cu.user + cu.system
+    out.ms = Number(process.hrtime.bigint() - t0) / 1e6
+    out.heapMB = (process.memoryUsage().heapUsed - h0) / 1048576
+    let lo = leafOf(r)
+    let li = leafOf(inp)
+    out.leafCleaned = lo.v === fx
+    out.inputIntact = li.v === x
+    out.depthOut = lo.d
+    out.depthIn = li.d
+    out.notSame = r !== inp
+    out.calls = calls
+    //小規模之量測置於heapMB之後; 先釋放大結構(512MB限額)並gc, 使小規模之CPU時間不含大結構之回收
+    inp = null
+    r = null
+    lo = null
+    li = null
+    if (global.gc) {
+        global.gc()
+    }
+    out.cpuSmall = cpuSmallOf(mkDeep, Math.floor(n / 10))
+}
+else if (kind === 'dag') {
+    let cur = mkDag(n)
+    calls = 0
+    let t0 = process.hrtime.bigint()
+    let c0 = process.cpuUsage()
     let r = clearXSS(cur)
+    let cu = process.cpuUsage(c0)
+    out.cpuBig = cu.user + cu.system
     out.ms = Number(process.hrtime.bigint() - t0) / 1e6
     out.calls = calls
     //共用: 沿 l 與 r 兩側各走到底, 每層兩側須為同一輸出物件
@@ -177,6 +218,7 @@ else if (kind === 'dag') {
     }
     out.shared = shared
     out.steps = steps
+    out.cpuSmall = cpuSmallOf(mkDag, Math.floor(n / 2))
 }
 else if (kind === 'cycle') {
     let head = { i: 0, s: x }
@@ -192,6 +234,20 @@ else if (kind === 'cycle') {
     let r = clearXSS(head)
     out.ms = Number(process.hrtime.bigint() - t0) / 1e6
     out.cpuMs = cpuMsSince(c0)
+    out.cpuBig = Math.round(out.cpuMs * 1000)
+    //第167項: 同種類之小規模(n/10)環之CPU時間(取3次最小), 供複雜度之相對比較(不以絕對上限)
+    let mkCycle = (m) => {
+        let h = { i: 0, s: x }
+        let c = h
+        for (let i = 1; i < m; i++) {
+            let nx = { i, s: x }
+            c.next = nx
+            c = nx
+        }
+        c.next = h
+        return h
+    }
+    out.cpuSmall = cpuSmallOf(mkCycle, Math.floor(n / 10))
     //走一圈: 每個節點字串已清除, 第n步回到起點
     let v = r
     let ok = true

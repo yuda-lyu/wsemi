@@ -7,7 +7,7 @@ import pmHook from './pmHook.mjs'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/pmHookReject.test.mjs Github}
  * @memberOf wsemi
- * @param {Function} fun 輸入非同步Promise函數，必須參數，須為函數(async generator函數不算)；非函數時於本函數呼叫當下同步拋出Error('invalid fun: must be a function')，不回傳null
+ * @param {Function} fun 輸入非同步Promise函數，必須參數，須為函數(以isfun判定，即typeof為'function'者，含async generator函數與已撤銷之函數Proxy，後者呼叫時拋TypeError)；非函數時於本函數呼叫當下同步拋出Error('invalid fun: must be a function')，不回傳null
  * @param {Function} [cb=()=>{}] 輸入回調函數，預設()={}，非函數視為未給而改用預設，cb函數之輸入為監聽reject到的資訊數據。若想於cb函數修改reject數據，則由cb函數的輸入修改完回傳即可。例如收到reject的msg為'abc'，將msg='def'再return msg即可
  * @returns {Function} 回傳包裝函數，呼叫後回傳Promise，resolve為回傳成功結果，reject為回傳失敗訊息
  * @example

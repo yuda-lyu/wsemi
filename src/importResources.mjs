@@ -158,7 +158,7 @@ function importResource({ tagName, path, attributes = {}, func }) {
         ele.src = path
         ele.addEventListener('load', () => {
             let wf
-            //進入後func才被撤銷者(函數Proxy, isfun對其回false而不拋錯)視為未給(K3), 該資源照常完成, 不得於事件回呼內外拋而使Promise懸置、_paths卡在載入中
+            //func未給(非函數視為未給, K3)者直接完成; isfun以typeof判定(第836項), 進入後才被撤銷之函數Proxy仍為函數而交waitFun, 其呼叫之TypeError使waitFun reject而該資源以失敗收尾(不於事件回呼內外拋、不懸置、_paths不卡在載入中)
             if (isfun(func)) {
                 wf = waitFun(func)
             }
@@ -209,7 +209,7 @@ function importResource({ tagName, path, attributes = {}, func }) {
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/importResources.test.mjs Github}
  * @memberOf wsemi
- * @param {String|Object|Array} pathItems 輸入資源字串、字串陣列、物件、物件陣列，必須參數。字串為資源路徑(非空字串)；物件(一般物件)之欄位：path為資源路徑(必須，非空字串)，type為'js'或'css'(選填，區分大小寫，明示之type優先於副檔名，如{ path: 'x.js', type: 'css' }以link載入；只有未給、null、空字串視為未給而依path之副檔名.js、.css推斷，推斷不出者無效；其餘非'js'與'css'之值皆無效，含false、0、NaN等假值)，func為僅js用之函數(選填，載入後等待其回傳true才視為完成，非函數視為未給；進入後才被撤銷之函數Proxy於載入事件內亦視為未給，該資源照常完成)。任一項目無效(含非字串非物件、空字串、path非空字串、type非'js'與'css'、無type而副檔名非.js與.css)時，回傳之Promise以固定字串reject(如'invalid pathItems[1].path: must be a non-empty string'、'invalid pathItems[0].type: must be one of 'js', 'css''、'invalid pathItems[1].path: must be a path ending with '.js' or '.css' when type is not given'，不含輸入值)，先於任何資源之載入與標記登記，故其前之有效項目亦不載入；空陣列不載入任何資源；不改寫呼叫端傳入之陣列或物件(內部以副本處理)
+ * @param {String|Object|Array} pathItems 輸入資源字串、字串陣列、物件、物件陣列，必須參數。字串為資源路徑(非空字串)；物件(一般物件)之欄位：path為資源路徑(必須，非空字串)，type為'js'或'css'(選填，區分大小寫，明示之type優先於副檔名，如{ path: 'x.js', type: 'css' }以link載入；只有未給、null、空字串視為未給而依path之副檔名.js、.css推斷，推斷不出者無效；其餘非'js'與'css'之值皆無效，含false、0、NaN等假值)，func為僅js用之函數(選填，載入後等待其回傳true才視為完成，非函數視為未給；以isfun判定，即typeof為'function'者，進入後才被撤銷之函數Proxy仍為函數，其呼叫之TypeError使該次載入失敗而reject，其後同路徑之呼叫重新載入)。任一項目無效(含非字串非物件、空字串、path非空字串、type非'js'與'css'、無type而副檔名非.js與.css)時，回傳之Promise以固定字串reject(如'invalid pathItems[1].path: must be a non-empty string'、'invalid pathItems[0].type: must be one of 'js', 'css''、'invalid pathItems[1].path: must be a path ending with '.js' or '.css' when type is not given'，不含輸入值)，先於任何資源之載入與標記登記，故其前之有效項目亦不載入；空陣列不載入任何資源；不改寫呼叫端傳入之陣列或物件(內部以副本處理)
  * @returns {Promise} 回傳Promise，resolve回傳注入成功的HtmlElement陣列(已載入完成或與載入中者共用時為'loaded')，reject回傳輸入無效之固定字串、載入失敗之script元素(error事件)、func之錯誤或錯誤訊息
  * @example
  * //need test in browser

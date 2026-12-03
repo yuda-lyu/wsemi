@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import objSortByKeys from '../src/objSortByKeys.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -395,7 +396,20 @@ describe(`objSortByKeys`, function() {
 
         it(`should throw at once for an object that fakes an Array by Symbol.toStringTag, as keys or as obj, without iterating its length (terra #7; R-OBJ-ITER-01 rule 2)`, function() {
             let fake = { [Symbol.toStringTag]: 'Array', 0: 'a', length: Number.MAX_SAFE_INTEGER }
-            let t0 = Date.now()
+            //相對比較(第167項, 取代牆鐘), 先於length=2^53-1之呼叫(退化時近乎懸置): 偽陣列length 1e3對2e8之CPU時間比; 不依length者約1(皆低於計時解析度), 依length迭代者約2e5倍
+            let runFake = (n) => {
+                let fk = { [Symbol.toStringTag]: 'Array', 0: 'a', length: n }
+                return () => {
+                    try {
+                        objSortByKeys({ a: 1 }, fk)
+                    }
+                    catch (err) {
+                        //拋錯為預期
+                    }
+                }
+            }
+            let sc = scaleOk(minCpuUs(runFake(1000)), minCpuUs(runFake(200000000), 1), 20, 4000)
+            assert.ok(sc.ok, sc.msg)
             assert.throws(() => objSortByKeys({ a: 1 }, fake), { message: msgKeys })
             assert.throws(() => objSortByKeys({ a: 1 }, fake, { onlyKeys: true }), { message: msgKeys })
             //真陣列偽稱Object: 仍是陣列(Array.isArray), 可作keys; 不可作obj
@@ -403,7 +417,6 @@ describe(`objSortByKeys`, function() {
             Object.defineProperty(real, Symbol.toStringTag, { value: 'Object' })
             assert.strict.deepStrictEqual(Object.keys(objSortByKeys({ a: 1, b: 2, c: 3 }, real)), ['b', 'a', 'c'])
             assert.strict.deepStrictEqual(objSortByKeys(real, ['a']), {}) //真陣列偽稱Object仍非obj, 回{}(W-16乙, 不拋錯)
-            assert.ok(Date.now() - t0 < 1000)
         })
 
         it(`should throw when the keys argument is not given`, function() {
@@ -643,7 +656,9 @@ describe(`objSortByKeys`, function() {
                         assert.strict.strictEqual(r.a, 3)
                         assert.strict.strictEqual(r.b, 1)
                     }
-                    assert.ok(r.ms < 1000, `ms=${r.ms}`)
+                    //第167項: 不以牆鐘門檻; 同一行程內同種類小length(16)與受測length之CPU時間比(正確實作約1, 依length走訪者為length/16倍)
+                    let sc = scaleOk(r.cpuSmall, r.cpuBig, 20, 16000)
+                    assert.ok(sc.ok, sc.msg)
                     assert.ok(r.heapMB < 4, `heapMB=${r.heapMB}`)
                 })
             }
@@ -655,7 +670,8 @@ describe(`objSortByKeys`, function() {
                 assert.ok(rc.r !== null, 'no result line')
                 assert.strict.strictEqual(rc.r.threw, false)
                 assert.strict.deepStrictEqual(rc.r.keys, []) //回傳{}, 不依其length迭代
-                assert.ok(rc.r.ms < 1000, `ms=${rc.r.ms}`)
+                let sc = scaleOk(rc.r.cpuSmall, rc.r.cpuBig, 20, 16000) //第167項: 不以牆鐘門檻, 同上
+                assert.ok(sc.ok, sc.msg)
             })
 
         })

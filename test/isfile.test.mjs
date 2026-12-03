@@ -1,5 +1,82 @@
 import assert from 'assert'
+import { fileURLToPath } from 'url'
 import isfile from '../src/isfile.mjs'
+import { hostileValues } from './tools/hostileValues.mjs'
+import { runChildCase } from './tools/runChildCase.mjs'
+
+
+let slotRunner = fileURLToPath(new URL('./tools/slotEnvRunner.mjs', import.meta.url))
+
+
+//第836項(主控裁甲): isfile由內部標籤改為內建File.prototype.name存取器(內部槽), 無全域File者(Node 18)有退路; 以下「偽造標籤」「他實作」各案修前皆紅
+describe(`isfile 以內部槽判定(第836項)`, function() {
+
+    it(`偽造標籤([object File])之一般物件為false`, function() {
+        let o = { [Symbol.toStringTag]: 'File' }
+        assert.strict.deepStrictEqual(Object.prototype.toString.call(o), '[object File]') //前提
+        assert.strict.deepStrictEqual(isfile(o), false)
+        let o2 = { [Symbol.toStringTag]: 'File', name: 'a.txt', size: 1, lastModified: 0 }
+        assert.strict.deepStrictEqual(isfile(o2), false)
+    })
+
+    it(`真Blob自設File標籤者為false(全域有File時)`, function() {
+        let bb = Object.defineProperty(new Blob(['x']), Symbol.toStringTag, { value: 'File' })
+        assert.strict.deepStrictEqual(Object.prototype.toString.call(bb), '[object File]') //前提
+        assert.strict.deepStrictEqual(isfile(bb), false)
+    })
+
+    it(`非原生實作(具name存取器與File標籤之類別實例, 如polyfill)為false`, function() {
+        class PolyFile {
+            get name() {
+                return 'a.txt'
+            }
+
+            get [Symbol.toStringTag]() {
+                return 'File'
+            }
+        }
+        assert.strict.deepStrictEqual(isfile(new PolyFile()), false)
+    })
+
+    it(`真File之子類為true, 真File自設他種標籤者仍為true(不讀Symbol.toStringTag)`, function() {
+        class MyFile extends File {}
+        assert.strict.deepStrictEqual(isfile(new MyFile(['x'], 'b.txt')), true)
+        let fl = Object.defineProperty(new File(['x'], 'c.txt'), Symbol.toStringTag, { value: 'Blob' })
+        assert.strict.deepStrictEqual(isfile(fl), true)
+    })
+
+    it(`真File之自有屬性複製到一般物件(Object.assign)者為false(ws836外審sol #3)`, function() {
+        let fl = new File(['ab'], 'a.txt')
+        let c1 = Object.assign({}, fl)
+        let g = Object.getOwnPropertyDescriptor(File.prototype, 'name').get
+        let gAccepts = (() => {
+            try {
+                return typeof g.call(c1) === 'string'
+            }
+            catch (err) {
+                return false
+            }
+        })()
+        //Node 24之存取器對複製品回字串(以私有欄位判定之版本則拋錯); 不論何者isfile皆須為false
+        assert.strict.deepStrictEqual(isfile(c1), false, `getter accepts the copy: ${gAccepts}`)
+    })
+
+    it(`惡意值(已撤銷之Proxy、陷阱全拋錯之Proxy、讀取標籤即拋錯之物件等)皆為false且不拋錯`, function() {
+        for (let h of hostileValues()) {
+            let r = null
+            assert.doesNotThrow(() => {
+                r = isfile(h.value)
+            }, h.name)
+            assert.strict.deepStrictEqual([h.name, r], [h.name, false])
+        }
+    })
+
+    it(`全域無File者(NodeJS 18之情形, 子行程刪除全域File之替身): 退為真Blob且標籤為File, 偽造標籤之一般物件仍為false, 真Blob自設File標籤者通過(已知限制)`, function() {
+        let a = runChildCase(slotRunner, 'noGlobalFile').r
+        assert.strict.deepStrictEqual(a, { ok: true, r: { hasGlobalFile: 'undefined', file: true, blob: false, fakeTagFile: false, blobTaggedFile: true, plain: false, nul: false, isblobOfFile: true } })
+    })
+
+})
 
 
 describe(`isfile`, function() {

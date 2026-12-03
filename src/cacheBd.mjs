@@ -5,7 +5,7 @@ import optVal from './_optVal.mjs'
 import isfun from './isfun.mjs'
 
 
-//fun: 必須參數(建立快取物件者), 須為函數(isfun, async generator函數為false), 無效即同步拋錯Error('invalid fun: must be a function'), 先於任何副作用(不建立實例、不輸出opt.debug警告)
+//fun: 必須參數(建立快取物件者), 須為函數(isfun即typeof, 含async generator函數與已撤銷之函數Proxy), 無效即同步拋錯Error('invalid fun: must be a function'), 先於任何副作用(不建立實例、不輸出opt.debug警告)
 //nMax、nTrigger: opt類參數, 有效整數且為個數(iseint, use: 'count', min: 1), 非預期(含Infinity)改用預設(200、3)
 let RULE_N_MAX = { fn: 'cacheBd', name: 'opt.nMax', kind: 'eint', chk: { use: 'count', min: 1 } }
 let RULE_N_TRIGGER = { fn: 'cacheBd', name: 'opt.nTrigger', kind: 'eint', chk: { use: 'count', min: 1 } }
@@ -18,7 +18,7 @@ let RULE_N_TRIGGER = { fn: 'cacheBd', name: 'opt.nTrigger', kind: 'eint', chk: {
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/cacheBd.test.mjs Github}
  * @memberOf wsemi
- * @param {Function} fun 輸入非同步函數，必須參數，須為函數(async generator函數不算)；非函數時於本函數呼叫當下同步拋出Error('invalid fun: must be a function')，先於任何副作用(不建立實例、不輸出opt.debug警告)
+ * @param {Function} fun 輸入非同步函數，必須參數，須為函數(以isfun判定，即typeof為'function'者，含async generator函數與已撤銷之函數Proxy，後者呼叫時拋TypeError)；非函數時於本函數呼叫當下同步拋出Error('invalid fun: must be a function')，先於任何副作用(不建立實例、不輸出opt.debug警告)
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Integer} [opt.nMax=200] 輸入使用快取版之總嘗試次數，為正整數(1至4294967295，數字字串亦可)，超過則報錯，預設200；非預期(0、負數、小數、Infinity、超過4294967295、'0x10'等)視為未給而改用預設200，不報錯(Infinity不代表無限次嘗試)
  * @param {Integer} [opt.nTrigger=3] 輸入嘗試指定次數，為正整數(1至4294967295，數字字串亦可)，若嘗試指定次數之後皆無快取則須自動執行get用以取得快取，預設3；非預期(0、負數、小數、Infinity、超過4294967295、'0x10'等)視為未給而改用預設3，不報錯

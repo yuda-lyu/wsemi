@@ -58,6 +58,10 @@ describe(`判斷函數不應拋錯: src內全部is*函數 × 惡意輸入(W-20/W
                     //isProxy判斷是否為Proxy(以util.types內部槽, 不觸發陷阱), 已撤銷之Proxy與陷阱全拋錯之Proxy本就是Proxy而為true, 其餘為false
                     assert.strict.deepStrictEqual([h.name, r], [h.name, /proxy/.test(h.name)])
                 }
+                else if (n === 'isfun' && h.unjudgeable) {
+                    //isfun以typeof判定(第836項): typeof不讀標籤、不觸發陷阱, 函數之Proxy(已撤銷、陷阱全拋錯)為true, 其餘為false
+                    assert.strict.deepStrictEqual([h.name, r], [h.name, typeof h.value === 'function'])
+                }
                 else if (n === 'isPlainObj' && h.unjudgeable) {
                     //isPlainObj只看原型、不讀Symbol.toStringTag(dspec V4、表O1): 讀取標籤即拋錯之一般物件仍為true; 已撤銷之Proxy與陷阱全拋錯之Proxy判型拋錯為false(第774項)
                     assert.strict.deepStrictEqual([h.name, r], [h.name, h.name === 'toStringTag-getter-throws'])
@@ -153,12 +157,15 @@ describe(`判斷函數不應拋錯: src內全部is*函數 × 惡意輸入(W-20/W
         })
     })
 
-    it(`已撤銷之Proxy(物件、函數、陣列)對isstr、isnum、isobj、isarr、isfun皆回false(typeof與內部標籤皆不拋錯)`, async function() {
-        let fns = await Promise.all(['isstr', 'isnum', 'isobj', 'isarr', 'isfun', 'isnbr', 'isbol'].map(async (n) => (await import(pathToFileURL(path.join(srcDir, `${n}.mjs`)).href)).default))
+    it(`已撤銷之Proxy(物件、函數、陣列)對isstr、isnum、isobj、isarr皆回false, isfun依typeof(函數者true)(typeof與內部標籤皆不拋錯)`, async function() {
+        let names = ['isstr', 'isnum', 'isobj', 'isarr', 'isfun', 'isnbr', 'isbol']
+        let fns = await Promise.all(names.map(async (n) => (await import(pathToFileURL(path.join(srcDir, `${n}.mjs`)).href)).default))
         for (let target of [{}, function() {}, []]) {
             let p = revoked(target)
-            for (let f of fns) {
-                assert.strict.deepStrictEqual(f(p), false)
+            for (let i = 0; i < fns.length; i++) {
+                //第836項: isfun以typeof判定, 已撤銷之函數Proxy之typeof仍為'function'
+                let exp = names[i] === 'isfun' ? typeof target === 'function' : false
+                assert.strict.deepStrictEqual([names[i], fns[i](p)], [names[i], exp])
             }
         }
     })

@@ -43,13 +43,13 @@ describe(`setIntervalHp settle(R-PM-SETTLE-01)`, function() {
 
 describe(`setIntervalHp 非函數(dspec §11 W-15甲①; 原R-PM-SETTLE-01規則12)`, function() {
 
-    it(`fun非函數(12值)時同步拋Error('invalid fun: must be a function'), 不啟動計時器、不通知onTrace、不輸出opt.debug警告、不記錄 [W-15甲①]`, function() {
+    it(`fun非函數(10值)時同步拋Error('invalid fun: must be a function'), 不啟動計時器、不通知onTrace、不輸出opt.debug警告、不記錄 [W-15甲①]`, function() {
         let { r } = runPmSettle('nonFunHp')
         //dspec §11 W-15甲①「建立物件或立即啟動之參數無效即同步拋錯、先於任何副作用(setTimeoutHp／setIntervalHp不啟動計時器…)」; 訊息為V19固定格式不回顯值(V20)
         //(原: 每次到期皆以console.log記錄Error('fn is not a function')直至呼叫停止函數, 即無效fun使計時器持續運轉且靜默失敗)
         //替身計數計時器之啟動點(timers為0), onTrace未收到任何事件(events為[]), interval為無效值且opt.debug為true時funLog未收到警告(warns為[]): fun之檢測先於interval之檢測
         let bad = { threw: true, isError: true, msg: 'invalid fun: must be a function', timers: 0, warns: [], events: [] }
-        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'asyncGen', 'revokedObj', 'revokedFn']
+        let keys = ['undefined', 'null', 'zero', 'num', 'str', 'bool', 'obj', 'arr', 'pm', 'revokedObj']
         assert.strict.deepStrictEqual(r.out.out.interval, Object.fromEntries(keys.map((k) => [k, bad])))
         //陽性對照: 有效fun時替身確實攔得到計時器之啟動(1次)、opt.debug警告(interval為'abc'者1則)與onTrace之start事件
         assert.strict.deepStrictEqual(r.out.ctl.interval, { timers: 1, warns: 1, events: ['start'] })
@@ -58,16 +58,16 @@ describe(`setIntervalHp 非函數(dspec §11 W-15甲①; 原R-PM-SETTLE-01規則
         assert.strict.deepStrictEqual({ unhandled: r.unhandled, uncaught: r.uncaught }, { unhandled: [], uncaught: [] })
     })
 
-    it(`should notify and log an invalid result at each expiry for a fun revoked after creation, and stop notifying and logging once the stop function is called`, function() {
+    it(`should notify and log an error result at each expiry for a fun revoked after creation, and stop notifying and logging once the stop function is called`, function() {
         let r = runHp('intervalRevokedAfterStart')
         let { seq, nLogsAt2, logsAt2, minElapsed, minGap, after } = r.out
-        //JSDoc 'result'的state為'invalid'(到期時fun已無法判定為函數, 如建立後才被撤銷之Proxy, 即將經診斷出口記錄); 建立時之無效fun已同步拋錯(見上案)
+        //第836項起isfun以typeof判定: 建立後才被撤銷之函數Proxy仍為函數而被調用, 調用即拋TypeError, 'result'之state為'error'(原為'invalid'), 即將經診斷出口記錄; 建立時之無效fun已同步拋錯(見上案)
         //每次到期皆記錄: 第2次到期之結果(即將記錄)時已記錄2筆, 到期與結果一一對應
-        assert.strict.deepStrictEqual(seq, ['start', 'fire#1', 'result#1:invalid', 'fire#2', 'result#2:invalid', 'stop'])
+        assert.strict.deepStrictEqual(seq, ['start', 'fire#1', 'result#1:error', 'fire#2', 'result#2:error', 'stop'])
         assert.strict.deepStrictEqual(nLogsAt2, 2)
-        //twsm1b(R-DIAG-01規則20): 記錄為固定詞彙label'[wsemi setIntervalHp] fun can not be called'與安全摘要(pm2resolve對已撤銷之Proxy同步拋Error)
-        let NC = '[wsemi setIntervalHp] fun can not be called {"errType":"Error"}'
-        assert.strict.deepStrictEqual(logsAt2, [NC, NC])
+        //twsm1b(R-DIAG-01規則20): 記錄為固定詞彙label與安全摘要; 第836項起為'fun threw'與TypeError(原為'fun can not be called'與Error)
+        let THT = '[wsemi setIntervalHp] fun threw {"errType":"TypeError"}'
+        assert.strict.deepStrictEqual(logsAt2, [THT, THT])
         //JSDoc interval「時間間隔」: 到期不早於interval(下界, 不受負載影響), 相鄰兩次到期之間隔亦不小於interval
         assert.strict.deepStrictEqual(minElapsed >= 20, true)
         assert.strict.deepStrictEqual(minGap >= 20 - tol, true)

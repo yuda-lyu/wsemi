@@ -115,15 +115,16 @@ describe(`importResources 輸入檢測(ws492g W-15 C13: pathItems依宣告種類
 
 describe(`importResources 進入後才被撤銷之func(ws492g2 第2點: 載入事件內之判定改isFunSafe, 視為未給K3)`, function() {
 
-    it(`func通過入口檢測、呼叫後即撤銷(函數Proxy): 載入事件內視為未給, 該資源照常完成(不懸置、無未捕捉例外), _paths不卡在載入中 [W-15 K3]`, function() {
-        //dspec §4 K3「回呼型選填值無效視為未給」; ws492g2 第2點「進入後才被撤銷者視為未給(K3), 該資源照常完成, 不得使Promise懸置或_paths卡在載入中」
-        //修前: load事件內isfun(已撤銷之函數Proxy)拋TypeError(於事件回呼內外拋)→ Promise永不settle、_paths['rv1.js']停在載入中、其後同路徑之呼叫亦懸置、產生未捕捉例外
+    it(`func通過入口檢測、呼叫後即撤銷(函數Proxy): 第836項起isfun(typeof)仍為true而於載入事件內呼叫之, 呼叫之TypeError使該次reject(不懸置、無未捕捉例外), _paths不卡在載入中而其後同路徑之呼叫重新載入 [W-15 K3、R-PM-SETTLE-01]`, function() {
+        //ws492g2 第2點「不得使Promise懸置或_paths卡在載入中」; 第836項: 已撤銷之函數Proxy不再視為未給(isfun為true), 呼叫即拋TypeError, 依「失敗後可重載」(R-PM-SETTLE-01)
+        //ws492g2之修前: load事件內isfun(已撤銷之函數Proxy)拋TypeError(於事件回呼內外拋)→ Promise永不settle、_paths['rv1.js']停在載入中、其後同路徑之呼叫亦懸置、產生未捕捉例外
         let { r } = runPmSettle('importResourcesRevokedFunc')
-        assert.strict.deepStrictEqual(r.out, {
-            r1: { s: 'resolve', n: 1 },
+        let o = r.out
+        assert.strict.deepStrictEqual({ ...o, r1: { s: o.r1.s, revoked: typeof o.r1.v === 'string' && o.r1.v.includes('revoked') } }, {
+            r1: { s: 'reject', revoked: true },
             nAdded: 1,
-            r2: { s: 'resolve', v: 'loaded' }, //同路徑之其後呼叫立即回'loaded': _paths已為done, 未卡在載入中
-            nAfter: 1, //未再載入
+            r2: { s: 'resolve', n: 1 }, //同路徑之其後呼叫重新載入而完成: _paths未卡在載入中
+            nAfter: 2, //失敗後重新載入一次
         })
         assert.strict.deepStrictEqual({ unhandled: r.unhandled, uncaught: r.uncaught }, { unhandled: [], uncaught: [] })
     })

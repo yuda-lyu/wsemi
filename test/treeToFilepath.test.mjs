@@ -1,5 +1,6 @@
 import assert from 'assert'
 import treeToFilepath from '../src/treeToFilepath.mjs'
+import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 describe(`treeToFilepath`, function() {
@@ -223,14 +224,34 @@ describe(`treeToFilepath`, function() {
 
         it(`should return [] at once as data and throw as an element for an object that fakes an Array by Symbol.toStringTag, without iterating its length (terra #7; R-OBJ-ITER-01 rule 2)`, function() {
             let fake = { [Symbol.toStringTag]: 'Array', 0: { _type: 'file', pathInfors: [{ name: 'a' }] }, length: Number.MAX_SAFE_INTEGER }
-            let t0 = Date.now()
+            //相對比較(第167項, 取代牆鐘), 先於length=2^53-1之呼叫(退化時近乎懸置): 偽陣列(Proxy, 任何索引皆回一個物件, 使依length迭代時不致先因元素非物件而拋錯)length 1e3對3e6之CPU時間比;
+            //不依length者約1(皆低於計時解析度), 依length迭代者約數百倍
+            let runFake = (n) => {
+                let fk = new Proxy({}, {
+                    get(t, k) {
+                        if (k === Symbol.toStringTag) {
+                            return 'Array'
+                        }
+                        return k === 'length' ? n : {}
+                    }
+                })
+                return () => {
+                    try {
+                        treeToFilepath(fk)
+                    }
+                    catch (err) {
+                        //拋錯為預期
+                    }
+                }
+            }
+            let sc = scaleOk(minCpuUs(runFake(1000)), minCpuUs(runFake(3000000), 1), 20, 4000)
+            assert.ok(sc.ok, sc.msg)
             assert.strict.deepStrictEqual(treeToFilepath(fake), [])
             //元素為偽稱Array之物件或真陣列: 非物件
             assert.throws(() => treeToFilepath([{}, fake]), { message: 'invalid data[1]: must be an object' })
             let real = [1]
             Object.defineProperty(real, Symbol.toStringTag, { value: 'Object' }) //真陣列偽稱Object, 作為元素仍非物件
             assert.throws(() => treeToFilepath([real]), { message: 'invalid data[0]: must be an object' })
-            assert.ok(Date.now() - t0 < 1000)
         })
 
         it(`should keep returning [] for [] and for object nodes without a valid _type (unchanged)`, function() {
