@@ -484,7 +484,7 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
  * @param {*} command 輸入執行檔名稱
  * @param {*} args 輸入參數陣列
  * @param {*} opt 輸入設定物件
- * @returns {Object} 回傳{ rInvalid }(command無效之結果物件)或{ args, maxRetries, retryDelayMs, onceOpt, trace }
+ * @returns {Object} 回傳{ rInvalid }(command無效之結果物件)或{ args, maxRetries, retryDelayMs, onceOpt, trace, stopRetryIf, beforeRetry }
  */
 function parseInput(command, args, opt) {
 
@@ -582,22 +582,79 @@ function parseInput(command, args, opt) {
     }
 
     //maxRetries、retryDelayMs、timeoutMs、maxBuffer: opt類數值參數以iseint判定(帳本G17、R-OPT-VAL-01), 非預期(含Infinity、小數、超出範圍、'0x10'、包裝物件)視為未給、改用預設, 不夾限; debug警告讀onceOpt(opt展開之副本: 呼叫端之存取器於展開時已各讀一次, 副本為資料屬性, 重讀無副作用, 符合V11; 同onTrace只認自有可列舉鍵)
+    //  判定時只收集(optVal.defer), 業務鍵全部讀完後才至多讀一次debug(排程第437項①)
+    let col = optVal.defer()
+
     //maxRetries: 有效整數且為個數(0~4294967295, 可為0), 無效回退預設0(Infinity不再視為近乎無限重試)
-    maxRetries = optVal(maxRetries, 0, RULE_MAX_RETRIES, onceOpt)
+    maxRetries = col.take(maxRetries, 0, RULE_MAX_RETRIES)
 
     //retryDelayMs: 有效整數且大於等於1, 無效回退預設5000; 不設計時器上限(實際間隔為retryDelayMs乘以重試次數且夾至15000後才交給計時器)
-    retryDelayMs = optVal(retryDelayMs, 5000, RULE_RETRY_DELAY_MS, onceOpt)
+    retryDelayMs = col.take(retryDelayMs, 5000, RULE_RETRY_DELAY_MS)
 
     //timeoutMs: 有效整數且為計時毫秒(1~2147483647), 無效(含超過計時器上限)回退預設120000, 不再夾至上限
-    onceOpt.timeoutMs = optVal(get(onceOpt, 'timeoutMs', null), 120000, RULE_TIMEOUT_MS, onceOpt)
+    onceOpt.timeoutMs = col.take(get(onceOpt, 'timeoutMs', null), 120000, RULE_TIMEOUT_MS)
 
     //maxBuffer: 有效整數且為個數(字元數, 1~4294967295; 同stderrKeep用count, 超過者字串本已無法容納), 無效回退預設10MB
-    onceOpt.maxBuffer = optVal(get(onceOpt, 'maxBuffer', null), 10 * 1024 * 1024, RULE_MAX_BUFFER, onceOpt)
+    onceOpt.maxBuffer = col.take(get(onceOpt, 'maxBuffer', null), 10 * 1024 * 1024, RULE_MAX_BUFFER)
+
+    //stopRetryIf、beforeRetry: 重試之接縫(排程第487項②), 函數, 非函數視為未給(同onStdout判型); 取自onceOpt(副本), 由execCli之重試迴圈呼叫, 不交execCliOnce
+    let stopRetryIf = get(onceOpt, 'stopRetryIf', null)
+    if (!isfun(stopRetryIf)) {
+        stopRetryIf = null
+    }
+    let beforeRetry = get(onceOpt, 'beforeRetry', null)
+    if (!isfun(beforeRetry)) {
+        beforeRetry = null
+    }
 
     //trace, 觀察回調(opt.onTrace), 取自onceOpt(opt展開之副本, 不再讀取呼叫端之opt), 置於其餘判型之後使既有失敗路徑不變; 未給時為null
     let trace = getTrace(onceOpt)
 
-    return { args, maxRetries, retryDelayMs, onceOpt, trace }
+    //flush, 業務鍵全部讀完後才至多讀一次debug並警告非預期之數值鍵
+    col.flush(onceOpt)
+
+    return { args, maxRetries, retryDelayMs, onceOpt, trace, stopRetryIf, beforeRetry }
+}
+
+
+//callHook, 呼叫重試之接縫回調fn(...args)(不帶接收者), 一律以原生Promise承接(同validate): 回傳值可為一般值或Promise(等待其結果), 同步拋錯、reject、讀取回傳值之then拋錯皆不外拋, 回傳{ ok, v }(ok為false代表拋錯或reject)
+//  回傳之Promise永不落定時本函數亦不落定(同validate, 由呼叫端負責; 文件載明)
+function callHook(fn, ...args) {
+    return new Promise((resolve) => {
+        resolve(fn(...args))
+    })
+        .then((v) => {
+            return { ok: true, v }
+        }, () => {
+            return { ok: false, v: undefined }
+        })
+}
+
+
+//readBeforeRetry, 判讀opt.beforeRetry之結果: 物件之stop恰為true即中止, timeoutMs依opt.timeoutMs之同一規則(RULE_TIMEOUT_MS)判定, 有效即Number(值); 讀取拋錯、非物件、拋錯或reject者皆視為{}(照常以def啟動); 不警告(回調之回傳值非opt鍵)
+function readBeforeRetry(h, def) {
+    if (!h.ok || h.v === null || typeof h.v !== 'object') {
+        return { stop: false, timeoutMs: def }
+    }
+    //stop, 先讀且獨立判定: 恰為true即中止, 不受timeoutMs之讀取結果影響(外審sol第2輪#04)
+    let stop = false
+    try {
+        stop = h.v.stop === true
+    }
+    catch (err) {
+        stop = false
+    }
+    if (stop) {
+        return { stop: true, timeoutMs: def }
+    }
+    let timeoutMs = def
+    try {
+        timeoutMs = optVal(h.v.timeoutMs, def, RULE_TIMEOUT_MS)
+    }
+    catch (err) {
+        timeoutMs = def
+    }
+    return { stop: false, timeoutMs }
 }
 
 
@@ -622,9 +679,11 @@ function parseInput(command, args, opt) {
  * @param {Object} [opt.env=undefined] 輸入本次調用額外注入之環境變數物件，會併入process.env之後(同名以此為準，含PYTHONIOENCODING)，僅作用於該次子進程而不影響本進程之process.env，故並行調用可各自帶不同值；值為undefined代表移除該變數(可遮蔽繼承值)，值為null會成為字面字串'null'故建議勿傳；Windows下環境變數大小寫不敏感，同名不同大小寫(如Path與PATH)亦視為同名覆蓋，預設undefined代表不覆寫任何變數
  * @param {Number} [opt.maxRetries=0] 輸入失敗後最大重試次數非負整數，遇ENOENT(命令不存在、不存在之.cmd/.bat、npm shim之入口檔不存在)、exit code 2(參數錯誤)或無法啟動子進程之同步錯誤(如參數過長、權限不足、非有效執行檔、參數含空字元)視為不可重試而立即中止，須為有效整數且介於0至4294967295(iseint之use:'count'，可為字串型數字)，非預期之輸入(含Infinity、小數、負數、'0x10'、包裝物件)視為未給而改用預設0即不重試(Infinity不視為無限重試)，欲多次重試請給有限值，預設0
  * @param {Number} [opt.retryDelayMs=5000] 輸入重試間隔毫秒正整數，須為有效整數且大於等於1(可為字串型數字)，實際間隔為retryDelayMs乘以重試次數且上限15000ms，非預期之輸入(含Infinity、小數、'0x10'、包裝物件)視為未給而改用預設，預設5000
+ * @param {Function} [opt.stopRetryIf=null] 輸入是否中止重試之判定函數，格式為(result, info)=>Boolean或回傳Promise(以其resolve值判定)，於某次嘗試失敗而依規則將重試(非不可重試之錯誤且尚有重試次數)時，在發出retry事件與等待重試間隔之前呼叫並等待其結果；result為該次嘗試之結果物件之凍結淺複本(欄位同回傳之結果物件，attempts為至今之嘗試次數)，info為凍結物件{ n(至今之嘗試次數，由1起算)、maxRetries(重試次數之採用值)、delayMs(若重試將等待之毫秒數)、timeoutMs(該次嘗試之逾時毫秒數) }；結果恰為true時不再重試，以該次結果為最終結果(attempts為n，觀察回調之done事件reason為'stopped')，其他值、拋錯或reject皆視為繼續重試(不外拋、不使本函數reject)；回傳之Promise不受timeoutMs約束，永不落定時本函數亦不落定(同validate，由呼叫端負責)；不帶接收者呼叫；maxRetries為0、嘗試成功、遇不可重試之錯誤或重試次數已用完者不呼叫；非函數視為未給，預設null
+ * @param {Function} [opt.beforeRetry=null] 輸入重試啟動前之回調函數，格式為(info)=>{ timeoutMs, stop }或回傳Promise(以其resolve值判定)，於每次重試(第2次起之嘗試)等待重試間隔之後、發出attempt事件與啟動子進程之前呼叫並等待其結果，info為凍結物件{ n(即將啟動之嘗試序號，由2起算)、maxRetries(重試次數之採用值)、timeoutMs(opt.timeoutMs之採用值) }；結果為物件時：stop恰為true則不啟動該次重試，以上次之結果為最終結果(attempts不變，done事件reason為'stopped')，timeoutMs依opt.timeoutMs之同一規則判定(1至2147483647之有效整數，可為字串型數字)，有效即為該次重試之逾時、否則用opt.timeoutMs之採用值(不警告)；結果非物件、讀取其鍵拋錯、拋錯或reject皆視為{}(照常以opt.timeoutMs啟動)；供呼叫端於每次重試前依期限封頂逾時、重新排隊或中止；回傳之Promise不受timeoutMs約束，永不落定時本函數亦不落定；不帶接收者呼叫；未給時各次重試沿用opt.timeoutMs；非函數視為未給，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.maxRetries、opt.retryDelayMs、opt.timeoutMs、opt.maxBuffer為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'attempt'時為即將啟動第n次嘗試(含n，由1起算)，'retry'時為上次嘗試失敗而即將等待ms毫秒後啟動第n次嘗試(含n、ms；n由2起算，ms即實際間隔)，'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數、size為處理後該串流已累積之字元數、kept為該段是否被累積；累積量已達maxBuffer者kept為false且size不變；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'full'時為該串流累積量首次達到maxBuffer(含stream、size)，'timeout'時為timeoutMs逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺(含pid)，'settle'時為本次嘗試即將定案(含reason：'ok'為離開碼0且通過驗證，'exit'為非零離開碼或被訊號終止，'timeout'為逾時樹殺後close，'validate'為驗證失敗，'error'為子進程未能啟動，'stuck'為樹殺後3秒仍未收到close而強制定案；另含code為離開碼數字或null、signal為終止訊號字串或null)，'done'時為整個呼叫即將回傳(含n為實際嘗試次數、ok、reason：成功為'ok'，失敗為'spawn'(無法啟動子進程之同步錯誤)、'enoent'(命令不存在)、'code2'(離開碼2)等不可重試者，其餘含maxRetries為0者為'exhausted')；command無效或opt不可讀而在啟動前即回報者無事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'attempt'時為即將啟動第n次嘗試(含n，由1起算)，'retry'時為上次嘗試失敗而即將等待ms毫秒後啟動第n次嘗試(含n、ms；n由2起算，ms即實際間隔)，'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數、size為處理後該串流已累積之字元數、kept為該段是否被累積；累積量已達maxBuffer者kept為false且size不變；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'full'時為該串流累積量首次達到maxBuffer(含stream、size)，'timeout'時為timeoutMs逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺(含pid)，'settle'時為本次嘗試即將定案(含reason：'ok'為離開碼0且通過驗證，'exit'為非零離開碼或被訊號終止，'timeout'為逾時樹殺後close，'validate'為驗證失敗，'error'為子進程未能啟動，'stuck'為樹殺後3秒仍未收到close而強制定案；另含code為離開碼數字或null、signal為終止訊號字串或null)，'done'時為整個呼叫即將回傳(含n為實際嘗試次數、ok、reason：成功為'ok'，失敗為'spawn'(無法啟動子進程之同步錯誤)、'enoent'(命令不存在)、'code2'(離開碼2)等不可重試者，'stopped'為opt.stopRetryIf或opt.beforeRetry中止重試，其餘含maxRetries為0者為'exhausted')；command無效或opt不可讀而在啟動前即回報者無事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
  * @returns {Promise} 回傳Promise，resolve回傳結果物件，內含ok(是否成功布林值)、stdout(標準輸出字串)、stderr(標準錯誤字串)、code(離開碼)、error(錯誤訊息字串，成功時為空字串)、durationMs(耗時毫秒)、pid(子進程pid)、attempts(實際嘗試次數)。子進程未能啟動時(spawn同步拋錯、'error'事件、不存在之.cmd/.bat、npm shim之入口檔不存在、cwd不存在、opt不可讀等)code為null且結果帶pid鍵、其值為undefined；已啟動者(含逾時、訊號結束、非零離開、驗證失敗)皆帶pid數值；command非非空字串或含NUL時不啟動，attempts為0且不帶pid鍵
  * @example
  * //need test in nodejs
@@ -687,27 +746,52 @@ async function execCli(command, args = [], opt = {}) {
     if (p.rInvalid) {
         return p.rInvalid
     }
-    let { maxRetries, retryDelayMs, onceOpt, trace } = p
+    let { maxRetries, retryDelayMs, onceOpt, trace, stopRetryIf, beforeRetry } = p
     args = p.args
 
     let lastResult
     let totalAttempts = 0
+    let stopped = false
+    let attemptOpt = onceOpt //本次嘗試之設定(首次為onceOpt; 給了opt.beforeRetry且其回傳有效之timeoutMs時, 該次重試改用其逾時之副本)
 
     for (let attempt = 0; attempt &lt;= maxRetries; attempt++) {
 
         //delay, 重試間隔隨次數遞增, 上限15000ms
         if (attempt > 0) {
             let ms = Math.min(retryDelayMs * attempt, 15000)
+
+            //stopRetryIf, 上次嘗試失敗且可重試、尚有次數時, 於retry事件與等待之前判定是否中止(排程第487項②; 回傳Promise者等待其結果); 中止則以上次之結果為最終結果, done之reason為'stopped'
+            if (stopRetryIf !== null) {
+                let r = Object.freeze({ ...lastResult, attempts: totalAttempts })
+                let info = Object.freeze({ n: totalAttempts, maxRetries, delayMs: ms, timeoutMs: attemptOpt.timeoutMs })
+                let h = await callHook(stopRetryIf, r, info)
+                if (h.ok &amp;&amp; h.v === true) {
+                    stopped = true
+                    break
+                }
+            }
+
             if (trace) {
                 trace('retry', { n: attempt + 1, ms })
             }
             await delay(ms)
+
+            //beforeRetry, 等待之後、啟動之前(排程第487項②; 回傳Promise者等待其結果): 回傳{ stop: true }即不啟動、以上次之結果為最終結果(done之reason為'stopped'), 回傳有效之timeoutMs即為該次重試之逾時; 未給則各次沿用opt.timeoutMs
+            if (beforeRetry !== null) {
+                let info = Object.freeze({ n: attempt + 1, maxRetries, timeoutMs: onceOpt.timeoutMs })
+                let b = readBeforeRetry(await callHook(beforeRetry, info), onceOpt.timeoutMs)
+                if (b.stop) {
+                    stopped = true
+                    break
+                }
+                attemptOpt = b.timeoutMs === onceOpt.timeoutMs ? onceOpt : { ...onceOpt, timeoutMs: b.timeoutMs }
+            }
         }
 
         if (trace) {
             trace('attempt', { n: attempt + 1 })
         }
-        lastResult = await execCliOnce(command, args, onceOpt, trace)
+        lastResult = await execCliOnce(command, args, attemptOpt, trace)
         totalAttempts = attempt + 1
 
         if (lastResult.ok) {
@@ -733,10 +817,13 @@ async function execCli(command, args = [], opt = {}) {
 
     lastResult.attempts = totalAttempts
 
-    //done, 失敗而結束的原因(判定順序同上方迴圈內之不可重試判斷): 'spawn'為無法啟動子進程之同步錯誤, 'enoent'為命令不存在, 'code2'為離開碼2, 其餘(含maxRetries為0)為'exhausted'
+    //done, 失敗而結束的原因(判定順序同上方迴圈內之不可重試判斷): 'stopped'為opt.stopRetryIf或opt.beforeRetry中止重試, 'spawn'為無法啟動子進程之同步錯誤, 'enoent'為命令不存在, 'code2'為離開碼2, 其餘(含maxRetries為0)為'exhausted'
     if (trace) {
         let reason = 'exhausted'
-        if (kNoRetry.has(lastResult)) {
+        if (stopped) {
+            reason = 'stopped'
+        }
+        else if (kNoRetry.has(lastResult)) {
             reason = 'spawn'
         }
         else if (lastResult.error.includes('ENOENT')) {
@@ -767,7 +854,7 @@ export default execCli
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 02 2026 08:55:19 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 03 2026 11:09:09 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

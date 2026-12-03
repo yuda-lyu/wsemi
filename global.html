@@ -4300,7 +4300,7 @@ keys非陣列 → error 'invalid keys: must be an array'; 元素依_normKey.fiel
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_execPortPids.mjs.html">_execPortPids.mjs</a>, <a href="-_execPortPids.mjs.html#line536">line 536</a>
+        <a href="-_execPortPids.mjs.html">_execPortPids.mjs</a>, <a href="-_execPortPids.mjs.html#line547">line 547</a>
     </li></ul></dd>
     
 
@@ -4526,13 +4526,14 @@ keys非陣列 → error 'invalid keys: must be an array'; 元素依_normKey.fiel
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>延後警告之收集器(optVal.defer): 判定時不讀呼叫端之opt, 業務鍵全部讀完後才至多讀一次opt.debug/funLog並依序警告(規格§4 V11: 每鍵只讀一次, 且debug之讀取不影響其後業務鍵之讀取)</p>
 <p>用法: let col = optVal.defer(); x = col.take(v, def, rule); ...(其餘業務鍵); col.flush(opt)
-take之回傳值同optVal(v, def, rule)(不警告); flush於無非預期者時不讀opt; flush(opt, true)則一律讀一次(供轉交debug、funLog給下層), 回傳{ debug, funLog }</p></li></ul></dd>
+take之回傳值同optVal(v, def, rule)(不警告); flush於無非預期者時不讀opt; flush(opt, true)則一律讀一次(供轉交debug、funLog給下層), 回傳{ debug, funLog, read }(read為本次是否讀了opt)
+opt亦可為已讀出之{ debug, funLog }(如getOptReader之rd.debug、rd.funLog, 或前一次flush之回傳值), 以免同一呼叫重讀呼叫端之opt</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_optVal.mjs.html">_optVal.mjs</a>, <a href="-_optVal.mjs.html#line98">line 98</a>
+        <a href="-_optVal.mjs.html">_optVal.mjs</a>, <a href="-_optVal.mjs.html#line87">line 87</a>
     </li></ul></dd>
     
 
@@ -10379,7 +10380,7 @@ relative回傳非字串、isAbsolute回傳非false者無法證明在其內，回
 
     
 
-    <h4 class="name" id="optVal"><span class="type-signature"></span>optVal<span class="signature">(v, def, rule, opt<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {*}</span></h4>
+    <h4 class="name" id="optVal"><span class="type-signature"></span>optVal<span class="signature">(v, def, rule)</span><span class="type-signature"> &rarr; {*}</span></h4>
 
     
 
@@ -10397,15 +10398,17 @@ relative回傳非字串、isAbsolute回傳非false者無法證明在其內，回
 v為undefined或null視為未給, 回傳預設
 有效(rule.kind為'enum'以isenum判定, 為'eint'以iseint判定, rule.chk為其opt, 如{ use: 'timer', gt: 0 })則回傳Number(v), 即去頭尾空白後Number(…)取值(K4), 其後只用轉換值
 非預期(含超出範圍、Infinity、包裝物件、'0x10'等isenum/iseint拒收者)回傳預設, 不拋錯
-debug: 呼叫端傳入其opt(opt.debug === true, 非布林視為false)時, 非預期另輸出警告, 警告出口為opt.funLog(函數)或console.warn; 警告為固定詞彙,
-只含函數名、參數名、種類描述與所採之預設(程式常數), 不含傳入之值(K9、V20); 同一函數、同一參數每個行程只警告一次(與_numOpt.mjs共用去重表, parseNumOpt.resetWarned()可重設)
-位置參數無法帶debug者(呼叫端無opt)不傳opt, 即不警告</p></li></ul></dd>
+debug: 本函數不讀呼叫端之opt、不警告; 須警告者一律經optVal.defer(): 判定時只收集, 業務鍵全部讀完後由flush(opt)至多讀一次opt.debug(opt.debug === true, 非布林視為false)並依序警告,
+警告出口為opt.funLog(函數)或console.warn; 警告為固定詞彙, 只含函數名、參數名、種類描述與所採之預設(程式常數), 不含傳入之值(K9、V20);
+同一函數、同一參數每個行程只警告一次(與_numOpt.mjs共用去重表, parseNumOpt.resetWarned()可重設)
+(排程第437項①, ws835: 原第4參數opt於第一個非預期鍵當下讀debug, 多鍵即重讀且早於其後之業務鍵, 違V11; 已移除, 全庫改用optVal.defer())
+位置參數無法帶debug者(呼叫端無opt)直接呼叫本函數, 即不警告</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_optVal.mjs.html">_optVal.mjs</a>, <a href="-_optVal.mjs.html#line31">line 31</a>
+        <a href="-_optVal.mjs.html">_optVal.mjs</a>, <a href="-_optVal.mjs.html#line32">line 32</a>
     </li></ul></dd>
     
 
@@ -10465,8 +10468,6 @@ debug: 呼叫端傳入其opt(opt.debug === true, 非布林視為false)時, 非�
         <th>Type</th>
 
         
-        <th>Attributes</th>
-        
 
         
 
@@ -10493,14 +10494,6 @@ debug: 呼叫端傳入其opt(opt.debug === true, 非布林視為false)時, 非�
             </td>
 
             
-                <td class="attributes">
-                
-
-                
-
-                
-                </td>
-            
 
             
 
@@ -10524,14 +10517,6 @@ debug: 呼叫端傳入其opt(opt.debug === true, 非布林視為false)時, 非�
             
             </td>
 
-            
-                <td class="attributes">
-                
-
-                
-
-                
-                </td>
             
 
             
@@ -10557,52 +10542,10 @@ debug: 呼叫端傳入其opt(opt.debug === true, 非布林視為false)時, 非�
             </td>
 
             
-                <td class="attributes">
-                
-
-                
-
-                
-                </td>
-            
 
             
 
             <td class="description last"><p>輸入規則物件(建議於模組層建立一次, 不在熱路徑配置): { fn: 函數名, name: 參數名(如'opt.timeInterval'或'interval'), kind: 'enum'或'eint', chk: isenum/iseint之opt, defDesc: 預設值之警告描述(選用, 預設依def型別) }</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>opt</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">*</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-
-            <td class="description last"><p>輸入呼叫端之opt(供讀取debug與funLog), 未給則不警告</p></td>
         </tr>
 
     
@@ -11040,7 +10983,7 @@ debug: 呼叫端傳入其opt(opt.debug === true, 非布林視為false)時, 非�
 
         
 <div class="param-desc">
-    <p>回傳{ rInvalid }(command無效之結果物件)或{ args, maxRetries, retryDelayMs, onceOpt, trace }</p>
+    <p>回傳{ rInvalid }(command無效之結果物件)或{ args, maxRetries, retryDelayMs, onceOpt, trace, stopRetryIf, beforeRetry }</p>
 </div>
 
 
@@ -12778,7 +12721,7 @@ useBoth為true時兩者皆查並取聯集，PowerShell查詢失敗即整體失�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_execPortPids.mjs.html">_execPortPids.mjs</a>, <a href="-_execPortPids.mjs.html#line618">line 618</a>
+        <a href="-_execPortPids.mjs.html">_execPortPids.mjs</a>, <a href="-_execPortPids.mjs.html#line629">line 629</a>
     </li></ul></dd>
     
 
@@ -14123,7 +14066,7 @@ v為undefined或null視為未給, 回傳預設(各函數JSDoc之[vstart=0]、[ve
 
         
 <div class="param-desc">
-    <p>回傳{ err }(opt不可讀，err為訊息字串)或{ err: null, port, cfg }，port為埠號整數，不合法時為null；cfg為{ timeout, useBoth, platform, exec, trace, sysRoot }</p>
+    <p>回傳{ err }(opt不可讀，err為訊息字串)或{ err: null, port, cfg }，port為埠號整數，不合法時為null；cfg為{ timeout, useBoth, returnDetail, platform, exec, trace, sysRoot }</p>
 </div>
 
 
@@ -17111,7 +17054,7 @@ opt.base以isenum判定, 非預期(K3)視為未給、改用預設, opt.debug為t
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 02 2026 08:55:19 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 03 2026 11:09:10 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
