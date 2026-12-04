@@ -12,7 +12,7 @@ let RE_YEAR_00 = /^(00\d\d)-(\d{2})(?:-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.(\
  * dayjs之薄包裝(內部使用), 修正年份0000~0099之無時區日期字串被對映為1900~1999
  *
  * 緣由: dayjs解析無時區之日期字串時(其內建正則分支)以new Date(y, m, d, h, mi, s, ms)建立日期, 依JS規則年份0~99被對映為1900~1999, 如dayjs('0050-03-04')得1950-03-04、dayjs('0000-01')得1900-01;
- * 致ismonth、isday、istime等判斷因format結果與輸入字串不同而不收年份0000~0099, 其後之轉換與計算(time2day、addMonth等)若放行則結果差1900年
+ * 致當時以dayjs驗證之ismonth、isday、istime等判斷因format結果與輸入字串不同而不收年份0000~0099(排程第864項起判斷函數不經dayjs), 其後之轉換與計算(time2day、addMonth等)若放行則結果差1900年
  *
  * 做法: 年份0000~0099之標準寫法無時區字串, 以Date.setFullYear/setHours建立Date(不經兩位數年份對映, 月、日、時等超出範圍者與new Date同樣進位, 故不合法之字串format後仍與輸入不同)再交dayjs;
  * 其餘輸入(其他年份、含時區之字串、非字串、無參數等)與其餘參數原樣交dayjs, 行為與直接呼叫dayjs相同
@@ -41,7 +41,7 @@ function ot(v, ...args) {
 }
 
 
-//assertDayjs, dayjs不可用時拋出與ot相同之錯誤(供istimeTZ、istimemsTZ: 改為不經dayjs驗證後, 維持修前「dayjs不可用即拋錯」之行為, 使timemsTZ2past等之失敗形式不變; ws430c)
+//assertDayjs, dayjs不可用時拋出與ot相同之錯誤(供timemsTZ2past、timemsTZ2expire於驗證t之後、與getTimeObject: 維持「dayjs不可用即拋錯」之失敗形式; 判斷函數istime系自排程第864項起不需dayjs而不呼叫)
 function assertDayjs() {
     if (typeof dayjs !== 'function') {
         throw new Error('invalid dayjs')

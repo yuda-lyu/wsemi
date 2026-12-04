@@ -9,6 +9,7 @@ import makeLineEmitter from './_makeLineEmitter.mjs'
 import callUser from './_callUser.mjs'
 import fsErrMsg from './_fsErrMsg.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
+import { readLength } from './_arrayLength.mjs'
 
 
 //isStr, 非空原始字串(傳給spawn與檔案路徑者只收原始字串, 不收String包裝物件)
@@ -36,9 +37,14 @@ function readInput(opt) {
         missing = 'outputPath'
     }
 
-    //args, 非陣列視為[]; 取快照(逐項讀取)
+    //args, 非陣列視為[]; 取快照(逐項讀取); 陣列Proxy謊報length者(R-ARRAY-LENGTH-01, 展開照length走訪)標記argsBad而不展開
     let args = get(opt, 'args', null)
+    let argsBad = false
     if (!isarr(args)) {
+        args = []
+    }
+    else if (Array.isArray(args) && readLength(args) === null) {
+        argsBad = true
         args = []
     }
     else {
@@ -71,34 +77,46 @@ function readInput(opt) {
         cwd: get(opt, 'cwd'),
         maxRetries: get(opt, 'maxRetries'),
         retryDelayMs: get(opt, 'retryDelayMs'),
+        env: get(opt, 'env'),
+        validate: get(opt, 'validate'),
+        stopRetryIf: get(opt, 'stopRetryIf'),
+        beforeRetry: get(opt, 'beforeRetry'),
+        debug: get(opt, 'debug'),
+        funLog: get(opt, 'funLog'),
     }
 
-    return { missing, script, outputPath, args, exe, onProgress, prefix, onTrace, optCli }
+    return { missing, script, outputPath, args, argsBad, exe, onProgress, prefix, onTrace, optCli }
 }
 
 
 /**
  * 以子進程執行CLI腳本，結果由子進程寫入JSON檔，執行完成後讀回解析，並可逐行接收子進程之進度輸出
  *
- * 為execCli家族成員(建於execCli之上，沿用其逾時、進程樹清理、重試)，適用於結果不走stdout之情形：子進程之stdout常混有進度訊息與第三方套件雜訊，由stdout切出JSON並不可靠，故約定由腳本將結果JSON寫至指定檔案；進度與重試歷程仍可經onProgress逐行取得。子進程另帶來進程隔離之好處：會啟動瀏覽器之腳本卡死時可被逾時樹殺，不拖住主進程
+ * 為execCli家族成員(建於execCli之上，沿用其逾時、進程樹清理、重試與其接縫、輸出驗證、環境變數env、診斷警告)，適用於結果不走stdout之情形：子進程之stdout常混有進度訊息與第三方套件雜訊，由stdout切出JSON並不可靠，故約定由腳本將結果JSON寫至指定檔案；進度與重試歷程仍可經onProgress逐行取得。子進程另帶來進程隔離之好處：會啟動瀏覽器之腳本卡死時可被逾時樹殺，不拖住主進程
  *
  * 約定：腳本以[script, ...args, outputPath]之順序接收命令列參數(outputPath恆為最後一個，原樣傳入)，且須於結束前將結果以JSON寫入outputPath；outputPath為相對路徑時，子進程與本函數皆以opt.cwd(未給則為本進程工作目錄)為基準解析，故讀回之檔案即子進程寫入之檔案
  *
  * 失敗以結構化物件回報而不reject，呼叫端可在允許個別失敗之迴圈內逐筆處理：子進程失敗(未啟動、逾時、非零離開碼、重試用盡)回傳{ status: 'error', message }，message為execCli之error字串附上execCliFailDetail之摘要(嘗試次數與stderr前段，超長補刪節號)；成功離開後結果檔不存在、無法讀取或非有效JSON回傳{ status: 'error', message: 'JSON parse failed: ...' }(冒號後為固定詞彙，不含路徑與檔案內容片段：結果檔不存在或無法讀取為'operation failed (code <錯誤碼>)'，內容非有效JSON為'invalid output file: must be a valid JSON text')；opt及其選項值不可讀(getter拋錯、已撤銷之Proxy等)時回傳{ status: 'error', message: 'invalid opt: must be a readable object' }(固定訊息，不含呼叫端所拋出之文字與錯誤碼，同execCli)。成功時回傳JSON.parse之結果原樣(不包裝)，故腳本自行寫入之內容若含status鍵，呼叫端須自行與失敗物件區分
  *
- * 必須參數(opt.script與opt.outputPath)缺漏或非非空原始字串時reject Error('invalid opt.script: must be a non-empty string')或Error('invalid opt.outputPath: must be a non-empty string')，opt.outputPath以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即reject Error('invalid opt.outputPath: must be a file path')，此時皆不啟動子進程；其餘opt鍵之非預期輸入視為未給，改用預設。執行前不清除outputPath，若子進程離開碼為0卻未寫入，將讀到該路徑上原有內容，請於每次執行使用新路徑或由腳本確保寫入
+ * 轉交execCli之選項：timeoutMs、cwd、maxRetries、retryDelayMs、env、validate、stopRetryIf、beforeRetry、debug、funLog、onTrace(語意皆同execCli；每次嘗試之成敗含validate皆由execCli於子進程結束時判定，結果檔於全部嘗試結束且成功後才讀取，各次重試之間不清除outputPath)；execCli之input、maxBuffer、onStdout、onStderr不收(給了視為未給；子進程輸出之逐行接收用onProgress)。必須參數(opt.script與opt.outputPath)缺漏或非非空原始字串時reject Error('invalid opt.script: must be a non-empty string')或Error('invalid opt.outputPath: must be a non-empty string')，opt.outputPath以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即reject Error('invalid opt.outputPath: must be a file path')，此時皆不啟動子進程；其餘opt鍵之非預期輸入視為未給，改用預設。執行前不清除outputPath，若子進程離開碼為0卻未寫入，將讀到該路徑上原有內容，請於每次執行使用新路徑或由腳本確保寫入
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execCliJsonFile.test.mjs Github}
  * @memberOf wsemi
  * @param {Object} opt 輸入設定物件，必須給定
  * @param {String} opt.script 輸入腳本路徑非空原始字串(傳給exe之第1個參數)，必須給定
  * @param {String} opt.outputPath 輸入結果JSON檔路徑非空原始字串(傳給腳本之最後1個參數，由腳本寫入、本函數讀回)，必須給定
- * @param {Array} [opt.args=[]] 輸入夾在script與outputPath之間之參數陣列，非陣列視為未給，預設[]
+ * @param {Array} [opt.args=[]] 輸入夾在script與outputPath之間之參數陣列，非陣列視為未給，陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示時回{ status: 'error', message: 'invalid opt.args: must be a readable array' }而不啟動，預設[]
  * @param {String} [opt.exe='node'] 輸入執行檔非空原始字串，非預期輸入視為未給，預設'node'
  * @param {Number} [opt.timeoutMs] 輸入每次嘗試之逾時毫秒正整數，同execCli.timeoutMs(預設120000)
  * @param {String} [opt.cwd] 輸入子進程工作目錄，同execCli.cwd(預設為本進程工作目錄)
  * @param {Number} [opt.maxRetries=0] 輸入失敗後最大重試次數非負整數，同execCli.maxRetries，預設0
  * @param {Number} [opt.retryDelayMs] 輸入重試間隔毫秒正整數，同execCli.retryDelayMs(預設5000，實際間隔為其乘以重試次數且上限15000)
+ * @param {Object} [opt.env=undefined] 輸入本次調用額外注入子進程之環境變數物件，原樣轉交execCli，語意同execCli.env(併入process.env之後而同名以此為準，僅作用於子進程；值為undefined代表移除該變數；非物件視為未給)，讀取拋錯時回傳{ status: 'error', message: 'invalid opt.env: must be a readable object…' }，預設undefined代表不覆寫任何變數
+ * @param {String|Function} [opt.validate=undefined] 輸入子進程stdout之驗證規則字串或函數，原樣轉交execCli(語意同execCli.validate)：驗證對象為stdout而非結果檔，每次嘗試子進程成功離開後即判定，失敗依maxRetries重試，最終失敗回傳{ status: 'error', message: 'OUTPUT_VALIDATION_FAILED…' }而不讀結果檔；要依結果檔內容重試者，可於函數內讀取outputPath判定，預設undefined
+ * @param {Function} [opt.stopRetryIf=null] 輸入重試前判定是否中止之函數，原樣轉交execCli(語意同execCli.stopRetryIf)，預設null
+ * @param {Function} [opt.beforeRetry=null] 輸入每次重試前之函數(可回傳{ timeoutMs, stop })，原樣轉交execCli(語意同execCli.beforeRetry；可於此清除前次嘗試殘留之outputPath)，預設null
+ * @param {Boolean} [opt.debug=false] 輸入是否對非預期之數值選項輸出警告，原樣轉交execCli(語意同execCli.debug)，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，原樣轉交execCli(語意同execCli.funLog)，預設null
  * @param {Function} [opt.onProgress=null] 輸入進度回調函數，格式為(line, isErr)=>{}，子進程每輸出一完整行(stdout與stderr各自切行)即同步呼叫，每行先trim(去除前後空白，含行尾\r)，trim後為空者(空行、純空白行)不回報，故回調收到的行已無前後空白，isErr為true代表該行來自stderr；子進程某次嘗試結束時殘留之無換行半行，於該次嘗試結束(settle)時補回報(同受trim規則)，不與下一次嘗試之輸出黏成一行；回調內拋錯之處置同execCli之onStdout(不影響本函數之輸出累積與結果，錯誤原樣重拋為未捕捉例外)，預設null
  * @param {String} [opt.progressPrefix=''] 輸入進度行前綴字串，非空時onProgress只收(trim後)以此字串開頭之行(stdout與stderr皆套用，前綴比對用trim後之字串，故縮排之前綴行亦收)，非字串視為未給，預設''代表全收
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，原樣轉交execCli(事件種類與語意同execCli.onTrace，如'attempt'、'retry'、'settle'、'done')，供測試以事件(而非等待時間)同步與診斷，預設null
@@ -152,7 +170,7 @@ async function execCliJsonFile(opt) {
             message: 'invalid opt: must be a readable object', //固定訊息(V19), 不含呼叫端getter所拋出之文字與錯誤碼(V20)
         }
     }
-    let { missing, script, outputPath, args, exe, onProgress, prefix, onTrace, optCli } = inp
+    let { missing, script, outputPath, args, argsBad, exe, onProgress, prefix, onTrace, optCli } = inp
 
     //check, 必須參數(回傳Promise者以reject回報, 不同步拋出)
     if (missing !== '') {
@@ -162,6 +180,23 @@ async function execCliJsonFile(opt) {
     //check, outputPath為子程序寫入、成功後本函數讀回之檔案路徑: 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收, 先於起子程序(讀回時path.resolve會去掉尾端分隔字元而讀到同名之舊檔)
     if (isProtectedFilePath(outputPath)) {
         throw new Error('invalid opt.outputPath: must be a file path')
+    }
+
+    //check, args之length不可信者以結構化失敗回報(同execCli之args不可讀), 不啟動子程序
+    if (argsBad) {
+        return {
+            status: 'error',
+            message: 'invalid opt.args: must be a readable array',
+        }
+    }
+
+    //base, 結果檔之相對路徑基準於啟動前定案為絕對路徑(同子程序之工作目錄): validate、onProgress等呼叫端回調可能改變本進程之工作目錄
+    let base = isStr(optCli.cwd) ? optCli.cwd : '.'
+    try {
+        base = path.resolve(base)
+    }
+    catch (err) {
+        //本進程工作目錄取不到: 沿用原字串, 讀檔時再失敗即回報JSON parse failed
     }
 
     //emitter, stdout與stderr各建一份(共用緩衝會互相插隊)
@@ -210,7 +245,6 @@ async function execCliJsonFile(opt) {
 
     //read and parse, 相對路徑以子進程之工作目錄為基準(與腳本寫入之位置一致)
     try {
-        let base = isStr(optCli.cwd) ? optCli.cwd : process.cwd()
         return JSON.parse(fs.readFileSync(path.resolve(base, outputPath), 'utf8'))
     }
     catch (err) {

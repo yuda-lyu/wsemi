@@ -76,6 +76,8 @@
 | 結構函數第三批: 列之訊息指出 row[i]、單一空元素不當空陣列、中性可設定之預設值(`opt.empty`／`opt.emptyHead`)、範圍參數;儲存格文字表示法單一擁有者 `_cellText`;差異比對之 modify 配對單一擁有者 `_diffPair`(arrDiff 逐格比對);帶時區時刻依其時區驗證(排程第 430 項第三批 14 個函數;2026-11-15 ws430c 新增) | `sgud/rule/rulebook_elem_b3.md` | R-ELEM-LEVEL-02、R-CELL-TEXT-01、R-DIFF-PAIR-01、R-TZ-WALL-01、R-DAY-CALC-01(日曆日加減與月末日,第 846 項 ws846,2026-12-03) | 約 25 |
 | 時間函數: 帶時區之偏移只收 'Z'／'±HH:mm'、IANA 與本機時區之換算單一擁有者 `_tz`、星期、曆日差、時間差、時分秒加減、判斷函數與 now2str 系不需 dayjs(排程第 864 項〔第 849、852 項〕;2026-12-04 ws864 新增) | `sgud/rule/rulebook_time.md` | R-TZ-OFFSET-01、R-TZ-ZONE-01、R-TIME-CALC-01、R-TIME-NODAYJS-01 | 約 9 |
 | 結構運算與參數定義(排程第 492 項第 7 批 ws492h,2026-11-19): C7 第 1 參數型別不對回輸出型別之空結果、單一空元素視為一個元素(18 函數)、`arrSep` 只收設定物件、範圍型 opt 超出範圍改預設與帶預設值之位置參數視同 opt(N-B 19 列處置表)、W-06 簽名／JSDoc／行為一致 | `sgud/rule/rulebook_struct7.md` | R-STRUCT-ARG1-01、R-ELEM-LEVEL-03、R-ARRSEP-OBJ-01、R-OPT-RANGE-01 | 約 12 |
+| 選填回呼之呼叫錯誤承接: 觀察／串流／政策／消費／述詞／資料各類回呼之處置、站點全集(排程第 843、845 項;2026-12-04 ws867 新增) | `sgud/rule/rulebook_callback.md` | R-CALLBACK-01 | 約 7 |
+| 陣列 Proxy 之 `length`: 收陣列而照 `length` 走訪之非同步流程先確認可信(排程第 845 項②、第 867 項;2026-12-04 ws867b 新增) | `sgud/rule/rulebook_arraylength.md` | R-ARRAY-LENGTH-01 | 約 3 |
 
 ## R-SCOPE-01 收錄判準:函數須符合其一才收進 wsemi(使用者 2026-11-01)
 
@@ -165,6 +167,8 @@
 - `R-OBJ-ITER-01` → `rulebook_obj.md`: R-OBJ-ITER-01 迭代使用端傳入之物件:只依自有可列舉字串鍵,`length` 鍵不得使走訪改成陣列樣
 - `R-OPT-VAL-01` → `rulebook_optval.md`(已套／未套站點見 `rulebook_judge_sites_r1.md` 末節〈第 221 項第二批第一級發布 A 處置結果〉): R-OPT-VAL-01 opt 類數值參數遇非預期之輸入(含超出範圍)視為未給、改用預設(共用 `_optVal.mjs`、`opt.debug` 警告固定詞彙不含值),必須參數才報錯;廣義數字陣列 `opt.base` 與每陣列至少 1 個有效數字(尾端 `undefined`／`null` 視為未給 opt);`preciseNum` 整數路徑;`arrFilterByENum`;`setTimeoutHp`／`setIntervalHp` 之 `interval` 用 `positive` 不設上限;發布 A 只含下游 0 站點之函數,ws270(7 個)、ws272a(計時與流程類 19 個,判準:交給原生計時器者 `use:'timer'`、只與時間差比較者不設上限)、ws272b(字串、陣列、數值、編碼類 19 個;`bufWrite` 照 IEEE754 原樣編碼、成功回 `true`)與 ws272c(`_optNum` 退役〔6 個呼叫端 19 處,`inf:'keep'` 移除〕、DOM 類 9 個、`fsTask`、ws272b 回報後續 6 項;`Infinity` 一律非預期)續納入
 - `R-ORMSTR-01` → `rulebook_orm-str.md`: R-ORMSTR-01 w-orm 系列字串良構: 單一擁有者 `chkOrmStr` / `chkOrmData`、契約案例表 `_cvOrmStrCases`、只因良構性拒收
+- `R-ARRAY-LENGTH-01` → `rulebook_arraylength.md`: 收陣列而照 `length` 走訪之非同步流程,須先確認 `length` 為合法陣列長度且不小於自有索引鍵所示(2026-12-04 ws867b)
+- `R-CALLBACK-01` → `rulebook_callback.md`: 選填回呼之呼叫錯誤依其契約承接;函式庫自行消費之回傳值不得留下未處理之拒絕;述詞回呼回傳 generator 物件視為失敗(2026-12-04 ws867)
 - `R-EXEC-RETRY-SEAM-01` → `rulebook_execseam.md`: `execCli` 之 `opt.stopRetryIf`(失敗而將重試時判定中止,可回 Promise)、`opt.beforeRetry`(每次重試前給逾時或中止,可回 Promise),`done` 之 `reason` `'stopped'`;未給時逐位元同修前(2026-12-03 ws835)
 - `R-EXEC-KILLTREE-01` → `rulebook_execseam.md`: `execProcessKillPid` 於 Linux/macOS 以 `ps -A -o pid=,ppid=` 一次列舉、由深至淺發 SIGKILL,ps 不可用時仍對 pid 發出後 reject,不經 tree-kill(已自相依移除)(2026-12-03 ws835)
 - `R-OPT-VAL-DEFER-01` → `rulebook_optval_defer.md`: 數值類 opt 之 debug 警告一律經 `optVal.defer()`,業務鍵全部讀完後才至多讀一次 debug;站點全集 46 檔與盤點指令 `node test/tools/scanOptValCalls.mjs`(2026-12-03 ws835)

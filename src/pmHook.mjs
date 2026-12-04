@@ -3,6 +3,7 @@ import genPm from './genPm.mjs'
 import isfun from './isfun.mjs'
 import isnull from './isnull.mjs'
 import isundefined from './isundefined.mjs'
+import pmMarkHandled, { isNativePm, pmOnSettled, PM_THEN } from './_pmMarkHandled.mjs'
 
 
 /**
@@ -12,7 +13,7 @@ import isundefined from './isundefined.mjs'
  * @memberOf wsemi
  * @param {Function} fun 輸入非同步Promise函數，必須參數，須為函數(以isfun判定，即typeof為'function'者，含async generator函數與已撤銷之函數Proxy，後者呼叫時拋TypeError)；非函數時於本函數呼叫當下同步拋出Error('invalid fun: must be a function')，不回傳null
  * @param {Function} [cb=() => {}] 輸入回調函數，預設()={}，非函數視為未給而改用預設，cb函數之輸入為監聽到的資訊物件，欄位有mode與data，mode可為'before'、'afterThen'、'afterCatch'字串，而data則代表非同步函數的輸入或輸出資訊。若想於cb函數修改回傳，則由cb函數的輸入修改完回傳即可。例如收到msg={mode:'before',data:'123'}，將msg.data='abc'，再return msg.data
- * @returns {Function} 回傳包裝函數，呼叫後回傳Promise，resolve為回傳成功結果，reject為回傳失敗訊息。fun同步拋錯視為reject，回傳一般值視為resolve；before之cb拋錯、fun拋錯或reject、afterThen之cb拋錯皆交afterCatch之cb後reject，afterCatch之cb拋錯則以該錯誤reject；惟fun回傳永不settle之Promise或永不呼叫回呼之thenable時亦不settle
+ * @returns {Function} 回傳包裝函數，呼叫後回傳Promise，resolve為回傳成功結果，reject為回傳失敗訊息。fun同步拋錯視為reject，回傳一般值視為resolve；before之cb拋錯、fun拋錯或reject、afterThen之cb拋錯皆交afterCatch之cb後reject，afterCatch之cb拋錯則以該錯誤reject；cb回傳原生Promise(async函數)而被reject者：before之cb視同拋錯(交afterCatch之cb)、afterThen之cb以該值reject、afterCatch之cb以該值reject，皆不留未處理之拒絕(before與afterCatch之cb回傳之Promise須待其落定，本Promise始落定；before履行時仍因Promise不可迭代而reject，afterCatch履行時以該Promise物件reject)；惟fun回傳永不settle之Promise或永不呼叫回呼之thenable時亦不settle；cb於任一步回傳永不落定之原生Promise時本Promise亦不落定(afterCatch原樣回傳其收到之值者除外，該值不另等待而直接reject)
  * @example
  *
  * async function topAsync() {
@@ -299,6 +300,11 @@ function pmHook(fun, cb = () => {}) {
             if (isnull(input) || isundefined(input)) {
                 input = arg
             }
+            else if (input !== arg && isNativePm(input)) {
+                //before之cb回傳原生Promise(async函數): 其拒絕視同cb拋錯(交afterCatch之cb, 不留未處理之拒絕); 履行時維持原行為(Promise不可迭代, 展開即拋)
+                resolve(PM_THEN.call(input, () => fun(...input)))
+                return
+            }
 
             //call fun with input
             resolve(fun(...input))
@@ -309,20 +315,37 @@ function pmHook(fun, cb = () => {}) {
                     mode: 'afterThen',
                     data: output,
                 })
-                output = getData(r, output)
+                output = getData(r, output) //cb回傳Promise者由pm.resolve承接(履行與拒絕皆隨之)
+                if (output !== r) {
+                    pmMarkHandled(r) //getData取其data或原值而捨棄cb之回傳時, 其拒絕不留未處理
+                }
                 pm.resolve(output)
             })
             .catch((output) => {
                 //afterCatch之cb拋錯時以該錯誤reject, 不得使本回呼拋錯(否則pm永不settle且產生未處理之rejection)
+                let ori = output
+                let returned = false
                 try {
                     r = cb({
                         mode: 'afterCatch',
                         data: output,
                     })
                     output = getData(r, output)
+                    returned = true
+                    if (output !== r) {
+                        pmMarkHandled(r)
+                    }
                 }
                 catch (err) {
                     output = err
+                    pmMarkHandled(err) //cb拋出Promise者照舊以該物件reject, 其拒絕不留未處理
+                }
+                //afterCatch之cb回傳原生Promise(async函數): pm.reject不採納Promise, 其拒絕會無人承接; 故待其落定, 被reject者以該拒絕值reject(同cb拋錯), 履行者照原行為以該值reject; cb拋出者不在此列
+                if (returned && output !== ori) {
+                    let next = output
+                    if (pmOnSettled(next, () => pm.reject(next), (err) => pm.reject(err))) {
+                        return
+                    }
                 }
                 pm.reject(output)
             })

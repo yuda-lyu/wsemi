@@ -229,7 +229,7 @@ describe(`time864 (排程第864項)`, function() {
             let insts = [msOf(2011, 12, 30, 10), msOf(1994, 12, 31, 10), msOf(2026, 10, 3, 15, 30), msOf(2026, 4, 4, 15, 15), msOf(1985, 12, 31, 18, 30), msOf(2024, 3, 24, 2, 59, 59, 999), msOf(2026, 3, 8, 7), msOf(2026, 11, 1, 5, 30), msOf(1900, 1, 1, 6), msOf(50, 6, 1), msOf(0, 1, 1, 12)]
             for (let z of ZONES) {
                 for (let ms of insts) {
-                    rows.push([['date2strTZ', ms, z], zoneIsoRef(z, ms, 'sec')], [['datems2strTZ', { $date: ms }, z], zoneIsoRef(z, ms, 'ms')], [['date2dayTZ', String(ms), z], zoneIsoRef(z, ms, 'day')])
+                    rows.push([['date2strTZ', ms, z], zoneIsoRef(z, ms, 'sec')], [['datems2strTZ', { $date: ms }, z], zoneIsoRef(z, ms, 'ms')], [['date2dayTZ', ms, z], zoneIsoRef(z, ms, 'day')])
                 }
             }
             let walls = [['2011-12-30T12:00:00', 'Pacific/Apia'], ['2011-12-29T23:59:59.999', 'Pacific/Apia'], ['1994-12-31T00:00:00', 'Pacific/Kiritimati'], ['2026-10-04T02:15:00', 'Australia/Lord_Howe'], ['2026-04-05T01:45:00', 'Australia/Lord_Howe'], ['1986-01-01T00:10:00', 'Asia/Kathmandu'], ['2024-03-23T23:30:00', 'America/Asuncion'], ['2026-03-08T02:30:00', 'America/New_York'], ['2026-11-01T01:30:00', 'America/New_York'], ['2018-11-04', 'America/Sao_Paulo'], ['0050-06-01T12:00:00', 'Asia/Taipei'], ['1900-01-01T00:00:00', 'Asia/Kathmandu']]

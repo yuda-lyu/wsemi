@@ -19,6 +19,7 @@ import execCliCore from './execCliCore.mjs'
 import execSpawnError from './_execSpawnError.mjs'
 import { unreadableMsg, snapArgs, snapEnv } from './_execSnap.mjs'
 import callUser from './_callUser.mjs'
+import isGenObj from './_isGenObj.mjs'
 import getTrace from './getTrace.mjs'
 
 
@@ -393,16 +394,23 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
             resolve(validator(stdout))
         })
             .then((b) => {
+                //generator物件(async function*或function*之回傳, 本體未執行)恆為真值, 視同驗證失敗
+                if (isGenObj(b)) {
+                    return { pass: false, bThrew: false, err: null, bGen: true }
+                }
                 return { pass: !!b, bThrew: false, err: null }
             }, (err) => {
                 return { pass: false, bThrew: true, err }
             })
-            .then(({ pass, bThrew, err }) => {
+            .then(({ pass, bThrew, err, bGen }) => {
                 if (pass) {
                     resolveOk()
                     return
                 }
                 let se = strTruncate(stderr, 500, optTruncate)
+                if (bGen) {
+                    se = `invalid opt.validate: must not return a generator object${se !== '' ? `\n${se}` : ''}`
+                }
                 if (bThrew) {
                     let m = getErrorMessage(err)
                     if (m === '') {
@@ -615,7 +623,7 @@ function readBeforeRetry(h, def) {
  * 通用CLI子程序調用，封裝逾時、進程樹清理、輸出驗證、結構化錯誤回報與自動重試
  * 各參數原樣傳遞給目標CLI，支援中文
  * Windows下npm全域安裝之命令為.cmd批次檔，Node.js spawn無法直接執行(CVE-2024-27980安全修正後回EINVAL)，內部已參考cross-spawn自動解析.cmd入口並繞過cmd.exe，故可支援含多行文字之參數
- * 本函數不throw亦不reject，一律以結果物件之ok與error欄位回報成敗，error不含args與env之值(子程序自身之輸出另見stdout、stderr)；opt或其選項值不可讀(getter拋錯、已撤銷之Proxy等)時亦以結果物件回報，error為固定訊息'invalid opt: must be a readable object'(不含呼叫端所拋出之文字與錯誤碼；子進程未能啟動，code為null、attempts為1)，args之元素不可讀為'invalid args: must be a readable array'，opt.env不可讀為'invalid opt.env: must be a readable object'(皆於入口讀為快照，其後不再觸及呼叫端之值)；command含NUL(空字元)時不啟動，error為'invalid command: must not contain a NUL character'(attempts為0)
+ * 本函數不throw亦不reject，一律以結果物件之ok與error欄位回報成敗，error不含args與env之值(子程序自身之輸出另見stdout、stderr)；opt或其選項值不可讀(getter拋錯、已撤銷之Proxy等)時亦以結果物件回報，error為固定訊息'invalid opt: must be a readable object'(不含呼叫端所拋出之文字與錯誤碼；子進程未能啟動，code為null、attempts為1)，args之元素不可讀(含陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者)為'invalid args: must be a readable array'，opt.env不可讀為'invalid opt.env: must be a readable object'(皆於入口讀為快照，其後不再觸及呼叫端之值)；command含NUL(空字元)時不啟動，error為'invalid command: must not contain a NUL character'(attempts為0)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execCli.test.mjs Github}
  * @memberOf wsemi
@@ -625,7 +633,7 @@ function readBeforeRetry(h, def) {
  * @param {Number} [opt.timeoutMs=120000] 輸入逾時毫秒正整數，須為有效整數且介於1至2147483647(計時器上限；iseint之use:'timer'，可為字串型數字)，逾時將調用execProcessKillPid強制關閉子進程及其子孫程序，非預期之輸入(含Infinity、小數、超過2147483647、'0x10'、包裝物件)視為未給而改用預設，不夾至上限、不報錯，預設120000
  * @param {String} [opt.cwd=process.cwd()] 輸入子進程工作目錄字串，預設process.cwd()；不存在或非資料夾時以結果物件回報error為'ENOENT: invalid cwd: must be an existing folder'(未能啟動，不重試)
  * @param {String} [opt.input=undefined] 輸入傳入子進程stdin之字串，預設undefined代表不寫入stdin
- * @param {String|Function} [opt.validate=undefined] 輸入stdout驗證規則字串或自訂驗證函數，規則字串支援'nonempty'(非空)、'json'(可JSON.parse)、'min:100'(長度下限)，多規則可用逗號串接例如'nonempty,json'，自訂函數為(stdout)=>Boolean或回傳Promise(以其resolve值判定)，回傳真值為通過；自訂函數拋錯或其Promise被reject視同驗證失敗(error為'OUTPUT_VALIDATION_FAILED'，stderr前綴'validate threw: 錯誤訊息'，訊息截斷至500字元)；自訂函數回傳之Promise不受timeoutMs約束(子進程已結束)，永不落定時本函數亦不落定，durationMs不含驗證時間，預設undefined代表不驗證
+ * @param {String|Function} [opt.validate=undefined] 輸入stdout驗證規則字串或自訂驗證函數，規則字串支援'nonempty'(非空)、'json'(可JSON.parse)、'min:100'(長度下限)，多規則可用逗號串接例如'nonempty,json'，自訂函數為(stdout)=>Boolean或回傳Promise(以其resolve值判定)，回傳真值為通過；自訂函數拋錯或其Promise被reject視同驗證失敗(error為'OUTPUT_VALIDATION_FAILED'，stderr前綴'validate threw: 錯誤訊息'，訊息截斷至500字元)；回傳generator物件(async function*或function*，本體未執行)亦視同驗證失敗(stderr前綴'invalid opt.validate: must not return a generator object')；自訂函數回傳之Promise不受timeoutMs約束(子進程已結束)，永不落定時本函數亦不落定，durationMs不含驗證時間，預設undefined代表不驗證
  * @param {Number} [opt.maxBuffer=10485760] 輸入stdout與stderr各自累積之最大字元數正整數，須為有效整數且介於1至4294967295(iseint之use:'count'，可為字串型數字)，以收到之輸出片段為單位截止: 累積量未達上限時該片段整段累積(故最後一段可使累積量略超過上限)，達上限後之片段不再累積，非預期之輸入(含Infinity、小數、超過4294967295、'0x10'、包裝物件)視為未給而改用預設，欲近乎不限制請給足夠大之有限值，預設10485760(10MB)
  * @param {Function} [opt.onStdout=undefined] 輸入stdout串流回調函數，格式為(chunk)=>{}，回調內拋出之錯誤不會被攔截，將成為未捕捉例外，請於回調內自行處理(該錯誤於回調返回後立即(微任務)原樣重拋，不影響本函數之輸出累積與結果)，預設undefined
  * @param {Function} [opt.onStderr=undefined] 輸入stderr串流回調函數，格式為(chunk)=>{}，行為同onStdout，預設undefined

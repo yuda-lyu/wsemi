@@ -5,6 +5,8 @@ import isEle from './isEle.mjs'
 import evem from './evem.mjs'
 import domCancelEvent from './domCancelEvent.mjs'
 import domDragPointer from './domDragPointer.mjs'
+import { callPolicy } from './_callUser.mjs'
+import { isNativePm } from './_pmMarkHandled.mjs'
 
 
 /**
@@ -23,8 +25,8 @@ import domDragPointer from './domDragPointer.mjs'
  * @param {HTMLElement} panel 輸入panel元素，非元素則同步拋Error('invalid panel: must be an element')
  * @param {HTMLElement} bar 輸入bar元素，非元素則同步拋Error('invalid bar: must be an element')；兩者皆無效時先報panel，皆先於任何監聽之掛載與evem之建立，訊息不含輸入值
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Function} [opt.getHeighRatio=()=>1] 輸入取得高度比例函數，因組件本身或內容物可能會調整尺寸, 故需由外部給予函數取得當前heighRatio，預設()=>1
- * @param {Function} [opt.getWidthRatio=()=>1] 輸入取得寬度比例函數，因組件本身或內容物可能會調整尺寸, 故需由外部給予函數取得當前widthRatio，預設()=>1
+ * @param {Function} [opt.getHeighRatio=()=>1] 輸入取得高度比例函數，因組件本身或內容物可能會調整尺寸, 故需由外部給予函數取得當前heighRatio，拋錯或回傳generator物件時該次以比例1計算(pressBar照常發出)，錯誤以微任務原樣重拋(仍為未捕捉例外)；須為同步函數，async函數之回傳Promise以1計(其拒絕同樣重拋)，預設()=>1
+ * @param {Function} [opt.getWidthRatio=()=>1] 輸入取得寬度比例函數，因組件本身或內容物可能會調整尺寸, 故需由外部給予函數取得當前widthRatio，拋錯或回傳generator物件時之處置同getHeighRatio，預設()=>1
  * @param {Boolean} [opt.stopScrollPropagationForPanel=false] 輸入是否停用滑鼠捲動事件向上傳遞布林值，預設false
  * @param {Boolean} [opt.stopTouchDragPropagationForPanel=false] 輸入是否停用手機拖曳事件向上傳遞布林值，預設false
  * @param {Boolean} [opt.useTouchDragForPanel=true] 輸入是否使用手機拖曳事件布林值，預設true
@@ -144,7 +146,17 @@ function domDragBarAndScroll(panel, bar, opt = {}) {
         if (pressFrom === 'bar') {
             return { clientY: msg.clientY, clientX: msg.clientX, pointerType: msg.pointerType }
         }
-        return { clientY: -msg.clientY * getHeighRatio(), clientX: -msg.clientX * getWidthRatio(), pointerType: msg.pointerType }
+        //比例回調拋錯(含已撤銷之函數Proxy)或回傳generator物件時依預設比例1續作(否則pressBar不發而freeBar仍發), 錯誤另以微任務重拋
+        //async函數回傳之Promise非數值(原得NaN座標), 以1計
+        let rh = callPolicy(getHeighRatio, [], 'opt.getHeighRatio', 1)
+        if (isNativePm(rh)) {
+            rh = 1
+        }
+        let rw = callPolicy(getWidthRatio, [], 'opt.getWidthRatio', 1)
+        if (isNativePm(rw)) {
+            rw = 1
+        }
+        return { clientY: -msg.clientY * rh, clientX: -msg.clientX * rw, pointerType: msg.pointerType }
     }
 
     //dp, 單一原語實例掛於bar與panel, 鎖只有一把; canPress只是述詞, 通道於press處理器內依target決定

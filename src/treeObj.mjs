@@ -7,6 +7,7 @@ import isobj from './isobj.mjs'
 import isbol from './isbol.mjs'
 import isfun from './isfun.mjs'
 import pickOpt from './_pickOpt.mjs'
+import { throwCallError } from './_callUser.mjs'
 
 
 //performance for traverseObj and runObj
@@ -243,7 +244,7 @@ function traverseObj(data, f, keepSymbols = false) {
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/treeObj.test.mjs Github}
  * @memberOf wsemi
  * @param {*} data 輸入任意資料
- * @param {Function} [hookFun=null] 輸入攔截處理函數，預設null
+ * @param {Function} [hookFun=null] 輸入攔截處理函數，以(value, key, keys)呼叫，回傳值取代該節點值；其拋錯原樣外拋，已撤銷之函數Proxy拋'invalid hookFun: must be a callable function'，預設null
  * @param {Object} [opt={}] 輸入設定物件，讀取拋錯(已撤銷之Proxy、存取器拋錯)者視為未給，預設{}
  * @param {Boolean} [opt.force=false] 輸入是否允許鍵值為Symbol類型布林值，預設false
  * @returns {*} 回傳複製後的任意資料
@@ -360,6 +361,18 @@ function treeObj(data, hookFun = null, opt = {}) {
     if (!isfun(hookFun)) {
         hookFun = (value) => {
             return value
+        }
+    }
+    else {
+        //呼叫端之hookFun: 拋錯原樣外拋, 無法呼叫者(已撤銷之函數Proxy)改拋固定訊息
+        let userHook = hookFun
+        hookFun = (value, key, keys) => {
+            try {
+                return userHook(value, key, keys)
+            }
+            catch (err) {
+                throwCallError(err, userHook, 'hookFun')
+            }
         }
     }
 

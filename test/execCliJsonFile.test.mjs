@@ -1,7 +1,7 @@
 import fs from 'fs'
 import assert from 'assert'
 import { fileURLToPath } from 'url'
-import { dirname, join } from 'path'
+import { dirname, join, relative } from 'path'
 import execCliJsonFile from '../src/execCliJsonFile.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
 
@@ -114,6 +114,26 @@ fs.writeFileSync(a[0], '1')
 fs.writeFileSync(a[a.length - 1], JSON.stringify({ ok: 1 }))
 `,
 
+    //每次執行於計數檔加1, 結果寫入{ n }; 第1個參數為計數檔, 第2個為失敗之次數上限(前k次以離開碼1結束, 仍寫結果檔)
+    'count.mjs': `
+import fs from 'fs'
+let a = process.argv.slice(2)
+let fc = a[0]
+let failFirst = Number(a[1])
+let n = fs.existsSync(fc) ? Number(fs.readFileSync(fc, 'utf8')) + 1 : 1
+fs.writeFileSync(fc, String(n))
+fs.writeFileSync(a[a.length - 1], JSON.stringify({ n }))
+if (n <= failFirst) { process.exit(1) }
+`,
+
+    //回報子進程收到之環境變數(未設定者為null)
+    'env.mjs': `
+import fs from 'fs'
+let a = process.argv.slice(2)
+let pick = (k) => (process.env[k] === undefined ? null : process.env[k])
+fs.writeFileSync(a[a.length - 1], JSON.stringify({ A: pick('WSEMI_T_A'), B: pick('WSEMI_T_B'), E: pick('WSEMI_T_E') }))
+`,
+
 }
 
 
@@ -142,6 +162,243 @@ describe(`execCliJsonFile`, function() {
         let c = fs.readFileSync(new URL('../src/index.mjs', import.meta.url), 'utf8')
         assert.strict.deepStrictEqual(c.includes(`export { default as execCliJsonFile } from './execCliJsonFile.mjs'`), true)
         assert.strict.deepStrictEqual(c.includes('makeLineEmitter'), false)
+    })
+
+    //第862項: opt.env原樣轉交execCli, 語意同execCli.env(併入process.env之後、僅作用於子進程; undefined值移除變數; 非物件視為未給; 讀取拋錯以結構化失敗回報)
+    describe(`環境變數 env(第862項)`, function() {
+
+        let run = async (name, extra) => {
+            let out = outp(`env-${name}.json`)
+            return execCliJsonFile({ script: sc('env.mjs'), outputPath: out, exe: node, timeoutMs: 20000, ...extra })
+        }
+
+        it(`env之變數只進子進程(併入process.env之後, 同名以env為準), 不改本進程process.env`, async function() {
+            process.env.WSEMI_T_B = 'parent-b'
+            try {
+                let r = await run('merge', { env: { WSEMI_T_A: 'child-a', WSEMI_T_B: 'child-b' } })
+                assert.deepStrictEqual(r, { A: 'child-a', B: 'child-b', E: null })
+                assert.strictEqual(process.env.WSEMI_T_A, undefined)
+                assert.strictEqual(process.env.WSEMI_T_B, 'parent-b')
+            }
+            finally {
+                delete process.env.WSEMI_T_B
+            }
+        })
+
+        it(`env值為undefined移除繼承之變數; 未給env與env為非物件時子進程照舊繼承本進程`, async function() {
+            process.env.WSEMI_T_E = 'inherit'
+            try {
+                assert.deepStrictEqual(await run('undef', { env: { WSEMI_T_E: undefined } }), { A: null, B: null, E: null })
+                assert.deepStrictEqual(await run('none', {}), { A: null, B: null, E: 'inherit' })
+                for (let v of [null, 'x', 5, ['a'], true]) {
+                    assert.deepStrictEqual(await run('bad', { env: v }), { A: null, B: null, E: 'inherit' }, `env=${JSON.stringify(v)}`)
+                }
+            }
+            finally {
+                delete process.env.WSEMI_T_E
+            }
+        })
+
+        it(`env讀取拋錯(存取器)以結構化失敗物件回報且不啟動子進程之寫入`, async function() {
+            let env = {}
+            Object.defineProperty(env, 'WSEMI_T_A', {
+                enumerable: true,
+                get: () => {
+                    throw new Error('secret-env-value')
+                },
+            })
+            let r = await run('throw', { env })
+            assert.strictEqual(r.status, 'error')
+            assert.ok(r.message.startsWith('invalid opt.env: must be a readable object'), r.message)
+            assert.ok(!r.message.includes('secret-env-value'), r.message)
+            assert.strictEqual(fs.existsSync(outp('env-throw.json')), false)
+        })
+
+    })
+
+    //第867項: validate、stopRetryIf、beforeRetry、debug、funLog原樣轉交execCli(語意同execCli); validate檢子進程stdout、每次嘗試時判定、先於結果檔讀取
+    describe(`轉交execCli之選項(第867項)`, function() {
+
+        let run = (name, failFirst, extra) => {
+            let fc = outp(`opt-${name}.count`)
+            fs.rmSync(fc, { force: true })
+            fs.rmSync(outp(`opt-${name}.json`), { force: true })
+            return execCliJsonFile({ script: sc('count.mjs'), args: [fc, String(failFirst)], outputPath: outp(`opt-${name}.json`), exe: node, timeoutMs: 20000, retryDelayMs: 1, ...extra })
+        }
+        let count = (name) => Number(fs.readFileSync(outp(`opt-${name}.count`), 'utf8'))
+
+        it(`validate字串規則作用於stdout: 不通過回OUTPUT_VALIDATION_FAILED而不讀結果檔, 依maxRetries重試`, async function() {
+            let r = await run('vstr', 0, { validate: 'nonempty', maxRetries: 1 })
+            assert.strictEqual(r.status, 'error')
+            assert.ok(r.message.startsWith('OUTPUT_VALIDATION_FAILED'), r.message)
+            assert.strictEqual(count('vstr'), 2)
+        })
+
+        it(`validate函數收到stdout, 可讀outputPath依結果內容重試; 通過後回該次之結果`, async function() {
+            let seen = []
+            let r = await run('vfun', 0, {
+                maxRetries: 3,
+                validate: (stdout) => {
+                    seen.push(stdout)
+                    return JSON.parse(fs.readFileSync(outp('opt-vfun.json'), 'utf8')).n >= 2
+                },
+            })
+            assert.deepStrictEqual(r, { n: 2 })
+            assert.deepStrictEqual(seen, ['', ''])
+        })
+
+        it(`stopRetryIf回true即中止重試, 結果之嘗試次數為1`, async function() {
+            let infos = []
+            let r = await run('stop', 9, {
+                maxRetries: 3,
+                stopRetryIf: (res, info) => {
+                    infos.push([res.code, info.n, info.maxRetries])
+                    return true
+                },
+            })
+            assert.strictEqual(r.status, 'error')
+            assert.strictEqual(count('stop'), 1)
+            assert.deepStrictEqual(infos, [[1, 1, 3]])
+        })
+
+        it(`beforeRetry於每次重試前呼叫(可清除殘留之結果檔), 回{ stop: true }即不再啟動`, async function() {
+            let ns = []
+            let r = await run('before', 1, {
+                maxRetries: 3,
+                beforeRetry: (info) => {
+                    ns.push(info.n)
+                    fs.rmSync(outp('opt-before.json'), { force: true })
+                },
+            })
+            assert.deepStrictEqual(r, { n: 2 })
+            assert.deepStrictEqual(ns, [2])
+            let s = await run('before2', 9, { maxRetries: 3, beforeRetry: () => ({ stop: true }) })
+            assert.strictEqual(s.status, 'error')
+            assert.strictEqual(count('before2'), 1)
+        })
+
+        it(`debug與funLog: 非預期之數值選項經funLog警告(不含值), 未給debug時不警告`, async function() {
+            let msgs = []
+            let funLog = (m) => msgs.push(m)
+            let r = await run('dbg', 0, { maxRetries: 'abc-x', debug: true, funLog })
+            assert.deepStrictEqual(r, { n: 1 })
+            assert.ok(msgs.some((m) => m.includes('opt.maxRetries')), msgs.join('|'))
+            assert.ok(!msgs.some((m) => m.includes('abc-x')))
+            msgs = []
+            await run('dbg2', 0, { retryDelayMs: 'abc-y', funLog })
+            assert.deepStrictEqual(msgs, [])
+        })
+
+        it(`選項讀取拋錯(validate之存取器)回固定之不可讀訊息, 不啟動子進程`, async function() {
+            let opt = { script: sc('count.mjs'), args: [outp('opt-throw.count'), '0'], outputPath: outp('opt-throw.json'), exe: node }
+            Object.defineProperty(opt, 'validate', {
+                enumerable: true,
+                get: () => {
+                    throw new Error('secret-validate')
+                },
+            })
+            let r = await execCliJsonFile(opt)
+            assert.deepStrictEqual(r, { status: 'error', message: 'invalid opt: must be a readable object' })
+            assert.strictEqual(fs.existsSync(outp('opt-throw.count')), false)
+        })
+
+        it(`input與maxBuffer不收(守門): 子進程stdin無內容`, async function() {
+            let fp = outp('opt-in.mjs')
+            fs.writeFileSync(fp, `
+import fs from 'fs'
+let s = ''
+process.stdin.on('data', (c) => { s += c })
+process.stdin.on('end', () => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.stringify({ s })))
+`)
+            let r = await execCliJsonFile({ script: fp, outputPath: outp('opt-in.json'), exe: node, timeoutMs: 20000, input: 'hello' })
+            assert.deepStrictEqual(r, { s: '' })
+        })
+
+        it(`maxBuffer、onStdout、onStderr不收(守門): validate收到之stdout不依所給之maxBuffer截止, 回調不被呼叫`, async function() {
+            let fp = outp('opt-out.mjs')
+            //stdout分兩段寫入: execCli之maxBuffer以收到之片段為單位截止, 第二段方受影響
+            fs.writeFileSync(fp, `
+import fs from 'fs'
+fs.writeSync(1, 'x'.repeat(2000))
+fs.writeSync(2, 'y'.repeat(2000))
+setTimeout(() => {
+    fs.writeSync(1, 'z'.repeat(2000))
+    fs.writeFileSync(process.argv[process.argv.length - 1], JSON.stringify({ ok: 1 }))
+}, 300)
+`)
+            let calls = 0
+            let f = () => {
+                calls++
+            }
+            let len = 0
+            let validate = (stdout) => {
+                len = stdout.length
+                return true
+            }
+            let r = await execCliJsonFile({ script: fp, outputPath: outp('opt-out.json'), exe: node, timeoutMs: 20000, validate, maxBuffer: 10, onStdout: f, onStderr: f })
+            assert.deepStrictEqual(r, { ok: 1 })
+            assert.strictEqual(len, 4000)
+            assert.strictEqual(calls, 0)
+        })
+
+        it(`beforeRetry回{ timeoutMs }時該次重試改用其逾時`, async function() {
+            this.timeout(120000)
+            let fp = outp('opt-slow.mjs')
+            let fc = outp('opt-slow.count')
+            fs.rmSync(fc, { force: true })
+            //第1次不結束(逾時), 第2次於逾原逾時之後才寫結果
+            fs.writeFileSync(fp, `
+import fs from 'fs'
+let fc = process.argv[2]
+let n = fs.existsSync(fc) ? Number(fs.readFileSync(fc, 'utf8')) + 1 : 1
+fs.writeFileSync(fc, String(n))
+if (n === 1) { setInterval(() => {}, 1000) }
+else { setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.stringify({ n })), 4000) }
+`)
+            let r = await execCliJsonFile({ script: fp, args: [fc], outputPath: outp('opt-slow.json'), exe: node, timeoutMs: 3000, maxRetries: 1, retryDelayMs: 1, beforeRetry: () => ({ timeoutMs: 60000 }) })
+            assert.deepStrictEqual(r, { n: 2 })
+        })
+
+        it(`相對路徑之讀取基準於啟動前定案(opt.cwd為相對路徑與未給皆然): 回調改變本進程工作目錄不影響`, async function() {
+            let cwd0 = process.cwd()
+            let fdWork = join(fdFix, 'base-work')
+            let fdOther = join(fdFix, 'base-other')
+            let fp = outp('opt-base.mjs')
+            fs.mkdirSync(fdWork, { recursive: true })
+            //子進程先印一行進度再寫結果
+            fs.writeFileSync(fp, `
+import fs from 'fs'
+console.log('go')
+setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.stringify({ from: 'child' })), 200)
+`)
+            let relCwd = relative(cwd0, fdWork)
+            let relOut = relative(cwd0, join(fdWork, 'nocwd.json'))
+            let cases = [
+                ['相對cwd', { cwd: relCwd, outputPath: 'out.json' }, join(fdOther, relCwd, 'out.json')],
+                ['未給cwd', { outputPath: relOut }, join(fdOther, relOut)],
+            ]
+            for (let [name, extra, fpDecoy] of cases) {
+                fs.mkdirSync(dirname(fpDecoy), { recursive: true })
+                fs.writeFileSync(fpDecoy, JSON.stringify({ from: 'other' }))
+                let r = null
+                try {
+                    r = await execCliJsonFile({
+                        script: fp,
+                        exe: node,
+                        timeoutMs: 20000,
+                        onProgress: () => {
+                            process.chdir(fdOther)
+                        },
+                        ...extra,
+                    })
+                }
+                finally {
+                    process.chdir(cwd0)
+                }
+                assert.deepStrictEqual(r, { from: 'child' }, name)
+            }
+        })
+
     })
 
     //規格(建議檔§2): 參數排列固定為[script, ...args, outputPath]; 成功回JSON.parse之結果

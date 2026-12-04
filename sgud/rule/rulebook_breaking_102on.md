@@ -43,3 +43,24 @@
    - **④`isday`、`istime`、`istimems`、`ismonth`、`istimeTZ`、`istimemsTZ`、`isDate`(評估後移除相依)**: dayjs 不可用時由拋 `invalid dayjs` → 照常判定;只用此等函數之下游 UMD 不再內嵌 dayjs(迷你打包 `isday`＋`istime` 16388 → 10828 位元組).`timemsTZ2past`／`expire`(連帶 `timeTZ2past`／`expire`)於 dayjs 不可用時: 無效之 t 仍回錯誤物件、有效之 t 仍拋 `invalid dayjs`(與修前相同,惟「通過 checkTZ 而欄位無效」之 t 由拋錯 → 回錯誤物件).
    - **⑤新增(非破壞)**: `getDayOfWeek`、`getMonthNthDayOfWeek`、`getDayDiff`、`getTimeDiff`、`date2str`、`datems2str`、`date2strTZ`、`datems2strTZ`、`date2dayTZ`、`time2msTZ`、`timeTZ2offset`、`addHour`、`addMinute`、`addSecond`;內部 `_tz` 增 `parseTimeAny` 等、新增 `_instant.mjs`、`_addTime.mjs`、`_nowLocal.mjs`(不由 index 匯出).
    - **⑥下游(只記錄,本輪不改他套件;使用端全掃描見 ws864 報告〈對下游之影響〉)**: ①之呼叫端(w-ftp、w-data-scheduler、w-web-sso)所傳之字串皆來自 dayjs `format('Z')`、`now2str`／`nowms2str` 或自組 `+00:00`,未見無效偏移之來源,預期不受影響;②③於現今時刻、未改 dayjs 全域者結果不變;④使下游 UMD 變小.
+
+107.(2026-12-04,ws867,排程第 843、845、862 項;缺陷修正與新增;規則見 `rulebook_callback.md` R-CALLBACK-01、`rulebook_execfile.md`;自有套件不留相容(原則 14))逐項舊 → 新:
+   - **①`pmHook`／`pmHookReject`**: `cb` 回傳原生 Promise(async 函數)時 —— before: 原立即以展開之 TypeError reject 且該 Promise 之拒絕無人承接 → 待其落定,被 reject 者以其拒絕值交 afterCatch(同 cb 拋錯),履行者仍以 TypeError reject;afterCatch: 原立即以該 Promise 物件 reject 且其拒絕無人承接 → 待其落定,被 reject 者以其拒絕值 reject,履行者仍以該 Promise 物件 reject.afterThen 不變.**cb 回傳永不落定之 Promise 時本 Promise 亦不落定**(before、afterCatch 原立即 reject;afterThen 本即如此;afterCatch 原樣回傳其收到之值者除外——該值不另等待而直接 reject).
+   - **②`domDragPointer`**: `canPress` 回傳 generator 物件(`async function*`／`function*`)由上鎖 → 不上鎖並拋 `invalid opt.canPress: must not return a generator object`;`cancelTouchMove` 拋錯由「監聽器外拋、不取消 touchmove」→ 取消(預設值 true)並以微任務重拋;回傳 generator 物件由取消 → 取消並重拋固定訊息;兩者之 async 函數拒絕由未處理之拒絕 → 以微任務重拋(未捕捉例外),判定不變.
+   - **③`domDragBarAndScroll`**: `getHeighRatio`／`getWidthRatio` 拋錯由「監聽器外拋、`pressBar`／`dragBar` 不發(`freeBar` 仍發)」→ 以比例 1 續作並發出,錯誤以微任務重拋;回傳 generator 物件或 Promise(async 函數)由座標 `NaN` → 以 1 計(前者重拋固定訊息,後者之拒絕重拋).
+   - **④`domDetect.getSize`／`getBase`、`evEmit.funSettle`、`strTruncate.funWithMsg`、`verifyValue.funCustom`、`filepathToTree.soryItems`**: 回傳之原生 Promise 被 reject 由未處理之拒絕(Node 預設即結束行程)→ 忽略;各函數之回傳值、拋錯不變.`evEmit.funEmit` 回傳被 reject 之 Promise 由未處理之拒絕 → 視同派發拋錯(`funSettle`、`error` 事件或診斷通報);回傳值不變.
+   - **⑤`execCli.validate`**: 回傳 generator 物件由 `ok: true` → `OUTPUT_VALIDATION_FAILED`(stderr 前綴 `invalid opt.validate: must not return a generator object`).`importResources` 之 `pathItem.func` 回傳 generator 物件由「輪詢至逾次(約 200 秒)後 reject」→ 立即 reject `invalid pathItems.func: must not return a generator object`.
+   - **⑤之二 已撤銷之函數 Proxy 作同步運算回呼**(`treeObj.hookFun`、`filepathToTree.soryItems`、`arrLookupByMaxmin.beforeAddResult`、`verifyValue.funCustom`): 拋引擎之 `TypeError` → 拋 `Error('invalid <名>: must be a callable function')`;`strTruncate.funWithMsg` 由外拋 `TypeError` → 視為無附註.一般拋錯之回呼行為不變.
+   - **⑥`importResources`**: 陣列 Proxy 之 `length` 非合法陣列長度(非數字、`NaN`、負數、小數、超過 2^32-1)或小於其自有索引鍵所示者,由「當空陣列而 resolve、少載項目或照走訪」→ reject `invalid pathItems: must be a non-empty string, an object or an array of them`.
+   - **⑦`execCliJsonFile`(新增轉交)**: `opt.env` 由忽略 → 原樣轉交 `execCli`(原傳了 `env` 者其變數現在生效;`env` 讀取拋錯者由忽略 → 結構化失敗 `invalid opt.env: must be a readable object…`).
+   - **⑧下游(只記錄,本輪不改他套件)**: 盤查使用上列回呼之自有套件,未見受影響者(`execCliJsonFile` 唯一呼叫端未傳 `env`;詳見 ws867 報告〈對下游之影響〉).
+
+108.(2026-12-04,ws867b,排程第 867 項續與第 868 項;與第 107 項同一次發布;規則見 `rulebook_arraylength.md` R-ARRAY-LENGTH-01、`rulebook_time.md`、`rulebook_execfile.md`;自有套件不留相容(原則 14))逐項舊 → 新:
+   - **①陣列 Proxy 之 `length` 不可信**(`pmSeries`、`pmMap`、`pmChain`、`blobs2u8arrs`、`blobs2b64s`、`files2data`、`fsMergeFiles`／`fsMergeFilesCore`;子程序參數 `execProcess`、`execCli`、`execCliSession`、`execCliJsonRpc`(含 `requests`)、`execCliJsonFile`): 非合法陣列長度或小於自有索引鍵者,原「`NaN` 即以空結果成功(`fsMergeFiles` 輸出空檔;`execProcess` 以空參數啟動)、少報即靜默略過元素(`fsMergeFiles` 只併前段並刪該段切片;exec 系以缺漏之參數啟動、RPC 少送請求)、非法值外洩引擎 `RangeError`」→ 以該函數之容器無效固定訊息回報(各訊息見 `rulebook_arraylength.md` 站點表),不呼叫任務、不讀寫檔、不啟動子程序.真陣列與透明 Proxy 不變.
+   - **②`date2str`、`datems2str`、`date2strTZ`、`datems2strTZ`、`date2dayTZ`(破壞性)**: 數字字串由當 epoch 毫秒 → 無效回 `''`.
+   - **③`execCliJsonFile`(新增轉交)**: `validate`、`stopRetryIf`、`beforeRetry`、`debug`、`funLog` 由忽略 → 轉交 `execCli`(原傳了者現在生效;其存取器拋錯者回 `invalid opt: must be a readable object`);相對 `outputPath` 之讀取基準由「結果讀取當下之工作目錄」→ 啟動前定案之絕對路徑(回調改變工作目錄時原讀到別處之檔).
+   - **④下游(只記錄)**: ②之五函數 6 個正式呼叫點引數恆為 Date 或有限數字,不受影響(守門註解「另收數字字串」過時);①只影響 `length` 與索引鍵矛盾之陣列 Proxy(透明代理不受影響);③唯一呼叫端未傳新轉交之選項(詳見 ws867b 報告〈對下游之影響〉).
+
+109.(2026-12-04,ws867c,排程第 874 項;與第 107、108 項同一次發布;規則見 `rulebook_time.md` R-TIME-CALC-01 反向 `time2msTZ`)舊 → 新:
+   - **`time2msTZ`**: 牆鐘前後各 1 日之偏移取樣與「至多一次轉換」不符者(必有兩次以上轉換),原回某一候選或推移值(可能為錯誤之時刻;`'reject'` 亦可能回值)→ 四種 `disambiguation` 皆回 `null`.IANA 全部時區 1850～2100 所掃得之轉換點對拍 0 差(所見相鄰轉換最短間隔 167 小時),真實時區不受影響.取樣看不出之兩次轉換仍可能回值(R-TIME-CALC-01 反向之限制).
+   - **下游(只記錄)**: 呼叫端以 `null` 表示拒收者行為不變(合成時區下由錯值改為拒收);詳見 ws867c 報告〈對下游之影響〉.

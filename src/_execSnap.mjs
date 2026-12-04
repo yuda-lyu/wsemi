@@ -6,6 +6,9 @@
  * 標記以WeakMap記錄(對任意拋出值皆安全：WeakMap.get對原始值回undefined、不觸發Proxy之陷阱，不用instanceof，已撤銷之Proxy亦不拋錯)
  */
 
+import isArrayLengthOk from './_arrayLength.mjs'
+
+
 //kMsg, 標記錯誤 → 固定訊息
 let kMsg = new WeakMap()
 
@@ -44,7 +47,8 @@ let ARGS_MAX = 1000000
 function snapArgs(args) {
     try {
         let n = args.length
-        if (!(typeof n === 'number' && n >= 0 && n <= ARGS_MAX)) {
+        //真陣列(含Proxy)另須length可信(R-ARRAY-LENGTH-01: 小數、少報即少傳參數)
+        if (!(typeof n === 'number' && n >= 0 && n <= ARGS_MAX) || (Array.isArray(args) && !isArrayLengthOk(args, n))) {
             throw new Error('invalid length')
         }
         let r = []

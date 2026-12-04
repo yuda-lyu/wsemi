@@ -5,7 +5,7 @@ import toInstantMs from './_instant.mjs'
 /**
  * 時刻(Date物件或毫秒數)轉指定IANA時區之毫秒時間字串，含時區偏移
  *
- * v與timeZone皆為必須參數，有效輸入同date2strTZ，任一無效回傳''
+ * v與timeZone皆為必須參數，有效輸入同date2strTZ(v須為Date物件或原始數字，數字字串無效)，任一無效回傳''
  *
  * 回傳'YYYY-MM-DDTHH:mm:ss.SSS±HH:mm'，為該時區於該時刻之牆鐘時間與UTC偏移，年份為4位數(0000~9999，超出時回傳'')；計算方式同date2strTZ(Intl，不經本機時間與dayjs；含秒之偏移取最接近之整分且時刻欄位依該偏移換算)
  *
@@ -13,7 +13,7 @@ import toInstantMs from './_instant.mjs'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/datems2strTZ.test.mjs Github}
  * @memberOf wsemi
- * @param {Date|Number|String} v 輸入Date物件或epoch毫秒數
+ * @param {Date|Number} v 輸入Date物件或epoch毫秒數
  * @param {String} timeZone 輸入IANA時區字串，例如'Asia/Taipei'
  * @returns {String} 回傳毫秒時間字串，含時區偏移，輸入無效或年份超出0000~9999時回傳''
  * @example
@@ -26,6 +26,9 @@ import toInstantMs from './_instant.mjs'
  *
  * console.log(datems2strTZ(1546300800123, ''))
  * // => ''
+ *
+ * console.log(datems2strTZ('1546300800123', 'Asia/Taipei'))
+ * // => '' (數字字串無效)
  *
  */
 function datems2strTZ(v, timeZone) {

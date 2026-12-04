@@ -13,6 +13,7 @@ import errToStr from './_errToStr.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import { readLength } from './_arrayLength.mjs'
 import { statFollowOrNull, isSameFileFollow, detachTarget, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
 
@@ -41,7 +42,7 @@ function isPartAtOut(fpsIn, fpOut, { fs }, opt) {
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFilesCore.test.mjs Github}
  * @memberOf wsemi
- * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列
+ * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者視同非陣列(reject 'invalid fpsIn: must be a non-empty array'；Proxy另以ownKeys隱藏索引鍵者無從偵測)
  * @param {String} fpOut 輸入合併後檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
@@ -83,6 +84,13 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
     let msgPath = null
     try {
         isArr = isearr(fpsIn)
+        //陣列Proxy謊報length者視同非陣列(R-ARRAY-LENGTH-01): 原NaN即輸出空檔並成功, 少報即只合併前段並刪除該段切片; 此處讀得0者亦同(isearr讀得非0)
+        if (isArr && Array.isArray(fpsIn)) {
+            let n = readLength(fpsIn)
+            if (n === null || n === 0) {
+                isArr = false
+            }
+        }
         if (isArr) {
             msgPath = chkFsPath(fpOut, 'fpOut')
             let parts = [] //入口所讀之各元素, 供下方之受保護判定(每個元素於入口只讀一次, 同原)

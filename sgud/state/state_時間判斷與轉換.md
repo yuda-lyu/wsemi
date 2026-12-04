@@ -2,6 +2,10 @@
 
 本檔 2026-11-27(wsr1)新建(`state_dom與資料.md` 已約 37.8KB,另開類型檔);帶時區者之前一輪(第 430 項第三批〈十四〉〈十五〉)之現況見 `sgud/state/state_結構函數.md`(2026-11-27 wsr2 自 `state_dom與資料.md` 抽出).只記現況、不寫過程(過程見 `sgud/exp/experience.md`);索引見 `sgud/state/state.md`.新增之現況附於本檔最前.
 
+## `time2msTZ` 兩次轉換之情形回 `null`(排程第 874 項;ws867c,2026-12-04;1.9.98 之工作樹,未提交未發布)
+
+- 現況: 取樣與「前後各 1 日至多一次轉換」不符即四模式回 `null`;真實 IANA 時區結果不變(R-TIME-CALC-01 反向;破壞性變更第 109 項).測試 `test/time2msTZ.test.mjs`.
+
 ## 時區偏移之檢查、時區換算、星期與時間差等(排程第 864 項〔第 849、852 項〕;ws864,2026-12-04;package.json version 1.9.97 之工作樹,未提交未發布)
 
 - **已做**(規則 `sgud/rule/rulebook_time.md` R-TZ-OFFSET-01、R-TZ-ZONE-01、R-TIME-CALC-01、R-TIME-NODAYJS-01;破壞性變更第 106 項):

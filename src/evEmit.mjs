@@ -1,5 +1,6 @@
 import isfun from './isfun.mjs'
 import getDiag from './getDiag.mjs'
+import pmMarkHandled, { pmOnRejected } from './_pmMarkHandled.mjs'
 
 
 /**
@@ -48,8 +49,8 @@ import getDiag from './getDiag.mjs'
  * @param {String} name 輸入事件名稱字串
  * @param {Array} [args=[]] 輸入事件參數陣列，預設[]
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Function} [opt.funSettle=null] 輸入監聽器出錯時之收尾函數，傳入(err)，用於settle該次派發所帶之pm使流程不懸置。不指定即代表本事件無回覆通道，不得由本函數猜測pm之位置
- * @param {Function} [opt.funEmit=null] 輸入實際派發函數，傳入(name, ...args)，預設使用ev.emit。供已覆寫ev.emit之模組指定以原生emit於本程序派發，否則通報之error亦會走覆寫後之路徑
+ * @param {Function} [opt.funSettle=null] 輸入監聽器出錯時之收尾函數，傳入(err)，用於settle該次派發所帶之pm使流程不懸置。不指定即代表本事件無回覆通道，不得由本函數猜測pm之位置；其拋錯與回傳之Promise被reject皆忽略
+ * @param {Function} [opt.funEmit=null] 輸入實際派發函數，傳入(name, ...args)，預設使用ev.emit。供已覆寫ev.emit之模組指定以原生emit於本程序派發，否則通報之error亦會走覆寫後之路徑；拋錯與回傳之原生Promise被reject皆視為派發失敗(收尾與通報)，回傳值原樣交回呼叫端
  * @param {String} [opt.tag='evem'] 輸入模組名稱字串，用於通報label之前綴'[wsemi tag]'，非字串者視為'evem'，預設'evem'
  * @param {Boolean} [opt.logDetail=false] 輸入是否於console輸出遮罩後之細節(事件名與拋出值)，須為true才生效，同getDiag，預設false(只輸出安全摘要)
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，給予時通報只交給它而不寫console，同getDiag，預設null
@@ -93,20 +94,35 @@ function evEmit(ev, name, args = [], opt = {}) {
     let emit = (nm, ...a) => {
         return ev.emit(nm, ...a)
     }
-    if (isfun(opt.funEmit)) {
-        emit = opt.funEmit
+    let funEmit = opt.funEmit //只讀一次
+    let bFunEmit = isfun(funEmit)
+    if (bFunEmit) {
+        emit = funEmit
     }
 
-    try {
-        return emit(name, ...args)
+    //reportDouble, 通報本身亦拋錯(error監聽器拋錯或ev已損壞): 摘要含此拋錯與原拋錯之類型, 細節為[此拋錯, 原拋錯]; getDiag永不拋錯, 外層try為最後防線
+    let reportDouble = (err2, err) => {
+        try {
+            let diag = getDiag(opt, { safeKeys: ['origErrType', 'origErrCode'] })
+            let b0 = diag.brief(err)
+            let safe = { ...diag.brief(err2), origErrType: b0.errType }
+            if (b0.errCode !== undefined) {
+                safe.origErrCode = b0.errCode
+            }
+            diag(`[wsemi ${tag}] listener threw, and reporting it also threw`, safe, () => ({ event: name, err2, err }), 'error')
+        }
+        catch (err3) {
+        }
     }
-    catch (err) {
 
-        //funSettle, 須排在通報之前, 且其自身拋錯亦須隔離
+    //onFail, 派發失敗(同步拋錯, 或funEmit回傳之Promise被reject)之收尾與通報, 本身不拋錯
+    let onFail = (err) => {
+
+        //funSettle, 須排在通報之前, 且其自身拋錯(或回傳之Promise被reject)亦須隔離
         //  否則呼叫端(常為timer或watcher之回呼)會收到該拋錯而成uncaughtException, 等於防護於自身破功
         if (isfun(funSettle)) {
             try {
-                funSettle(err)
+                pmMarkHandled(funSettle(err))
             }
             catch (err2) {
             }
@@ -117,7 +133,10 @@ function evEmit(ev, name, args = [], opt = {}) {
         //  診斷輸出經getDiag(opt)(R-DIAG-01): 預設只出固定詞彙label與安全摘要, 拋出值只在logDetail或funLog時以遮罩後細節交出; 事件名不入label(可能帶識別)只入細節
         try {
             if (name !== 'error' && ev.listenerCount('error') > 0) {
-                emit('error', { fun: 'listener', name, msg: err, args })
+                let re = emit('error', { fun: 'listener', name, msg: err, args })
+                if (bFunEmit) {
+                    pmOnRejected(re, (err2) => reportDouble(err2, err))
+                }
             }
             else {
                 let diag = getDiag(opt)
@@ -125,20 +144,20 @@ function evEmit(ev, name, args = [], opt = {}) {
             }
         }
         catch (err2) {
-            //通報本身亦拋錯(error監聽器拋錯或ev已損壞): 摘要含此拋錯與原拋錯之類型, 細節為[此拋錯, 原拋錯]; getDiag永不拋錯, 外層try為最後防線
-            try {
-                let diag = getDiag(opt, { safeKeys: ['origErrType', 'origErrCode'] })
-                let b0 = diag.brief(err)
-                let safe = { ...diag.brief(err2), origErrType: b0.errType }
-                if (b0.errCode !== undefined) {
-                    safe.origErrCode = b0.errCode
-                }
-                diag(`[wsemi ${tag}] listener threw, and reporting it also threw`, safe, () => ({ event: name, err2, err }), 'error')
-            }
-            catch (err3) {
-            }
+            reportDouble(err2, err)
         }
+    }
 
+    try {
+        let r = emit(name, ...args)
+        if (bFunEmit) {
+            //funEmit回傳之原生Promise被reject視同派發拋錯(同一收尾與通報, 不留未處理之拒絕); 回傳值照舊原樣交回
+            pmOnRejected(r, onFail)
+        }
+        return r
+    }
+    catch (err) {
+        onFail(err)
         return false
     }
 }

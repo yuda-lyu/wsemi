@@ -6,6 +6,24 @@
 
 ## 索引(哪類查哪檔)
 
+### ws867c 最末輪(2026-12-04,排程第 874 項;與 ws867、ws867b 同一次發布;未提交未發布):
+
+- **已做**: `time2msTZ` 取樣與「前後各 1 日至多一次轉換」不符即四模式回 `null`(`sgud/rule/rulebook_time.md` R-TIME-CALC-01 反向);JSDoc 加常見組合(`'earlier'` 與預設相同即採用＝空窗拒收、重疊取早)、單次成本與限制.破壞性變更第 109 項.
+- **測試**: `test/time2msTZ.test.mjs` 增 4 案(注入偏移表、Intl 層偽造時區、單一轉換守門、組合用法).數字見 ws867c 報告.
+- **未做/待辦**: 兩次轉換而四個取樣看不出者無從偵測(現行 IANA 掃描無此例;加密取樣與否待裁示,見 ws867c 報告).
+
+### ws867b 最末輪(2026-12-04,排程第 867 項續與第 868 項;與 ws867 同一次發布;未提交未發布):
+
+- **已做**: ①陣列 Proxy 之 `length` 檢核抽為 `_arrayLength`,套 `pmSeries`／`pmMap`／`pmChain`／`blobs2u8arrs`／`blobs2b64s`／`files2data`／`fsMergeFiles`,及 exec 家族之 `args`／`requests`(R-ARRAY-LENGTH-01,`sgud/rule/rulebook_arraylength.md`;`execCliJsonFile` 相對 `outputPath` 之讀取基準另改為啟動前定案);②`execCliJsonFile` 轉交 `validate`／`stopRetryIf`／`beforeRetry`／`debug`／`funLog`;③`date2str` 系五函數不收數字字串(第 868 項);④README 補 now2str 系改用 `Date.now()` 之假時鐘注意、`istimeTZ`／`istimemsTZ` JSDoc 互指、過時註解更正、`pmHook` JSDoc 明載 cb 永不落定.破壞性變更第 108 項.
+- **測試**: 新 `test/arrayLength.test.mjs`、`test/instantInput.test.mjs`;`test/execCliJsonFile.test.mjs` 增 10 案;`test/date2str.test.mjs`、`test/time864.test.mjs` 改寫收數字字串之斷言.數字見 ws867b 報告.
+- **未做/待辦**: 陣列 Proxy 以 `ownKeys` 隱藏索引鍵、多報者無從偵測(R-ARRAY-LENGTH-01 已知限制).下游: 兩套件之假時鐘只換 `Date` 建構子,升版後「現在」不被假冒(由各套件改).
+
+### ws867 修正輪(2026-12-04,排程第 843、845、862 項〔第 867 項〕;1.9.98 之工作樹,未提交未發布):
+
+- **已做**: 選填回呼之呼叫錯誤承接(R-CALLBACK-01,`sgud/rule/rulebook_callback.md`,含站點全集): `domDragPointer`／`domDragBarAndScroll` 之政策回呼、`domDetect`／`evEmit`／`strTruncate`／`verifyValue`／`filepathToTree` 之回傳拒絕、已撤銷 Proxy 之固定訊息(另 `treeObj`、`arrLookupByMaxmin`)、`execCli.validate`／`importResources` 之 `func` 之 generator 物件、`pmHook`／`pmHookReject` 之 async cb 拒絕(第 845 項①);`importResources` 之陣列 Proxy `length`(②);`execCliJsonFile` 轉交 `env`(第 862 項).破壞性變更第 107 項.
+- **測試**: 新 `test/callbackErrors.test.mjs`、`test/tools/callbackKit.mjs`;`test/domDetect.test.mjs` 增 1 案、`test/execCliJsonFile.test.mjs` 增 3 案.修前紅、變異與全套數字見 ws867 報告.
+- **未做/待辦**: 串流類回呼與 `execCliJsonFile.onProgress` 之 async 拒絕刻意不接住(R-CALLBACK-01 規則 2),`fsEnsureBins.onProgress` 之契約為忽略、與前者不同(是否統一待裁示);`getTrace` 系以 `r.catch` 掛處理器(原型為 null 之 Promise 不標記).
+
 ### ws864 修正輪(2026-12-04,排程第 864 項〔第 849、852 項〕;1.9.97 之工作樹,未提交未發布)之現況:
 
 - 見 `sgud/state/state_時間判斷與轉換.md` 首節: `istimeTZ`／`istimemsTZ` 只收有效偏移、`genClockTZ` 年份 0000～0099、now2str 系與判斷函數不需 dayjs;新增星期、曆日差、時間差、IANA 時區換算(`date2strTZ`、`time2msTZ` 等)、時分秒加減等 14 函數(`sgud/rule/rulebook_time.md`;破壞性變更第 106 項).

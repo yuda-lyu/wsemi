@@ -16,6 +16,8 @@ import isarr from './isarr.mjs'
 import isobj from './isobj.mjs'
 import iseobj from './iseobj.mjs'
 import isfun from './isfun.mjs'
+import pmMarkHandled from './_pmMarkHandled.mjs'
+import { throwCallError } from './_callUser.mjs'
 import haskey from './haskey.mjs'
 
 
@@ -32,7 +34,7 @@ import haskey from './haskey.mjs'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.delimiter='❯'] 輸入路徑分隔字串，預設'❯'
  * @param {String} [opt.bindRoot=''] 輸入指定根目錄字串，預設''
- * @param {Function} [opt.soryItems=null] 輸入排序產生樹狀物件函數，預設null
+ * @param {Function} [opt.soryItems=null] 輸入排序產生樹狀物件函數，須回傳可迭代之項目陣列；其拋錯原樣外拋，已撤銷之函數Proxy拋'invalid opt.soryItems: must be a callable function'，預設null
  * @returns {Object} 回傳結果物件，其內treeItems為資料夾與檔案之樹狀物件，treeItemsFolder為僅資料夾之樹狀物件，kpPath為各項目id之取樹狀物件路徑物件，fpsNormalize為重新正規化之檔案路徑陣列
  * @example
  *
@@ -1051,7 +1053,14 @@ function filepathToTree(fps, opt = {}) {
 
                 //soryItems
                 // console.log('soryItems before', map(g2v, 'text'))
-                let r = soryItems(g2v, g2k, g1k)
+                let r
+                try {
+                    r = soryItems(g2v, g2k, g1k)
+                }
+                catch (err) {
+                    throwCallError(err, soryItems, 'opt.soryItems')
+                }
+                pmMarkHandled(r) //async函數之回傳Promise不可展開而於下方拋錯, 其拒絕一併忽略(不留未處理之拒絕)
                 // console.log('soryItems after', map(r, 'text'))
 
                 //merge

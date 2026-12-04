@@ -25,7 +25,7 @@ let RULE_TAKE_LIMIT = { fn: 'pmMap', name: 'takeLimit', kind: 'eint', chk: { use
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/pmMap.test.mjs Github}
  * @memberOf wsemi
- * @param {Array|Object} rs 輸入資料陣列或鍵值物件，若不給fn則rs需要為Promise陣列(或值為Promise之物件)
+ * @param {Array|Object} rs 輸入資料陣列或鍵值物件，若不給fn則rs需要為Promise陣列(或值為Promise之物件)；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者reject 'invalid rs: must be an array or an object'(Proxy另以ownKeys隱藏索引鍵者無從偵測)
  * @param {Function} [fun] 輸入循序執行值的呼叫async函數，選填；未給或非函數(清單處理之參數，視為未給，不報錯、不reject)時rs之元素(Promise或一般值)原樣作為各任務之結果
  * @param {Integer} [takeLimit=0] 輸入同時處理數量整數(0至4294967295，數字字串亦可)，預設0，代表無限制；非預期(負數、小數、Infinity、超過4294967295、'0x10'、包裝物件、非數字等)視為未給而改用預設0(無限制)，不報錯
  * @param {Object} [opt={}] 輸入設定物件，預設{}

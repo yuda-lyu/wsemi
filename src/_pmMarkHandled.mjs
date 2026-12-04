@@ -38,17 +38,47 @@ const IS_PROMISE = (() => {
  * @param {*} v 輸入任意值
  */
 function pmMarkHandled(v) {
-    if (v === null || (typeof v !== 'object' && typeof v !== 'function')) {
-        return
-    }
-    try {
-        if (IS_PROMISE !== null && !IS_PROMISE(v)) {
-            return
-        }
-        PM_THEN.call(v, undefined, noop)
-    }
-    catch (err) {}
+    pmOnRejected(v, noop)
 }
 
 
+/**
+ * 對原生Promise掛上拒絕處理(判定同pmMarkHandled), 供「回呼回傳拒絕中之Promise須接入呼叫端之錯誤處置」之站點; 非原生Promise不讀屬性、不呼叫其then
+ *
+ * onRejected須自行不拋錯(其拋出會使衍生之Promise成為未處理之拒絕)
+ *
+ * @param {*} v 輸入任意值
+ * @param {Function} onRejected 輸入拒絕處理函數
+ * @returns {Boolean} v為原生Promise且已掛上時回傳true, 否則false
+ */
+function pmOnRejected(v, onRejected) {
+    return pmOnSettled(v, undefined, onRejected)
+}
+
+
+//pmOnSettled, 同pmOnRejected, 另掛履行處理(一次掛上兩者, 免分兩次呼叫then而第二次拋錯)
+function pmOnSettled(v, onFulfilled, onRejected) {
+    if (v === null || (typeof v !== 'object' && typeof v !== 'function')) {
+        return false
+    }
+    try {
+        if (IS_PROMISE !== null && !IS_PROMISE(v)) {
+            return false
+        }
+        PM_THEN.call(v, onFulfilled, onRejected)
+        return true
+    }
+    catch (err) {
+        return false
+    }
+}
+
+
+//isNativePm, v是否為原生Promise(判定同pmMarkHandled, 並一併標記為已處理)
+function isNativePm(v) {
+    return pmOnRejected(v, noop)
+}
+
+
+export { pmOnRejected, pmOnSettled, isNativePm, PM_THEN }
 export default pmMarkHandled

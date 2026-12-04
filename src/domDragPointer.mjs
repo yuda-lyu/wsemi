@@ -4,6 +4,9 @@ import isnbr from './isnbr.mjs'
 import isfun from './isfun.mjs'
 import evem from './evem.mjs'
 import domCancelEvent from './domCancelEvent.mjs'
+import isGenObj from './_isGenObj.mjs'
+import { callPolicy, rethrowLater } from './_callUser.mjs'
+import { pmOnRejected } from './_pmMarkHandled.mjs'
 
 
 /**
@@ -25,8 +28,8 @@ import domCancelEvent from './domCancelEvent.mjs'
  * @memberOf wsemi
  * @param {HTMLElement|Array} ele 輸入元素或元素陣列
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Function} [opt.canPress=()=>true] 輸入是否可按下之判斷函數，於每次pointerdown時(含已上鎖時)呼叫一次並帶入事件，回傳false即忽略該次按下，既不上鎖亦不影響既有之鎖，供呼叫端判斷可編輯狀態或排除特定元素，須為純判斷且拖曳中不重新評估，拋錯時不上鎖且錯誤外拋，預設()=>true
- * @param {Boolean|Function} [opt.cancelTouchMove=true] 輸入是否於觸控或觸控筆上鎖時取消eleTouchMove之touchmove事件布林值或函數，函數時帶入事件並回傳布林值，為false時不掛touchmove監聽，預設true
+ * @param {Function} [opt.canPress=()=>true] 輸入是否可按下之判斷函數，於每次pointerdown時(含已上鎖時)呼叫一次並帶入事件，回傳false即忽略該次按下，既不上鎖亦不影響既有之鎖，供呼叫端判斷可編輯狀態或排除特定元素，須為純判斷且拖曳中不重新評估，拋錯時不上鎖且錯誤外拋(已撤銷之函數Proxy亦同，其TypeError外拋)；回傳generator物件(async function*或function*，本體未執行)視同拋錯，錯誤為'invalid opt.canPress: must not return a generator object'；須為同步函數(async函數之回傳Promise為真值而一律放行，其拒絕以微任務重拋)，預設()=>true
+ * @param {Boolean|Function} [opt.cancelTouchMove=true] 輸入是否於觸控或觸控筆上鎖時取消eleTouchMove之touchmove事件布林值或函數，函數時帶入事件並回傳布林值，為false時不掛touchmove監聽，拋錯或回傳generator物件時依預設值true取消(避免瀏覽器接手捲動而中斷拖曳)，錯誤以微任務原樣重拋(仍為未捕捉例外)，async函數之拒絕亦同，預設true
  * @param {HTMLElement|Array} [opt.eleTouchMove=ele] 輸入掛touchmove監聽之元素或元素陣列，預設為ele；把手位於大面板內時可指定把手，使非被動監聽不掛於整個面板而拖慢其內容之觸控捲動，預設ele
  * @returns {Object} 回傳物件，可使用on與clear函數，on可監聽press、drag、free事件，clear為釋放監聽。press與drag帶{clientX,clientY,pointerType,event}，free帶{pointerType,reason,event}，pointerType為'mouse'、'touch'或'pen'，reason為'up'(放開)、'cancel'(被系統取消)、'buttonsLost'(接觸位元消失之自癒)、'takeover'(被新按下接手)之一，event為觸發之原始事件
  * @example
@@ -234,7 +237,13 @@ function domDragPointer(ele, opt = {}) {
         }
 
         //check, 呼叫端政策; 於上鎖前評估, 拋錯時不留任何狀態
-        if (!canPress(e)) {
+        let bPress = canPress(e)
+        if (isGenObj(bPress)) {
+            //async function*(或function*)之回傳物件恆為真值而本體未執行, 視同拋錯: 不上鎖且錯誤外拋
+            throw new Error('invalid opt.canPress: must not return a generator object')
+        }
+        pmOnRejected(bPress, rethrowLater) //async函數之回傳Promise為真值而照舊放行, 其拒絕同拋錯重拋(不留未處理之拒絕)
+        if (!bPress) {
             return
         }
 
@@ -307,7 +316,8 @@ function domDragPointer(ele, opt = {}) {
         if (!isTouchLike(pressType)) {
             return
         }
-        if (!cancelTouchMove(e)) {
+        //cancelTouchMove拋錯(含已撤銷之函數Proxy)或回傳generator物件時依預設值true取消(不取消則瀏覽器接手捲動而中斷本次拖曳), 錯誤另以微任務重拋
+        if (!callPolicy(cancelTouchMove, [e], 'opt.cancelTouchMove', true)) {
             return
         }
         domCancelEvent(e) //事件不可取消(瀏覽器已開始捲動)時其內直接跳出

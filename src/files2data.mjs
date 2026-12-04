@@ -4,6 +4,7 @@ import isfile from './isfile.mjs'
 import genPm from './genPm.mjs'
 import blobs2b64s from './blobs2b64s.mjs'
 import ltdtmerge from './ltdtmerge.mjs'
+import { readLength } from './_arrayLength.mjs'
 
 
 /**
@@ -13,7 +14,7 @@ import ltdtmerge from './ltdtmerge.mjs'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/files2data.test.mjs Github}
  * @memberOf wsemi
- * @param {Array} files 輸入File陣列，元素須為File(Blob無name，不收)
+ * @param {Array} files 輸入File陣列，元素須為File(Blob無name，不收)；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者視同非陣列(Proxy另以ownKeys隱藏索引鍵者無從偵測)
  * @returns {Promise} 回傳Promise，resolve回傳File的資料物件陣列，各檔案將轉為Base64字串，各項含name、size、type、b64；reject回傳固定字串，見上述
  * @example
  * need test in browser
@@ -27,9 +28,15 @@ function files2data(files) {
         return Promise.reject('invalid files: must be an array of File')
     }
 
+    //check, 陣列Proxy謊報length者以同一固定訊息reject(R-ARRAY-LENGTH-01; 原NaN即靜默resolve [], 少報即靜默漏轉)
+    let n = Array.isArray(files) ? readLength(files) : files.length
+    if (n === null) {
+        return Promise.reject('invalid files: must be an array of File')
+    }
+
     //check, 元素須為File, 先於讀取(原file.name對null同步拋原生TypeError, 對Blob靜默得undefined); 每個元素只讀一次, 檢測之值即使用之值
     let list = []
-    for (let i = 0; i < files.length; i++) {
+    for (let i = 0; i < n; i++) {
         let file = files[i]
         if (!isfile(file)) {
             return Promise.reject(`invalid files[${i}]: must be a File`)

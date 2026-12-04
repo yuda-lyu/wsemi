@@ -11,6 +11,8 @@ import isp0int from './isp0int.mjs'
 import isnint from './isnint.mjs'
 import isn0int from './isn0int.mjs'
 import isfun from './isfun.mjs'
+import pmMarkHandled from './_pmMarkHandled.mjs'
+import { throwCallError } from './_callUser.mjs'
 
 
 /**
@@ -125,7 +127,14 @@ function verifyValue(value, type, opt = {}) {
         if (!isfun(funCustom)) {
             throw new Error(`invalid opt.funCustom: must be a function when type is 'custom'`)
         }
-        let r = funCustom(value)
+        let r
+        try {
+            r = funCustom(value)
+        }
+        catch (err) {
+            throwCallError(err, funCustom, 'opt.funCustom')
+        }
+        pmMarkHandled(r) //async函數之回傳Promise無err鍵而由下一行拋固定訊息, 其拒絕一併忽略(不留未處理之拒絕)
         if (!isbol(r.err)) {
             throw new Error(`invalid return.err: must be a boolean when type is 'custom'`)
         }

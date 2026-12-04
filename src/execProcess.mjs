@@ -15,6 +15,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import parseNumOpt from './_numOpt.mjs'
 import callUser from './_callUser.mjs'
 import getTrace from './getTrace.mjs'
+import isArrayLengthOk from './_arrayLength.mjs'
 import optVal from './_optVal.mjs'
 
 
@@ -28,7 +29,7 @@ let RULE_TIMEOUT = { fn: 'execProcess', name: 'opt.timeout', kind: 'enum', chk: 
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execProcess.test.mjs Github}
  * @memberOf wsemi
  * @param {String} prog 輸入執行檔或程式語言位置字串，若為註冊系統的全域指令，例如可直接給'Python'，腳本需自行接收呼叫引數，並將回傳資料轉json字串後print/log到dos視窗，即可由nodejs接收。必須參數，須為非空之原始字串且不含NUL字元，三種模式一致：undefined、null、數字、物件、陣列、函數、包裝字串(new String)、空字串、含NUL字元者皆無效，不轉型(exec模式亦不再把非字串轉成字串當指令)；無效時於建立任何子程序之前reject固定訊息'invalid prog: must be a non-empty string'或'invalid prog: must not contain a NUL character'(不含prog之值)；spawn模式prog以引號起頭或結尾者亦於建立子程序之前reject'invalid prog: must not start or end with a quote in spawn mode'
- * @param {String|Array} args 輸入參數陣列或字串，例如腳本檔案位置字串，空陣列或空字串代表無參數。陣列元素須為字串(不含NUL字元，可為空字串)或有限數字(轉為十進位字串後使用)，不轉型其餘種類(undefined、null、布林、物件、陣列、函數、NaN、Infinity、BigInt、包裝字串皆無效)；字串型args不含NUL字元；非陣列亦非字串時reject'invalid args: must be an array or a string'，元素無效時reject'invalid args[i]: must be a string or a valid number'或'invalid args[i]: must not contain a NUL character'(i為元素索引，不含值)，字串型args含NUL字元時reject'invalid args: must not contain a NUL character'；args須為真陣列(Array.isArray，帶Symbol.toStringTag之偽陣列物件無效)，判型、讀取length或元素拋錯(已撤銷之Proxy、getter)視同型別不符而reject'invalid args: must be an array or a string'(非元素訊息)，每個元素只讀一次並以快照使用；皆於建立任何子程序之前，不拋錯
+ * @param {String|Array} args 輸入參數陣列或字串，例如腳本檔案位置字串，空陣列或空字串代表無參數。陣列元素須為字串(不含NUL字元，可為空字串)或有限數字(轉為十進位字串後使用)，不轉型其餘種類(undefined、null、布林、物件、陣列、函數、NaN、Infinity、BigInt、包裝字串皆無效)；字串型args不含NUL字元；非陣列亦非字串時reject'invalid args: must be an array or a string'，元素無效時reject'invalid args[i]: must be a string or a valid number'或'invalid args[i]: must not contain a NUL character'(i為元素索引，不含值)，字串型args含NUL字元時reject'invalid args: must not contain a NUL character'；args須為真陣列(Array.isArray，帶Symbol.toStringTag之偽陣列物件無效)，判型、讀取length或元素拋錯(已撤銷之Proxy、getter)視同型別不符而reject'invalid args: must be an array or a string'(非元素訊息)，陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者同此訊息(以ownKeys陷阱隱藏索引鍵者無從偵測)，每個元素只讀一次並以快照使用；皆於建立任何子程序之前，不拋錯
  * @param {Object} [opt={}] 輸入設定物件
  * @param {String} [opt.mode='spawn'] 輸入執行模式字串，可選'spawn'、'exec'、'execFile'，預設'spawn'。'spawn'不經shell直接執行，輸出以串流處理，適合大量輸出或長時間執行，prog與args不需也不可加引號；'exec'經shell執行，prog與args以空白串接成指令字串，適合須用到shell語法之情形，陣列型args之元素含空白且未含雙引號者會自動以雙引號包住，prog含空白亦同，已含雙引號者視為呼叫端自行處理而原樣串接，字串型args視為呼叫端已自組之指令列，原樣串接不加引號；'execFile'不經shell直接執行可執行檔，args須為陣列，給字串會被當成單一參數。三種模式之stdout與stderr皆以Buffer接收後走同一條解碼路徑；惟'exec'與'execFile'之stdout或stderr超過1MB(node之maxBuffer預設值)時子程序會被node終止，reject為`code[null]:\n訊息`，大量輸出請用'spawn'
  * @param {Function} [opt.cbStdout=null] 輸入回調stdout函數，預設null。收到的是經串流解碼之字串，多位元組字元跨chunk時會等到完整才給，故不會收到空字串；codeCmd為'auto'時回調為盡力判定，該串流首次遇到非utf-8位元組後才改用系統字碼頁，之前已回調之字串不追溯，最終結果以resolve或reject之字串為準。回調內拋出之錯誤不會被攔截，將成為未捕捉例外，請於回調內自行處理(該錯誤於回調返回後立即(微任務)原樣重拋，不影響本函數之落定與結果字串)
@@ -178,6 +179,11 @@ function execProcess(prog, args, opt = {}) {
         }
         else if (Array.isArray(args)) { //不用isarr(以Object.prototype.toString判定, 帶Symbol.toStringTag之物件可偽冒為陣列而以空參數放行)
             let n = args.length
+            if (!isArrayLengthOk(args, n)) {
+                //陣列Proxy謊報length(R-ARRAY-LENGTH-01): 原NaN即以空參數執行指令, 少報即少傳參數
+                msgArgs = 'invalid args: must be an array or a string'
+                n = 0
+            }
             for (let i = 0; i < n; i++) {
                 let v = args[i]
                 if (typeof v === 'string') {

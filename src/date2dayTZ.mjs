@@ -5,14 +5,14 @@ import toInstantMs from './_instant.mjs'
 /**
  * 時刻(Date物件或毫秒數)轉指定IANA時區之日時間字串
  *
- * v與timeZone皆為必須參數，有效輸入同date2strTZ，任一無效回傳''
+ * v與timeZone皆為必須參數，有效輸入同date2strTZ(v須為Date物件或原始數字，數字字串無效，如'2026'修前當毫秒，於負偏移時區得1969-12-31)，任一無效回傳''
  *
  * 回傳'YYYY-MM-DD'，為該時區於該時刻之日期(如台北日期)，年份為4位數(0000~9999，超出時回傳'')；計算方式同date2strTZ(Intl，不經本機時間與dayjs)，偏移為整分者(1900年代以後之各時區)即date2strTZ之前10字元；
  * 偏移含秒者(約1900年以前之地方平時)取該時區之真實牆鐘之日期(偏移不捨入)，日界前後不足30秒內可能與date2strTZ之前10字元不同(後者之牆鐘依整分偏移換算)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/date2dayTZ.test.mjs Github}
  * @memberOf wsemi
- * @param {Date|Number|String} v 輸入Date物件或epoch毫秒數
+ * @param {Date|Number} v 輸入Date物件或epoch毫秒數
  * @param {String} timeZone 輸入IANA時區字串，例如'Asia/Taipei'
  * @returns {String} 回傳日時間字串'YYYY-MM-DD'，輸入無效或年份超出0000~9999時回傳''
  * @example
@@ -25,6 +25,9 @@ import toInstantMs from './_instant.mjs'
  *
  * console.log(date2dayTZ(NaN, 'Asia/Taipei'))
  * // => ''
+ *
+ * console.log(date2dayTZ('2026', 'America/New_York'))
+ * // => '' (數字字串無效, 修前得'1969-12-31')
  *
  */
 function date2dayTZ(v, timeZone) {

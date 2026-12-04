@@ -11,13 +11,14 @@ describe(`date2str`, function() {
 
     let zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
-    it(`should equal the reference of the system time zone for Date objects, numbers and numeric strings (DST changes, LMT, years 0000~0099, 9999)`, function() {
+    //數字字串自排程第868項起無效(見test/instantInput.test.mjs)
+    it(`should equal the reference of the system time zone for Date objects and numbers, and give '' for numeric strings (DST changes, LMT, years 0000~0099, 9999)`, function() {
         let insts = [wallMsRef(2019, 1, 1), wallMsRef(2026, 3, 8, 7), wallMsRef(2026, 11, 1, 5, 30), wallMsRef(1900, 1, 1, 6), wallMsRef(50, 6, 1, 12, 0, 0, 999), wallMsRef(0, 1, 1, 12), wallMsRef(9999, 12, 31), -1, 0, 1]
         for (let ms of insts) {
             let want = zoneIsoRef(zone, ms, 'sec')
             assert.strict.deepStrictEqual(date2str(new Date(ms)), want, String(ms))
             assert.strict.deepStrictEqual(date2str(ms), want, String(ms))
-            assert.strict.deepStrictEqual(date2str(String(ms)), want, String(ms))
+            assert.strict.deepStrictEqual(date2str(String(ms)), '', String(ms))
             assert.strict.deepStrictEqual(Date.parse(want), Math.floor(ms / 1000) * 1000) //字串解析回之時刻即輸入之時刻(至秒)
         }
     })

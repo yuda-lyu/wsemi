@@ -7,6 +7,7 @@ import isfun from './isfun.mjs'
 import domIsRendered from './domIsRendered.mjs'
 import optVal from './_optVal.mjs'
 import getTrace from './getTrace.mjs'
+import pmMarkHandled from './_pmMarkHandled.mjs'
 
 
 //timeInterval, throttle: opt類參數, 有效整數且為正數計時毫秒(iseint, use: 'timer', min: 1; 交給setTimeout、setInterval), 非預期(含0、負數、小數、Infinity、超出計時器上限、'0x10'、包裝物件等)視為未給、改用預設20與0(throttle為0表示不節流), 不報錯、不夾至上限
@@ -138,6 +139,7 @@ function measure(p, getSize) {
         let s = null
         try {
             s = getSize(p)
+            pmMarkHandled(s) //回傳拒絕中之Promise(async函數)視同拋錯而忽略, 不留未處理之拒絕
         }
         catch (err) {
             s = null
@@ -212,6 +214,7 @@ function createCore(ev, opt, onReobserve, col) {
         let b = null
         try {
             b = getBase()
+            pmMarkHandled(b) //回傳拒絕中之Promise(async函數)視同拋錯而忽略, 不留未處理之拒絕
         }
         catch (err) {
             b = null
@@ -790,8 +793,8 @@ function domDetectByObserver(f, opt = {}) {
  * @param {Integer} [opt.toleranceBounce=3] 輸入容許誤差內來回跳動之次數整數，容許誤差內之變化照常發出，惟某軸相鄰兩次量測(同一元素之前後兩次可見量測，元素換新、取不到或隱藏後重新計數)之變化方向連續反向達此次數後(視為使用端於事件內改變尺寸所形成之回授)，該軸容許誤差內之變化不再發出，直到該軸出現同向變化或超過容許誤差；另某軸容許誤差內之同向變化連續發出10次後，不再發出容許誤差內之同向變化，直到該軸反向或超過容許誤差(阻斷單向回授)；給0表示容許誤差內之變化一律不發出(舊版行為)，須為不小於0之有效整數(可為數字字串)，非預期之輸入(負數、小數、Infinity、超出安全整數範圍、'0x10'、包裝物件等)視為未給而改用預設，不報錯(給Infinity不代表不阻斷回授，單向回授之連續發出上限10次不可關閉)，預設3
  * @param {Boolean} [opt.sync=false] 輸入是否於ResizeObserver回呼內同步發出事件布林值，true時使用端可於瀏覽器繪製前更新版面(例如圖表重繪)，僅ResizeObserver模式有效，預設false
  * @param {Boolean} [opt.watchIdentity=false] 輸入元素可見時是否仍於DOM變動時重新取得元素布林值，f可能於舊元素仍可見時改回傳另一元素者給true，僅ResizeObserver模式有效，預設false
- * @param {Function} [opt.getSize=null] 輸入比較用尺寸函數，傳入元素，回傳{width,height}，供依內容區或特定量測方式繪製之使用端(例如圖表依clientWidth扣除padding)，給予時只改padding、元素內出現或消失捲軸等外框不變之變化亦會發出，回傳非數字或拋錯之軸視為0(不發出)，預設null表示使用offsetWidth、offsetHeight
- * @param {Function} [opt.getBase=null] 輸入比較基準函數，回傳使用端目前套用之尺寸{width,height}，該軸非數字(含拋錯)表示該軸不比較(例如固定寬度)，給予時以其取代上次發出事件時之尺寸，故掛載時尺寸已一致者不發出(其後事件之sold於首次判定變化前為0)，由隱藏恢復顯示時若與使用端尺寸相同亦不發出；使用端須於事件內套用新尺寸(getBase之回傳隨之更新)，否則之後每次回報皆判定為變化而發出，預設null
+ * @param {Function} [opt.getSize=null] 輸入比較用尺寸函數，傳入元素，回傳{width,height}，供依內容區或特定量測方式繪製之使用端(例如圖表依clientWidth扣除padding)，給予時只改padding、元素內出現或消失捲軸等外框不變之變化亦會發出，回傳非數字或拋錯(含回傳拒絕中之Promise)之軸視為0(不發出)，預設null表示使用offsetWidth、offsetHeight
+ * @param {Function} [opt.getBase=null] 輸入比較基準函數，回傳使用端目前套用之尺寸{width,height}，該軸非數字(含拋錯、回傳拒絕中之Promise)表示該軸不比較(例如固定寬度)，給予時以其取代上次發出事件時之尺寸，故掛載時尺寸已一致者不發出(其後事件之sold於首次判定變化前為0)，由隱藏恢復顯示時若與使用端尺寸相同亦不發出；使用端須於事件內套用新尺寸(getBase之回傳隨之更新)，否則之後每次回報皆判定為變化而發出，預設null
  * @param {Integer} [opt.throttle=0] 輸入節流時間整數，單位毫秒，首次立即發出，其後每throttle毫秒至多發出一次並以最後一次之量測發出(其sold為最後一次判定變化前之量測，可能未曾發出)，clear時取消待發出者，僅作用於元素尺寸之事件(resize與from為'dom'之resizeWithWindow)，視窗事件不節流，須為1至2147483647(計時器上限)之有效整數(可為數字字串)，非預期之輸入(0、負數、小數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給而改用預設0，不報錯、不夾至上限，預設0表示不節流
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeInterval、opt.tolerancePixel、opt.toleranceBounce、opt.throttle為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null

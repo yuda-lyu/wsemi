@@ -1,0 +1,51 @@
+# 規則帳本: 陣列 Proxy 之 length(R-ARRAY-LENGTH-01,排程第 845 項②、第 867 項,2026-12-04)
+
+## R-ARRAY-LENGTH-01 收陣列而照 `length` 走訪之非同步流程與子程序參數,須先確認 `length` 可信
+
+背景: 陣列 Proxy(`Array.isArray` 為 true)之 `get` 陷阱可回任意 `length`: `NaN` 使走訪成空而照常成功,少報使其後元素靜默略過(`fsMergeFiles` 即只合併前段並刪除該段切片),非法值使引擎 `RangeError` 外洩.
+
+### 規則
+
+1. `length` 須為合法陣列長度(原始數字、整數、0~2^32-1),且不小於自有可列舉索引鍵(小於 2^32-1 之無前導零非負整數字串)所示;真陣列恆成立(索引鍵恆小於 `length`;`arr[4294967295]` 一類為一般屬性,不影響 `length`).單一擁有者 `src/_arrayLength.mjs`(`isArrayLengthOk(arr, n)` 收呼叫端已讀得之值;`readLength(arr)` 讀一次並檢核,不可信或讀取拋錯回 `null`).不複製陣列: 元素仍照原順序逐一讀取、逐一使用(blob 系取一個即啟動一個之讀取).
+2. `length` 之檢核值只讀一次即為走訪所用之值;例外 `fsMergeFilesCore` 只在入口檢核(其後之走訪與 `some`、`isPartAtOut` 維持原寫法,避免偽陣列物件與合併中變動之陣列行為改變),入口另拒讀得 0 者(`isearr` 讀得非 0 而檢核時讀得 0).
+3. 不可信者以該函數既有之「容器無效」固定訊息走其失敗通道(不回顯值),不呼叫任何任務、不讀寫檔案、不啟動子程序;pm 系之先行產生原生 Promise 元素逐一包 try 標記已處理(某元素讀取拋錯不改拒絕值、不影響其餘).
+4. 只套於真陣列(`Array.isArray`)分支;以 `Symbol.toStringTag` 偽稱 Array 之物件行為不變.
+
+### 盤點指令
+
+`git grep -n -E "isArrayLengthOk|readLength|pmReadItems\(|snapArgs\(" -- src`
+
+### 站點全集與判準(2026-12-04)
+
+判準(同形): 以 `isarr`／`Array.isArray` 收呼叫端陣列、再照其 `length` 走訪(含展開 `[...arr]`)之 pm 系／非同步函數,含其傳給子程序之參數陣列.
+
+| 站點 | 失敗訊息 | 狀態 |
+|---|---|---|
+| `importResources`(`pathItems`) | `invalid pathItems: must be a non-empty string, an object or an array of them` | 已套(第 845 項②) |
+| `pmSeries`、`pmMap`(`rs`;經 `_pmReadItems`) | `invalid rs: must be an array or an object` | 已套 |
+| `pmChain`(`pms`;經 `_pmReadItems`) | `invalid pms: must be an array` | 已套 |
+| `blobs2u8arrs`、`blobs2b64s`(`bbs`) | `invalid bbs: must be an array` | 已套(原 lodash `map` 照 `length`) |
+| `files2data`(`files`) | `invalid files: must be an array of File` | 已套 |
+| `fsMergeFilesCore`／`fsMergeFiles`(`fpsIn`) | `invalid fpsIn: must be a non-empty array` | 已套 |
+| `execCli`／`execCliSession`／`execCliJsonRpc` 之 `args`(`_execSnap.snapArgs`) | `invalid args: must be a readable array` | 已套(原只擋範圍與上限;少報與小數即以缺漏之參數啟動) |
+| `execProcess` 之 `args` | `invalid args: must be an array or a string` | 已套(原 `NaN` 即以空參數啟動) |
+| `execCliJsonRpc` 之 `requests` | `invalid requests: must be a readable array`(`errorType` `params`) | 已套 |
+| `execCliJsonFile` 之 `opt.args` | `{ status: 'error', message: 'invalid opt.args: must be a readable array' }` | 已套(原展開照 `length`) |
+| `cache` 之 `opt.inputs` | — | 不同形(原生展開) |
+| Excel／資料轉換類(`getExcelU8ArrFromData`、`downloadExcelFileFromData` 等) | — | 不同形(資料轉換,非任務流程) |
+| `fsEnsureBins` 之 manifest 內陣列 | — | 不同形(設定檔檢核) |
+
+### 測試
+
+`test/arrayLength.test.mjs`(含 exec 家族之真子程序案)、`test/callbackErrors.test.mjs`〈importResources〉.指令: `npx mocha --no-parallel test/arrayLength.test.mjs test/callbackErrors.test.mjs --timeout 60000`.exec 案不以 `NaN` 實跑(修前版以空參數啟動 node 而等待 stdin).
+
+### 已知限制
+
+- Proxy 另以 `ownKeys` 陷阱隱藏索引鍵並少報 `length` 者無從偵測.
+- 多報(大於實際元素而不超過上界)者與稀疏陣列無從分辨,照走訪(缺之元素依各函數既有處置).
+- `fsMergeFilesCore` 之元素仍逐次讀取(元素為存取器者前後可不同,另有受保護路徑之再判);入口通過後其走訪仍逐次讀 `length`.
+- 索引鍵檢查為 O(n)(實測百萬筆約 90 ms).
+
+### 變更紀錄
+
+- 2026-12-04(ws867、ws867b): ws867 套 `importResources`;ws867b 抽 `_arrayLength` 並套其餘站點(含外審指出之子程序參數與 `requests`);破壞性變更第 108 項.

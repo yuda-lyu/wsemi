@@ -9,6 +9,7 @@ import isfun from './isfun.mjs'
 import haskey from './haskey.mjs'
 import maxminsLimits from './_maxminsLimits.mjs'
 import pickOpt from './_pickOpt.mjs'
+import { throwCallError } from './_callUser.mjs'
 
 
 /**
@@ -23,7 +24,7 @@ import pickOpt from './_pickOpt.mjs'
  * @param {String} [opt.keyMin='min'] 輸入maxmins內各元素中，儲存最小值欄位字串，預設'min'
  * @param {String} [opt.keyValue='value'] 輸入arr內各元素中，若為物件，則儲存欲判斷數值之欄位字串，預設'value'
  * @param {String} [opt.keyItems='items'] 輸入回傳arr物件陣列中，儲存所屬maxmins元素之欄位字串，預設'items'
- * @param {Function} [opt.beforeAddResult=null] 輸入儲存至arr物件陣列前的處理函數，預設null
+ * @param {Function} [opt.beforeAddResult=null] 輸入儲存至arr物件陣列前的處理函數，其拋錯原樣外拋，已撤銷之函數Proxy拋'invalid opt.beforeAddResult: must be a callable function'，預設null
  * @returns {Array} 回傳切割後的陣列
  * @example
  *
@@ -666,7 +667,12 @@ function arrLookupByMaxmin(arr, maxmins, opt = {}) {
 
                     //beforeAddResult
                     if (isfun(beforeAddResult)) {
-                        mm = beforeAddResult(mm, rs[k], k)
+                        try {
+                            mm = beforeAddResult(mm, rs[k], k)
+                        }
+                        catch (err) {
+                            throwCallError(err, beforeAddResult, 'opt.beforeAddResult')
+                        }
                     }
 
                     //check

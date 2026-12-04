@@ -4,6 +4,8 @@ import isestr from './isestr.mjs'
 import iseint from './iseint.mjs'
 import strleft from './strleft.mjs'
 import pickOpt from './_pickOpt.mjs'
+import pmMarkHandled from './_pmMarkHandled.mjs'
+import { isUncallable } from './_callUser.mjs'
 
 
 /**
@@ -18,7 +20,7 @@ import pickOpt from './_pickOpt.mjs'
  * @param {String} str 輸入待裁切字串，非有效字串回傳空字串
  * @param {Integer|String} maxLen 輸入裁切後最大保留長度，必須參數(有效整數，0~4294967295，數字字串亦可)，不含刪節號與附註訊息，非預期之輸入throw Error
  * @param {Object} [opt={}] 輸入設定物件，讀取拋錯(已撤銷之Proxy、存取器拋錯)者視為未給
- * @param {Function} [opt.funWithMsg=null] 輸入生成附註訊息之函數，格式為(str, maxLen)=>String，其中str為原始未裁切字串，回傳字串將接於刪節號之後，回傳非有效字串視為無附註，預設null代表僅補刪節號
+ * @param {Function} [opt.funWithMsg=null] 輸入生成附註訊息之函數，格式為(str, maxLen)=>String，其中str為原始未裁切字串，回傳字串將接於刪節號之後，回傳非有效字串(含async函數之回傳Promise，其拒絕忽略)或函數無法呼叫(已撤銷之函數Proxy)視為無附註，其拋錯原樣外拋，預設null代表僅補刪節號
  * @returns {String} 回傳裁切後字串
  * @example
  *
@@ -76,7 +78,17 @@ function strTruncate(str, maxLen, opt = {}) {
     //se, 由funWithMsg生成附註訊息, 回傳非有效字串視為無附註
     let se = ''
     if (isfun(funWithMsg)) {
-        let t = funWithMsg(str, maxLen) //str為原始未裁切字串, 故可於訊息內取用原始長度
+        let t = ''
+        try {
+            t = funWithMsg(str, maxLen) //str為原始未裁切字串, 故可於訊息內取用原始長度
+        }
+        catch (err) {
+            //已撤銷之函數Proxy(無法呼叫)視為無附註(同opt不可讀之處置), 其餘拋錯原樣外拋
+            if (!isUncallable(funWithMsg)) {
+                throw err
+            }
+        }
+        pmMarkHandled(t) //async函數之回傳Promise非有效字串而忽略, 其拒絕一併忽略(不留未處理之拒絕)
         if (isestr(t)) {
             se = t
         }

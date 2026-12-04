@@ -2,6 +2,7 @@ import assert from 'assert'
 import domDetect from '../src/domDetect.mjs'
 import { traceRec, useFakeClock } from './tools/timeKit.mjs'
 import { INVALID_EINT_EXTRA, INVALID_TIMER_OVER, captureTimers, defineOptParam } from './tools/optValKit.mjs'
+import { collectUnhandled } from './tools/callbackKit.mjs'
 
 
 //本函數於瀏覽器執行, 以ResizeObserver、MutationObserver、window與document偵測元素尺寸, nodejs無此等物件, 故以假環境覆蓋全域
@@ -1798,6 +1799,33 @@ describe(`domDetect`, function() {
         env.frame()
         await sleep(5)
         assert.strict.deepStrictEqual(r.resize.map((m) => [m.snew.offsetWidth, m.snew.width]), [[320, 280]])
+    })
+
+    //R-CALLBACK-01規則4(第843項): getSize、getBase回傳拒絕中之Promise視同拋錯而忽略, 不得留下未處理之拒絕(mocha不判失敗, 故自行收集)
+    it(`should not leave an unhandled rejection when getSize or getBase returns a rejecting promise`, async function() {
+        for (let key of ['getSize', 'getBase']) {
+            let env = mkEnv()
+            let el = new Ele(300, 40)
+            let n = 0
+            let r
+            let { unhandled } = await collectUnhandled(async () => {
+                r = env.dd(() => el, {
+                    [key]: async () => {
+                        n++
+                        throw new Error(`${key} boom`)
+                    },
+                })
+                env.frame()
+                await sleep(5)
+                el.size(310, 40)
+                env.frame()
+                await sleep(5)
+                r.d.clear()
+            })
+            assert.ok(n > 0, `${key} not called`)
+            assert.deepStrictEqual(unhandled, [], key)
+            assert.strict.deepStrictEqual(r.resize, [], key)
+        }
     })
 
     it(`should compare against getBase, skip axes that are not numbers, and not emit when already in line at mount`, async function() {
