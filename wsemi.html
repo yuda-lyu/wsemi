@@ -129914,7 +129914,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 
     
 
-    <h4 class="name" id=".pseudoRandom"><span class="type-signature type-signature-static">(static) </span>pseudoRandom<span class="signature">(seed<span class="signature-attributes">opt</span>, returnFun<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Number}</span></h4>
+    <h4 class="name" id=".pseudoRandom"><span class="type-signature type-signature-static">(static) </span>pseudoRandom<span class="signature">(seed<span class="signature-attributes">opt</span>, returnFun<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Number|function}</span></h4>
 
     
 
@@ -129925,6 +129925,10 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>產生偽隨機數，範圍[0,1)，代表0≦隨機數＜1</p>
+<p>演算法為Mersenne Twister MT19937(Matsumoto與Nishimura之mt19937ar.c)：以init_genrand播種，取genrand_int32之32位元無號整數，再依genrand_real2換算為int32 / 4294967296(解析度32位元，不含1)</p>
+<p>種子之處理：只收'start1'、有限數字與字串。有限數字(含小數、負數與超出32位元者)取seed &gt;&gt;&gt; 0(向0取整數後對2^32取餘)，0至4294967295之整數原值使用；字串經str2hint取雜湊後取低32位元(故字串'123'與數字123為不同種子，空字串之種子為0)；undefined視為未給(用預設'start1')；其他(null、布林、NaN、±Infinity、BigInt、Symbol、包裝物件、物件、陣列、函數、Date等)throw Error('invalid seed: must be a string or a valid number')，訊息不帶輸入值</p>
+<p>逐值取數：returnFun為true時回傳產生函數，每次呼叫依序回傳該種子之下一個值；各產生函數各有獨立狀態，相同種子之序列相同(取較多個時前段不變)，第1個值等於pseudoRandom(seed)(seed為'start1'時每次呼叫自增，不在此限；省略或undefined即'start1')</p>
+<p>非密碼學安全之亂數，不可用於產生密鑰、權杖等</p>
 <p>Fork: <a href="https://gist.github.com/banksean/300494">MersenneTwister</a></p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/pseudoRandom.test.mjs">Github</a></p></li></ul></dd>
     
@@ -129932,7 +129936,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="pseudoRandom.mjs.html">pseudoRandom.mjs</a>, <a href="pseudoRandom.mjs.html#line55">line 55</a>
+        <a href="pseudoRandom.mjs.html">pseudoRandom.mjs</a>, <a href="pseudoRandom.mjs.html#line77">line 77</a>
     </li></ul></dd>
     
 
@@ -129979,7 +129983,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let rr = pseudoRandom()console.log('pseudoRandom', r)// => pseudoRandom [0,1)r = pseudoRandom(123)console.log('seed=123', r)// => seed=123 0.6964691872708499r = pseudoRandom(12.3)console.log('seed=12.3', r)// => seed=12.3 0.8510874302592129r = pseudoRandom('abc')console.log('seed=abc', r)// => seed=abc 0.6314232510048896r = pseudoRandom('abc')console.log('seed=abc', r)// => seed=abc 0.6314232510048896r = pseudoRandom('def')console.log('seed=def', r)// => seed=def 0.9743434484116733r = pseudoRandom('BH01S123')console.log('seed=BH01S123', r)// => seed=BH01S123 0.007978770649060607r = pseudoRandom('BH-01:S-123')console.log('seed=BH-01:S-123', r)// => seed=BH01S123 0.9579511017072946</code></pre>
+    <pre class="prettyprint"><code>let rlet f = pseudoRandom(5489, true)console.log('generator', f() * 4294967296, f() * 4294967296, f() * 4294967296)// => generator 3499211612 581869302 3890346734r = pseudoRandom()console.log('pseudoRandom', r)// => pseudoRandom [0,1)r = pseudoRandom(123)console.log('seed=123', r)// => seed=123 0.6964691872708499r = pseudoRandom(12.3)console.log('seed=12.3', r)// => seed=12.3 0.15416284161619842r = pseudoRandom('abc')console.log('seed=abc', r)// => seed=abc 0.37187377572990954r = pseudoRandom('abc')console.log('seed=abc', r)// => seed=abc 0.37187377572990954r = pseudoRandom('def')console.log('seed=def', r)// => seed=def 0.9743434484116733r = pseudoRandom('BH01S123')console.log('seed=BH01S123', r)// => seed=BH01S123 0.9867715470027179r = pseudoRandom('BH-01:S-123')console.log('seed=BH-01:S-123', r)// => seed=BH-01:S-123 0.9579511017072946try {    pseudoRandom(null)}catch (err) {    console.log(err.message)}// => invalid seed: must be a string or a valid number</code></pre>
 
 
 
@@ -130052,7 +130056,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
                 </td>
             
 
-            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他則代表使用為指定seed，預設'start1'</p></td>
+            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他有限數字或字串則代表使用為指定seed(處理方式見上)，建議使用0至4294967295之整數或字串；undefined為未給，其他型別拋錯，預設'start1'</p></td>
         </tr>
 
     
@@ -130092,7 +130096,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
                 </td>
             
 
-            <td class="description last"><p>輸入是否回傳產生函數布林值，預設false</p></td>
+            <td class="description last"><p>輸入是否回傳產生函數布林值(以真假值判定)，預設false</p></td>
         </tr>
 
     
@@ -130112,13 +130116,43 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 
 
 
+<h5 class="h5-throws">Throws:</h5>
+
+        
+
+<dl>
+    <dt>
+        <div class="param-desc usertext">
+        <p>seed給了而非字串亦非有限數字時throw Error('invalid seed: must be a string or a valid number')(訊息不帶值)</p>
+        </div>
+    </dt>
+    <dd></dd>
+    <dt>
+        <dl class="param-type">
+            <dt>
+                Type
+            </dt>
+            <dd>
+                
+<span class="param-type">Error</span>
+
+
+
+            </dd>
+        </dl>
+    </dt>
+    <dd></dd>
+</dl>
+
+
+    
 
 
 <h5 class="h5-returns">Returns:</h5>
 
         
 <div class="param-desc">
-    <p>回傳隨機數字</p>
+    <p>回傳[0,1)之隨機數字；returnFun為true時回傳產生函數</p>
 </div>
 
 
@@ -130130,6 +130164,9 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
     <dd>
         
 <span class="param-type">Number</span>
+|
+
+<span class="param-type">function</span>
 
 
 
@@ -130209,7 +130246,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let rr = pseudoRandomIntRange()console.log('pseudoRandomIntRange', r)// => pseudoRandomIntRange 43 (預設範圍為0至100)r = pseudoRandomIntRange(0, 100)console.log('pseudoRandomIntRange(0, 100)', r)// => pseudoRandomIntRange(0, 100) 57 //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同r = pseudoRandomIntRange(123, 4567)console.log('pseudoRandomIntRange(123, 4567)', r)// => pseudoRandomIntRange(123, 4567) 2571r = pseudoRandomIntRange(null, null, 123)console.log('pseudoRandomIntRange(null, null, 123)', r)// => pseudoRandomIntRange(null, null, 123) 70r = pseudoRandomIntRange(null, null, 12.3)console.log('pseudoRandomIntRange(null, null, 12.3)', r)// => pseudoRandomIntRange(null, null, 12.3) 85r = pseudoRandomIntRange(null, null, 'abc')console.log('pseudoRandomIntRange(null, null, "abc")', r)// => pseudoRandomIntRange(null, null, "abc") 63r = pseudoRandomIntRange(null, null, 'abc')console.log('pseudoRandomIntRange(null, null, "abc")', r)// => pseudoRandomIntRange(null, null, "abc") 63r = pseudoRandomIntRange(null, null, 'def')console.log('pseudoRandomIntRange(null, null, "def")', r)// => pseudoRandomIntRange(null, null, "def") 98r = pseudoRandomIntRange(null, null, 'BH01S123')console.log('pseudoRandomIntRange(null, null, "BH01S123")', r)// => pseudoRandomIntRange(null, null, "BH01S123") 0r = pseudoRandomIntRange(null, null, 'BH-01:S-123')console.log('pseudoRandomIntRange(null, null, "BH-01:S-123")', r)// => pseudoRandomIntRange(null, null, "BH-01:S-123") 96r = pseudoRandomIntRange(0, 100, 123)console.log('pseudoRandomIntRange(0, 100, 123)', r)// => pseudoRandomIntRange(0, 100, 123) 70r = pseudoRandomIntRange(0, 100, 12.3)console.log('pseudoRandomIntRange(0, 100, 12.3)', r)// => pseudoRandomIntRange(0, 100, 12.3) 85r = pseudoRandomIntRange(0, 100, 'abc')console.log('pseudoRandomIntRange(0, 100, "abc")', r)// => pseudoRandomIntRange(0, 100, "abc") 63r = pseudoRandomIntRange(0, 100, 'abc')console.log('pseudoRandomIntRange(0, 100, "abc")', r)// => pseudoRandomIntRange(0, 100, "abc") 63r = pseudoRandomIntRange(0, 100, 'def')console.log('pseudoRandomIntRange(0, 100, "def")', r)// => pseudoRandomIntRange(0, 100, "def") 98r = pseudoRandomIntRange(0, 100, 'BH01S123')console.log('pseudoRandomIntRange(0, 100, "BH01S123")', r)// => pseudoRandomIntRange(0, 100, "BH01S123") 0r = pseudoRandomIntRange(0, 100, 'BH-01:S-123')console.log('pseudoRandomIntRange(0, 100, "BH-01:S-123")', r)// => pseudoRandomIntRange(0, 100, "BH-01:S-123") 96r = pseudoRandomIntRange(123, 4567, 123)console.log('pseudoRandomIntRange(123, 4567, 123)', r)// => pseudoRandomIntRange(123, 4567, 123) 3218r = pseudoRandomIntRange(123, 4567, 12.3)console.log('pseudoRandomIntRange(123, 4567, 12.3)', r)// => pseudoRandomIntRange(123, 4567, 12.3) 3906r = pseudoRandomIntRange(123, 4567, 'abc')console.log('pseudoRandomIntRange(123, 456.7, "abc")', r)// => pseudoRandomIntRange(123, 456.7, "abc") 2929r = pseudoRandomIntRange(123, 4567, 'abc')console.log('pseudoRandomIntRange(123, 456.7, "abc")', r)// => pseudoRandomIntRange(123, 456.7, "abc") 2929r = pseudoRandomIntRange(123, 4567, 'def')console.log('pseudoRandomIntRange(123, 456.7, "def")', r)// => pseudoRandomIntRange(123, 456.7, "def") 4453r = pseudoRandomIntRange(123, 4567, 'BH01S123')console.log('pseudoRandomIntRange(123, 456.7, "BH01S123")', r)// => pseudoRandomIntRange(123, 456.7, "BH01S123") 158r = pseudoRandomIntRange(123, 4567, 'BH-01:S-123')console.log('pseudoRandomIntRange(123, 456.7, "BH-01:S-123")', r)// => pseudoRandomIntRange(123, 456.7, "BH-01:S-123") 4381</code></pre>
+    <pre class="prettyprint"><code>let rr = pseudoRandomIntRange()console.log('pseudoRandomIntRange', r)// => pseudoRandomIntRange 42 (預設範圍為0至100)r = pseudoRandomIntRange(0, 100)console.log('pseudoRandomIntRange(0, 100)', r)// => pseudoRandomIntRange(0, 100) 44 //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同r = pseudoRandomIntRange(123, 4567)console.log('pseudoRandomIntRange(123, 4567)', r)// => pseudoRandomIntRange(123, 4567) 2571r = pseudoRandomIntRange(null, null, 123)console.log('pseudoRandomIntRange(null, null, 123)', r)// => pseudoRandomIntRange(null, null, 123) 70r = pseudoRandomIntRange(null, null, 12.3)console.log('pseudoRandomIntRange(null, null, 12.3)', r)// => pseudoRandomIntRange(null, null, 12.3) 15r = pseudoRandomIntRange(null, null, 'abc')console.log('pseudoRandomIntRange(null, null, "abc")', r)// => pseudoRandomIntRange(null, null, "abc") 37r = pseudoRandomIntRange(null, null, 'abc')console.log('pseudoRandomIntRange(null, null, "abc")', r)// => pseudoRandomIntRange(null, null, "abc") 37r = pseudoRandomIntRange(null, null, 'def')console.log('pseudoRandomIntRange(null, null, "def")', r)// => pseudoRandomIntRange(null, null, "def") 98r = pseudoRandomIntRange(null, null, 'BH01S123')console.log('pseudoRandomIntRange(null, null, "BH01S123")', r)// => pseudoRandomIntRange(null, null, "BH01S123") 99r = pseudoRandomIntRange(null, null, 'BH-01:S-123')console.log('pseudoRandomIntRange(null, null, "BH-01:S-123")', r)// => pseudoRandomIntRange(null, null, "BH-01:S-123") 96r = pseudoRandomIntRange(0, 100, 123)console.log('pseudoRandomIntRange(0, 100, 123)', r)// => pseudoRandomIntRange(0, 100, 123) 70r = pseudoRandomIntRange(0, 100, 12.3)console.log('pseudoRandomIntRange(0, 100, 12.3)', r)// => pseudoRandomIntRange(0, 100, 12.3) 15r = pseudoRandomIntRange(0, 100, 'abc')console.log('pseudoRandomIntRange(0, 100, "abc")', r)// => pseudoRandomIntRange(0, 100, "abc") 37r = pseudoRandomIntRange(0, 100, 'abc')console.log('pseudoRandomIntRange(0, 100, "abc")', r)// => pseudoRandomIntRange(0, 100, "abc") 37r = pseudoRandomIntRange(0, 100, 'def')console.log('pseudoRandomIntRange(0, 100, "def")', r)// => pseudoRandomIntRange(0, 100, "def") 98r = pseudoRandomIntRange(0, 100, 'BH01S123')console.log('pseudoRandomIntRange(0, 100, "BH01S123")', r)// => pseudoRandomIntRange(0, 100, "BH01S123") 99r = pseudoRandomIntRange(0, 100, 'BH-01:S-123')console.log('pseudoRandomIntRange(0, 100, "BH-01:S-123")', r)// => pseudoRandomIntRange(0, 100, "BH-01:S-123") 96r = pseudoRandomIntRange(123, 4567, 123)console.log('pseudoRandomIntRange(123, 4567, 123)', r)// => pseudoRandomIntRange(123, 4567, 123) 3218r = pseudoRandomIntRange(123, 4567, 12.3)console.log('pseudoRandomIntRange(123, 4567, 12.3)', r)// => pseudoRandomIntRange(123, 4567, 12.3) 808r = pseudoRandomIntRange(123, 4567, 'abc')console.log('pseudoRandomIntRange(123, 4567, "abc")', r)// => pseudoRandomIntRange(123, 4567, "abc") 1775r = pseudoRandomIntRange(123, 4567, 'abc')console.log('pseudoRandomIntRange(123, 4567, "abc")', r)// => pseudoRandomIntRange(123, 4567, "abc") 1775r = pseudoRandomIntRange(123, 4567, 'def')console.log('pseudoRandomIntRange(123, 4567, "def")', r)// => pseudoRandomIntRange(123, 4567, "def") 4453r = pseudoRandomIntRange(123, 4567, 'BH01S123')console.log('pseudoRandomIntRange(123, 4567, "BH01S123")', r)// => pseudoRandomIntRange(123, 4567, "BH01S123") 4509r = pseudoRandomIntRange(123, 4567, 'BH-01:S-123')console.log('pseudoRandomIntRange(123, 4567, "BH-01:S-123")', r)// => pseudoRandomIntRange(123, 4567, "BH-01:S-123") 4381</code></pre>
 
 
 
@@ -130368,7 +130405,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
                 </td>
             
 
-            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他則代表使用為指定seed，預設'start1'</p></td>
+            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他有限數字或字串則代表使用為指定seed(處理方式同pseudoRandom)；undefined為未給，其他型別(null、布林、NaN、±Infinity、BigInt、包裝物件、物件、陣列等)throw Error('invalid seed: must be a string or a valid number')，預設'start1'</p></td>
         </tr>
 
     
@@ -130395,7 +130432,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 <dl>
     <dt>
         <div class="param-desc usertext">
-        <p>vstart或vend有給而非有效整數時throw Error('invalid vstart: must be an integer')或Error('invalid vend: must be an integer')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')(訊息不帶值)</p>
+        <p>vstart或vend有給而非有效整數時throw Error('invalid vstart: must be an integer')或Error('invalid vend: must be an integer')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')；seed給了而非字串亦非有限數字時throw Error('invalid seed: must be a string or a valid number')(範圍參數先檢；訊息不帶值)</p>
         </div>
     </dt>
     <dd></dd>
@@ -130515,7 +130552,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let rsrs = pseudoRandomIntsNdpRange()console.log('pseudoRandomIntsNdpRange', rs)// => pseudoRandomIntsNdpRange [ 1 ] (預設範圍為0至100)rs = pseudoRandomIntsNdpRange(0, 100)console.log('pseudoRandomIntsNdpRange(0, 100)', rs)// => pseudoRandomIntsNdpRange(0, 100) [ 85 ] //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同rs = pseudoRandomIntsNdpRange(0, 100, 2)console.log('pseudoRandomIntsNdpRange(0, 100)', rs)// => pseudoRandomIntsNdpRange(0, 100) [ 59, 20 ]rs = pseudoRandomIntsNdpRange(123, 4567)console.log('pseudoRandomIntsNdpRange(123, 4567)', rs)// => pseudoRandomIntsNdpRange(123, 4567) [ 4074 ] (值落於[123,4567])rs = pseudoRandomIntsNdpRange(null, null, 2, 123)console.log('pseudoRandomIntsNdpRange(null, null, 2, 123)', rs)// => pseudoRandomIntsNdpRange(null, null, 2, 123) [ 94, 76 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 12.3)console.log('pseudoRandomIntsNdpRange(null, null, 2, 12.3)', rs)// => pseudoRandomIntsNdpRange(null, null, 2, 12.3) [ 69, 82 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'abc')console.log('pseudoRandomIntsNdpRange(null, null, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "abc") [ 20, 28 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'abc')console.log('pseudoRandomIntsNdpRange(null, null, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "abc") [ 20, 28 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'def')console.log('pseudoRandomIntsNdpRange(null, null, 2, "def")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "def") [ 64, 34 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'BH01S123')console.log('pseudoRandomIntsNdpRange(null, null, 2, "BH01S123")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "BH01S123") [ 0, 26 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'BH-01:S-123')console.log('pseudoRandomIntsNdpRange(null, null, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "BH-01:S-123") [ 71, 77 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 123)console.log('pseudoRandomIntsNdpRange(0, 100, 2, 123)', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, 123) [ 94, 76 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 12.3)console.log('pseudoRandomIntsNdpRange(0, 100, 2, 12.3)', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, 12.3) [ 69, 82 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 'abc')console.log('pseudoRandomIntsNdpRange(0, 100, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, "abc") [ 20, 28 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 'abc')console.log('pseudoRandomIntsNdpRange(0, 100, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, "abc") [ 20, 28 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 'def')console.log('pseudoRandomIntsNdpRange(0, 100, 2, "def")', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, "def") [ 64, 34 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 'BH-01:S-123')console.log('pseudoRandomIntsNdpRange(0, 100, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, "BH-01:S-123") [ 71, 77 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 123)console.log('pseudoRandomIntsNdpRange(123, 4567, 2, 123)', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, 123) [ 2651, 3977 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 12.3)console.log('pseudoRandomIntsNdpRange(123, 4567, 2, 12.3)', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, 12.3) [ 1941, 4457 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'abc')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "abc") [ 601, 3426 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'abc')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "abc") [ 601, 3426 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'def')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "def")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "def") [ 1106, 3256 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'BH01S123')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "BH01S123")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "BH01S123") [ 2989, 306 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'BH-01:S-123')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "BH-01:S-123") [ 4011, 372 ]</code></pre>
+    <pre class="prettyprint"><code>let rsrs = pseudoRandomIntsNdpRange()console.log('pseudoRandomIntsNdpRange', rs)// => pseudoRandomIntsNdpRange [ 4 ] (預設範圍為0至100)rs = pseudoRandomIntsNdpRange(0, 100)console.log('pseudoRandomIntsNdpRange(0, 100)', rs)// => pseudoRandomIntsNdpRange(0, 100) [ 2 ] //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同rs = pseudoRandomIntsNdpRange(0, 100, 2)console.log('pseudoRandomIntsNdpRange(0, 100)', rs)// => pseudoRandomIntsNdpRange(0, 100) [ 11, 32 ]rs = pseudoRandomIntsNdpRange(123, 4567)console.log('pseudoRandomIntsNdpRange(123, 4567)', rs)// => pseudoRandomIntsNdpRange(123, 4567) [ 2192 ] (值落於[123,4567])rs = pseudoRandomIntsNdpRange(null, null, 2, 123)console.log('pseudoRandomIntsNdpRange(null, null, 2, 123)', rs)// => pseudoRandomIntsNdpRange(null, null, 2, 123) [ 63, 26 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 12.3)console.log('pseudoRandomIntsNdpRange(null, null, 2, 12.3)', rs)// => pseudoRandomIntsNdpRange(null, null, 2, 12.3) [ 28, 8 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'abc')console.log('pseudoRandomIntsNdpRange(null, null, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "abc") [ 76, 28 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'abc')console.log('pseudoRandomIntsNdpRange(null, null, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "abc") [ 76, 28 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'def')console.log('pseudoRandomIntsNdpRange(null, null, 2, "def")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "def") [ 32, 43 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'BH01S123')console.log('pseudoRandomIntsNdpRange(null, null, 2, "BH01S123")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "BH01S123") [ 26, 35 ]rs = pseudoRandomIntsNdpRange(null, null, 2, 'BH-01:S-123')console.log('pseudoRandomIntsNdpRange(null, null, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsNdpRange(null, null, 2, "BH-01:S-123") [ 22, 71 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 123)console.log('pseudoRandomIntsNdpRange(0, 100, 2, 123)', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, 123) [ 63, 26 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 12.3)console.log('pseudoRandomIntsNdpRange(0, 100, 2, 12.3)', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, 12.3) [ 28, 8 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 'abc')console.log('pseudoRandomIntsNdpRange(0, 100, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, "abc") [ 76, 28 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 'abc')console.log('pseudoRandomIntsNdpRange(0, 100, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, "abc") [ 76, 28 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 'def')console.log('pseudoRandomIntsNdpRange(0, 100, 2, "def")', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, "def") [ 32, 43 ]rs = pseudoRandomIntsNdpRange(0, 100, 2, 'BH-01:S-123')console.log('pseudoRandomIntsNdpRange(0, 100, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsNdpRange(0, 100, 2, "BH-01:S-123") [ 22, 71 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 123)console.log('pseudoRandomIntsNdpRange(123, 4567, 2, 123)', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, 123) [ 1111, 2225 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 12.3)console.log('pseudoRandomIntsNdpRange(123, 4567, 2, 12.3)', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, 12.3) [ 1454, 3398 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'abc')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "abc") [ 4146, 1974 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'abc')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "abc")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "abc") [ 4146, 1974 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'def')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "def")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "def") [ 1382, 4315 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'BH01S123')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "BH01S123")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "BH01S123") [ 961, 491 ]rs = pseudoRandomIntsNdpRange(123, 4567, 2, 'BH-01:S-123')console.log('pseudoRandomIntsNdpRange(123, 4567, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsNdpRange(123, 4567, 2, "BH-01:S-123") [ 2984, 755 ]</code></pre>
 
 
 
@@ -130717,7 +130754,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
                 </td>
             
 
-            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他則代表使用為指定seed，預設'start1'</p></td>
+            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他有限數字或字串則代表使用為指定seed(處理方式同pseudoRandom)；undefined為未給，其他型別(null、布林、NaN、±Infinity、BigInt、包裝物件、物件、陣列等)throw Error('invalid seed: must be a string or a valid number')，預設'start1'</p></td>
         </tr>
 
     
@@ -130744,7 +130781,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 <dl>
     <dt>
         <div class="param-desc usertext">
-        <p>vstart或vend有給而非有效整數時throw Error('invalid vstart: must be an integer')或Error('invalid vend: must be an integer')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')(訊息不帶值)</p>
+        <p>vstart或vend有給而非有效整數時throw Error('invalid vstart: must be an integer')或Error('invalid vend: must be an integer')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')；seed給了而非字串亦非有限數字時throw Error('invalid seed: must be a string or a valid number')(範圍參數先檢；訊息不帶值)</p>
         </div>
     </dt>
     <dd></dd>
@@ -130773,7 +130810,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 
         
 <div class="param-desc">
-    <p>回傳位於指定範圍[vstart,vend]內不重複之偽隨機整數陣列(長度為n與vend-vstart+1之較小者)；vstart為0時與同seed之修前結果相同，vstart不為0時各值為同seed、vstart為0(範圍0至vend-vstart)之結果加上vstart(seed為'start1'時每次呼叫自增，不在此限)</p>
+    <p>回傳位於指定範圍[vstart,vend]內不重複之偽隨機整數陣列(長度為n與vend-vstart+1之較小者)；各值為同seed、vstart為0(範圍0至vend-vstart)之結果加上vstart(seed為'start1'時每次呼叫自增，不在此限)</p>
 </div>
 
 
@@ -130864,7 +130901,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let rsrs = pseudoRandomIntsRange()console.log('pseudoRandomIntsRange', rs)// => pseudoRandomIntsRange [ 42 ] (預設範圍為0至100)rs = pseudoRandomIntsRange(0, 100)console.log('pseudoRandomIntsRange(0, 100)', rs)// => pseudoRandomIntsRange(0, 100) [ 57 ] //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同rs = pseudoRandomIntsRange(0, 100, 2)console.log('pseudoRandomIntsRange(0, 100)', rs)// => pseudoRandomIntsRange(0, 100) [ 55, 93 ]rs = pseudoRandomIntsRange(123, 4567)console.log('pseudoRandomIntsRange(123, 4567)', rs)// => pseudoRandomIntsRange(123, 4567) [ 280 ]rs = pseudoRandomIntsRange(null, null, 2, 123)console.log('pseudoRandomIntsRange(null, null, 2, 123)', rs)// => pseudoRandomIntsRange(null, null, 2, 123) [ 70, 28 ]rs = pseudoRandomIntsRange(null, null, 2, 12.3)console.log('pseudoRandomIntsRange(null, null, 2, 12.3)', rs)// => pseudoRandomIntsRange(null, null, 2, 12.3) [ 85, 55 ]rs = pseudoRandomIntsRange(null, null, 2, 'abc')console.log('pseudoRandomIntsRange(null, null, 2, "abc")', rs)// => pseudoRandomIntsRange(null, null, 2, "abc") [ 63, 72 ]rs = pseudoRandomIntsRange(null, null, 2, 'abc')console.log('pseudoRandomIntsRange(null, null, 2, "abc")', rs)// => pseudoRandomIntsRange(null, null, 2, "abc") [ 63, 72 ]rs = pseudoRandomIntsRange(null, null, 2, 'def')console.log('pseudoRandomIntsRange(null, null, 2, "def")', rs)// => pseudoRandomIntsRange(null, null, 2, "def") [ 98, 65 ]rs = pseudoRandomIntsRange(null, null, 2, 'BH01S123')console.log('pseudoRandomIntsRange(null, null, 2, "BH01S123")', rs)// => pseudoRandomIntsRange(null, null, 2, "BH01S123") [ 0, 56 ]rs = pseudoRandomIntsRange(null, null, 2, 'BH-01:S-123')console.log('pseudoRandomIntsRange(null, null, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsRange(null, null, 2, "BH-01:S-123") [ 96, 25 ]rs = pseudoRandomIntsRange(0, 100, 2, 123)console.log('pseudoRandomIntsRange(0, 100, 2, 123)', rs)// => pseudoRandomIntsRange(0, 100, 2, 123) [ 70, 28 ]rs = pseudoRandomIntsRange(0, 100, 2, 12.3)console.log('pseudoRandomIntsRange(0, 100, 2, 12.3)', rs)// => pseudoRandomIntsRange(0, 100, 2, 12.3) [ 85, 55 ]rs = pseudoRandomIntsRange(0, 100, 2, 'abc')console.log('pseudoRandomIntsRange(0, 100, 2, "abc")', rs)// => pseudoRandomIntsRange(0, 100, 2, "abc") [ 63, 72 ]rs = pseudoRandomIntsRange(0, 100, 2, 'abc')console.log('pseudoRandomIntsRange(0, 100, 2, "abc")', rs)// => pseudoRandomIntsRange(0, 100, 2, "abc") [ 63, 72 ]rs = pseudoRandomIntsRange(0, 100, 2, 'def')console.log('pseudoRandomIntsRange(0, 100, 2, "def")', rs)// => pseudoRandomIntsRange(0, 100, 2, "def") [ 98, 65 ]rs = pseudoRandomIntsRange(0, 100, 2, 'BH-01:S-123')console.log('pseudoRandomIntsRange(0, 100, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsRange(0, 100, 2, "BH-01:S-123") [ 96, 25 ]rs = pseudoRandomIntsRange(123, 4567, 2, 123)console.log('pseudoRandomIntsRange(123, 4567, 2, 123)', rs)// => pseudoRandomIntsRange(123, 4567, 2, 123) [ 3218, 1374 ]rs = pseudoRandomIntsRange(123, 4567, 2, 12.3)console.log('pseudoRandomIntsRange(123, 4567, 2, 12.3)', rs)// => pseudoRandomIntsRange(123, 4567, 2, 12.3) [ 3906, 2565 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'abc')console.log('pseudoRandomIntsRange(123, 456.7, 2, "abc")', rs)// => pseudoRandomIntsRange(123, 456.7, 2, "abc") [ 2929, 3305 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'abc')console.log('pseudoRandomIntsRange(123, 456.7, 2, "abc")', rs)// => pseudoRandomIntsRange(123, 456.7, 2, "abc") [ 2929, 3305 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'def')console.log('pseudoRandomIntsRange(123, 456.7, 2, "def")', rs)// => pseudoRandomIntsRange(123, 456.7, 2, "def") [ 4453, 3018 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'BH01S123')console.log('pseudoRandomIntsRange(123, 456.7, 2, "BH01S123")', rs)// => pseudoRandomIntsRange(123, 456.7, 2, "BH01S123") [ 158, 2628 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'BH-01:S-123')console.log('pseudoRandomIntsRange(123, 456.7, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsRange(123, 456.7, 2, "BH-01:S-123") [ 4381, 1227 ]</code></pre>
+    <pre class="prettyprint"><code>let rsrs = pseudoRandomIntsRange()console.log('pseudoRandomIntsRange', rs)// => pseudoRandomIntsRange [ 42 ] (預設範圍為0至100)rs = pseudoRandomIntsRange(0, 100)console.log('pseudoRandomIntsRange(0, 100)', rs)// => pseudoRandomIntsRange(0, 100) [ 44 ] //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同rs = pseudoRandomIntsRange(0, 100, 2)console.log('pseudoRandomIntsRange(0, 100)', rs)// => pseudoRandomIntsRange(0, 100) [ 55, 7 ]rs = pseudoRandomIntsRange(123, 4567)console.log('pseudoRandomIntsRange(123, 4567)', rs)// => pseudoRandomIntsRange(123, 4567) [ 4421 ]rs = pseudoRandomIntsRange(null, null, 2, 123)console.log('pseudoRandomIntsRange(null, null, 2, 123)', rs)// => pseudoRandomIntsRange(null, null, 2, 123) [ 70, 72 ]rs = pseudoRandomIntsRange(null, null, 2, 12.3)console.log('pseudoRandomIntsRange(null, null, 2, 12.3)', rs)// => pseudoRandomIntsRange(null, null, 2, 12.3) [ 15, 45 ]rs = pseudoRandomIntsRange(null, null, 2, 'abc')console.log('pseudoRandomIntsRange(null, null, 2, "abc")', rs)// => pseudoRandomIntsRange(null, null, 2, "abc") [ 37, 72 ]rs = pseudoRandomIntsRange(null, null, 2, 'abc')console.log('pseudoRandomIntsRange(null, null, 2, "abc")', rs)// => pseudoRandomIntsRange(null, null, 2, "abc") [ 37, 72 ]rs = pseudoRandomIntsRange(null, null, 2, 'def')console.log('pseudoRandomIntsRange(null, null, 2, "def")', rs)// => pseudoRandomIntsRange(null, null, 2, "def") [ 98, 65 ]rs = pseudoRandomIntsRange(null, null, 2, 'BH01S123')console.log('pseudoRandomIntsRange(null, null, 2, "BH01S123")', rs)// => pseudoRandomIntsRange(null, null, 2, "BH01S123") [ 99, 56 ]rs = pseudoRandomIntsRange(null, null, 2, 'BH-01:S-123')console.log('pseudoRandomIntsRange(null, null, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsRange(null, null, 2, "BH-01:S-123") [ 96, 25 ]rs = pseudoRandomIntsRange(0, 100, 2, 123)console.log('pseudoRandomIntsRange(0, 100, 2, 123)', rs)// => pseudoRandomIntsRange(0, 100, 2, 123) [ 70, 72 ]rs = pseudoRandomIntsRange(0, 100, 2, 12.3)console.log('pseudoRandomIntsRange(0, 100, 2, 12.3)', rs)// => pseudoRandomIntsRange(0, 100, 2, 12.3) [ 15, 45 ]rs = pseudoRandomIntsRange(0, 100, 2, 'abc')console.log('pseudoRandomIntsRange(0, 100, 2, "abc")', rs)// => pseudoRandomIntsRange(0, 100, 2, "abc") [ 37, 72 ]rs = pseudoRandomIntsRange(0, 100, 2, 'abc')console.log('pseudoRandomIntsRange(0, 100, 2, "abc")', rs)// => pseudoRandomIntsRange(0, 100, 2, "abc") [ 37, 72 ]rs = pseudoRandomIntsRange(0, 100, 2, 'def')console.log('pseudoRandomIntsRange(0, 100, 2, "def")', rs)// => pseudoRandomIntsRange(0, 100, 2, "def") [ 98, 65 ]rs = pseudoRandomIntsRange(0, 100, 2, 'BH-01:S-123')console.log('pseudoRandomIntsRange(0, 100, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsRange(0, 100, 2, "BH-01:S-123") [ 96, 25 ]rs = pseudoRandomIntsRange(123, 4567, 2, 123)console.log('pseudoRandomIntsRange(123, 4567, 2, 123)', rs)// => pseudoRandomIntsRange(123, 4567, 2, 123) [ 3218, 3292 ]rs = pseudoRandomIntsRange(123, 4567, 2, 12.3)console.log('pseudoRandomIntsRange(123, 4567, 2, 12.3)', rs)// => pseudoRandomIntsRange(123, 4567, 2, 12.3) [ 808, 2106 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'abc')console.log('pseudoRandomIntsRange(123, 4567, 2, "abc")', rs)// => pseudoRandomIntsRange(123, 4567, 2, "abc") [ 1775, 3305 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'abc')console.log('pseudoRandomIntsRange(123, 4567, 2, "abc")', rs)// => pseudoRandomIntsRange(123, 4567, 2, "abc") [ 1775, 3305 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'def')console.log('pseudoRandomIntsRange(123, 4567, 2, "def")', rs)// => pseudoRandomIntsRange(123, 4567, 2, "def") [ 4453, 3018 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'BH01S123')console.log('pseudoRandomIntsRange(123, 4567, 2, "BH01S123")', rs)// => pseudoRandomIntsRange(123, 4567, 2, "BH01S123") [ 4509, 2628 ]rs = pseudoRandomIntsRange(123, 4567, 2, 'BH-01:S-123')console.log('pseudoRandomIntsRange(123, 4567, 2, "BH-01:S-123")', rs)// => pseudoRandomIntsRange(123, 4567, 2, "BH-01:S-123") [ 4381, 1227 ]</code></pre>
 
 
 
@@ -131066,7 +131103,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
                 </td>
             
 
-            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他則代表使用為指定seed，預設'start1'</p></td>
+            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他有限數字或字串則代表使用為指定seed(處理方式同pseudoRandom)；undefined為未給，其他型別(null、布林、NaN、±Infinity、BigInt、包裝物件、物件、陣列等)throw Error('invalid seed: must be a string or a valid number')，預設'start1'</p></td>
         </tr>
 
     
@@ -131093,7 +131130,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 <dl>
     <dt>
         <div class="param-desc usertext">
-        <p>vstart或vend有給而非有效整數時throw Error('invalid vstart: must be an integer')或Error('invalid vend: must be an integer')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')(訊息不帶值)</p>
+        <p>vstart或vend有給而非有效整數時throw Error('invalid vstart: must be an integer')或Error('invalid vend: must be an integer')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')；seed給了而非字串亦非有限數字時throw Error('invalid seed: must be a string or a valid number')(範圍參數先檢；訊息不帶值)</p>
         </div>
     </dt>
     <dd></dd>
@@ -131213,7 +131250,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let rr = pseudoRandomRange()console.log('pseudoRandomRange', r)// => pseudoRandomRange 0.4170219984371215 (預設範圍為0至1)r = pseudoRandomRange(0, 1)console.log('pseudoRandomRange(0,1)', r)// => pseudoRandomRange(0,1) 0.5665697017684579 //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同r = pseudoRandomRange(12.3, 456.7)console.log('pseudoRandomRange(12.3, 456.7)', r)// => pseudoRandomRange(12.3, 456.7) 257.074588704668r = pseudoRandomRange(null, null, 123)console.log('pseudoRandomRange(null, null, 123)', r)// => pseudoRandomRange(null, null, 123) 0.6964691872708499r = pseudoRandomRange(null, null, 12.3)console.log('pseudoRandomRange(null, null, 12.3)', r)// => pseudoRandomRange(null, null, 12.3) 0.8510874302592129r = pseudoRandomRange(null, null, 'abc')console.log('pseudoRandomRange(null, null, "abc")', r)// => pseudoRandomRange(null, null, 'abc') 0.6314232510048896r = pseudoRandomRange(null, null, 'abc')console.log('pseudoRandomRange(null, null, "abc")', r)// => pseudoRandomRange(null, null, 'abc') 0.6314232510048896r = pseudoRandomRange(null, null, 'def')console.log('pseudoRandomRange(null, null, "def")', r)// => pseudoRandomRange(null, null, 'def') 0.9743434484116733r = pseudoRandomRange(null, null, 'BH01S123')console.log('pseudoRandomRange(null, null, "BH01S123")', r)// => pseudoRandomRange(null, null, 'BH01S123') 0.007978770649060607r = pseudoRandomRange(null, null, 'BH-01:S-123')console.log('pseudoRandomRange(null, null, "BH-01:S-123")', r)// => pseudoRandomRange(null, null, 'BH-01:S-123') 0.9579511017072946r = pseudoRandomRange(12.3, 456.7, 123)console.log('pseudoRandomRange(12.3, 456.7, 123)', r)// => pseudoRandomRange(12.3, 456.7, 123) 321.81090682316574r = pseudoRandomRange(12.3, 456.7, 12.3)console.log('pseudoRandomRange(12.3, 456.7, 12.3)', r)// => pseudoRandomRange(12.3, 456.7, 12.3) 390.52325400719417r = pseudoRandomRange(12.3, 456.7, 'abc')console.log('pseudoRandomRange(12.3, 456.7,"abc")', r)// => pseudoRandomRange(12.3, 456.7, 'abc') 292.90449274657294r = pseudoRandomRange(12.3, 456.7, 'abc')console.log('pseudoRandomRange(12.3, 456.7,"abc")', r)// => pseudoRandomRange(12.3, 456.7, 'abc') 292.90449274657294r = pseudoRandomRange(12.3, 456.7, 'def')console.log('pseudoRandomRange(12.3, 456.7,"def")', r)// => pseudoRandomRange(12.3, 456.7, 'def') 445.2982284741476r = pseudoRandomRange(12.3, 456.7, 'BH01S123')console.log('pseudoRandomRange(12.3, 456.7,"BH01S123")', r)// => pseudoRandomRange(12.3, 456.7, 'BH01S123') 15.845765676442534r = pseudoRandomRange(12.3, 456.7, 'BH-01:S-123')console.log('pseudoRandomRange(12.3, 456.7,"BH-01:S-123")', r)// => pseudoRandomRange(12.3, 456.7, 'BH-01:S-123') 438.0134695987217</code></pre>
+    <pre class="prettyprint"><code>let rr = pseudoRandomRange()console.log('pseudoRandomRange', r)// => pseudoRandomRange 0.4170219984371215 (預設範圍為0至1)r = pseudoRandomRange(0, 1)console.log('pseudoRandomRange(0,1)', r)// => pseudoRandomRange(0,1) 0.43599490262567997 //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同r = pseudoRandomRange(12.3, 456.7)console.log('pseudoRandomRange(12.3, 456.7)', r)// => pseudoRandomRange(12.3, 456.7) 257.074588704668r = pseudoRandomRange(null, null, 123)console.log('pseudoRandomRange(null, null, 123)', r)// => pseudoRandomRange(null, null, 123) 0.6964691872708499r = pseudoRandomRange(null, null, 12.3)console.log('pseudoRandomRange(null, null, 12.3)', r)// => pseudoRandomRange(null, null, 12.3) 0.15416284161619842r = pseudoRandomRange(null, null, 'abc')console.log('pseudoRandomRange(null, null, "abc")', r)// => pseudoRandomRange(null, null, 'abc') 0.37187377572990954r = pseudoRandomRange(null, null, 'abc')console.log('pseudoRandomRange(null, null, "abc")', r)// => pseudoRandomRange(null, null, 'abc') 0.37187377572990954r = pseudoRandomRange(null, null, 'def')console.log('pseudoRandomRange(null, null, "def")', r)// => pseudoRandomRange(null, null, 'def') 0.9743434484116733r = pseudoRandomRange(null, null, 'BH01S123')console.log('pseudoRandomRange(null, null, "BH01S123")', r)// => pseudoRandomRange(null, null, 'BH01S123') 0.9867715470027179r = pseudoRandomRange(null, null, 'BH-01:S-123')console.log('pseudoRandomRange(null, null, "BH-01:S-123")', r)// => pseudoRandomRange(null, null, 'BH-01:S-123') 0.9579511017072946r = pseudoRandomRange(12.3, 456.7, 123)console.log('pseudoRandomRange(12.3, 456.7, 123)', r)// => pseudoRandomRange(12.3, 456.7, 123) 321.81090682316574r = pseudoRandomRange(12.3, 456.7, 12.3)console.log('pseudoRandomRange(12.3, 456.7, 12.3)', r)// => pseudoRandomRange(12.3, 456.7, 12.3) 80.80996681423858r = pseudoRandomRange(12.3, 456.7, 'abc')console.log('pseudoRandomRange(12.3, 456.7,"abc")', r)// => pseudoRandomRange(12.3, 456.7, 'abc') 177.5607059343718r = pseudoRandomRange(12.3, 456.7, 'abc')console.log('pseudoRandomRange(12.3, 456.7,"abc")', r)// => pseudoRandomRange(12.3, 456.7, 'abc') 177.5607059343718r = pseudoRandomRange(12.3, 456.7, 'def')console.log('pseudoRandomRange(12.3, 456.7,"def")', r)// => pseudoRandomRange(12.3, 456.7, 'def') 445.2982284741476r = pseudoRandomRange(12.3, 456.7, 'BH01S123')console.log('pseudoRandomRange(12.3, 456.7,"BH01S123")', r)// => pseudoRandomRange(12.3, 456.7, 'BH01S123') 450.8212754880078r = pseudoRandomRange(12.3, 456.7, 'BH-01:S-123')console.log('pseudoRandomRange(12.3, 456.7,"BH-01:S-123")', r)// => pseudoRandomRange(12.3, 456.7, 'BH-01:S-123') 438.0134695987217</code></pre>
 
 
 
@@ -131372,7 +131409,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
                 </td>
             
 
-            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他則代表使用為指定seed，預設'start1'</p></td>
+            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他有限數字或字串則代表使用為指定seed(處理方式同pseudoRandom)；undefined為未給，其他型別(null、布林、NaN、±Infinity、BigInt、包裝物件、物件、陣列等)throw Error('invalid seed: must be a string or a valid number')，預設'start1'</p></td>
         </tr>
 
     
@@ -131399,7 +131436,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 <dl>
     <dt>
         <div class="param-desc usertext">
-        <p>vstart或vend有給而非有效數字時throw Error('invalid vstart: must be a valid number')或Error('invalid vend: must be a valid number')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')(訊息不帶值)</p>
+        <p>vstart或vend有給而非有效數字時throw Error('invalid vstart: must be a valid number')或Error('invalid vend: must be a valid number')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')；seed給了而非字串亦非有限數字時throw Error('invalid seed: must be a string or a valid number')(範圍參數先檢；訊息不帶值)</p>
         </div>
     </dt>
     <dd></dd>
@@ -131519,7 +131556,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>let rsrs = pseudoRandomsRange()console.log('pseudoRandomsRange', rs)// => pseudoRandomsRange [ 0.4170219984371215 ] (預設範圍為0至1)rs = pseudoRandomsRange(0, 1)console.log('pseudoRandomsRange(0,1)', rs)// => pseudoRandomsRange(0,1) [ 0.5665697017684579 ] //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同rs = pseudoRandomsRange(0, 1, 2)console.log('pseudoRandomsRange(0,1,2)', rs)// => pseudoRandomsRange(0,1,2) [ 0.5507979043759406, 0.9240253241732717 ]rs = pseudoRandomsRange(12.3, 456.7)console.log('pseudoRandomsRange(12.3, 456.7)', rs)// => pseudoRandomsRange(12.3, 456.7) [ 28.09080612603575 ]rs = pseudoRandomsRange(12.3, 456.7, 2)console.log('pseudoRandomsRange(12.3, 456.7, 2)', rs)// => pseudoRandomsRange(12.3, 456.7, 2) [ 110.95376535998656, 36.822045660205184 ]rs = pseudoRandomsRange(null, null, 2, 123)console.log('pseudoRandomsRange(null, null, 2, 123)', rs)// => pseudoRandomsRange(null, null, 2, 123) [ 0.6964691872708499, 0.28155276202596724 ]rs = pseudoRandomsRange(null, null, 2, 12.3)console.log('pseudoRandomsRange(null, null, 2, 12.3)', rs)// => pseudoRandomsRange(null, null, 2, 12.3) [ 0.8510874302592129, 0.5495069304015487 ]rs = pseudoRandomsRange(null, null, 2, 'abc')console.log('pseudoRandomsRange(null, null, 2, "abc")', rs)// => pseudoRandomsRange(null, null, 2, 'abc') [ 0.6314232510048896, 0.7160592079162598 ]rs = pseudoRandomsRange(null, null, 2, 'abc')console.log('pseudoRandomsRange(null, null, 2, "abc")', rs)// => pseudoRandomsRange(null, null, 2, 'abc') [ 0.6314232510048896, 0.7160592079162598 ]rs = pseudoRandomsRange(null, null, 2, 'def')console.log('pseudoRandomsRange(null, null, 2, "def")', rs)// => pseudoRandomsRange(null, null, 2, 'def') [ 0.9743434484116733, 0.6514900834299624 ]rs = pseudoRandomsRange(null, null, 2, 'BH01S123')console.log('pseudoRandomsRange(null, null, 2, "BH01S123")', rs)// => pseudoRandomsRange(null, null, 2, 'BH01S123') [ 0.007978770649060607, 0.5637312876060605 ]rs = pseudoRandomsRange(null, null, 2, 'BH-01:S-123')console.log('pseudoRandomsRange(null, null, 2, "BH-01:S-123")', rs)// => pseudoRandomsRange(null, null, 2, 'BH-01:S-123') [ 0.9579511017072946, 0.24845449766144156 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 123)console.log('pseudoRandomsRange(12.3, 456.7, 2, 123)', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 123) [ 321.81090682316574, 137.42204744433985 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 12.3)console.log('pseudoRandomsRange(12.3, 456.7, 2, 12.3)', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 12.3) [ 390.52325400719417, 256.5008798704483 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'abc')console.log('pseudoRandomsRange(12.3, 456.7, 2, "abc")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'abc') [ 292.90449274657294, 330.51671199798585 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'abc')console.log('pseudoRandomsRange(12.3, 456.7, 2, "abc")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'abc') [ 292.90449274657294, 330.51671199798585 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'def')console.log('pseudoRandomsRange(12.3, 456.7, 2, "def")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'def') [ 445.2982284741476, 301.8221930762753 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'BH01S123')console.log('pseudoRandomsRange(12.3, 456.7, 2, "BH01S123")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'BH01S123') [ 15.845765676442534, 262.82218421213327 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'BH-01:S-123')console.log('pseudoRandomsRange(12.3, 456.7, 2, "BH-01:S-123")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'BH-01:S-123') [ 438.0134695987217, 122.71317876074463 ]</code></pre>
+    <pre class="prettyprint"><code>let rsrs = pseudoRandomsRange()console.log('pseudoRandomsRange', rs)// => pseudoRandomsRange [ 0.4170219984371215 ] (預設範圍為0至1)rs = pseudoRandomsRange(0, 1)console.log('pseudoRandomsRange(0,1)', rs)// => pseudoRandomsRange(0,1) [ 0.43599490262567997 ] //因第2次呼叫故值會不同, 但維持呼叫次數順序時重複執行仍會相同rs = pseudoRandomsRange(0, 1, 2)console.log('pseudoRandomsRange(0,1,2)', rs)// => pseudoRandomsRange(0,1,2) [ 0.5507979043759406, 0.07072488032281399 ]rs = pseudoRandomsRange(12.3, 456.7)console.log('pseudoRandomsRange(12.3, 456.7)', rs)// => pseudoRandomsRange(12.3, 456.7) [ 442.0480601659045 ]rs = pseudoRandomsRange(12.3, 456.7, 2)console.log('pseudoRandomsRange(12.3, 456.7, 2)', rs)// => pseudoRandomsRange(12.3, 456.7, 2) [ 110.95376535998656, 36.822045660205184 ]rs = pseudoRandomsRange(null, null, 2, 123)console.log('pseudoRandomsRange(null, null, 2, 123)', rs)// => pseudoRandomsRange(null, null, 2, 123) [ 0.6964691872708499, 0.7129553214181215 ]rs = pseudoRandomsRange(null, null, 2, 12.3)console.log('pseudoRandomsRange(null, null, 2, 12.3)', rs)// => pseudoRandomsRange(null, null, 2, 12.3) [ 0.15416284161619842, 0.4462217453401536 ]rs = pseudoRandomsRange(null, null, 2, 'abc')console.log('pseudoRandomsRange(null, null, 2, "abc")', rs)// => pseudoRandomsRange(null, null, 2, 'abc') [ 0.37187377572990954, 0.7160592079162598 ]rs = pseudoRandomsRange(null, null, 2, 'abc')console.log('pseudoRandomsRange(null, null, 2, "abc")', rs)// => pseudoRandomsRange(null, null, 2, 'abc') [ 0.37187377572990954, 0.7160592079162598 ]rs = pseudoRandomsRange(null, null, 2, 'def')console.log('pseudoRandomsRange(null, null, 2, "def")', rs)// => pseudoRandomsRange(null, null, 2, 'def') [ 0.9743434484116733, 0.6514900834299624 ]rs = pseudoRandomsRange(null, null, 2, 'BH01S123')console.log('pseudoRandomsRange(null, null, 2, "BH01S123")', rs)// => pseudoRandomsRange(null, null, 2, 'BH01S123') [ 0.9867715470027179, 0.5637312876060605 ]rs = pseudoRandomsRange(null, null, 2, 'BH-01:S-123')console.log('pseudoRandomsRange(null, null, 2, "BH-01:S-123")', rs)// => pseudoRandomsRange(null, null, 2, 'BH-01:S-123') [ 0.9579511017072946, 0.24845449766144156 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 123)console.log('pseudoRandomsRange(12.3, 456.7, 2, 123)', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 123) [ 321.81090682316574, 329.13734483821315 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 12.3)console.log('pseudoRandomsRange(12.3, 456.7, 2, 12.3)', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 12.3) [ 80.80996681423858, 210.60094362916425 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'abc')console.log('pseudoRandomsRange(12.3, 456.7, 2, "abc")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'abc') [ 177.5607059343718, 330.51671199798585 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'abc')console.log('pseudoRandomsRange(12.3, 456.7, 2, "abc")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'abc') [ 177.5607059343718, 330.51671199798585 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'def')console.log('pseudoRandomsRange(12.3, 456.7, 2, "def")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'def') [ 445.2982284741476, 301.8221930762753 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'BH01S123')console.log('pseudoRandomsRange(12.3, 456.7, 2, "BH01S123")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'BH01S123') [ 450.8212754880078, 262.82218421213327 ]rs = pseudoRandomsRange(12.3, 456.7, 2, 'BH-01:S-123')console.log('pseudoRandomsRange(12.3, 456.7, 2, "BH-01:S-123")', rs)// => pseudoRandomsRange(12.3, 456.7, 2, 'BH-01:S-123') [ 438.0134695987217, 122.71317876074463 ]</code></pre>
 
 
 
@@ -131721,7 +131758,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
                 </td>
             
 
-            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他則代表使用為指定seed，預設'start1'</p></td>
+            <td class="description last"><p>輸入種子seed，給予'start1'為使用初始值1並且隨呼叫次數自增，若為其他有限數字或字串則代表使用為指定seed(處理方式同pseudoRandom)；undefined為未給，其他型別(null、布林、NaN、±Infinity、BigInt、包裝物件、物件、陣列等)throw Error('invalid seed: must be a string or a valid number')，預設'start1'</p></td>
         </tr>
 
     
@@ -131748,7 +131785,7 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
 <dl>
     <dt>
         <div class="param-desc usertext">
-        <p>vstart或vend有給而非有效數字時throw Error('invalid vstart: must be a valid number')或Error('invalid vend: must be a valid number')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')(訊息不帶值)</p>
+        <p>vstart或vend有給而非有效數字時throw Error('invalid vstart: must be a valid number')或Error('invalid vend: must be a valid number')(先檢vstart)；vstart大於vend時throw Error('invalid vstart: must be &lt;= vend')；seed給了而非字串亦非有限數字時throw Error('invalid seed: must be a string or a valid number')(範圍參數先檢；訊息不帶值)</p>
         </div>
     </dt>
     <dd></dd>
@@ -156667,7 +156704,7 @@ console.log(u8arr2u16arr('abc', { returnWithStateAndMsg: true }))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 04 2026 11:31:39 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 04 2026 17:50:42 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
