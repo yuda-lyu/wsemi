@@ -6,6 +6,8 @@ import fsIsFolder from '../src/fsIsFolder.mjs'
 import fsCopyFolder from '../src/fsCopyFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import { runFsFail, ev, ev0, itOptUnreadable } from './tools/fsFailRun.mjs'
+import path from 'path'
+import fsCopyFolderCore from '../src/fsCopyFolderCore.mjs'
 
 
 describe(`fsCopyFolder`, function() {
@@ -316,5 +318,262 @@ describe(`fsCopyFolder 結果物件(R-FS-RESULT-01)`, function() {
     //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy, 另useSync:false之getter形), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: R-FS-RESULT-01 規則7)
     itOptUnreadable('fsCopyFolder', 'resultAsync')
     itOptUnreadable('fsCopyFolderCore', 'resultAsync')
+
+})
+
+
+describe(`fsCopyFolder opt.funSkip (排程第895項B8)`, function() {
+
+    let fd = './test/_tmp/fsCopyFolderSkip'
+    let src = `${fd}/src`
+
+    let list = (d) => {
+        let out = []
+        let walk = (p, rel) => {
+            for (let n of fs.readdirSync(p).sort()) {
+                let fp = `${p}/${n}`
+                let r = rel === '' ? n : `${rel}/${n}`
+                if (fs.statSync(fp).isDirectory()) {
+                    out.push(`${r}/`)
+                    walk(fp, r)
+                }
+                else {
+                    out.push(r)
+                }
+            }
+        }
+        walk(d, '')
+        return out
+    }
+
+    beforeEach(function() {
+        fs.rmSync(fd, { recursive: true, force: true })
+        for (let f of ['a.txt', 'keep/b.txt', 'node_modules/m/x.js', '.git/HEAD', 'keep/node_modules/y.js']) {
+            fs.mkdirSync(path.dirname(`${src}/${f}`), { recursive: true })
+            fs.writeFileSync(`${src}/${f}`, f)
+        }
+    })
+
+    after(function() {
+        fs.rmSync(fd, { recursive: true, force: true })
+    })
+
+    let skipNames = (rel) => rel.split('/').some((s) => s === 'node_modules' || s === '.git')
+    let want = ['a.txt', 'keep/', 'keep/b.txt']
+
+    for (let useSync of [true, false]) {
+
+        it(`should not copy or enter skipped entries, calling once per entry (useSync=${useSync})`, async function() {
+            let calls = []
+            let r = await fsCopyFolder(src, `${fd}/tar`, {
+                useSync,
+                funSkip: (rel, fpSrc, info) => {
+                    calls.push([rel, path.resolve(fpSrc) === path.resolve(src, rel), info.isFolder])
+                    return skipNames(rel)
+                }
+            })
+            assert.strict.deepStrictEqual(r, { success: `done: ${fd}/tar` })
+            assert.strict.deepStrictEqual(list(`${fd}/tar`), want)
+            let rels = calls.map((c) => c[0]).sort()
+            assert.strict.deepStrictEqual(rels, ['.git', 'a.txt', 'keep', 'keep/b.txt', 'keep/node_modules', 'node_modules'])
+            assert.strict.ok(calls.every((c) => c[1]))
+            assert.strict.deepStrictEqual(calls.find((c) => c[0] === 'keep')[2], true)
+            assert.strict.deepStrictEqual(calls.find((c) => c[0] === 'a.txt')[2], false)
+        })
+
+        it(`should copy a link-containing subtree only when it is skipped (useSync=${useSync})`, async function() {
+            let jt = path.resolve(`${fd}/outside`)
+            fs.mkdirSync(jt, { recursive: true })
+            fs.writeFileSync(`${jt}/z.txt`, 'z')
+            fs.symlinkSync(jt, path.resolve(`${src}/node_modules/lk`), 'junction')
+            let r = await fsCopyFolder(src, `${fd}/tar`, { useSync })
+            assert.strict.deepStrictEqual(r, { error: 'invalid fpSrc: must not contain a link' })
+            assert.strict.deepStrictEqual(fs.existsSync(`${fd}/tar`), false)
+            let r2 = await fsCopyFolder(src, `${fd}/tar`, { useSync, funSkip: skipNames })
+            assert.strict.deepStrictEqual(r2, { success: `done: ${fd}/tar` })
+            assert.strict.deepStrictEqual(list(`${fd}/tar`), want)
+        })
+
+        it(`should allow a target inside a skipped subtree of the source, without recursing into itself (useSync=${useSync})`, async function() {
+            let tar = `${src}/tmp/inst/p0`
+            let noSkip = await fsCopyFolder(src, tar, { useSync })
+            assert.strict.deepStrictEqual(noSkip, { error: 'invalid fpTar: must not be the same as, inside, or contain fpSrc' })
+            assert.strict.deepStrictEqual(fs.existsSync(`${src}/tmp`), false)
+            let funSkip = (rel) => skipNames(rel) || rel === 'tmp/inst' || rel.startsWith('tmp/inst/')
+            let r = await fsCopyFolder(src, tar, { useSync, funSkip })
+            assert.strict.deepStrictEqual(r, { success: `done: ${tar}` })
+            assert.strict.deepStrictEqual(list(tar), ['a.txt', 'keep/', 'keep/b.txt', 'tmp/'])
+            //目標已存在(再次複製)亦同
+            let r2 = await fsCopyFolder(src, tar, { useSync, funSkip })
+            assert.strict.deepStrictEqual(r2, { success: `done: ${tar}` })
+            assert.strict.deepStrictEqual(list(tar), ['a.txt', 'keep/', 'keep/b.txt', 'tmp/'])
+        })
+
+        it(`should keep rejecting overlap that funSkip does not cover (useSync=${useSync})`, async function() {
+            let MSG = { error: 'invalid fpTar: must not be the same as, inside, or contain fpSrc' }
+            assert.strict.deepStrictEqual(await fsCopyFolder(src, `${src}/x/y`, { useSync, funSkip: skipNames }), MSG)
+            assert.strict.deepStrictEqual(await fsCopyFolder(src, src, { useSync, funSkip: () => true }), MSG)
+            assert.strict.deepStrictEqual(await fsCopyFolder(src, fd, { useSync, funSkip: () => true }), MSG)
+            assert.strict.deepStrictEqual(fs.existsSync(`${src}/x`), false)
+        })
+
+        it(`should fail closed when funSkip is invalid, throws or returns a non-boolean (useSync=${useSync})`, async function() {
+            for (let funSkip of ['x', 1, {}]) {
+                assert.strict.deepStrictEqual(await fsCopyFolder(src, `${fd}/tar`, { useSync, funSkip }), { error: 'invalid opt.funSkip: must be a function' })
+            }
+            for (let funSkip of [async () => true, () => 'yes', () => 1, function*() {}]) {
+                assert.strict.deepStrictEqual(await fsCopyFolder(src, `${fd}/tar`, { useSync, funSkip }), { error: 'invalid opt.funSkip: must return a boolean' })
+            }
+            let e = new Error('boom')
+            let r = await fsCopyFolder(src, `${fd}/tar`, {
+                useSync,
+                funSkip: () => {
+                    throw e
+                }
+            })
+            assert.strict.ok(r.error === e)
+            assert.strict.deepStrictEqual(fs.existsSync(`${fd}/tar`), false) //事前走訪即失敗, 未寫入
+            let r2 = await fsCopyFolder(src, `${fd}/tar`, { useSync, funSkip: () => undefined })
+            assert.strict.ok(r2.success)
+        })
+
+    }
+
+    //走訪中以檔案識別碼認出目標本身: 注入之fs無realpathSync.native而保留呼叫端寫法, 目標之寫法與實際名稱大小寫不同時, 前綴比對認不出, 仍不得複製進自己(Windows大小寫不分之檔案系統)
+    it(`should never descend into the target itself even when the prefix spelling differs`, function() {
+        if (process.platform !== 'win32') {
+            this.skip()
+        }
+        fs.mkdirSync(`${src}/work`, { recursive: true })
+        let rp = (p) => {
+            fs.statSync(p)
+            return path.resolve(p)
+        }
+        let cfs = { ...fs, statSync: fs.statSync, lstatSync: fs.lstatSync, realpathSync: rp }
+        let calls = 0
+        let funSkip = (rel) => {
+            if (++calls > 100) {
+                throw new Error('recursion into the target') //防線失效時以此中止, 免長路徑遞迴
+            }
+            return skipNames(rel) || rel === 'WORK/inst'
+        }
+        let r = fsCopyFolderCore(src, `${src}/WORK/inst`, { fs: cfs, path, funSkip })
+        assert.strict.deepStrictEqual(r, { success: `done: ${src}/WORK/inst` })
+        assert.strict.deepStrictEqual(list(`${src}/work/inst`), ['a.txt', 'keep/', 'keep/b.txt', 'work/'])
+    })
+
+    it(`should keep the previous behaviour without funSkip`, function() {
+        for (let funSkip of [undefined, null]) {
+            fs.rmSync(`${fd}/tar`, { recursive: true, force: true })
+            assert.strict.deepStrictEqual(fsCopyFolder(src, `${fd}/tar`, { funSkip }), { success: `done: ${fd}/tar` })
+            assert.strict.ok(fs.existsSync(`${fd}/tar/node_modules/m/x.js`))
+        }
+    })
+
+})
+
+
+describe(`fsCopyFolder opt.funSkip目標在來源之內之防線 (排程第895項外審)`, function() {
+
+    let fd = './test/_tmp/fsCopyFolderSkipGuard'
+    let src = `${fd}/src`
+    let MSG = { error: 'invalid fpTar: must not be the same as, inside, or contain fpSrc' }
+    let unlink = () => {
+        try {
+            if (fs.lstatSync(`${src}/work`).isSymbolicLink()) {
+                fs.unlinkSync(`${src}/work`)
+            }
+        }
+        catch (err) {}
+    }
+
+    beforeEach(function() {
+        unlink()
+        fs.rmSync(fd, { recursive: true, force: true })
+        for (let f of ['a.txt', 'keep/b.txt', 'out']) {
+            fs.mkdirSync(path.dirname(`${src}/${f}`), { recursive: true })
+            fs.writeFileSync(`${src}/${f}`, f)
+        }
+    })
+
+    after(function() {
+        unlink()
+        fs.rmSync(fd, { recursive: true, force: true })
+    })
+
+    for (let useSync of [true, false]) {
+
+        it(`should not treat an ordinary source file as the skipped target folder (useSync=${useSync})`, async function() {
+            let seen = []
+            let r = await fsCopyFolder(src, `${src}/out`, {
+                useSync,
+                funSkip: (rel, fp, { isFolder }) => {
+                    seen.push([rel, isFolder])
+                    return rel === 'out' && isFolder
+                }
+            })
+            assert.strict.deepStrictEqual(r, MSG)
+            assert.strict.deepStrictEqual(seen, [['out', false]])
+            let r2 = await fsCopyFolder(src, `${src}/out`, { useSync, funSkip: (rel) => rel === 'out' })
+            assert.strict.deepStrictEqual(r2, MSG) //目標為既存之一般檔: 建不成資料夾即不放行
+            assert.strict.deepStrictEqual(fs.readFileSync(`${src}/out`, 'utf8'), 'out')
+        })
+
+        it(`should stop when the target root is swapped for a link during the copy (useSync=${useSync})`, async function() {
+            let swapped = false
+            let swap = () => {
+                if (swapped) {
+                    return
+                }
+                swapped = true
+                fs.renameSync(`${src}/work`, `${fd}/moved`)
+                fs.symlinkSync(path.resolve(`${src}/keep`), path.resolve(`${src}/work`), 'junction')
+            }
+            let made = 0
+            let cfs = {
+                ...fs,
+                statSync: fs.statSync,
+                lstatSync: fs.lstatSync,
+                realpathSync: fs.realpathSync,
+                mkdirSync: (...a) => {
+                    if (++made > 20) {
+                        throw new Error('recursion into the source') //防線失效時以此中止
+                    }
+                    return fs.mkdirSync(...a)
+                },
+                copyFileSync: (...a) => {
+                    fs.copyFileSync(...a)
+                    swap()
+                },
+                createReadStream: (...a) => {
+                    swap()
+                    return fs.createReadStream(...a)
+                },
+            }
+            let r = await fsCopyFolderCore(src, `${src}/work`, { fs: cfs, path, useSync, funSkip: (rel) => rel === 'work' || rel === 'out' })
+            assert.strict.deepStrictEqual([swapped, r], [true, MSG])
+            assert.strict.deepStrictEqual(fs.existsSync(`${src}/keep/keep`), false)
+        })
+
+        it(`should create the target with the same normalised path the overlap check used (useSync=${useSync})`, async function() {
+            let tar = `${src}/work/x/../inst`
+            let made = []
+            let cfs = {
+                ...fs,
+                statSync: fs.statSync,
+                lstatSync: fs.lstatSync,
+                realpathSync: fs.realpathSync,
+                mkdirSync: (p, o) => {
+                    made.push(p)
+                    return fs.mkdirSync(p, o)
+                },
+            }
+            let r = await fsCopyFolderCore(src, tar, { fs: cfs, path, useSync, funSkip: (rel) => rel === 'work' })
+            assert.strict.deepStrictEqual(r, { success: `done: ${tar}` })
+            assert.strict.deepStrictEqual(made[0], path.resolve(tar))
+            assert.strict.deepStrictEqual(made.some((p) => String(p).includes('..')), false)
+        })
+
+    }
 
 })

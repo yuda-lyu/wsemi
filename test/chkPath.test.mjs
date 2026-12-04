@@ -200,3 +200,34 @@ describe(`chkPath`, function() {
     })
 
 })
+
+
+describe(`chkPath opt.nonBlank (排程第895項B6、第876項)`, function() {
+
+    let MSG = 'invalid p: must be a non-blank string'
+    let blanks = [' ', '   ', '\t', '\n', ' \r\n ', ' ', '　　', '﻿']
+
+    //預設收純空白(行為不變)
+    it(`should accept blank strings by default`, function() {
+        for (let v of blanks) {
+            assert.strict.deepStrictEqual(chkPath(v, 'p'), '')
+            assert.strict.deepStrictEqual(chkPath(v, 'p', { nonBlank: false }), '')
+        }
+        for (let o of [{ nonBlank: 'true' }, { nonBlank: 1 }, Object.create({ nonBlank: true }), 'x']) {
+            assert.strict.deepStrictEqual(chkPath('   ', 'p', o), '')
+        }
+    })
+
+    it(`should reject blank strings when nonBlank is true`, function() {
+        for (let v of blanks) {
+            assert.strict.deepStrictEqual(chkPath(v, 'p', { nonBlank: true }), MSG, JSON.stringify(v))
+        }
+        assert.strict.deepStrictEqual(chkPath(' a ', 'p', { nonBlank: true }), '')
+        assert.strict.deepStrictEqual(chkPath('.', 'p', { nonBlank: true }), '')
+        assert.strict.deepStrictEqual(chkPath('', 'p', { nonBlank: true }), 'invalid p: must be a non-empty string')
+        assert.strict.deepStrictEqual(chkPath('  \0', 'p', { nonBlank: true }), 'invalid p: must not contain a NUL character')
+        assert.strict.deepStrictEqual(chkPath('   ', 'p', { nonBlank: true, segment: true }), MSG)
+        assert.strict.deepStrictEqual(chkPath(null, 'p', { nonBlank: true }), 'invalid p: must be a non-empty string')
+    })
+
+})

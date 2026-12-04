@@ -2,6 +2,9 @@ import assert from 'assert'
 import maskDiagText from '../src/maskDiagText.mjs'
 import { maskUrlCred } from '../src/_diagKit.mjs'
 import diagSuite from './tools/diagSuite.mjs'
+import genDiagStreamMasker from '../src/genDiagStreamMasker.mjs'
+import maskDiagCopy from '../src/maskDiagCopy.mjs'
+import maskDiagErr from '../src/maskDiagErr.mjs'
 
 
 //maskDiagText為文字遮罩, 規則見sgud/rule/rulebook_diag.md之R-DIAG-01; 網址帳密步驟(_diagKit之maskUrlCred)亦供fsDownloadFileVerifyCore、fsEnsureBinsCore使用(設計§6.10 X65)
@@ -177,6 +180,112 @@ describe(`maskDiagText credPatterns`, function() {
         let e = new Error('password=demo')
         assert.strict.deepStrictEqual(maskDiagErr(e, [], { credPatterns: false }).message, 'password=***')
         assert.strict.deepStrictEqual(maskDiagCopy({ m: 'Bearer abc' }, [], { credPatterns: false }), { m: 'Bearer ***' })
+    })
+
+})
+
+
+describe(`maskDiagText帶標籤之秘密項{ value, label } (排程第895項B11)`, function() {
+
+    let S = 'abcdef123456'
+    let lab = [{ value: S, label: '<session>' }]
+
+    it(`should replace a labelled secret with its label, keeping every matching rule`, function() {
+        assert.strict.deepStrictEqual(maskDiagText(`a=${S} Bearer ${S} password=${S}`, lab), 'a=<session> Bearer <session> password=<session>')
+        let q = 'p"w\\x\n1234'
+        let t = `${q} ${JSON.stringify(q)} ${JSON.stringify(JSON.stringify(q))}`
+        let r = maskDiagText(t, [{ value: q, label: '<q>' }], { credPatterns: false })
+        assert.strict.ok(!r.includes('1234') && r.startsWith('<q> "<q>"'), r)
+        assert.strict.deepStrictEqual(maskDiagText('x a%2fbcd1 y', [{ value: 'a%2Fbcd1', label: '<u>' }]), 'x <u> y')
+        assert.strict.deepStrictEqual(maskDiagText(S, [new String(S)].concat(lab)), '<session>') //eslint-disable-line no-new-wrappers
+    })
+
+    //部分重疊、不同秘密相交、較大之樣式範圍: 仍以***, 不少遮
+    it(`should fall back to *** when the masked span is not exactly one labelled secret`, function() {
+        assert.strict.deepStrictEqual(maskDiagText(`password=xx${S}`, lab), 'password=***')
+        assert.strict.deepStrictEqual(maskDiagText('aaaaBBBBcccc', [{ value: 'aaaaBBBB', label: '<a>' }, { value: 'BBBBcccc', label: '<b>' }]), '***')
+        assert.strict.deepStrictEqual(maskDiagText('xx-abcdef', ['xx-abc', { value: 'abcdef', label: '<d>' }]), '***')
+        assert.strict.deepStrictEqual(maskDiagText('abcdefgh', [{ value: 'abcdefgh', label: '<w>' }, { value: 'cdef', label: '<in>' }]), '<w>')
+        assert.strict.deepStrictEqual(maskDiagText(S, [{ value: S, label: '<a>' }, { value: S, label: '<b>' }]), '***')
+        assert.strict.deepStrictEqual(maskDiagText(S, [S, { value: S, label: '<a>' }]), '<a>')
+        assert.strict.deepStrictEqual(maskDiagText(`${S}`, [{ value: S, label: '<a>' }], { patterns: [{ re: /abc/ }] }), '<a>')
+    })
+
+    //標籤不可用(含秘密、過長、控制字元、非字串)者以***代之, 值照遮
+    it(`should still mask with *** when the label is unusable`, function() {
+        let bad = ['', 1, null, `<${S}>`, `X${S.toUpperCase()}`, 'a\nb', 'x'.repeat(65), 'pre abc123 post']
+        for (let label of bad) {
+            let secrets = [{ value: S, label }, 'abc123']
+            assert.strict.deepStrictEqual(maskDiagText(`v ${S}`, secrets), 'v ***', String(label))
+        }
+        assert.strict.deepStrictEqual(maskDiagText(`v ${S}`, [{ value: S, label: 'x'.repeat(64) }]), `v ${'x'.repeat(64)}`)
+    })
+
+    //其他物件形仍略過(同前版); 存取器之value或label使清單無法使用
+    it(`should skip other objects as before and fail closed on accessors`, function() {
+        for (let item of [{ value: S }, { label: '<a>' }, { value: 123456, label: '<n>' }, { a: S }, new Map(), Object.create({ value: S, label: '<a>' })]) {
+            assert.strict.deepStrictEqual(maskDiagText(`v ${S}`, [item]), `v ${S}`)
+        }
+        let acc = { label: '<a>' }
+        Object.defineProperty(acc, 'value', { get: () => S, enumerable: true })
+        assert.strict.deepStrictEqual(maskDiagText('v', [acc]), '***')
+    })
+
+    //凍結之清單含可變之物件項: 不以清單識別快取舊值
+    it(`should not reuse a cached matcher for a frozen list whose labelled item changed`, function() {
+        let item = { value: 'first-secret-1', label: '<f>' }
+        let list = Object.freeze([item])
+        assert.strict.deepStrictEqual(maskDiagText('first-secret-1 second-secret-2', list), '<f> second-secret-2')
+        item.value = 'second-secret-2'
+        assert.strict.deepStrictEqual(maskDiagText('first-secret-1 second-secret-2', list), 'first-secret-1 <f>')
+    })
+
+    it(`should apply labels in the stream masker (any chunking) and in maskDiagCopy and maskDiagErr`, function() {
+        let text = `line1 ${S}\nBearer ${S} end`
+        let want = 'line1 <session>\nBearer <session> end'
+        for (let k = 1; k <= text.length; k++) {
+            let sm = genDiagStreamMasker(lab)
+            let out = ''
+            for (let i = 0; i < text.length; i += k) {
+                out += sm.push(text.slice(i, i + k))
+            }
+            out += sm.flush()
+            assert.strict.deepStrictEqual(out, want, `chunk ${k}`)
+        }
+        assert.strict.deepStrictEqual(maskDiagCopy({ a: `x ${S}` }, lab), { a: 'x <session>' })
+        let e = new Error(`fail ${S}`)
+        e.path = '/p/abcd/q'
+        let c = maskDiagErr(e, lab)
+        assert.strict.ok(!c.message.includes(S) && c.message.includes('<session>'), c.message)
+    })
+
+})
+
+
+describe(`maskDiagText帶標籤之秘密項: 標籤不得與相鄰原文拼回秘密 (排程第895項外審)`, function() {
+
+    it(`should mask what the label and the neighbouring text would spell again`, function() {
+        let secrets = [{ value: 'TOKEN-123', label: '123' }]
+        assert.strict.deepStrictEqual(maskDiagText('TOKEN-TOKEN-123', secrets), '***')
+        let sm = genDiagStreamMasker(secrets)
+        assert.strict.deepStrictEqual(sm.push('TOKEN-TOKEN-') + sm.push('123\n') + sm.flush(), '***\n')
+        assert.strict.deepStrictEqual(maskDiagCopy({ k: 'TOKEN-TOKEN-123' }, secrets), { k: '***' })
+        //不拼出秘密者照用標籤
+        assert.strict.deepStrictEqual(maskDiagText('a TOKEN-123 b', secrets), 'a 123 b')
+    })
+
+    it(`should mask it across the forced pieces of a long line in the stream masker`, function() {
+        let secrets = [{ value: 'ABCDEF', label: 'ABC' }]
+        let line = `${'x'.repeat(16000 - 6)}ABCDEFDEF${'y'.repeat(5000)}\n`
+        let sm = genDiagStreamMasker(secrets)
+        let o = sm.push(line) + sm.flush()
+        assert.strict.deepStrictEqual(o.includes('ABCDEF'), false)
+        assert.strict.ok(o.includes('ABC***y'), o.slice(15980, 16020))
+        //flush後為新串流, 不沿用前一串流之尾段
+        let sm2 = genDiagStreamMasker(secrets)
+        sm2.push('ABCDEF')
+        sm2.flush()
+        assert.strict.deepStrictEqual(sm2.push('DEF\n') + sm2.flush(), 'DEF\n')
     })
 
 })

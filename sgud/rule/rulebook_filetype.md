@@ -46,3 +46,4 @@
 - 變更紀錄:
   - 2026-10-20: 新增 21 項、`getFileType` 不分大小寫(issue #7); 規則與破壞性變更紀錄第 34 條.
   - 2026-10-20(第 2 次執行,主控裁示): `heic` 之 `acp` 改 `image/heic`(規則 5); `getFileAccept` 判鍵改自有屬性(規則 6); 破壞性變更紀錄第 34 條補 ③④.
+  - 2026-12-04(ws895,排程第 895 項 B16): 表尾再增 6 列 `css`(text/css)、`js`、`mjs`、`cjs`(text/javascript)、`map`(application/json,列內 msg)、`webmanifest`(application/manifest+json);`group`、`exec` 皆 `''`(不改任何 `domGetFileAccept` 群組字串);使用端自寫之 MIME 表所缺者即此(盤查 E-D5).`getFileAccept()` 195 → 201 列.

@@ -19,6 +19,7 @@ import mergeInject from './_mergeInject.mjs'
  * @param {String} fpTar 輸入目的資料夾路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，預設true
+ * @param {Function} [opt.funSkip=null] 輸入排除回呼(rel, fpSrcItem, { isFolder })=>Boolean，回傳true者不複製、資料夾不走入；規則(回傳值、訊息、目標位於被排除子樹內時允許複製)見fsCopyFolderCore之opt.funSkip，預設null
  * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @example
  * need test in nodejs.

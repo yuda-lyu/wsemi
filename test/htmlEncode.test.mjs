@@ -1,5 +1,6 @@
 import assert from 'assert'
 import htmlEncode from '../src/htmlEncode.mjs'
+import htmlDecode from '../src/htmlDecode.mjs'
 
 
 describe(`htmlEncode`, function() {
@@ -112,6 +113,34 @@ describe(`htmlEncode`, function() {
         let r = htmlEncode(NaN)
         let rr = ''
         assert.strict.deepStrictEqual(r, rr)
+    })
+
+})
+
+
+describe(`htmlEncode opt.onlySymbols (排程第895項B12)`, function() {
+
+    let s = `中文© <a href="x" title='y'>&\`\u{1F600}`
+
+    //預設與非預期值: 同前版(全部非ASCII轉實體)
+    it(`should keep the previous output by default and for invalid onlySymbols`, function() {
+        let d = htmlEncode(s)
+        assert.strict.ok(d.startsWith('&#x4E2D;'))
+        for (let v of [false, 'true', 1, null, undefined]) {
+            assert.strict.deepStrictEqual(htmlEncode(s, { onlySymbols: v }), d, String(v))
+        }
+        assert.strict.deepStrictEqual(htmlEncode(s, Object.create({ onlySymbols: true })), d)
+    })
+
+    it(`should encode only & < > " ' \` when onlySymbols is true`, function() {
+        assert.strict.deepStrictEqual(htmlEncode(s, { onlySymbols: true }), `中文© &#x3C;a href=&#x22;x&#x22; title=&#x27;y&#x27;&#x3E;&#x26;&#x60;\u{1F600}`)
+        assert.strict.deepStrictEqual(htmlEncode('A&B<中>', { onlySymbols: true, useNamedReferences: true }), 'A&amp;B&lt;中&gt;')
+        assert.strict.deepStrictEqual(htmlEncode('<', { onlySymbols: true, decimal: true }), '&#60;')
+        //allowUnsafeSymbols、encodeEverything、strict不採用
+        assert.strict.deepStrictEqual(htmlEncode('a中<\0', { onlySymbols: true, allowUnsafeSymbols: true, encodeEverything: true, strict: true }), 'a中&#x3C;\0')
+        assert.strict.deepStrictEqual(htmlDecode(htmlEncode(s, { onlySymbols: true })), s)
+        assert.strict.deepStrictEqual(htmlEncode('', { onlySymbols: true }), '')
+        assert.strict.deepStrictEqual(htmlEncode(1, { onlySymbols: true }), '')
     })
 
 })

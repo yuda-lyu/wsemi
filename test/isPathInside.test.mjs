@@ -272,3 +272,67 @@ describe(`isPathInside`, function() {
     })
 
 })
+
+
+describe(`isPathInside opt.includeSelf (排程第895項B2)`, function() {
+
+    let w = path.win32
+    let p = path.posix
+
+    //預設(未給、undefined、null、false)同一路徑仍為false
+    it(`should keep false for the same path by default`, function() {
+        for (let opt of [{ path: p }, { path: p, includeSelf: undefined }, { path: p, includeSelf: null }, { path: p, includeSelf: false }]) {
+            assert.strict.deepStrictEqual(isPathInside('/base', '/base', opt), false)
+            assert.strict.deepStrictEqual(isPathInside('/base', '/base/a', opt), true)
+        }
+    })
+
+    //includeSelf: 同一路徑(relative為空字串)為true, 其他判定不變
+    it(`should be true for the same path when includeSelf is true`, function() {
+        assert.strict.deepStrictEqual(isPathInside('/base', '/base', { path: p, includeSelf: true }), true)
+        assert.strict.deepStrictEqual(isPathInside('/base/', '/base', { path: p, includeSelf: true }), true)
+        assert.strict.deepStrictEqual(isPathInside('/base', '/base/x/..', { path: p, includeSelf: true }), true)
+        assert.strict.deepStrictEqual(isPathInside('C:\\base', 'c:\\Base\\', { path: w, includeSelf: true }), true)
+        assert.strict.deepStrictEqual(isPathInside('./base', path.resolve('base'), { path, includeSelf: true }), true)
+        assert.strict.deepStrictEqual(isPathInside('/base', '/Base', { path: p, includeSelf: true }), false)
+        assert.strict.deepStrictEqual(isPathInside('/base', '/base2', { path: p, includeSelf: true }), false)
+        assert.strict.deepStrictEqual(isPathInside('/base', '/', { path: p, includeSelf: true }), false)
+        assert.strict.deepStrictEqual(isPathInside('C:\\base', 'D:\\base', { path: w, includeSelf: true }), false)
+        assert.strict.deepStrictEqual(isPathInside('C:\\', '\\\\C:\\x', { path: w, includeSelf: true }), false)
+        assert.strict.deepStrictEqual(isPathInside('', '', { path: p, includeSelf: true }), false) //無效路徑仍為false
+    })
+
+    //includeSelf決定判定結果: 給了而非布林即拋錯, 不視為未給
+    it(`should throw when includeSelf is given but not a boolean`, function() {
+        for (let v of ['true', 'false', 1, 0, '', {}, [], new Boolean(true)]) { //eslint-disable-line no-new-wrappers
+            assert.throws(() => isPathInside('/base', '/base', { path: p, includeSelf: v }), { message: 'invalid opt.includeSelf: must be a boolean' }, String(typeof v))
+        }
+        let o = { path: p }
+        Object.defineProperty(o, 'includeSelf', {
+            get: () => {
+                throw new Error('x')
+            },
+            enumerable: true
+        })
+        assert.throws(() => isPathInside('/base', '/base', o), { message: 'invalid opt.includeSelf: must be a boolean' })
+        class Opt {
+            constructor() {
+                this.path = p
+                this.includeSelf = true
+            }
+        }
+        assert.throws(() => isPathInside('/base', '/base', new Opt()), { message: 'invalid opt: must be a readable object' })
+    })
+
+    //未給includeSelf者: opt為類別實例等既有行為不變
+    it(`should not change behaviour for opt without includeSelf`, function() {
+        class Opt {
+            constructor() {
+                this.path = p
+            }
+        }
+        assert.strict.deepStrictEqual(isPathInside('/base', '/base/a', new Opt()), true)
+        assert.strict.deepStrictEqual(isPathInside('/base', '/base', Object.assign(Object.create({ includeSelf: true }), { path: p })), false) //繼承之鍵不讀
+    })
+
+})

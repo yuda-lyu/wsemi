@@ -1180,6 +1180,44 @@ let fts = [
         group: '',
         acp: 'model/gltf+json',
         exec: ''
+    },
+    {
+        name: 'css',
+        group: '',
+        acp: 'text/css',
+        exec: ''
+    },
+    {
+        name: 'js',
+        group: '',
+        acp: 'text/javascript',
+        exec: ''
+    },
+    {
+        name: 'mjs',
+        group: '',
+        acp: 'text/javascript',
+        exec: ''
+    },
+    {
+        name: 'cjs',
+        group: '',
+        acp: 'text/javascript',
+        exec: '',
+        msg: 'cjs無IANA登錄之副檔名，比照js取text/javascript'
+    },
+    {
+        name: 'map',
+        group: '',
+        acp: 'application/json',
+        exec: '',
+        msg: 'map亦為其他格式之副檔名，此處依source map(JSON)'
+    },
+    {
+        name: 'webmanifest',
+        group: '',
+        acp: 'application/manifest+json',
+        exec: ''
     }
 ]
 
@@ -1188,6 +1226,7 @@ let fts = [
  * 取得檔案類型資訊
  * 副檔名不含點，比對不分大小寫(回傳列之name維持表內原樣，如'z'回傳name為'Z'之列)
  * 若副檔名多義或無IANA登錄，該列會附msg欄位說明(如gpx、las、obj)
+ * 網頁資產css(text/css)、js、mjs、cjs(text/javascript)、map(application/json，source map)、webmanifest(application/manifest+json)之group與exec為空字串(不進入群組accept字串)
  * heic之acp為image/heic，heif之acp為image/heif
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getFileType.test.mjs Github}
@@ -1213,6 +1252,10 @@ let fts = [
  * r = getFileType('heic')
  * console.log('name=heic', r)
  * // => name=heic { name: 'heic', group: 'image', acp: 'image/heic', exec: 'imageviwer' }
+ *
+ * r = getFileType('css')
+ * console.log('name=css', r)
+ * // => name=css { name: 'css', group: '', acp: 'text/css', exec: '' }
  *
  * r = getFileType('xyz')
  * console.log('name=xyz', r)

@@ -294,3 +294,33 @@ describe(`getClearPathName`, function() {
     })
 
 })
+
+
+describe(`getClearPathName opt.sep (排程第895項B17)`, function() {
+
+    //inputs, 含根、磁碟根、UNC、混用分隔字元
+    let inputs = ['C:\\temp\\myfile.html', 'C:\\temp\\\\temp\\\\a', 'C:\\temp\\', 'C:\\', 'C:', 'C:/', '/tmp/', '/', '\\', '\\\\srv\\share', '\\\\srv\\share\\t\\', 'a\\b/c\\', '', '.\\a\\..\\b']
+
+    it(`should keep the previous output without sep or with an invalid sep`, function() {
+        for (let s of inputs) {
+            let d = getClearPathName(s)
+            for (let o of [undefined, null, {}, { sep: '\\' }, { sep: '/ ' }, { sep: true }, Object.create({ sep: '/' }), 0, 1, 'x', []]) {
+                assert.strict.deepStrictEqual(getClearPathName(s, o), d, `${s} ${String(JSON.stringify(o))}`)
+            }
+        }
+        assert.strict.deepStrictEqual(inputs.map(getClearPathName), inputs.map((s) => getClearPathName(s))) //Array.map傳入索引
+    })
+
+    it(`should output '/' separators only, keeping the same path and isRoot`, function() {
+        for (let s of inputs) {
+            let d = getClearPathName(s)
+            let r = getClearPathName(s, { sep: '/' })
+            assert.strict.deepStrictEqual(r, { path: d.path.split('\\').join('/'), isRoot: d.isRoot }, s)
+            assert.strict.ok(!r.path.includes('\\'))
+        }
+        assert.strict.deepStrictEqual(getClearPathName('C:', { sep: '/' }), { path: 'C:/', isRoot: true })
+        assert.strict.deepStrictEqual(getClearPathName('\\\\srv\\share', { sep: '/' }), { path: '//srv/share/', isRoot: true })
+        assert.strict.deepStrictEqual(getClearPathName(null, { sep: '/' }), { path: '', isRoot: false })
+    })
+
+})

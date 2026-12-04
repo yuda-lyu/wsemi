@@ -1,5 +1,6 @@
 import isestr from './isestr.mjs'
 import strright from './strright.mjs'
+import getOptReader from './getOptReader.mjs'
 
 
 //collapse, 收合重複之分隔字元
@@ -47,9 +48,15 @@ function clearUnc(str) {
  *
  * 收合重複之分隔字元('/'與'\'皆視為分隔字元)並去除尾端分隔字元；根目錄保留分隔字元('/'、'\'、'C:\'、'C:/'；'C:'補為'C:\')。以兩個反斜線起首之UNC路徑保留前置之兩個反斜線，只有server或server與share者為根目錄並以反斜線結尾(如'\\srv\share\')；以'//'起首者仍視為一般路徑而收合
  *
+ * 輸出之分隔字元預設照輸入；opt.sep為'/'時把輸出之全部反斜線改為'/'(清理規則與isRoot判定不變，UNC變為'//server/share…'；以'/'分隔之結果再次清理時'//'起首會依一般路徑收合)
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getClearPathName.test.mjs Github}
  * @memberOf wsemi
  * @param {string} str 輸入檔案或資料夾位置字串
+ * @param {Object} [opt={}] 輸入設定物件，預設{}(只讀一般物件之自有屬性)
+ * @param {String} [opt.sep=null] 輸入輸出之分隔字元，只收'/'(反斜線改為'/')，其他值視為未給(維持原分隔字元)，預設null
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.sep非預期時輸出警告布林值，須恰為true才生效，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，同getOptReader，預設null
  * @returns {Object} 回傳物件{ path, isRoot }，path為清理後檔案或資料夾位置字串，isRoot為是否為根目錄之布林值；str非有效字串(含空字串、String包裝物件等非原始字串)時回傳{ path: '', isRoot: false }
  * @example
  *
@@ -131,8 +138,32 @@ function clearUnc(str) {
  * console.log(getClearPathName(c))
  * // => { path: '', isRoot: false }
  *
+ * c = 'C:\\temp\\\\a\\b.txt'
+ * console.log(getClearPathName(c, { sep: '/' }))
+ * // => { path: 'C:/temp/a/b.txt', isRoot: false }
+ *
+ * c = 'C:'
+ * console.log(getClearPathName(c, { sep: '/' }))
+ * // => { path: 'C:/', isRoot: true }
+ *
  */
-function getClearPathName(str) {
+function getClearPathName(str, opt) {
+
+    //r, 依既有規則清理
+    let r = clear(str)
+
+    //sep(排程第895項B17): '/'時把輸出之全部反斜線改為'/'; 非預期(含Array.map傳入之索引)視為未給, 維持原分隔字元
+    let rd = getOptReader('wsemi getClearPathName', opt)
+    if (rd('sep', null, (v) => v === '/', '\'/\'', 'null') === '/') {
+        return { path: r.path.replace(/\\/g, '/'), isRoot: r.isRoot }
+    }
+
+    return r
+}
+
+
+//clear, 清理本體(不含opt.sep)
+function clear(str) {
 
     //check
     if (!isestr(str)) {

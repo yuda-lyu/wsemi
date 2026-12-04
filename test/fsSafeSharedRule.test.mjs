@@ -113,7 +113,9 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
             let body = code.slice(code.indexOf(`function ${n}(`))
             assert.ok(!/\.\.\.opt\b/.test(body), `${n} must not spread opt`)
             assert.deepStrictEqual(countCalls(code, [callee]), { [callee]: 1 }, n)
-            assert.ok(new RegExp(`${callee}\\([^)]*opt, (true, |false, )?\\{ fs, path \\}\\)`).test(body), `${n}: fixed { fs, path }`)
+            //fsCopyFileSafe另固定內建crypto供opt.expected.sha256(排程第895項B10), 同樣不讀opt.crypto
+            let fixed = n === 'fsCopyFileSafe' ? '\\{ fs, path, crypto \\}' : '\\{ fs, path \\}'
+            assert.ok(new RegExp(`${callee}\\([^)]*opt, (true, |false, )?${fixed}\\)`).test(body), `${n}: fixed ${fixed}`)
             let core = src(`${n}Core`)
             assert.ok(/readCoreOpt|deleteSafe\([a-z]+, opt, (true|false), null\)/.test(core), `${n}Core reads opt through readCoreOpt (fixed null)`)
         }

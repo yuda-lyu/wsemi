@@ -277,7 +277,7 @@ let cpObj = (v, isE, c, depth) => {
         }
         if (extra.length > 0) {
             saved = { ctx: c.ctx, list: c.list }
-            c.list = [...c.ctx.mt.ss, ...getDiagSecrets({ paths: extra }).detail] //以外層比對器之正規化字串清單為底(不經迭代器、不再逐項解包原清單; 每個錯誤之成本與字串項數成正比)
+            c.list = [...c.ctx.mt.items, ...getDiagSecrets({ paths: extra }).detail] //以外層比對器之清單(含標籤)為底(不經迭代器、不再逐項解包原清單; 每個錯誤之成本與字串項數成正比)
             c.ctx = { mt: getMatcher(c.list), pats: c.ctx.pats, mode: c.ctx.mode }
         }
     }

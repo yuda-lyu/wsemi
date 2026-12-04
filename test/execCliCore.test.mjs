@@ -2,6 +2,8 @@ import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
 import execCliCore from '../src/execCliCore.mjs'
+import execCli from '../src/execCli.mjs'
+import execCliSession from '../src/execCliSession.mjs'
 
 
 describe(`execCliCore`, function() {
@@ -296,6 +298,86 @@ describe(`buildSpawnArgs 失敗回報(R-EXEC-FAIL-01之6~14)`, function() {
 
         let r = buildSpawnArgs('winget', [])
         assert.strict.deepStrictEqual(r.file.toLowerCase(), fpAlias.toLowerCase())
+    })
+
+})
+
+
+//命令解析所用之環境變數查找同getEnvValue: 大小寫變體並存時取字典序第一個, 即子進程實收者(排程第895項續)
+describe(`execCliCore 之env大小寫變體查找 (排程第895項續)`, function() {
+
+    let { buildSpawnArgs } = execCliCore
+    let fd = path.resolve('./test/_tmp/execCliEnvCase')
+    let a = path.join(fd, 'a')
+    let b = path.join(fd, 'b')
+    let empty = path.join(fd, 'empty')
+    let cmd = 'zzenv895.cmd'
+
+    before(function() {
+        if (process.platform !== 'win32') {
+            this.skip()
+        }
+        fs.rmSync(fd, { recursive: true, force: true })
+        for (let [dir, tag] of [[a, 'A'], [b, 'B']]) {
+            fs.mkdirSync(dir, { recursive: true })
+            fs.writeFileSync(path.join(dir, cmd), `@echo off\r\necho ${tag}-%PATH:~-1%\r\n`) //印出所屬資料夾與子進程實收PATH之末字元
+        }
+        fs.mkdirSync(empty, { recursive: true })
+    })
+
+    after(function() {
+        fs.rmSync(fd, { recursive: true, force: true })
+    })
+
+    //picked, buildSpawnArgs解析出之批次檔所在資料夾('a'|'b'), 解析結果走cmd.exe退路
+    let picked = (opt) => {
+        let r = buildSpawnArgs(cmd, [], opt)
+        let line = r.args[r.args.length - 1].replace(/\^/g, '').toLowerCase()
+        return [['a', a], ['b', b]].filter(([, dir]) => line.includes(path.join(dir, cmd).toLowerCase())).map(([t]) => t).join(',')
+    }
+
+    it(`should resolve with the PATH the child receives, whatever the insertion order`, function() {
+        let base = { NoDefaultCurrentDirectoryInExePath: '1' }
+        assert.strict.deepStrictEqual(picked({ cwd: empty, env: { ...base, Path: a, PATH: b } }), 'b')
+        assert.strict.deepStrictEqual(picked({ cwd: empty, env: { ...base, PATH: b, Path: a } }), 'b')
+        assert.strict.deepStrictEqual(picked({ cwd: empty, env: { ...base, Path: a } }), 'a') //只有一種寫法者不變
+        assert.strict.deepStrictEqual(picked({ cwd: empty, env: { ...base, path: a } }), 'a')
+    })
+
+    it(`should apply NoDefaultCurrentDirectoryInExePath as the child receives it`, function() {
+        //字典序第一個變體之值為undefined: 子進程收不到任何一個, 故仍先搜子進程之cwd
+        assert.strict.deepStrictEqual(picked({ cwd: a, env: { PATH: b, NoDefaultCurrentDirectoryInExePath: '1', NODEFAULTCURRENTDIRECTORYINEXEPATH: undefined } }), 'a')
+        assert.strict.deepStrictEqual(picked({ cwd: a, env: { PATH: b, NoDefaultCurrentDirectoryInExePath: '1' } }), 'b')
+        assert.strict.deepStrictEqual(picked({ cwd: a, env: { PATH: b } }), 'a')
+    })
+
+    it(`should keep reporting ENOENT when the env can not be read (unchanged)`, function() {
+        let envs = [
+            new Proxy({}, {
+                ownKeys: () => {
+                    throw new Error('x')
+                }
+            }),
+            {
+                get PATH() {
+                    throw new Error('x')
+                }
+            },
+        ]
+        for (let env of envs) {
+            assert.throws(() => buildSpawnArgs(cmd, [], { cwd: a, env }), (e) => e.code === 'ENOENT')
+        }
+    })
+
+    it(`should run the same batch file the child PATH names, through execCli and execCliSession`, async function() {
+        let env = { Path: a, PATH: b }
+        let r = await execCli(cmd, [], { cwd: empty, env })
+        assert.strict.deepStrictEqual([r.ok, r.stdout.trim()], [true, 'B-b'])
+        let lines = []
+        let rs = await new Promise((resolve) => {
+            execCliSession(cmd, [], { cwd: empty, env, onLine: (l) => lines.push(l), onExit: resolve })
+        })
+        assert.strict.deepStrictEqual([rs.code, lines], [0, ['B-b']])
     })
 
 })

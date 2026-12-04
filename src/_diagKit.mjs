@@ -733,7 +733,50 @@ let jsonEscOf = (s) => {
 }
 
 
-//getMatcher, 由秘密清單建比對器: { re(前瞻交替式, 每個位置取最長之命中), long(以indexOf比對者), nums(數字秘密), maxLen, ss(正規化後之字串清單〔含內建之JSON跳脫形〕, 長者在前) }
+//LABEL_MAX, 秘密項之標籤字元數上限
+const LABEL_MAX = 64
+
+//RE_LABEL_BAD, 標籤不得含之控制字元與行分隔字元(串流遮罩器以列為單位)
+const RE_LABEL_BAD = /[\u{0}-\u{1f}\u{7f}-\u{9f}\u{2028}\u{2029}]/u //eslint-disable-line no-control-regex
+
+
+//pctUpper, 百分比編碼之十六進位轉大寫(比對式之百分比編碼不分大小寫, 查標籤之鍵須同一寫法)
+let pctUpper = (s) => s.replace(/%[0-9A-Fa-f]{2}/g, (m) => m.toUpperCase())
+
+
+//labeledOf, 帶標籤之秘密項(一般物件且自有value與label兩鍵; 排程第895項B11): 回{ value, label }, 非此形回null; value非字串(含包裝字串解包後仍非字串)回null(同非字串之原始值略過); 任一鍵為存取器即無法檢查, 拋錯由呼叫端fail-closed
+let labeledOf = (x) => {
+    let p = Object.getPrototypeOf(x)
+    if (p !== null && !isRootObjProto(p)) {
+        return null
+    }
+    let dv = gd(x, 'value')
+    let dl = gd(x, 'label')
+    if (dv === undefined || dl === undefined) {
+        return null
+    }
+    if (!hasOwn(dv, 'value') || !hasOwn(dl, 'value')) {
+        throw new Error('unreadable item')
+    }
+    let value = dv.value
+    if (isObjLike(value) && !isProxy(value)) {
+        value = tryCall(String.prototype.valueOf, value)
+    }
+    return typeof value === 'string' ? { value, label: dl.value } : null
+}
+
+
+//usableLabel, 標籤可否原樣輸出: 非空字串、至多LABEL_MAX字元、不含控制字元, 且不含任何秘密(不分大小寫, 含JSON跳脫形); 否則以MASK代之(仍遮)
+let usableLabel = (label, ssLower) => {
+    if (typeof label !== 'string' || label === '' || label.length > LABEL_MAX || RE_LABEL_BAD.test(label)) {
+        return false
+    }
+    let t = label.toLowerCase()
+    return !ssLower.some((s) => t.includes(s))
+}
+
+
+//getMatcher, 由秘密清單建比對器: { re(前瞻交替式, 每個位置取最長之命中), long(以indexOf比對者), nums(數字秘密), maxLen, ss(正規化後之字串清單〔含內建之JSON跳脫形〕, 長者在前), labels(秘密〔pctUpper〕→標籤之Map, 無標籤為null), items(可再建同一比對器之清單) }
 let getMatcher = (list) => {
     let frozen = false
     try {
@@ -748,6 +791,16 @@ let getMatcher = (list) => {
     //清單項以自有資料屬性讀取(不執行getter; 存取器之項無法檢查, 拋錯由呼叫端fail-closed); 字串與包裝字串(解包)列入, 其他原始值與物件略過(T10),
     //可偵測之Proxy之項無法檢查而拋錯(清單已由pickList之checkList判定, 此處為防線)
     let set = new Set()
+    let tags = new Map() //秘密 → 標籤原值(同一秘密給不同標籤者為undefined → MASK)
+    let hasObj = false //清單含一般物件項(其內容可變, 不以清單物件之識別快取)
+    let addTag = (s, label) => {
+        if (!tags.has(s)) {
+            tags.set(s, label)
+        }
+        else if (tags.get(s) !== label) {
+            tags.set(s, undefined)
+        }
+    }
     for (let x of arrVals(list, true)) {
         let s = x
         if (isObjLike(x)) {
@@ -755,6 +808,16 @@ let getMatcher = (list) => {
                 throw new Error('unreadable item')
             }
             s = tryCall(String.prototype.valueOf, x)
+            if (typeof s !== 'string') {
+                hasObj = true
+                let lb = labeledOf(x)
+                if (lb !== null) {
+                    s = lb.value
+                    if (s !== '') {
+                        addTag(s, lb.label)
+                    }
+                }
+            }
         }
         if (typeof s === 'string' && s !== '') {
             set.add(s)
@@ -770,17 +833,41 @@ let getMatcher = (list) => {
         if (j !== '') {
             set.add(j)
             let jj = jsonEscOf(j)
+            if (tags.has(s) && j !== s) {
+                addTag(j, tags.get(s))
+            }
             if (jj !== '') {
                 set.add(jj)
+                if (tags.has(s) && jj !== j) {
+                    addTag(jj, tags.get(s))
+                }
             }
         }
     }
     let ss = [...set].sort((a, b) => b.length - a.length)
+    //labels, 只收可原樣輸出之標籤(不含任何秘密)
+    let labels = null
+    if (tags.size > 0) {
+        let ssLower = ss.map((s) => s.toLowerCase())
+        let m = new Map()
+        for (let [s, label] of tags) {
+            if (usableLabel(label, ssLower)) {
+                let k = pctUpper(s)
+                m.set(k, m.has(k) && m.get(k) !== label ? undefined : label)
+            }
+        }
+        for (let [k, v] of m) {
+            if (v === undefined) {
+                m.delete(k)
+            }
+        }
+        labels = m.size > 0 ? m : null
+    }
     //依內容快取(每次輸出時新建之清單, 如函數形式之secrets、錯誤自帶路徑之併入, 內容相同即沿用, 免重編比對式); 至多保留32份
-    let key = JSON.stringify(ss) //一對一之鍵(以分隔字元串接時, 含該字元之秘密會與他清單同鍵)
+    let key = labels === null ? JSON.stringify(ss) : JSON.stringify([ss, [...labels]]) //一對一之鍵(以分隔字元串接時, 含該字元之秘密會與他清單同鍵); 標籤亦入鍵
     if (cacheContent.has(key)) {
         let hit = cacheContent.get(key)
-        if (frozen) {
+        if (frozen && !hasObj) {
             cacheMatcher.set(list, hit)
         }
         return hit
@@ -824,8 +911,9 @@ let getMatcher = (list) => {
             nums.add(s)
         }
     }
-    let m = { re, long, nums, maxLen, ss } //ss: 正規化後之字串清單(錯誤自帶路徑之併入以之為底, 不再逐項解包原清單)
-    if (frozen) {
+    let items = labels === null ? ss : ss.map((s) => labels.has(pctUpper(s)) ? { value: s, label: labels.get(pctUpper(s)) } : s)
+    let m = { re, long, nums, maxLen, ss, labels, items } //ss: 正規化後之字串清單; items: 錯誤自帶路徑之併入以之為底(不再逐項解包原清單)
+    if (frozen && !hasObj) {
         cacheMatcher.set(list, m)
     }
     cacheContent.set(key, m)
@@ -1001,11 +1089,16 @@ let addPairs = (s, ivs, ext) => {
 
 //addSecrets, 已知秘密之全部命中區間(含彼此重疊者)
 let addSecrets = (s, mt, ivs) => {
+    //push, 命中區間; 有標籤之秘密另帶第3元素(applyIvs用以取代, 其餘只讀前2元素)
+    let push = (a, b) => {
+        let lb = mt.labels === null ? undefined : mt.labels.get(pctUpper(s.slice(a, b)))
+        ivs.push(lb === undefined ? [a, b] : [a, b, lb])
+    }
     let scan = (re) => {
         re.lastIndex = 0
         let m
         while ((m = re.exec(s)) !== null) {
-            ivs.push([m.index, m.index + m[1].length])
+            push(m.index, m.index + m[1].length)
             re.lastIndex = m.index + 1
         }
     }
@@ -1015,7 +1108,7 @@ let addSecrets = (s, mt, ivs) => {
             continue
         }
         for (let i = s.indexOf(sec); i >= 0; i = s.indexOf(sec, i + 1)) {
-            ivs.push([i, i + sec.length])
+            push(i, i + sec.length)
         }
     }
     if (mt.re !== null) {
@@ -1140,6 +1233,22 @@ let addPatterns = (s, pats, ivs, ext) => {
 }
 
 
+//labelOfGroup, 合併組[g, k)之取代字樣: 有帶標籤之區間恰覆蓋整組[cs, ce)且標籤一致者用該標籤, 否則MASK(部分重疊、不同秘密相交、標籤不一致皆不以單一標籤代表)
+let labelOfGroup = (ivs, g, k, cs, ce) => {
+    let label
+    for (let i = g; i < k; i++) {
+        let x = ivs[i]
+        if (x[2] !== undefined && x[0] === cs && x[1] === ce) {
+            if (label !== undefined && label !== x[2]) {
+                return MASK
+            }
+            label = x[2]
+        }
+    }
+    return label === undefined ? MASK : label
+}
+
+
 //applyIvs, 合併相交之區間後一次取代為遮罩字樣
 //limit(選用)為原文位置之上限: 只輸出原文位置limit之前之內容(起於limit之前之遮罩照輸出, 其後之原文一律不輸出), 截點以原文位置計而非遮後長度
 let applyIvs = (s, ivs, limit = Infinity) => {
@@ -1152,6 +1261,7 @@ let applyIvs = (s, ivs, limit = Infinity) => {
     let pos = 0
     let cs = ivs[0][0]
     let ce = ivs[0][1]
+    let g = 0 //本合併組之首個區間索引
     for (let k = 1; k <= ivs.length; k++) {
         if (k < ivs.length && ivs[k][0] < ce) {
             ce = Math.max(ce, ivs[k][1])
@@ -1160,14 +1270,29 @@ let applyIvs = (s, ivs, limit = Infinity) => {
         if (cs >= lim) {
             break
         }
-        out += s.slice(pos, cs) + MASK
+        out += s.slice(pos, cs) + labelOfGroup(ivs, g, k, cs, ce)
         pos = ce
+        g = k
         if (k < ivs.length) {
             cs = ivs[k][0]
             ce = ivs[k][1]
         }
     }
     return out + (pos < lim ? s.slice(pos, lim) : '')
+}
+
+
+//remaskLabels, 有帶標籤之秘密時, 對取代後之結果o(接在本次之前已交出之文字pre之後)再比對一次已知秘密, 命中而落在o內之部分改為MASK:
+//標籤與相鄰之原文可能拼出秘密(如秘密'TOKEN-123'帶標籤'123'時之'TOKEN-TOKEN-123')。未用標籤者原樣回傳(同原行為)
+let remaskLabels = (o, mt, pre = '') => {
+    if (mt.labels === null) {
+        return o
+    }
+    let ivs = []
+    addSecrets(pre + o, mt, ivs)
+    let n = pre.length
+    let again = ivs.filter((x) => x[1] > n).map((x) => [Math.max(0, x[0] - n), x[1] - n])
+    return again.length === 0 ? o : applyIvs(o, again)
 }
 
 
@@ -1220,11 +1345,11 @@ let maskStr = (s, ctx) => {
     let t = cut ? cutAt(s, LIM.str + ctx.mt.maxLen + 1024) : s
     let ivs = spansOf(t, ctx)
     if (!cut) {
-        return applyIvs(t, ivs)
+        return remaskLabels(applyIvs(t, ivs), ctx.mt)
     }
     //截點以原文位置計(遮後變短時亦不輸出原文上限之後之內容), 不切開代理對
     let lim = cutAt(s, LIM.str).length
-    return `${applyIvs(t, ivs, lim)}…(len=${n})`
+    return `${remaskLabels(applyIvs(t, ivs, lim), ctx.mt)}…(len=${n})`
 }
 
 
@@ -1531,6 +1656,6 @@ export {
     MASK, LIM, TYPES, NONE, STACK_GETTER, ERR_CTORS, RE_INDEX,
     BL_AB, BL_SAB, BL_TA, BL_DV, SZ_MAP, SZ_SET, RE_SOURCE, DATE_TIME, MAP_ENTRIES, SET_VALUES, MAP_IT_NEXT, SET_IT_NEXT,
     gd, hasOwn, tryCall, isObjLike, isProxy, ownData, declOf, protoChain, isErr, unbox, kindOf, className, ctorName, errCtorOf, stackReadable, readStack,
-    isIndexKey, symDesc, isCredKey, pickList, getMatcher, getCtx, maskStr, maskUrlCred, applyIvs, addUrlCred, addSecrets, spansOf, ctlToQ, normLabel, normSafe, hasUtil, cutAt, splitsPair,
+    isIndexKey, symDesc, isCredKey, pickList, getMatcher, getCtx, maskStr, maskUrlCred, applyIvs, remaskLabels, addUrlCred, addSecrets, spansOf, ctlToQ, normLabel, normSafe, hasUtil, cutAt, splitsPair,
     MODE_KEY, BUDGET_KEY, optMode, isClassProto, markHandled, markDropped, freeKey, defKey, arrVals, LIST_FAIL_ITEM
 }

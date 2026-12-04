@@ -1,5 +1,6 @@
 import path from 'path'
 import fs from 'fs'
+import crypto from 'crypto'
 import { runCore } from './fsCopyFileSafeCore.mjs'
 
 
@@ -16,6 +17,7 @@ import { runCore } from './fsCopyFileSafeCore.mjs'
  * @param {String} fpTar 輸入目的檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
+ * @param {Object} [opt.expected=null] 輸入就位前之驗證內容{ sha256, size }，暫存檔不符即不改名而回error(目標維持原內容)；給了而無效即回error；詳fsCopyFileSafeCore，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsCopyFileSafeCore，預設null
@@ -54,7 +56,7 @@ import { runCore } from './fsCopyFileSafeCore.mjs'
  *
  */
 function fsCopyFileSafe(fpSrc, fpTar, opt = {}) {
-    return runCore(fpSrc, fpTar, opt, { fs, path }) //固定使用內建fs與path, 不展開opt(不讀opt.fs、opt.path; opt只讀一般物件之自有屬性, 不拋錯)
+    return runCore(fpSrc, fpTar, opt, { fs, path, crypto }) //固定使用內建fs、path、crypto, 不展開opt(不讀opt.fs、opt.path、opt.crypto; opt只讀一般物件之自有屬性, 不拋錯)
 }
 
 

@@ -2,15 +2,13 @@ import { spawn } from 'child_process'
 import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import delay from './delay.mjs'
-import cint from './cint.mjs'
-import isnum from './isnum.mjs'
 import isarr from './isarr.mjs'
 import isobj from './isobj.mjs'
 import isfun from './isfun.mjs'
 import isestr from './isestr.mjs'
 import optVal from './_optVal.mjs'
-import strleft from './strleft.mjs'
-import strdelleft from './strdelleft.mjs'
+import getOptReader from './getOptReader.mjs'
+import buildOutputValidator from './buildOutputValidator.mjs'
 import strTruncate from './strTruncate.mjs'
 import getErrorMessage from './getErrorMessage.mjs'
 import errToStr from './_errToStr.mjs'
@@ -32,6 +30,7 @@ let RULE_MAX_RETRIES = { fn: 'execCli', name: 'opt.maxRetries', kind: 'eint', ch
 let RULE_RETRY_DELAY_MS = { fn: 'execCli', name: 'opt.retryDelayMs', kind: 'eint', chk: { min: 1 } }
 let RULE_TIMEOUT_MS = { fn: 'execCli', name: 'opt.timeoutMs', kind: 'eint', chk: { use: 'timer', min: 1 } }
 let RULE_MAX_BUFFER = { fn: 'execCli', name: 'opt.maxBuffer', kind: 'eint', chk: { use: 'count', min: 1 } }
+let RULE_EXIT_GRACE_MS = { fn: 'execCli', name: 'opt.exitGraceMs', kind: 'eint', chk: { use: 'timer', min: 1 } }
 
 
 //pidOf, 觀察回調事件用之子進程pid(未能啟動者proc.pid為undefined, 事件欄位只放數字或null)
@@ -51,69 +50,6 @@ let optTruncate = {
 
 
 /**
- * 建立驗證函式
- * 支援'nonempty', 'json', 'min:100'或自訂函式, 多規則可用逗號串接
- *
- * @param {String|Function} rule 輸入驗證規則字串或自訂函式
- * @returns {Function|null} 回傳驗證函式, 無有效規則回傳null
- */
-function buildValidator(rule) {
-
-    //自訂函式直接使用
-    if (isfun(rule)) {
-        return rule
-    }
-
-    //check
-    if (!isestr(rule)) {
-        return null
-    }
-
-    //checks
-    let checks = rule.split(',').map((r) => r.trim()).filter(Boolean)
-    if (checks.length === 0) {
-        return null
-    }
-
-    return (stdout) => {
-        for (let check of checks) {
-
-            if (check === 'nonempty') {
-                if (!isestr(stdout) || stdout.trim() === '') {
-                    return false
-                }
-            }
-
-            else if (check === 'json') {
-                try {
-                    JSON.parse(stdout)
-                }
-                catch {
-                    return false
-                }
-            }
-
-            else if (strleft(check, 4) === 'min:') {
-
-                //規則本身無效(如min:abc) → 視為驗證失敗, 不靜默跳過
-                let smin = strdelleft(check, 4)
-                if (!isnum(smin)) {
-                    return false
-                }
-
-                let min = cint(smin)
-                if (!isestr(stdout) || stdout.length < min) {
-                    return false
-                }
-            }
-
-        }
-        return true
-    }
-}
-
-
-/**
  * 單次非同步呼叫(內部使用, 不含重試邏輯)
  *
  * @param {String} command 輸入執行檔名稱字串
@@ -129,12 +65,17 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
         timeoutMs = 120000,
         cwd = process.cwd(),
         input = undefined,
-        validate: validator = null, //已於parseInput經buildValidator建立(驗證函數或null), 此處(含重試)不再判型呼叫端之值
+        validate: validator = null, //已於parseInput經buildOutputValidator建立(驗證函數或null), 此處(含重試)不再判型呼叫端之值
         maxBuffer = 10 * 1024 * 1024,
         onStdout = undefined,
         onStderr = undefined,
         env: envExtra = undefined,
+        keepFailOutput = false,
+        exitGraceMs = null,
     } = opt
+
+    //clip, 失敗結果之stdout、stderr: 預設截至n字元並註記原始總長, opt.keepFailOutput為true時保留已累積之全部(仍受maxBuffer限制)
+    let clip = (s, n) => keepFailOutput === true ? s : strTruncate(s, n, optTruncate)
 
     //startTime
     let startTime = Date.now()
@@ -194,6 +135,14 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
     let settled = false
     let timedOut = false
     let timer = null
+    let graceTimer = null //opt.exitGraceMs: 子進程exit後等待close之寬限計時器
+    let truncated = false //是否有輸出因maxBuffer上限被丟棄
+    let finish = (r) => {
+        if (truncated) {
+            r.truncated = true //只於有丟棄時帶此鍵(未截斷之結果形狀同前版)
+        }
+        pm.resolve(r)
+    }
 
     //error, 須於存取stdio前監聽: node對EMFILE、ENFILE不建立stdio即於nextTick發出'error', 先存取會拋TypeError且'error'無人監聽而拉倒程序
     //  可能為'找不到可執行檔'(ENOENT), '權限不足', '系統資源用盡'等, 訊息經execSpawnError去除參數值
@@ -203,6 +152,7 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
         }
         settled = true
         clearTimeout(timer)
+        clearTimeout(graceTimer)
         let e = execSpawnError(err, { cwd })
         if (trace) {
             trace('settle', { reason: 'error', code: null, signal: null })
@@ -236,6 +186,9 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
         if (kept) {
             stdout += str
         }
+        else {
+            truncated = true
+        }
         if (trace && !settled) {
             trace('data', { stream: 'stdout', len: str.length, size: stdout.length, kept })
             if (kept && stdout.length >= maxBuffer) {
@@ -256,6 +209,9 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
         let kept = stderr.length < maxBuffer
         if (kept) {
             stderr += str
+        }
+        else {
+            truncated = true
         }
         if (trace && !settled) {
             trace('data', { stream: 'stderr', len: str.length, size: stderr.length, kept })
@@ -294,38 +250,84 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
                 return
             }
             settled = true
+            clearTimeout(graceTimer)
             if (trace) {
                 trace('settle', { reason: 'stuck', code: null, signal: null })
             }
-            pm.resolve({
+            finish({
                 ok: false,
-                stdout: strTruncate(stdout, 500, optTruncate),
-                stderr: strTruncate(stderr, 500, optTruncate),
+                stdout: clip(stdout, 500),
+                stderr: clip(stderr, 500),
                 code: null,
                 error: `TIMEOUT after ${timeoutMs / 1000}s(子進程未能結束)`,
                 durationMs: Date.now() - startTime,
                 pid: proc.pid,
             })
+            //有opt.exitGraceMs者(呼叫端要求不因被握住之管道而不返回)亦銷毀管道; 本定案路徑會清掉寬限計時器
+            if (exitGraceMs !== null) {
+                destroyStdio()
+            }
         }, 3000).unref()
 
     }, timeoutMs)
 
+    //exitGrace, 子進程已exit而close遲未發生(其衍生之行程仍握著管道)時, 逾opt.exitGraceMs即以已收到之輸出定案並銷毀管道
+    if (exitGraceMs !== null) {
+        proc.on('exit', (code, signal) => {
+            if (settled) {
+                return
+            }
+            clearTimeout(timer) //子進程已結束, 不再以timeoutMs判逾時(已逾時者timedOut已為true)
+            graceTimer = setTimeout(() => {
+                if (settled) {
+                    return
+                }
+                if (trace) {
+                    trace('grace', { ms: exitGraceMs })
+                }
+                onClose(code, signal)
+                destroyStdio()
+            }, exitGraceMs)
+        })
+    }
+
+    //destroyStdio, 銷毀子進程之管道(其衍生之行程仍握著時, 不銷毀會使本行程無法結束)
+    let destroyStdio = () => {
+        for (let s of [proc.stdin, proc.stdout, proc.stderr]) {
+            try {
+                s.destroy()
+            }
+            catch (err) {}
+        }
+    }
+
     //close
-    proc.on('close', (code, signal) => {
+    let onClose = (code, signal) => {
         if (settled) {
             return
         }
         settled = true
         clearTimeout(timer)
+        clearTimeout(graceTimer)
 
         //flush decoder殘餘(valid UTF-8結尾通常為空, 保險起見仍flush)
         let fOut = stdoutDecoder.decode()
-        if (fOut && stdout.length < maxBuffer) {
-            stdout += fOut
+        if (fOut) {
+            if (stdout.length < maxBuffer) {
+                stdout += fOut
+            }
+            else {
+                truncated = true
+            }
         }
         let fErr = stderrDecoder.decode()
-        if (fErr && stderr.length < maxBuffer) {
-            stderr += fErr
+        if (fErr) {
+            if (stderr.length < maxBuffer) {
+                stderr += fErr
+            }
+            else {
+                truncated = true
+            }
         }
 
         //durationMs
@@ -336,10 +338,10 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
             if (trace) {
                 trace('settle', { reason: 'timeout', code, signal })
             }
-            pm.resolve({
+            finish({
                 ok: false,
-                stdout: strTruncate(stdout, 500, optTruncate),
-                stderr: strTruncate(stderr, 500, optTruncate),
+                stdout: clip(stdout, 500),
+                stderr: clip(stderr, 500),
                 code,
                 error: `TIMEOUT after ${timeoutMs / 1000}s`,
                 durationMs,
@@ -353,10 +355,10 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
             if (trace) {
                 trace('settle', { reason: 'exit', code, signal })
             }
-            pm.resolve({
+            finish({
                 ok: false,
-                stdout: strTruncate(stdout, 500, optTruncate),
-                stderr: strTruncate(stderr, 1000, optTruncate),
+                stdout: clip(stdout, 500),
+                stderr: clip(stderr, 1000),
                 code,
                 error: signal ? `Signal: ${signal}` : `Exit code ${code}`,
                 durationMs,
@@ -370,7 +372,7 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
             if (trace) {
                 trace('settle', { reason: 'ok', code, signal })
             }
-            pm.resolve({
+            finish({
                 ok: true,
                 stdout,
                 stderr,
@@ -407,7 +409,7 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
                     resolveOk()
                     return
                 }
-                let se = strTruncate(stderr, 500, optTruncate)
+                let se = clip(stderr, 500)
                 if (bGen) {
                     se = `invalid opt.validate: must not return a generator object${se !== '' ? `\n${se}` : ''}`
                 }
@@ -422,9 +424,9 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
                 if (trace) {
                     trace('settle', { reason: 'validate', code, signal })
                 }
-                pm.resolve({
+                finish({
                     ok: false,
-                    stdout: strTruncate(stdout, 500, optTruncate),
+                    stdout: clip(stdout, 500),
                     stderr: se,
                     code: 0,
                     error: 'OUTPUT_VALIDATION_FAILED',
@@ -433,7 +435,8 @@ function execCliOnce(command, args = [], opt = {}, trace = null) {
                 })
             })
 
-    })
+    }
+    proc.on('close', onClose)
 
     return pm
 }
@@ -522,9 +525,9 @@ function parseInput(command, args, opt) {
         onceOpt.env = snapEnv(env) //於此展開為快照(讀取拋錯者以'invalid opt.env: must be a readable object'回報), 各次嘗試不再觸及呼叫端之物件
     }
 
-    //validate: 驗證規則字串或自訂函數, 於此經buildValidator判型並建立驗證函數一次(無有效規則為null = 不驗證), execCliOnce(含重試)直接使用而不再判型呼叫端之值
+    //validate: 驗證規則字串或自訂函數, 於此經buildOutputValidator判型並建立驗證函數一次(無有效規則為null = 不驗證), execCliOnce(含重試)直接使用而不再判型呼叫端之值
     let validate = get(onceOpt, 'validate', null)
-    onceOpt.validate = buildValidator(validate)
+    onceOpt.validate = buildOutputValidator(validate)
 
     //onStdout / onStderr: 串流回調函數, 無效回退預設undefined(未提供 = 不回調)
     let onStdout = get(onceOpt, 'onStdout', null)
@@ -557,6 +560,12 @@ function parseInput(command, args, opt) {
 
     //maxBuffer: 有效整數且為個數(字元數, 1~4294967295; 同stderrKeep用count, 超過者字串本已無法容納), 無效回退預設10MB
     onceOpt.maxBuffer = col.take(get(onceOpt, 'maxBuffer', null), 10 * 1024 * 1024, RULE_MAX_BUFFER)
+
+    //exitGraceMs: 有效整數且為計時毫秒(1~2147483647), 未給或非預期為null(只以close定案, 同前版)
+    onceOpt.exitGraceMs = col.take(get(onceOpt, 'exitGraceMs', null), null, RULE_EXIT_GRACE_MS)
+
+    //keepFailOutput: 只有原始true生效(K3), 非布林視為false(opt.debug為true時警告)
+    onceOpt.keepFailOutput = getOptReader('wsemi execCli', onceOpt)('keepFailOutput', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
 
     //stopRetryIf、beforeRetry: 重試之接縫(排程第487項②), 函數, 非函數視為未給(同onStdout判型); 取自onceOpt(副本), 由execCli之重試迴圈呼叫, 不交execCliOnce
     let stopRetryIf = get(onceOpt, 'stopRetryIf', null)
@@ -634,7 +643,9 @@ function readBeforeRetry(h, def) {
  * @param {String} [opt.cwd=process.cwd()] 輸入子進程工作目錄字串，預設process.cwd()；不存在或非資料夾時以結果物件回報error為'ENOENT: invalid cwd: must be an existing folder'(未能啟動，不重試)
  * @param {String} [opt.input=undefined] 輸入傳入子進程stdin之字串，預設undefined代表不寫入stdin
  * @param {String|Function} [opt.validate=undefined] 輸入stdout驗證規則字串或自訂驗證函數，規則字串支援'nonempty'(非空)、'json'(可JSON.parse)、'min:100'(長度下限)，多規則可用逗號串接例如'nonempty,json'，自訂函數為(stdout)=>Boolean或回傳Promise(以其resolve值判定)，回傳真值為通過；自訂函數拋錯或其Promise被reject視同驗證失敗(error為'OUTPUT_VALIDATION_FAILED'，stderr前綴'validate threw: 錯誤訊息'，訊息截斷至500字元)；回傳generator物件(async function*或function*，本體未執行)亦視同驗證失敗(stderr前綴'invalid opt.validate: must not return a generator object')；自訂函數回傳之Promise不受timeoutMs約束(子進程已結束)，永不落定時本函數亦不落定，durationMs不含驗證時間，預設undefined代表不驗證
- * @param {Number} [opt.maxBuffer=10485760] 輸入stdout與stderr各自累積之最大字元數正整數，須為有效整數且介於1至4294967295(iseint之use:'count'，可為字串型數字)，以收到之輸出片段為單位截止: 累積量未達上限時該片段整段累積(故最後一段可使累積量略超過上限)，達上限後之片段不再累積，非預期之輸入(含Infinity、小數、超過4294967295、'0x10'、包裝物件)視為未給而改用預設，欲近乎不限制請給足夠大之有限值，預設10485760(10MB)
+ * @param {Number} [opt.maxBuffer=10485760] 輸入stdout與stderr各自累積之最大字元數正整數，須為有效整數且介於1至4294967295(iseint之use:'count'，可為字串型數字)，以收到之輸出片段為單位截止: 累積量未達上限時該片段整段累積(故最後一段可使累積量略超過上限)，達上限後之片段不再累積(此時結果帶truncated為true)，非預期之輸入(含Infinity、小數、超過4294967295、'0x10'、包裝物件)視為未給而改用預設，欲近乎不限制請給足夠大之有限值，預設10485760(10MB)
+ * @param {Boolean} [opt.keepFailOutput=false] 輸入失敗結果(非零離開碼、逾時、驗證失敗、樹殺後未能結束)之stdout、stderr是否保留已累積之全部布林值，須恰為true才生效；false時失敗結果截至500字元(非零離開碼之stderr為1000字元)並註記原始總長；保留者仍受maxBuffer限制；非布林視為false，預設false
+ * @param {Number} [opt.exitGraceMs=null] 輸入子進程已exit而其管道遲未關閉(其衍生之行程仍握著stdout、stderr)時之寬限毫秒，有效整數1至2147483647(可為字串型數字)；自exit起逾此時間仍未close即依exit之結果以已收到之輸出定案(成功仍經validate)並銷毀管道，其後衍生行程之輸出不再收；逾時後之強制定案(子進程未能結束)亦銷毀管道；給此鍵者子進程exit後即不再以timeoutMs判逾時；寬限須足以讀完子進程本身之輸出；未給或非預期視為未給(只以close定案)，預設null
  * @param {Function} [opt.onStdout=undefined] 輸入stdout串流回調函數，格式為(chunk)=>{}，回調內拋出之錯誤不會被攔截，將成為未捕捉例外，請於回調內自行處理(該錯誤於回調返回後立即(微任務)原樣重拋，不影響本函數之輸出累積與結果)，預設undefined
  * @param {Function} [opt.onStderr=undefined] 輸入stderr串流回調函數，格式為(chunk)=>{}，行為同onStdout，預設undefined
  * @param {Object} [opt.env=undefined] 輸入本次調用額外注入之環境變數物件，會併入process.env之後(同名以此為準，含PYTHONIOENCODING)，僅作用於該次子進程而不影響本進程之process.env，故並行調用可各自帶不同值；值為undefined代表移除該變數(可遮蔽繼承值)，值為null會成為字面字串'null'故建議勿傳；Windows下環境變數大小寫不敏感，同名不同大小寫(如Path與PATH)亦視為同名覆蓋，預設undefined代表不覆寫任何變數
@@ -642,10 +653,10 @@ function readBeforeRetry(h, def) {
  * @param {Number} [opt.retryDelayMs=5000] 輸入重試間隔毫秒正整數，須為有效整數且大於等於1(可為字串型數字)，實際間隔為retryDelayMs乘以重試次數且上限15000ms，非預期之輸入(含Infinity、小數、'0x10'、包裝物件)視為未給而改用預設，預設5000
  * @param {Function} [opt.stopRetryIf=null] 輸入是否中止重試之判定函數，格式為(result, info)=>Boolean或回傳Promise(以其resolve值判定)，於某次嘗試失敗而依規則將重試(非不可重試之錯誤且尚有重試次數)時，在發出retry事件與等待重試間隔之前呼叫並等待其結果；result為該次嘗試之結果物件之凍結淺複本(欄位同回傳之結果物件，attempts為至今之嘗試次數)，info為凍結物件{ n(至今之嘗試次數，由1起算)、maxRetries(重試次數之採用值)、delayMs(若重試將等待之毫秒數)、timeoutMs(該次嘗試之逾時毫秒數) }；結果恰為true時不再重試，以該次結果為最終結果(attempts為n，觀察回調之done事件reason為'stopped')，其他值、拋錯或reject皆視為繼續重試(不外拋、不使本函數reject)；回傳之Promise不受timeoutMs約束，永不落定時本函數亦不落定(同validate，由呼叫端負責)；不帶接收者呼叫；maxRetries為0、嘗試成功、遇不可重試之錯誤或重試次數已用完者不呼叫；非函數視為未給，預設null
  * @param {Function} [opt.beforeRetry=null] 輸入重試啟動前之回調函數，格式為(info)=>{ timeoutMs, stop }或回傳Promise(以其resolve值判定)，於每次重試(第2次起之嘗試)等待重試間隔之後、發出attempt事件與啟動子進程之前呼叫並等待其結果，info為凍結物件{ n(即將啟動之嘗試序號，由2起算)、maxRetries(重試次數之採用值)、timeoutMs(opt.timeoutMs之採用值) }；結果為物件時：stop恰為true則不啟動該次重試，以上次之結果為最終結果(attempts不變，done事件reason為'stopped')，timeoutMs依opt.timeoutMs之同一規則判定(1至2147483647之有效整數，可為字串型數字)，有效即為該次重試之逾時、否則用opt.timeoutMs之採用值(不警告)；結果非物件、讀取其鍵拋錯、拋錯或reject皆視為{}(照常以opt.timeoutMs啟動)；供呼叫端於每次重試前依期限封頂逾時、重新排隊或中止；回傳之Promise不受timeoutMs約束，永不落定時本函數亦不落定；不帶接收者呼叫；未給時各次重試沿用opt.timeoutMs；非函數視為未給，預設null
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.maxRetries、opt.retryDelayMs、opt.timeoutMs、opt.maxBuffer為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.maxRetries、opt.retryDelayMs、opt.timeoutMs、opt.maxBuffer、opt.exitGraceMs、opt.keepFailOutput為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'attempt'時為即將啟動第n次嘗試(含n，由1起算)，'retry'時為上次嘗試失敗而即將等待ms毫秒後啟動第n次嘗試(含n、ms；n由2起算，ms即實際間隔)，'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數、size為處理後該串流已累積之字元數、kept為該段是否被累積；累積量已達maxBuffer者kept為false且size不變；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'full'時為該串流累積量首次達到maxBuffer(含stream、size)，'timeout'時為timeoutMs逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺(含pid)，'settle'時為本次嘗試即將定案(含reason：'ok'為離開碼0且通過驗證，'exit'為非零離開碼或被訊號終止，'timeout'為逾時樹殺後close，'validate'為驗證失敗，'error'為子進程未能啟動，'stuck'為樹殺後3秒仍未收到close而強制定案；另含code為離開碼數字或null、signal為終止訊號字串或null)，'done'時為整個呼叫即將回傳(含n為實際嘗試次數、ok、reason：成功為'ok'，失敗為'spawn'(無法啟動子進程之同步錯誤)、'enoent'(命令不存在)、'code2'(離開碼2)等不可重試者，'stopped'為opt.stopRetryIf或opt.beforeRetry中止重試，其餘含maxRetries為0者為'exhausted')；command無效或opt不可讀而在啟動前即回報者無事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
- * @returns {Promise} 回傳Promise，resolve回傳結果物件，內含ok(是否成功布林值)、stdout(標準輸出字串)、stderr(標準錯誤字串)、code(離開碼)、error(錯誤訊息字串，成功時為空字串)、durationMs(耗時毫秒)、pid(子進程pid)、attempts(實際嘗試次數)。子進程未能啟動時(spawn同步拋錯、'error'事件、不存在之.cmd/.bat、npm shim之入口檔不存在、cwd不存在、opt不可讀等)code為null且結果帶pid鍵、其值為undefined；已啟動者(含逾時、訊號結束、非零離開、驗證失敗)皆帶pid數值；command非非空字串或含NUL時不啟動，attempts為0且不帶pid鍵
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'attempt'時為即將啟動第n次嘗試(含n，由1起算)，'retry'時為上次嘗試失敗而即將等待ms毫秒後啟動第n次嘗試(含n、ms；n由2起算，ms即實際間隔)，'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數、size為處理後該串流已累積之字元數、kept為該段是否被累積；累積量已達maxBuffer者kept為false且size不變；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'full'時為該串流累積量首次達到maxBuffer(含stream、size)，'timeout'時為timeoutMs逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺(含pid)，'grace'時為子進程已exit而逾opt.exitGraceMs仍未close、即將定案(含ms為exitGraceMs；只於給了該鍵時)，'settle'時為本次嘗試即將定案(含reason：'ok'為離開碼0且通過驗證，'exit'為非零離開碼或被訊號終止，'timeout'為逾時樹殺後close，'validate'為驗證失敗，'error'為子進程未能啟動，'stuck'為樹殺後3秒仍未收到close而強制定案；另含code為離開碼數字或null、signal為終止訊號字串或null)，'done'時為整個呼叫即將回傳(含n為實際嘗試次數、ok、reason：成功為'ok'，失敗為'spawn'(無法啟動子進程之同步錯誤)、'enoent'(命令不存在)、'code2'(離開碼2)等不可重試者，'stopped'為opt.stopRetryIf或opt.beforeRetry中止重試，其餘含maxRetries為0者為'exhausted')；command無效或opt不可讀而在啟動前即回報者無事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件，內含ok(是否成功布林值)、stdout(標準輸出字串)、stderr(標準錯誤字串)、code(離開碼)、error(錯誤訊息字串，成功時為空字串)、durationMs(耗時毫秒)、pid(子進程pid)、attempts(實際嘗試次數)。子進程未能啟動時(spawn同步拋錯、'error'事件、不存在之.cmd/.bat、npm shim之入口檔不存在、cwd不存在、opt不可讀等)code為null且結果帶pid鍵、其值為undefined；已啟動者(含逾時、訊號結束、非零離開、驗證失敗)皆帶pid數值；command非非空字串或含NUL時不啟動，attempts為0且不帶pid鍵。任一串流有輸出因累積達maxBuffer而被丟棄時，結果另帶truncated為true(成功與失敗皆同)；未丟棄者不帶此鍵。失敗結果之字元截斷(500、1000)不屬此類
  * @example
  * //need test in nodejs
  *
@@ -676,6 +687,17 @@ function readBeforeRetry(h, def) {
  *     let r6 = await execCli(nodeBin, ['-e', 'process.stdout.write(process.env.API_KEY)'], { env: { API_KEY: 'KEY_A' } })
  *     console.log('r6', r6.ok, r6.stdout, process.env.API_KEY)
  *     // => r6 true KEY_A undefined (僅作用於該次子進程, 本進程process.env不受影響)
+ *
+ *     //失敗時保留完整輸出, 且超量時可由truncated得知(maxBuffer以片段為單位截止)
+ *     let r7 = await execCli(nodeBin, ['-e', 'process.stdout.write("x".repeat(2000));process.exitCode=1'], { keepFailOutput: true })
+ *     console.log('r7', r7.ok, r7.stdout.length, r7.truncated)
+ *     // => r7 false 2000 undefined
+ *
+ *     //子進程已結束而其衍生行程仍握著管道: exit後寬限1秒即定案
+ *     let sp = 'require("child_process").spawn(process.execPath,["-e","setTimeout(()=>{},5000)"],{stdio:["ignore","inherit","inherit"],detached:true}).unref();process.stdout.write("done")'
+ *     let r8 = await execCli(nodeBin, ['-e', sp], { exitGraceMs: 1000 })
+ *     console.log('r8', r8.ok, r8.stdout)
+ *     // => r8 true done
  *
  * }
  * test()

@@ -5,6 +5,7 @@ import isarr from './isarr.mjs'
 import isobj from './isobj.mjs'
 import isestr from './isestr.mjs'
 import fsReadText from './fsReadText.mjs'
+import envLookup from './_envLookup.mjs'
 
 
 // ── Windows .cmd/.bat 支援 ──
@@ -17,14 +18,15 @@ import fsReadText from './fsReadText.mjs'
 
 /**
  * 由環境變數物件取值, 鍵不分大小寫(Windows環境變數大小寫不敏感, 但{...process.env}展開後之物件鍵敏感, 如Path與PATH)
+ * 查找規則同getEnvValue(內部_envLookup): 大小寫變體並存時取字典序第一個, 即子進程實收者, 使命令解析與子進程看到同一值; 讀取拋錯照拋(resolveCommand之try接手, 原樣回傳命令)
  *
  * @param {Object} env 輸入環境變數物件
  * @param {String} key 輸入變數名稱字串
  * @returns {*} 回傳變數值, 無則為undefined
  */
-function getEnvValue(env, key) {
-    let k = Object.keys(env).find((k) => k.toUpperCase() === key)
-    return k === undefined ? undefined : env[k]
+function getEnvValueWin(env, key) {
+    let r = envLookup(env, key, true)
+    return r === null ? undefined : r.value
 }
 
 
@@ -80,7 +82,7 @@ function whereList(cmd, { dirFirst, env, base, useExt }) {
     //exts, 原名在前(同where: 名稱已含.亦補PATHEXT, 如zz.v1可找到zz.v1.cmd)
     let exts = ['']
     if (useExt) {
-        let pathext = getEnvValue(env, 'PATHEXT')
+        let pathext = getEnvValueWin(env, 'PATHEXT')
         if (!isestr(pathext)) {
             pathext = '.COM;.EXE;.BAT;.CMD'
         }
@@ -97,7 +99,7 @@ function whereList(cmd, { dirFirst, env, base, useExt }) {
     if (isestr(dirFirst)) {
         dirs.push(path.resolve(dirFirst))
     }
-    let envPath = getEnvValue(env, 'PATH')
+    let envPath = getEnvValueWin(env, 'PATH')
     if (isestr(envPath)) {
         for (let d of envPath.match(/(?:"[^"]*"|[^;"])+/g) || []) {
             d = d.replace(/"/g, '').trim()
@@ -150,7 +152,7 @@ function resolveCommand(cmd, cwd = undefined, env = undefined) {
         if (/\.(cmd|bat)$/i.test(cmd)) {
             let envChild = env !== undefined ? env : process.env
             let dirChild = isestr(cwd) ? path.resolve(cwd) : process.cwd() //相對之cwd以本進程之工作目錄為基準(同spawn), 轉絕對路徑
-            let bNoCwd = getEnvValue(envChild, 'NODEFAULTCURRENTDIRECTORYINEXEPATH') !== undefined
+            let bNoCwd = getEnvValueWin(envChild, 'NODEFAULTCURRENTDIRECTORYINEXEPATH') !== undefined
             let lines = whereList(cmd, { dirFirst: bNoCwd ? undefined : dirChild, env: envChild, base: dirChild, useExt: false })
             return lines[0] || cmd
         }
@@ -279,7 +281,7 @@ function parseJsEntryFromCmd(cmdPath) {
  * @param {Array} [args=[]] 輸入參數陣列, 預設[]
  * @param {Object} [opt={}] 輸入設定物件, 預設{}
  * @param {String} [opt.cwd=undefined] 輸入子進程工作目錄字串, 用於解析只給檔名或相對路徑之.cmd/.bat並判定其是否存在, 預設undefined代表本進程之工作目錄
- * @param {Object} [opt.env=undefined] 輸入子進程環境變數物件, 用於解析只給檔名之.cmd/.bat(取其PATH與NoDefaultCurrentDirectoryInExePath), 預設undefined代表本進程之process.env
+ * @param {Object} [opt.env=undefined] 輸入子進程環境變數物件, 用於解析只給檔名之.cmd/.bat(取其PATH與NoDefaultCurrentDirectoryInExePath; 同名不同大小寫並存時取字典序第一個, 即子進程實收者), 預設undefined代表本進程之process.env
  * @returns {Object} 回傳spawn參數物件, 內含file(執行檔), args(參數陣列), opt(spawn額外選項物件); Windows下.cmd/.bat不存在時拋出code為'ENOENT'之錯誤(訊息同node之'spawn <路徑> ENOENT'); .cmd為npm shim(cmd-shim之執行行含"%dp0%\node_modules\...")而其入口檔不存在時亦拋出code為'ENOENT'之錯誤, 訊息為'spawn <入口檔路徑> ENOENT'
  */
 function buildSpawnArgs(command, args = [], opt = {}) {

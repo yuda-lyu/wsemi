@@ -74,6 +74,7 @@ add({ fn: 'fsTreeFolderWithHash', kind: 'rej', params: [{ i: 0, name: 'fd', ctlM
 add({ fn: 'fsGetFileBasicHash', kind: 'rej', params: [{ i: 0, name: 'fp', ctlMsg: 'invalid fp: must be an existing file' }], args: (v) => [v], ctl: 'nope.txt' })
 add({ fn: 'fsGetFolderBasicHash', kind: 'rej', params: [{ i: 0, name: 'fd', ctlMsg: 'invalid fd: must be an existing folder' }], args: (v) => [v], ctl: 'nopedir' })
 add({ fn: 'fsGetFileHash', kind: 'rej', params: [{ i: 0, name: 'fp', ctlMsg: 'invalid fp: must be an existing file' }], args: (v) => [v], ctl: 'nope.txt' })
+add({ fn: 'fsGetFileHashSync', kind: 'thr', params: [{ i: 0, name: 'fp', ctlMsg: 'invalid fp: must be an existing file' }], args: (v) => [v], ctl: 'nope.txt' }) //排程第895項B7
 add({ fn: 'fsGetFileXxHash', kind: 'rej', params: [{ i: 0, name: 'fp', ctlMsg: 'invalid fp: must be an existing file' }], args: (v) => [v], ctl: 'nope.txt' })
 add({ fn: 'fsBuildWriteStreamText', kind: 'rej', core: false, tag: 'create', params: [{ i: 0, name: 'fp', ctlMsg: 'operation failed (code ENOENT)' }], args: (v) => [v], call: (mod, args) => mod().create(...args), ctl: 'nopedir/w.txt' }) //上層資料夾不存在: 原生錯誤ENOENT(固定詞彙加錯誤碼, R-FS-ERRMSG-01)
 

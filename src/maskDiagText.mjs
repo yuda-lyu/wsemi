@@ -10,7 +10,9 @@ import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, 
  *
  * 長度：超過20000字元者先截至「20000＋最長秘密長度＋1024」再遮(跨截點之秘密在窗內被遮)，只輸出原文位置20000之前之內容(起於截點前之遮罩照輸出；以原文位置計，遮後變短亦不輸出截點後之原文)並接…(len=原長)
  *
- * secrets可為字串陣列(包裝字串解包，其他原始值與物件之項略過)或getDiagSecrets之結果(取其detail清單)，無法使用者(可偵測之Proxy、存取器之項、可偵測之Proxy之項、來源無法讀取之getDiagSecrets結果〔含其複製之副本〕、型別不合)回傳***(fail-closed)；
+ * 秘密項可帶標籤：一般物件{ value, label }(兩鍵皆須為自有資料屬性)之項，其value以***以外之label取代(如label為'<session>')；比對規則(JSON跳脫形、百分比編碼大小寫、串流切塊)與字串項相同。標籤只在一個遮罩區段恰為該秘密(同一起迄)且標籤一致時採用，與其他秘密或樣式部分重疊、同值給不同標籤者仍以***取代整段；label須為1至64字元之字串、不含控制字元與行分隔字元、且不含任何秘密(不分大小寫)，否則以***代之(value照遮)。取代後另以已知秘密再比對一次：標籤與相鄰原文拼出秘密時該部分改為***(串流遮罩器另接上已交出之尾段比對)。標籤是呼叫端指定之字樣、原樣輸出，不另經憑證樣式比對，不得以秘密或憑證充當標籤。value非字串之物件項略過(同非字串之原始值)，value或label為存取器者清單視為無法使用(fail-closed)。其他讀秘密清單之函數(getDiag、maskDiagCopy、maskDiagErr)同此
+ *
+ * secrets可為字串陣列(包裝字串解包，其他原始值與上列以外之物件項略過)或getDiagSecrets之結果(取其detail清單)，無法使用者(可偵測之Proxy、存取器之項、可偵測之Proxy之項、來源無法讀取之getDiagSecrets結果〔含其複製之副本〕、型別不合)回傳***(fail-closed)；
  * s為包裝字串者以原始值處理；清單可用時非字串原樣回傳(本函數只處理文字，物件請用maskDiagCopy或maskDiagErr)，清單無法使用時不論輸入型別皆回傳***；永不拋錯(內部失敗回***)
  *
  * opt.patterns為陣列，每項為具名樣式名稱(pragmaKey、fsPathTail、receivedTail、mdbUrl、mongoHostEcho)或樣式物件{ re, group, when, scope, detailOnly }：
@@ -24,7 +26,7 @@ import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, 
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/maskDiagText.test.mjs Github}
  * @memberOf wsemi
  * @param {String} s 輸入字串
- * @param {Array|Object} [secrets=[]] 輸入秘密清單陣列，或getDiagSecrets回傳之物件(取detail)，預設[]
+ * @param {Array|Object} [secrets=[]] 輸入秘密清單陣列(項可為字串，或帶標籤之{ value, label })，或getDiagSecrets回傳之物件(取detail)，預設[]
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Array} [opt.patterns=[]] 輸入套件樣式陣列，預設[]
  * @param {Boolean} [opt.credPatterns=true] 輸入是否使用內建之憑證樣式(網址帳密、憑證鍵值對與Bearer)，須恰為false才不用，預設true
@@ -42,6 +44,9 @@ import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, 
  *
  * console.log(maskDiagText('use password=demo with sk-123456', ['sk-123456'], { credPatterns: false }))
  * // => 'use password=demo with ***'
+ *
+ * console.log(maskDiagText('GET /a?s=abcdef123456 Bearer abcdef123456', [{ value: 'abcdef123456', label: '<session>' }]))
+ * // => 'GET /a?s=<session> Bearer <session>'
  *
  */
 function maskDiagText(s, secrets, opt) {

@@ -383,3 +383,72 @@ describe(`execProcessKillPid`, function() {
     })
 
 })
+
+
+describe(`execProcessKillPid opt.returnDetail, opt.timeout (排程第895項B5)`, function() {
+
+    let spawnIdle = () => cp.spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { windowsHide: true, stdio: 'ignore' })
+    let exited = (c) => new Promise((resolve) => c.exitCode !== null || c.signalCode !== null ? resolve() : c.once('exit', () => resolve()))
+
+    it(`should keep the string result by default and for a non-boolean returnDetail`, async function() {
+        for (let opt of [{}, { returnDetail: 'true' }, { returnDetail: 1 }]) {
+            let c = spawnIdle()
+            let r = await execProcessKillPid(c.pid, opt)
+            assert.strict.deepStrictEqual(r, `pid[${c.pid}] killed`)
+            await exited(c)
+        }
+    })
+
+    it(`should resolve a detail object for success and for failure when returnDetail is true`, async function() {
+        let c = spawnIdle()
+        let r = await execProcessKillPid(c.pid, { returnDetail: true })
+        await exited(c)
+        assert.strict.deepStrictEqual(r, { ok: true, pid: c.pid, code: process.platform === 'win32' ? 0 : null, notFound: false, timedOut: false, msg: '' })
+        let f = await execProcessKillPid(2147483646, { returnDetail: true })
+        assert.strict.deepStrictEqual([f.pid, f.notFound, f.timedOut], [2147483646, true, false])
+        if (process.platform === 'win32') {
+            assert.strict.deepStrictEqual([f.ok, f.code], [false, 128])
+            assert.strict.ok(f.msg.startsWith('pid[2147483646] kill failed: Command failed: taskkill /pid 2147483646 /T /F'))
+        }
+        //pid無效仍reject
+        await assert.rejects(execProcessKillPid(0, { returnDetail: true }), (e) => e === 'invalid pid: must be an integer from 1 to 2147483647')
+    })
+
+    //timeout: 以不結束之假子指令驗(暫換cp.spawn)
+    it(`should kill the killer command and fail with timedOut when opt.timeout elapses`, async function() {
+        let orig = cp.spawn
+        let hung = []
+        cp.spawn = (prog, args, o) => {
+            let c = orig(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { windowsHide: true, stdio: o.stdio })
+            hung.push(c)
+            return c
+        }
+        try {
+            let msg = null
+            await execProcessKillPid(2147483646, { timeout: 300 }).catch((e) => {
+                msg = e
+            })
+            assert.strict.ok(msg.includes('killer command timed out'), msg)
+            let d = await execProcessKillPid(2147483646, { timeout: 300, returnDetail: true })
+            assert.strict.deepStrictEqual([d.ok, d.timedOut, d.code], [false, true, null])
+            //逾時之觀察事件(R-TRACE-01): start後fail, 於reject之前
+            let log = []
+            await execProcessKillPid(2147483646, { timeout: 300, onTrace: (e) => log.push([e.type, e.msg || '']) }).catch(() => log.push(['rejected', '']))
+            assert.strict.deepStrictEqual(log.map((x) => x[0]), ['start', 'fail', 'rejected'])
+            assert.strict.ok(log[1][1].includes('killer command timed out'), log[1][1])
+        }
+        finally {
+            cp.spawn = orig
+        }
+        for (let c of hung) {
+            await exited(c) //已被強制結束
+        }
+    })
+
+    it(`should treat an invalid timeout as absent`, async function() {
+        let c = spawnIdle()
+        assert.strict.deepStrictEqual(await execProcessKillPid(c.pid, { timeout: -5 }), `pid[${c.pid}] killed`)
+        await exited(c)
+    })
+
+})

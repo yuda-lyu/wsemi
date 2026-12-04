@@ -38,9 +38,10 @@ function isFullRoot(k, win32) {
  * @param {String} fp 輸入目標之路徑
  * @param {Object} opt 輸入設定物件
  * @param {Object} opt.path 輸入path物件，須提供relative、isAbsolute與非空字串sep，選配resolve(供根之比對前解析)
+ * @param {Boolean} [opt.includeSelf=false] 輸入同一路徑(relative為空字串)是否視為在內布林值，只有原始true生效，預設false
  * @returns {Boolean} 回傳布林值
  */
-function isPathInside(root, fp, { path }) {
+function isPathInside(root, fp, { path, includeSelf }) {
     let win32 = path.sep === '\\'
     let resolve = typeof path.resolve === 'function' ? (s) => path.resolve(s) : (s) => s
     let ka = rootKey(resolve(root), win32)
@@ -49,6 +50,9 @@ function isPathInside(root, fp, { path }) {
         return false
     }
     let rel = path.relative(root, fp)
+    if (rel === '' && includeSelf === true) {
+        return true //同一路徑(根已比對相同)
+    }
     if (typeof rel !== 'string' || rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`)) {
         return false
     }

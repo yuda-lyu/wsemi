@@ -1,3 +1,5 @@
+import get from 'lodash-es/get.js'
+import { readExpected, depsOfExpected, verifyExpected } from './_fsExpected.mjs'
 import fsParentDir from './_fsParentDir.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
 import toResultError from './_toResultError.mjs'
@@ -26,6 +28,17 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         return { error: msgPath }
     }
 
+    //expected, 就位前驗證(排程第895項B10), 給了而無效即回報(先於任何檔案作業)
+    let ex = readExpected(opt)
+    if (ex.err !== null) {
+        return { error: ex.err }
+    }
+    let expected = ex.expected
+    let crypto = null
+    if (expected !== null) {
+        crypto = fixed ? fixed.crypto : get(opt, 'crypto')
+    }
+
     //check, 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收, 於全部路徑之有效性檢查之後、相依檢查與任何查詢、建立資料夾之前(原fpTar以分隔字元結尾者經targetKind判為不存在而先建上層資料夾才失敗; Windows之開檔把'a.txt/'當成a.txt)
     if (isProtectedFilePath(fpSrc)) {
         return { error: 'invalid fpSrc: must be a file path' }
@@ -34,8 +47,12 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         return { error: 'invalid fpTar: must be a file path' }
     }
 
-    //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; unlinkSync供失敗時清除暫存檔
-    let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'mkdirSync', 'copyFileSync', 'renameSync', 'unlinkSync'] })
+    //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; unlinkSync供失敗時清除暫存檔; opt.expected.sha256另需讀檔方法與crypto
+    let dx = depsOfExpected(expected)
+    let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'mkdirSync', 'copyFileSync', 'renameSync', 'unlinkSync', ...dx.fs] })
+    if (!msgDeps && dx.crypto.length > 0) {
+        msgDeps = chkFsDeps({ crypto }, { crypto: dx.crypto })
+    }
     if (msgDeps) {
         return { error: msgDeps }
     }
@@ -45,8 +62,15 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         return { error: 'invalid fpSrc: must be an existing file' }
     }
 
-    //check, 目標即來源本身者不寫(R-FS-SAMEFILE-01規則6, 同fsCopyFileCore)
+    //check, 目標即來源本身者不寫(R-FS-SAMEFILE-01規則6, 同fsCopyFileCore); 有opt.expected者仍驗該檔(回成功即代表目標內容符合預期)
     if (isSameFileFollow(fpSrc, fpTar, { fs })) {
+        if (expected !== null) {
+            st.why = 'verify'
+            let msgSame = verifyExpected(fpSrc, expected, { fs, crypto })
+            if (msgSame) {
+                return { error: msgSame }
+            }
+        }
         st.why = 'same'
         return { success: 'done: ' + fpTar }
     }
@@ -81,9 +105,21 @@ function work(fpSrc, fpTar, opt, st, fixed) {
     }
     st.tmpId = ownedId(tmp, fs) //清除前比對, 已被他方換掉者不刪、取不到者亦不刪(記入leftovers; 同原子寫入家族, 第802項③)
 
+    //verify, 就位前以opt.expected驗證暫存檔(每次改名嘗試中緊接rename之前), 不符即不改名(目標維持原內容), 暫存檔由收尾清除
+    let chkContent = null
+    if (expected !== null) {
+        chkContent = () => {
+            let msgVerify = verifyExpected(tmp, expected, { fs, crypto })
+            if (msgVerify) {
+                st.why = 'verify'
+                throw msgVerify
+            }
+        }
+    }
+
     //commit, 以暫存檔改名取代目標檔(取代目錄項, 不就地覆寫; commitTmp: 每次嘗試前重判目標種類與暫存檔之識別, 同原子寫入家族), 占用類錯誤重試, 其餘錯誤立即停止; 用盡即失敗, 不退回就地覆寫
     st.why = 'rename'
-    commitTmp(tmp, fpTar, st, 'invalid fpTar: must be a file or not exist')
+    commitTmp(tmp, fpTar, st, 'invalid fpTar: must be a file or not exist', chkContent)
     st.tmp = '' //暫存檔已成為目標檔
     st.why = 'renamed'
 
@@ -112,9 +148,11 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、mkdirSync、copyFileSync(第3參數為COPYFILE_EXCL即1)、renameSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(同fsWriteTextAtomicCore)
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
+ * @param {Object} [opt.expected=null] 輸入就位前之驗證內容{ sha256, size }：sha256為64字元16進位字串(不分大小寫)、size為位元組數非負整數(數字字串亦可)，至少一者，不得含其他鍵。複製至暫存檔後、每次改名嘗試中緊接rename之前比對(sha256以分塊讀取計算；占用類重試者每次重新比對)，不符即不改名、清除暫存檔並回error'verification failed: size differs from opt.expected.size'或'verification failed: sha256 differs from opt.expected.sha256'(不帶值)，目標維持原內容；目標即來源本身而不寫者亦比對該檔。決定寫入內容，給了而無效即回error'invalid opt.expected: must be an object with sha256 (64 hex characters) and/or size (a non-negative integer)'，不視為未給、不動任何檔案；預設null(不驗證)
+ * @param {Object} [opt.crypto] 輸入注入之crypto模組，僅opt.expected.sha256需要(須提供createHash)，sha256另需opt.fs提供openSync、readSync、closeSync
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'commit'即以暫存檔取代目標之rename，'cleanup'即清除暫存檔)，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為暫存檔無法清除(含step為'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(暫存檔已取代目標)或'same'(目標即來源本身而不寫)，失敗為'prepare'(輸入無效、相依缺漏、來源非檔案、目標種類不合、上層資料夾無法建立)、'copy'(複製至暫存檔失敗)、'rename'(非占用類錯誤，或占用類用盡))
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'commit'即以暫存檔取代目標之rename，'cleanup'即清除暫存檔)，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為暫存檔無法清除(含step為'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(暫存檔已取代目標)或'same'(目標即來源本身而不寫)，失敗為'prepare'(輸入無效、相依缺漏、來源非檔案、目標種類不合、上層資料夾無法建立)、'copy'(複製至暫存檔失敗)、'verify'(opt.expected比對不符或讀取失敗)、'rename'(非占用類錯誤，或占用類用盡))
  * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFile)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，如'invalid <參數名>: must be a non-empty string'、'invalid fpSrc: must be an existing file'、'invalid fpTar: must be a file or not exist'，不帶輸入值；fpSrc、fpTar以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即為'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'(依fpSrc、fpTar序；不依存在與否；於路徑之有效性檢查之後、相依檢查與建立資料夾之前)；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；暫存檔無法清除時另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)
  * @example
  * need test in nodejs.

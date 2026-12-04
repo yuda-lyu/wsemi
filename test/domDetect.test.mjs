@@ -1027,8 +1027,8 @@ describe(`domDetect`, function() {
         el.size(137, 18)
         await sample(tr, 'inline')
         assert.strict.deepStrictEqual(ws(r), [27, 27, 137])
-        //隱藏期間仍定期量測(量到0), 從未停止
-        assert.strict.deepStrictEqual([hidden, inlines(tr)], [[['inline', 0]], [true]])
+        //隱藏期間仍定期量測(量到0), 從未停止; 略過事件(skip)發出前定期量測可能多跑, 次數不固定(排程第890項)
+        assert.strict.deepStrictEqual([hidden.length > 0, hidden.every(([s, w]) => s === 'inline' && w === 0), inlines(tr)], [true, true, [true]])
     })
 
     it(`should resume an inline element that was hidden, removed and inserted again while hidden`, async function() {
@@ -2423,6 +2423,7 @@ describe(`domDetect`, function() {
         env.frame() //尺寸0: 判定為變化但不發出(zero)
         await settle(tr, from)
         let il = new Ele(27, 18, { display: 'inline' })
+        let fromInline = tr.mark() //其前各事件皆由env.frame同步觸發並等其結果, 序列固定; 其後含定期量測, 次數不固定
         env.dd(() => il, { timeInterval: 5, onTrace })
         await sample(tr, 'inline')
         il.display = 'block'
@@ -2440,7 +2441,7 @@ describe(`domDetect`, function() {
             }
             return [e.type, e.on]
         }
-        assert.strict.deepStrictEqual(tr.events.map(pick), [
+        assert.strict.deepStrictEqual(tr.events.slice(0, fromInline).map(pick), [
             ['check', 'observer', true, 300, false, false],
             ['check', 'observer', true, 300, false, false],
             ['check', 'observer', true, 350, true, true],
@@ -2452,6 +2453,12 @@ describe(`domDetect`, function() {
             ['check', 'observer', true, 0, true, true],
             ['check', 'observer', true, 0, false, false],
             ['skip', 'zero'],
+        ])
+        //行內階段: 定期量測於延後發出之前後可能多跑任意次(尺寸未變, changed為false), 故只斷言必有之事件、其順序與欄位(排程第890項)
+        let inl = tr.events.slice(fromInline).map(pick)
+        let unchangedPoll = (e) => e[0] === 'check' && e[1] === 'inline' && e[4] === false
+        assert.strict.deepStrictEqual(inl.filter(unchangedPoll).every((e) => e[2] === true && e[3] === 27 && e[5] === false), true)
+        assert.strict.deepStrictEqual(inl.filter((e) => !unchangedPoll(e)), [
             ['inline', true],
             ['check', 'inline', true, 27, true, true],
             ['emit', 27, true],
@@ -2459,6 +2466,10 @@ describe(`domDetect`, function() {
             ['inline', false],
             ['check', 'observer', true, 27, false, false],
         ])
+        let iOff = inl.findIndex((e) => e[0] === 'inline' && e[1] === false)
+        assert.strict.deepStrictEqual(inl.slice(iOff).some((e) => e[0] === 'check' && e[1] === 'inline'), false) //停止後無定期量測
+        let seqOf = (type) => tr.events.slice(fromInline).filter((e) => e.type === type && (type !== 'check' || e.changed)).map((e) => e.seq)
+        assert.strict.deepStrictEqual(seqOf('emit'), seqOf('check')) //延後發出對應其判定之序號
         //各type之欄位固定且皆為原始值
         let keys = {}
         for (let e of tr.events) {

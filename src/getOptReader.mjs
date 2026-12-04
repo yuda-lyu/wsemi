@@ -3,6 +3,7 @@ import plainKind from './_plainKind.mjs'
 import safeText from './_safeText.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
 import iseint from './iseint.mjs'
+import isenum from './isenum.mjs'
 import cint from './cint.mjs'
 
 
@@ -67,17 +68,17 @@ function readOwn(opt, key) {
 }
 
 
-//readKeys, 讀第3參數之keys(程式常數之鍵名陣列): 須為一般物件之自有資料屬性且為陣列, 只取字串元素, 至多KEYS_MAX個; 無效或讀取拋錯者略過(已取得者保留), 不拋錯
-function readKeys(ropt) {
+//readKeys, 讀第3參數之keys或known(程式常數之鍵名陣列): 須為一般物件之自有資料屬性且為陣列, 只取字串元素, 至多KEYS_MAX個; 無效或讀取拋錯者略過(已取得者保留), 不拋錯; 未給該鍵(或不是陣列)回null
+function readKeys(ropt, name) {
     let out = []
     if (plainKind(ropt) !== 'plain') {
-        return out
+        return null
     }
     try {
-        let d = getOwnDesc(ropt, 'keys')
+        let d = getOwnDesc(ropt, name)
         let ks = d !== undefined && hasOwn.call(d, 'value') ? d.value : undefined
         if (!isArray(ks)) {
-            return out
+            return null
         }
         let n = Math.min(ks.length, KEYS_MAX)
         for (let i = 0; i < n; i++) {
@@ -121,6 +122,28 @@ function toInt(v) {
 }
 
 
+//toNum, rd.num之轉值(已通過isenum者): 去頭尾空白後Number取值(檢測之值即使用之值), -0為0
+function toNum(v) {
+    let n = Number(v)
+    return n === 0 ? 0 : n
+}
+
+
+//IDENT, 未宣告鍵之警告可帶入之鍵名(短識別字); 鍵名非值, 但避免回顯任意長字串(同_numOpt)
+let IDENT = /^[A-Za-z_$][\w$]{0,31}$/
+
+
+//ownKeyNames, opt之自有可列舉字串鍵名(不取值、不呼叫存取器)中不在skip者, 至多KEYS_MAX個(先濾後限, 宣告過之鍵不占額度); 列舉拋錯回[]
+function ownKeyNames(opt, skip) {
+    try {
+        return Object.keys(opt).filter((k) => !skip.has(k)).slice(0, KEYS_MAX)
+    }
+    catch (err) {
+        return []
+    }
+}
+
+
 //defText, rd.int之警告用預設值描述: 數字、布林、bigint、null、undefined以String轉(-0為'0'), 其餘為undefined(改用固定詞彙)
 function defText(def) {
     let t = typeof def
@@ -146,6 +169,9 @@ function defText(def) {
  * 8. 警告之訊息與去重不含輸入值，故不需經getDiag之遮罩
  * 9. 通過檢測之值原樣回傳(陣列、物件以參照回傳，不複製)：陣列型之鍵要使用「檢測當下之副本」者(檢測之後陣列被改寫、元素為存取器或經Proxy而每次讀取可能不同)，於check內先複製、檢測副本，通過時把副本存於外部變數並回傳true，其後只用該副本(見範例)；複製拋錯同check拋錯，視為非預期
  * 10. rd.strictInt(key, def, spec, desc)嚴格版之整數讀取(K3例外之整數鍵，如決定刪除時機、資料口徑或可重現性之整數)：判定同規則6(iseint(v, spec)，spec為iseint之範圍設定如{ use, min, max })，拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'；key非字串拋'invalid opt.?: must be <desc>'；讀取拋錯或未通過判定拋'invalid opt.<key>: must be <desc>'；訊息不含傳入之值，不警告)；未給(undefined、null)原樣回傳def；有效者以cint轉為數值後回傳(-0為0)。rd.int之行為不變(無效一律取預設、不拋錯)
+ * 11. rd.num(key, def, spec, desc)非整數數值類執行參數(對稱rd.int)：以isenum(v, spec)判定(有效數字，字串型數字亦可；spec為isenum之範圍設定，如{ use, min, max, gt, lt }，未給spec即任意有限數)，有效者以Number轉為數值後回傳(檢測之值即使用之值，-0為0)，未給、無效或讀取拋錯原樣回傳def(寬鬆，debug時警告同規則7，預設值描述規則同rd.int)
+ * 12. rd.warn(key, desc, defDesc)呼叫端之自訂警告(跨鍵或結構內容之檢查用)：僅debug為true時輸出，出口與rd之警告相同(funLog或console.warn)，格式為'[tag] invalid opt.key: must be desc, using default defDesc'，未給defDesc(非非空字串)則結尾為', ignored'；funLog收到之資訊為{ fn: tag, reason: 'invalid', key }；同一tag、key、desc、defDesc每個行程只警告一次(與rd之警告共用去重表)；key、desc、defDesc為呼叫端之程式常數，不應含輸入值；永不拋錯、回傳undefined
+ * 13. ropt.known(宣告過之鍵名字串陣列)有給且debug為true時，於本函數呼叫時對opt之其餘自有可列舉字串鍵逐一提示'[tag] invalid opt.<鍵>: unknown option, ignored'(鍵名非短識別字者為'[tag] invalid opt: unknown option, ignored')；debug與funLog視為宣告過；至多提示1024個未宣告鍵(known本身亦至多取1024個)；只列鍵名、不讀其值、不呼叫存取器；funLog收到之reason為'unknown'；未給known則不提示(轉傳整份opt之函數多出之鍵屬常態，V7)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getOptReader.test.mjs Github}
  * @memberOf wsemi
@@ -155,7 +181,8 @@ function defText(def) {
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給或非函數則用console.warn，預設null
  * @param {Object} [ropt={}] 輸入讀取設定物件(程式常數)，預設{}
  * @param {Array} [ropt.keys=[]] 輸入於本函數呼叫時依序預讀之鍵名字串陣列(至多1024個，非字串之元素略過)，預設[]
- * @returns {Function} 回傳讀取函數rd(key, def, check, desc, defDesc)：key為鍵名字串，def為未給或非預期時回傳之預設值，check為檢測函數(v)=>布林值(回傳須恰為true才算有效)，desc為種類描述字串(如'a boolean')，defDesc為預設值描述字串(如'false')；rd帶有屬性rd.strict(key, def, check, desc)(嚴格讀取，規則5)、rd.int(key, def, spec, desc)(整數類，規則6)、rd.strictInt(key, def, spec, desc)(嚴格版之整數讀取，規則10)、rd.status(key)(回傳'absent'、'given'或'unreadable'，opt非一般物件時一律'absent')、rd.read(key)(快照之原值，不檢測不警告，讀取拋錯為undefined，供轉傳之鍵使用)、rd.opt(opt本身之狀態字串'absent'、'object'、'invalid'或'unreadable')、rd.debug(布林值)與rd.funLog(函數或null，僅debug為true時才有值，供轉傳給下層函數之呼叫端沿用而不再讀opt)；另有getOptReader.resetWarned()重設已警告之紀錄，僅供測試使用
+ * @param {Array} [ropt.known=null] 輸入宣告過之鍵名字串陣列，有給且debug為true時對opt之其餘鍵提示(規則13)，預設null代表不提示
+ * @returns {Function} 回傳讀取函數rd(key, def, check, desc, defDesc)：key為鍵名字串，def為未給或非預期時回傳之預設值，check為檢測函數(v)=>布林值(回傳須恰為true才算有效)，desc為種類描述字串(如'a boolean')，defDesc為預設值描述字串(如'false')；rd帶有屬性rd.strict(key, def, check, desc)(嚴格讀取，規則5)、rd.int(key, def, spec, desc)(整數類，規則6)、rd.strictInt(key, def, spec, desc)(嚴格版之整數讀取，規則10)、rd.num(key, def, spec, desc)(非整數數值類，規則11)、rd.warn(key, desc, defDesc)(自訂警告，規則12)、rd.status(key)(回傳'absent'、'given'或'unreadable'，opt非一般物件時一律'absent')、rd.read(key)(快照之原值，不檢測不警告，讀取拋錯為undefined，供轉傳之鍵使用)、rd.opt(opt本身之狀態字串'absent'、'object'、'invalid'或'unreadable')、rd.debug(布林值)與rd.funLog(函數或null，僅debug為true時才有值，供轉傳給下層函數之呼叫端沿用而不再讀opt)；另有getOptReader.resetWarned()重設已警告之紀錄，僅供測試使用
  * @example
  *
  * let isbol = (v) => typeof v === 'boolean'
@@ -170,6 +197,22 @@ function defText(def) {
  * // => 5
  * console.log(rd.read('name'), rd.status('name'), rd.status('none'), rd.opt, rd.debug)
  * // => abc given absent object true
+ *
+ * //非整數數值類執行參數: 字串型數字轉為數值, 超出範圍取預設
+ * let rdf = getOptReader('w-demo run', { ratio: '0.25', max: 120 })
+ * console.log(rdf.num('ratio', 0.5, { use: 'ratio' }, 'a number from 0 to 1'), rdf.num('max', 90, { gt: 0, max: 100 }, 'a number greater than 0 and at most 100'))
+ * // => 0.25 90
+ *
+ * //自訂警告與未宣告鍵之提示(debug為true時, 同一出口、每行程一次)
+ * let msgs = []
+ * let rdw = getOptReader('w-demo run', { notes: {}, nmae: 'x', debug: true, funLog: (msg) => msgs.push(msg) }, { known: ['notes', 'name'] })
+ * rdw.warn('notes', 'a non-empty object', 'built-in notes')
+ * rdw.warn('notes', 'a non-empty object', 'built-in notes')
+ * console.log(msgs)
+ * // => [
+ * //   '[w-demo run] invalid opt.nmae: unknown option, ignored',
+ * //   '[w-demo run] invalid opt.notes: must be a non-empty object, using default built-in notes'
+ * // ]
  *
  * //整數類執行參數: 數字字串轉為數值, 無效取預設
  * let rdi = getOptReader('w-demo run', { limit: '20', gap: -1 })
@@ -252,7 +295,7 @@ function getOptReader(tag, opt, ropt) {
     }
 
     //keys, 依序預讀(快照於入口)
-    for (let k of readKeys(ropt)) {
+    for (let k of (readKeys(ropt, 'keys') || [])) {
         entry(k)
     }
 
@@ -277,6 +320,19 @@ function getOptReader(tag, opt, ropt) {
         let dd = safeText(defDesc, 200, 'the default')
         let msg = `[${tg}] invalid opt.${k}: must be ${d}, using default ${dd}`
         parseNumOpt.warnOnce(`reader|${JSON.stringify([tg, k])}`, msg, { fn: tg, reason, key: k }, funLog) //id以JSON編碼, tag或key含分隔字元亦不碰撞
+    }
+
+    //known, ropt.known(宣告過之鍵名)有給且debug為true時, 對opt之其餘自有鍵提示(排程第895項B3; debug與funLog視為宣告過); 只列鍵名不取值, 同一tag、鍵每行程一次
+    if (debug) {
+        let known = readKeys(ropt, 'known')
+        if (known !== null) {
+            let set = new Set([...known, 'debug', 'funLog'])
+            for (let k of ownKeyNames(opt, set)) {
+                let kn = IDENT.test(k) ? k : ''
+                let msg = kn !== '' ? `[${tg}] invalid opt.${kn}: unknown option, ignored` : `[${tg}] invalid opt: unknown option, ignored`
+                parseNumOpt.warnOnce(`reader-unknown|${JSON.stringify([tg, kn])}`, msg, { fn: tg, reason: 'unknown', key: kn }, funLog)
+            }
+        }
     }
 
     //rd, 寬鬆讀取
@@ -321,6 +377,25 @@ function getOptReader(tag, opt, ropt) {
     rd.strictInt = (key, def, spec, desc) => {
         let v = rd.strict(key, undefined, (x) => iseint(x, spec), desc)
         return v === undefined ? def : toInt(v)
+    }
+
+    //num, 非整數數值類執行參數(isenum判定, Number取值, -0為0; 排程第895項B3, 對稱rd.int)
+    rd.num = (key, def, spec, desc) => {
+        let v = rd(key, undefined, (x) => isenum(x, spec), desc, defText(def))
+        return v === undefined ? def : toNum(v)
+    }
+
+    //warn, 呼叫端之自訂警告(排程第895項B3): 與既有警告同一出口、同一去重表(每行程一次), 僅debug為true; 訊息不含值由呼叫端之desc、defDesc保證(程式常數)
+    rd.warn = (key, desc, defDesc) => {
+        if (!debug) {
+            return
+        }
+        let k = safeText(key, 64, '?')
+        let d = safeText(desc, 200, 'a valid value')
+        let dd = safeText(defDesc, 200, '')
+        let tail = dd !== '' ? `, using default ${dd}` : ', ignored'
+        let msg = `[${tg}] invalid opt.${k}: must be ${d}${tail}`
+        parseNumOpt.warnOnce(`reader-warn|${JSON.stringify([tg, k, d, dd])}`, msg, { fn: tg, reason: 'invalid', key: k }, funLog)
     }
 
     //status, 鍵之狀態

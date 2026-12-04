@@ -966,3 +966,146 @@ describe(`execCli 觀察回調(R-TRACE-01)`, function() {
     })
 
 })
+
+
+describe(`execCli opt.keepFailOutput, truncated, opt.exitGraceMs (排程第895項B4)`, function() {
+
+    let nodeBin = process.execPath
+    let run = (code, opt) => execCli(nodeBin, ['-e', code], opt)
+    let fail2000 = 'process.stdout.write("o".repeat(2000));process.stderr.write("e".repeat(3000));process.exitCode=1'
+
+    it(`should keep truncating failed output by default, without a truncated key`, async function() {
+        let r = await run(fail2000)
+        assert.strict.deepStrictEqual(Object.keys(r).sort(), ['attempts', 'code', 'durationMs', 'error', 'ok', 'pid', 'stderr', 'stdout'])
+        assert.strict.ok(r.stdout.startsWith('o'.repeat(500) + '...'))
+        assert.strict.ok(r.stderr.startsWith('e'.repeat(1000) + '...'))
+        for (let v of [false, 'true', 1]) {
+            let r2 = await run(fail2000, { keepFailOutput: v })
+            assert.strict.deepStrictEqual([r2.stdout, r2.stderr], [r.stdout, r.stderr], String(v))
+        }
+    })
+
+    it(`should keep the whole output on failure when keepFailOutput is true (exit, timeout, validation)`, async function() {
+        let r = await run(fail2000, { keepFailOutput: true })
+        assert.strict.deepStrictEqual([r.ok, r.code, r.stdout, r.stderr], [false, 1, 'o'.repeat(2000), 'e'.repeat(3000)])
+        let v = await run('process.stdout.write("x".repeat(900));process.stderr.write("y".repeat(900))', { keepFailOutput: true, validate: 'json' })
+        assert.strict.deepStrictEqual([v.error, v.stdout.length, v.stderr.length], ['OUTPUT_VALIDATION_FAILED', 900, 900])
+        let rec = traceRec()
+        let t = await run('process.stdout.write("z".repeat(700));setTimeout(()=>{},60000)', { keepFailOutput: true, timeoutMs: 3000, onTrace: rec.on })
+        assert.strict.deepStrictEqual([t.error, t.stdout], ['TIMEOUT after 3s', 'z'.repeat(700)])
+    })
+
+    it(`should set truncated only when output was dropped because of maxBuffer`, async function() {
+        //以片段為單位截止: 分兩次寫出, 第二片段於累積達上限後被丟棄
+        let two = 'process.stdout.write("a".repeat(10));setTimeout(()=>process.stdout.write("b".repeat(10)),300)'
+        let r = await run(two, { maxBuffer: 10 })
+        assert.strict.deepStrictEqual([r.ok, r.truncated, r.stdout], [true, true, 'a'.repeat(10)])
+        let r2 = await run(two, { maxBuffer: 100 })
+        assert.strict.deepStrictEqual(['truncated' in r2, r2.stdout.length], [false, 20])
+        let r3 = await run('process.stdout.write("a".repeat(10))', { maxBuffer: 5 }) //單一片段超過上限仍整段累積, 無丟棄
+        assert.strict.deepStrictEqual(['truncated' in r3, r3.stdout.length], [false, 10])
+        let e = await run('process.stderr.write("a".repeat(10));setTimeout(()=>{process.stderr.write("b");process.exitCode=2},300)', { maxBuffer: 10 })
+        assert.strict.deepStrictEqual([e.ok, e.code, e.truncated], [false, 2, true])
+    })
+
+    //holder, execCliTraceKit之scHolder(子行程起一個握著管線之孫行程後自行結束, 印出gpid:<pid>), 可改離開碼
+    let holderCode = (exitCode) => `${scHolder};process.exitCode=${exitCode}`
+
+    it(`should settle after exit plus exitGraceMs while a grandchild still holds the pipes`, async function() {
+        let rec = traceRec()
+        let r = await run(holderCode(0), { exitGraceMs: 400, timeoutMs: 20000, onTrace: rec.on })
+        try {
+            assert.strict.deepStrictEqual([r.ok, r.code, gpidOf(r.stdout) > 0], [true, 0, true])
+            let types = rec.events.map((e) => e.type)
+            assert.strict.ok(types.includes('grace') && !types.includes('timeout'), types.join(','))
+            assert.strict.deepStrictEqual(rec.events.find((e) => e.type === 'grace').ms, 400)
+            assert.strict.deepStrictEqual(rec.events.find((e) => e.type === 'settle').reason, 'ok')
+        }
+        finally {
+            assert.strict.deepStrictEqual(await killPid(gpidOf(r.stdout)), true)
+        }
+        let f = await run(holderCode(3), { exitGraceMs: 400, timeoutMs: 20000 })
+        try {
+            assert.strict.deepStrictEqual([f.ok, f.code, f.error], [false, 3, 'Exit code 3'])
+        }
+        finally {
+            assert.strict.deepStrictEqual(await killPid(gpidOf(f.stdout)), true)
+        }
+    })
+
+    //定案後銷毀管道: 孫行程仍握著寫端時, 呼叫端行程可自行結束(不銷毀者管道handle使行程撐到孫行程結束, 約25秒)
+    it(`should destroy the pipes when settling by the grace period, so the caller process can exit`, async function() {
+        let fp = fileURLToPath(new URL('../src/execCli.mjs', import.meta.url))
+        let code = [
+            `import { pathToFileURL } from 'url'`,
+            `let { default: execCli } = await import(pathToFileURL(${JSON.stringify(fp)}).href)`,
+            `let r = await execCli(process.execPath, ['-e', ${JSON.stringify(scHolder)}], { exitGraceMs: 300, timeoutMs: 20000 })`,
+            `process.stdout.write('ok:' + r.ok + ' ' + r.stdout)`,
+        ].join('\n')
+        let r = cp.spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', windowsHide: true, timeout: 15000 })
+        let gpid = gpidOf(r.stdout)
+        try {
+            assert.strict.deepStrictEqual([r.error === undefined, r.status, r.stdout.startsWith('ok:true')], [true, 0, true], String(r.error && r.error.code) + r.stderr)
+        }
+        finally {
+            assert.strict.deepStrictEqual(await killPid(gpid), true)
+        }
+    })
+
+    it(`should not use the timeout once the child has exited (exitGraceMs longer than the remaining time)`, async function() {
+        let rec = traceRec()
+        let r = await run(holderCode(0), { exitGraceMs: 2500, timeoutMs: 2000, onTrace: rec.on })
+        try {
+            assert.strict.deepStrictEqual([r.ok, rec.events.some((e) => e.type === 'timeout')], [true, false])
+        }
+        finally {
+            assert.strict.deepStrictEqual(await killPid(gpidOf(r.stdout)), true)
+        }
+    })
+
+    it(`should settle on close as usual when the pipes close normally`, async function() {
+        let rec = traceRec()
+        let r = await run('process.stdout.write("ok")', { exitGraceMs: 60000, onTrace: rec.on })
+        assert.strict.deepStrictEqual([r.ok, r.stdout, rec.events.some((e) => e.type === 'grace')], [true, 'ok', false])
+        for (let v of [0, -1, 1.5, '0x10', true]) {
+            let r2 = await run('process.stdout.write("ok")', { exitGraceMs: v })
+            assert.strict.deepStrictEqual([r2.ok, r2.stdout], [true, 'ok'], String(v))
+        }
+    })
+
+})
+
+
+describe(`execCli opt.exitGraceMs與逾時之強制定案 (排程第895項外審)`, function() {
+
+    //逾時樹殺後仍有行程握著管道: 中介行程起握管道之孫行程後即結束(孫行程之父已不在, 樹殺走不到)
+    it(`should destroy the pipes when the timeout fallback settles before the grace period`, async function() {
+        let fp = fileURLToPath(new URL('../src/execCli.mjs', import.meta.url))
+        let inner = [
+            'const cp = require("child_process")',
+            'const g = cp.spawn(process.execPath, ["-e", "setTimeout(() => {}, 25000)"], { detached: true, stdio: ["ignore", "inherit", "inherit"], windowsHide: true })',
+            'g.unref()',
+            'process.stdout.write("gpid:" + g.pid + "\\n")',
+        ].join(';')
+        let child = [
+            'const cp = require("child_process")',
+            `cp.spawn(process.execPath, ["-e", ${JSON.stringify(inner)}], { detached: true, stdio: ["ignore", "inherit", "inherit"], windowsHide: true }).unref()`,
+            'setTimeout(() => {}, 60000)',
+        ].join(';')
+        let code = [
+            `import { pathToFileURL } from 'url'`,
+            `let { default: execCli } = await import(pathToFileURL(${JSON.stringify(fp)}).href)`,
+            `let r = await execCli(process.execPath, ['-e', ${JSON.stringify(child)}], { timeoutMs: 2000, exitGraceMs: 30000 })`,
+            `process.stdout.write('err:' + r.error + ' ' + r.stdout)`,
+        ].join('\n')
+        let r = cp.spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', windowsHide: true, timeout: 15000 })
+        let gpid = gpidOf(r.stdout)
+        try {
+            assert.strict.deepStrictEqual([r.error === undefined, r.status, r.stdout.startsWith('err:TIMEOUT after 2s')], [true, 0, true], String(r.error && r.error.code) + r.stdout + r.stderr)
+        }
+        finally {
+            assert.strict.deepStrictEqual(await killPid(gpid), true)
+        }
+    })
+
+})

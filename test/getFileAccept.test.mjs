@@ -112,7 +112,7 @@ describe(`getFileAccept 分組鍵以自有屬性判斷(R-FILETYPE-01 規則 6)`,
         let n = getFileType().length
         withRows([{ name: 'zz', group: 'g', acp: 'a/b', exec: '' }], () => null)
         assert.strict.deepStrictEqual(getFileType().length, n)
-        assert.strict.deepStrictEqual(n, base.length + 21)
+        assert.strict.deepStrictEqual(n, base.length + 21 + 6) //21列(issue #7) + 6列網頁資產(排程第895項B16)
     })
 
 })

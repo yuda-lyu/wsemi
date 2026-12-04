@@ -417,7 +417,8 @@ function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null,
 //  ①目標種類(targetKind, 不跟進連結): 'none'、'file'以外(資料夾、連結、特殊項目)拋msgKind, 不重試(Windows之rename遇資料夾、junction亦回EPERM, 不得當成占用而重試: EPERM兼指種類不合)
 //  ②暫存檔之識別(st.tmpId非null時): 已非本次建立者(被他方換掉)拋MSG_TMP_REPLACED, 不就位他方之內容(其後之清除依removeOwned之比對不刪而記入leftovers); 已不存在者交由rename回報
 //  兩項只縮小而不能消除路徑式操作之競態(重判與rename之間)
-function commitTmp(tmp, fp, st, msgKind) {
+//  chk(選配, fsCopyFileSafeCore之opt.expected): 同樣於每次嘗試之rename之前呼叫, 拋錯即不改名(內容之驗證緊接改名, 觀察回調或重試等候期間之原地改寫亦擋下)
+function commitTmp(tmp, fp, st, msgKind, chk = null) {
     let fs = st.fs
     retryBusy(() => {
         let k = targetKind(fp, { fs })
@@ -429,6 +430,9 @@ function commitTmp(tmp, fp, st, msgKind) {
             if (s !== null && fileId(s) !== st.tmpId) {
                 throw MSG_TMP_REPLACED
             }
+        }
+        if (chk !== null) {
+            chk()
         }
         fs.renameSync(tmp, fp)
     }, { retries: st.retries, trace: st.trace, step: 'commit' })

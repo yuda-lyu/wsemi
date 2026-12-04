@@ -6,6 +6,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsLevelOpt from './_chkFsLevelOpt.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
+import readExcludeNames from './_fsExcludeNames.mjs'
 
 
 //opt.levelLimit: 列舉層數(iseint, use: 'count', min: 1, 上限4294967295)有效才限定層數, 未給或非預期(含null、0、負數、小數、Infinity)改用預設null(不限層數, 窮舉全部)
@@ -22,6 +23,7 @@ let RULE_LEVEL_LIMIT = { fn: 'fsTreeFolderCore', name: 'opt.levelLimit', kind: '
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync、readdirSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing …'，不帶輸入值)
  * @param {Object} opt.path 輸入path物件，須提供resolve、basename；缺漏同opt.fs，同步拋出Error(訊息為'invalid opt.path: must be an object providing resolve, basename')
  * @param {Integer} [opt.levelLimit=null] 輸入列舉層數限制正整數，設定1為列舉資料夾下第一層的檔案或資料夾，須為有效整數且介於1至4294967295(iseint之use:'count'，可為字串型數字)才限定層數；未給或非預期之輸入(含null、0、負數、小數、超過4294967295、Infinity、'0x10'、包裝物件，以及讀取拋錯之存取器或Proxy陷阱)視為未給而改用預設，即不限層數而窮舉全部層級，預設null
+ * @param {Array} [opt.excludeNames=null] 輸入排除之資料夾名稱字串陣列：名稱(與readdirSync所列完全相同，區分大小寫)相符之資料夾(含指向資料夾之連結)不列入亦不走入；同名之檔案照列。決定列舉範圍，給了而非非空字串之陣列(或讀取拋錯、給此鍵而opt非一般物件)同步拋出Error('invalid opt.excludeNames: must be an array of non-empty strings'、'invalid opt: must be a readable object')，空陣列為不排除，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @returns {Array} 回傳列舉檔案或資料夾陣列，若fd不是資料夾則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值)，列舉時讀取資料夾失敗(如無讀取權限之EPERM)亦同步拋出Error，其訊息為固定詞彙加錯誤碼'operation failed (code EPERM)'(原生錯誤之訊息帶出路徑，不回傳原文；保留其code)，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
@@ -56,6 +58,13 @@ function fsTreeFolderCore(fd, opt = {}) {
     if (msgDeps) {
         throw new Error(msgDeps)
     }
+
+    //excludeNames, 依資料夾名稱剪枝(排程第895項B9), 給了而無效即拋錯
+    let ex = readExcludeNames(opt)
+    if (ex.err !== null) {
+        throw new Error(ex.err)
+    }
+    let excluded = ex.names
 
     //check
     if (!fsIsFolderCore(fd, { fs })) {
@@ -105,6 +114,11 @@ function fsTreeFolderCore(fd, opt = {}) {
 
             //proc
             if (stat && stat.isDirectory()) {
+
+                //excludeNames, 名稱相符之資料夾(含指向資料夾之連結)不列入亦不走入
+                if (excluded !== null && excluded.has(item)) {
+                    return
+                }
 
                 //push
                 rs.push({

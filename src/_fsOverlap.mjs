@@ -80,8 +80,56 @@ function isOverlap(fdSrc, fdTar, { fs, path }) {
 }
 
 
+//relNamesInside, 目標嚴格位於來源之內時, 回自來源起至目標之各段名稱(既存部分依實際位置, 尚不存在之尾段依給定之寫法); 相同、目標包含來源、不在其內、無法取得(path無basename、來源不存在)回null
+//  供fsCopyFolder之opt.funSkip判定「目標位於被排除之子樹內」(排程第895項B8)
+function relNamesInside(fdSrc, fdTar, { fs, path }) {
+    if (typeof get(path, 'basename') !== 'function') {
+        return null
+    }
+    let s = realLocation(fdSrc, { fs, path })
+    let t = realLocation(fdTar, { fs, path })
+    if (s === null || t === null || !s.whole || (t.whole && holds(t.real, s.real, { fs, path }))) {
+        return null
+    }
+
+    //既存部分: 自目標之最近既存實際位置往上至來源
+    let id = idOf(s.real, { fs })
+    let names = []
+    let cur = t.real
+    for (;;) {
+        if (cur === s.real || (id !== null && idOf(cur, { fs }) === id)) {
+            break
+        }
+        let up = path.dirname(cur)
+        if (up === cur) {
+            return null
+        }
+        names.unshift(path.basename(cur))
+        cur = up
+    }
+
+    //尚不存在之尾段
+    if (!t.whole) {
+        let tail = []
+        let abs = typeof get(path, 'resolve') === 'function' ? path.resolve(fdTar) : path.join(fdTar)
+        while (statFollowOrNull(abs, { fs }) === null) {
+            let up = path.dirname(abs)
+            if (up === abs) {
+                return null
+            }
+            tail.unshift(path.basename(abs))
+            abs = up
+        }
+        names.push(...tail)
+    }
+
+    return names.length > 0 ? names : null
+}
+
+
 export {
     MSG_SYNC_OVERLAP,
     MSG_COPY_OVERLAP,
-    isOverlap
+    isOverlap,
+    relNamesInside
 }

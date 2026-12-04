@@ -26,6 +26,7 @@ import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
 import fsExistsCore from '../src/fsExistsCore.mjs'
 import fsGetFileBasicHashCore from '../src/fsGetFileBasicHashCore.mjs'
 import fsGetFileHashCore from '../src/fsGetFileHashCore.mjs'
+import fsGetFileHashSyncCore from '../src/fsGetFileHashSyncCore.mjs'
 import fsGetFileXxHashCore from '../src/fsGetFileXxHashCore.mjs'
 import fsGetFilesInFolderCore from '../src/fsGetFilesInFolderCore.mjs'
 import fsGetFilesWithHashInFolderCore from '../src/fsGetFilesWithHashInFolderCore.mjs'
@@ -170,6 +171,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsGetFileBasicHashCore', fsGetFileBasicHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileHashCore', fsGetFileHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileXxHashCore', fsGetFileXxHashCore, [R('a.txt')], 'rej', real],
+        ['fsGetFileHashSyncCore', fsGetFileHashSyncCore, [R('a.txt')], 'thr', real], //排程第895項B7
         ['fsGetFilesInFolderCore', fsGetFilesInFolderCore, [R('d')], 'thr', real], //第2參數即opt(R-LEVEL-LIMIT-02)
         ['fsGetFoldersInFolderCore', fsGetFoldersInFolderCore, [R('d')], 'thr', real],
         ['fsTreeFolderCore', fsTreeFolderCore, [R('d')], 'thr', real],
@@ -208,7 +210,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             let files = fs.readdirSync('./src').filter((n) => /^fs.*Core\.mjs$/.test(n)).map((n) => n.replace('.mjs', ''))
             let covered = new Set([...cores.map((c) => c[0].replace(/\(.*\)$/, '')), 'fsDownloadFileVerifyCore', 'fsEnsureBinsCore'])
             assert.deepStrictEqual(files.filter((n) => !covered.has(n)), [])
-            assert.strictEqual(files.length, 36, 'R-FS-DEPS-01站點全集為36個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)
+            assert.strictEqual(files.length, 37, 'R-FS-DEPS-01站點全集為37個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)與第895項之fsGetFileHashSyncCore
         })
 
         for (let [name, f, args, ch, full] of cores) {

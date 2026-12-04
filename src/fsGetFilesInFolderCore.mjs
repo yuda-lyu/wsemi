@@ -6,6 +6,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsLevelOpt from './_chkFsLevelOpt.mjs'
 import pickOpt from './_pickOpt.mjs'
+import readExcludeNames from './_fsExcludeNames.mjs'
 
 
 /**
@@ -18,6 +19,7 @@ import pickOpt from './_pickOpt.mjs'
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync、readdirSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing …'，不帶輸入值)
  * @param {Object} opt.path 輸入path物件，須提供resolve、basename；缺漏同opt.fs，同步拋出Error(訊息為'invalid opt.path: must be an object providing resolve, basename')
  * @param {Integer} [opt.levelLimit=null] 輸入列舉層數限制正整數，設定1為列舉資料夾下第一層的檔案，須為有效整數且介於1至4294967295(iseint之use:'count'，可為字串型數字)才限定層數；未給或非預期之輸入(含null、0、負數、小數、超過4294967295、Infinity、'0x10'、包裝物件，以及讀取拋錯之存取器或Proxy陷阱)視為未給而改用預設，即不限層數而窮舉全部層級，預設null
+ * @param {Array} [opt.excludeNames=null] 輸入排除之資料夾名稱字串陣列：名稱完全相同(區分大小寫)之資料夾不走入(含指向資料夾之連結)，同名之檔案照列；給了而非非空字串之陣列即同步拋出Error('invalid opt.excludeNames: must be an array of non-empty strings')(詳fsTreeFolderCore)，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @returns {Array} 回傳列舉檔案陣列，若fd不是資料夾則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值)，列舉時讀取資料夾失敗(如無讀取權限之EPERM)亦同步拋出Error，其訊息為固定詞彙加錯誤碼'operation failed (code EPERM)'(原生錯誤之訊息帶出路徑，不回傳原文；保留其code)，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
@@ -61,7 +63,11 @@ function fsGetFilesInFolderCore(fd, opt = {}) {
     let fps = []
     let optLv = pickOpt(opt, ['optDbg', 'levelLimit'], []) //optDbg、levelLimit讀取拋錯(存取器、陷阱拋錯)視為未給(K3; 第663項)
     let optDbg = optLv.optDbg //內部呼叫端轉交之debug、funLog來源, 未轉交者為本函數之opt; 再轉交fsTreeFolderCore供opt.levelLimit非預期時才讀(V11)
-    fps = fsTreeFolderCore(fd, { path, fs, levelLimit: optLv.levelLimit, optDbg: optDbg !== undefined ? optDbg : opt }) //opt.levelLimit之判定由fsTreeFolderCore單一擁有
+    let ex = readExcludeNames(opt) //opt.excludeNames(排程第895項B9), 無效即拋錯
+    if (ex.err !== null) {
+        throw new Error(ex.err)
+    }
+    fps = fsTreeFolderCore(fd, { path, fs, levelLimit: optLv.levelLimit, excludeNames: ex.names === null ? undefined : [...ex.names], optDbg: optDbg !== undefined ? optDbg : opt }) //opt.levelLimit之判定由fsTreeFolderCore單一擁有
     fps = filter(fps, { isFolder: false })
     fps = map(fps, (v) => {
         delete v.isFolder

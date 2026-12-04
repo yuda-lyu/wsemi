@@ -1,5 +1,6 @@
 import assert from 'assert'
 import strTruncate from '../src/strTruncate.mjs'
+import getOptReader from '../src/getOptReader.mjs'
 
 
 describe(`strTruncate`, function() {
@@ -96,6 +97,91 @@ describe(`strTruncate`, function() {
         assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, null), 'abc...')
         assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, 'invalid'), 'abc...')
         assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3), 'abc...')
+    })
+
+})
+
+
+describe(`strTruncate opt: ellipsis, inclusive, from, byCodePoint (排程第895項B1)`, function() {
+
+    //預設不變: 不給新鍵與給了非預期值(K3)者與前版逐字相同
+    it(`should keep the previous output when the new keys are absent or invalid`, function() {
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3), 'abc...')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 0), '...')
+        let bad = [
+            { ellipsis: 1 }, { ellipsis: ['…'] }, { inclusive: 'true' }, { inclusive: 1 }, { from: 'END' }, { from: 'tail' }, { byCodePoint: 'y' },
+            { ellipsis: undefined, from: null }, Object.create({ ellipsis: 'X', from: 'end' }), [], 'abc', 5,
+        ]
+        for (let opt of bad) {
+            assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, opt), 'abc...', JSON.stringify(opt))
+        }
+        let r = Proxy.revocable({}, {})
+        r.revoke()
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, r.proxy), 'abc...')
+        assert.strict.deepStrictEqual(strTruncate('abc', 3, { ellipsis: 'X', inclusive: true, from: 'end' }), 'abc') //未超長原樣
+    })
+
+    //ellipsis: 自訂刪節號, 空字串代表不補
+    it(`should use opt.ellipsis, '' meaning none`, function() {
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, { ellipsis: '…' }), 'abc…')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, { ellipsis: '' }), 'abc')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, { ellipsis: '$&' }), 'abc$&')
+    })
+
+    //inclusive: 保留段加刪節號不超過maxLen
+    it(`should count the ellipsis within maxLen when opt.inclusive is true`, function() {
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 4, { inclusive: true }), 'a...')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 4, { inclusive: true, ellipsis: '…' }), 'abc…')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, { inclusive: true }), '...')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 2, { inclusive: true }), '..')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 0, { inclusive: true }), '')
+        for (let n = 0; n < 10; n++) {
+            for (let el of ['', '…', '...', '[cut]']) {
+                for (let from of ['start', 'end']) {
+                    let r = strTruncate('abcdefghij', n, { inclusive: true, ellipsis: el, from })
+                    assert.strict.ok(r.length <= n, `n=${n} el=${el} from=${from} r=${r}`)
+                }
+            }
+        }
+    })
+
+    //from: 'end'保留結尾, 刪節號在前; 附註接於刪節號之後
+    it(`should keep the tail when opt.from is 'end', the note following the ellipsis`, function() {
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, { from: 'end' }), '...hij')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 4, { from: 'end', ellipsis: '…', inclusive: true }), '…hij')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 0, { from: 'end' }), '...')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, { from: 'end', funWithMsg: (s, n) => `(${s.length - n})` }), '...(7)hij')
+        assert.strict.deepStrictEqual(strTruncate('abcdefghij', 3, { from: 'start', funWithMsg: (s, n) => `(${s.length - n})` }), 'abc...(7)')
+    })
+
+    //byCodePoint: 以code point計長與裁切, 不切開代理對; 孤立代理碼元算1個
+    it(`should count and cut by code point when opt.byCodePoint is true`, function() {
+        let s = 'a\u{1D306}b\u{1D306}c' //碼元7, code point 5
+        assert.strict.deepStrictEqual(strTruncate(s, 2), 'a\ud834...') //預設以碼元計(會切開代理對)
+        assert.strict.deepStrictEqual(strTruncate(s, 2, { byCodePoint: true }), 'a\u{1D306}...')
+        assert.strict.deepStrictEqual(strTruncate(s, 5, { byCodePoint: true }), s) //code point數未超過
+        assert.strict.deepStrictEqual(strTruncate(s, 6, { byCodePoint: true }), s)
+        assert.strict.deepStrictEqual(strTruncate(s, 2, { byCodePoint: true, from: 'end' }), '...\u{1D306}c')
+        assert.strict.deepStrictEqual(strTruncate(s, 3, { byCodePoint: true, inclusive: true, ellipsis: '\u{2026}' }), 'a\u{1D306}\u{2026}')
+        assert.strict.deepStrictEqual(strTruncate(s, 1, { byCodePoint: true, inclusive: true, ellipsis: '\u{1D306}\u{1D306}' }), '\u{1D306}')
+        assert.strict.deepStrictEqual(strTruncate('\udc00xy', 1, { byCodePoint: true }), '\udc00...')
+        //同Array.from之切分
+        for (let t of [s, '\ud834\ud834a', 'ab\udc00\udc00', '\u{1F600}\u{1F600}\u{1F600}']) {
+            let a = Array.from(t)
+            for (let n = 0; n < a.length; n++) {
+                assert.strict.deepStrictEqual(strTruncate(t, n, { byCodePoint: true, ellipsis: '' }), a.slice(0, n).join(''), `head ${n}`)
+                assert.strict.deepStrictEqual(strTruncate(t, n, { byCodePoint: true, ellipsis: '', from: 'end' }), a.slice(a.length - n).join(''), `tail ${n}`)
+            }
+        }
+    })
+
+    //debug時非預期之新鍵警告(固定詞彙)
+    it(`should warn on invalid new keys only when opt.debug is true`, function() {
+        getOptReader.resetWarned()
+        let msgs = []
+        strTruncate('abcdefghij', 3, { from: 'x', debug: true, funLog: (m) => msgs.push(m) })
+        assert.strict.deepStrictEqual(msgs, [`[wsemi strTruncate] invalid opt.from: must be 'start' or 'end', using default 'start'`])
+        getOptReader.resetWarned()
     })
 
 })

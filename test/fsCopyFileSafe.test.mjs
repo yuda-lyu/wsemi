@@ -9,6 +9,7 @@ import chkFsResult from '../src/chkFsResult.mjs'
 import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkErr, thrower, counted, mkRig, evOf } from './tools/fsSafeKit.mjs'
 import { recFs, PROTECTED } from './tools/fsDelSafeKit.mjs'
+import crypto from 'crypto'
 
 
 //規格: src/fsCopyFileSafeCore.mjs、src/fsCopyFileSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-ATOMIC-01規則1、2(上層建立、占用類重試)、R-FS-SAMEFILE-01規則6、R-FS-HARDLINK-01(改名只取代目錄項)、R-FS-ERRMSG-01
@@ -556,6 +557,140 @@ describe(`fsCopyFileSafe`, function() {
             assert.deepStrictEqual(tmpsIn(d), [])
         })
 
+    })
+
+})
+
+
+describe(`fsCopyFileSafe opt.expected (排程第895項B10)`, function() {
+
+    let fd = './test/_tmp/fsCopyFileSafeExpected'
+    let src = `${fd}/s.bin`
+    let tar = `${fd}/t.bin`
+    let body = 'new content 中文'
+    let sha = crypto.createHash('sha256').update(body, 'utf8').digest('hex')
+    let size = Buffer.byteLength(body, 'utf8')
+    let MSG_OPT = 'invalid opt.expected: must be an object with sha256 (64 hex characters) and/or size (a non-negative integer)'
+
+    beforeEach(function() {
+        fs.rmSync(fd, { recursive: true, force: true })
+        fs.mkdirSync(fd, { recursive: true })
+        fs.writeFileSync(src, body)
+        fs.writeFileSync(tar, 'old')
+    })
+
+    after(function() {
+        fs.rmSync(fd, { recursive: true, force: true })
+    })
+
+    let files = () => fs.readdirSync(fd).sort()
+
+    it(`should copy as before when expected matches (sha256, size, or both)`, function() {
+        for (let expected of [{ sha256: sha }, { sha256: sha.toUpperCase() }, { size }, { size: String(size) }, { sha256: sha, size }, undefined, null]) {
+            fs.writeFileSync(tar, 'old')
+            let events = []
+            let r = fsCopyFileSafe(src, tar, { expected, onTrace: (e) => events.push([e.type, e.reason]) })
+            assert.strict.deepStrictEqual(r, { success: `done: ${tar}` }, JSON.stringify(expected))
+            assert.strict.deepStrictEqual(fs.readFileSync(tar, 'utf8'), body)
+            assert.strict.deepStrictEqual(events[events.length - 1], ['done', 'renamed'])
+            assert.strict.deepStrictEqual(files(), ['s.bin', 't.bin'])
+        }
+    })
+
+    it(`should not rename and remove the temporary file when verification fails`, function() {
+        let other = crypto.createHash('sha256').update('x').digest('hex')
+        let cases = [
+            [{ sha256: other }, 'verification failed: sha256 differs from opt.expected.sha256'],
+            [{ size: size + 1 }, 'verification failed: size differs from opt.expected.size'],
+            [{ sha256: sha, size: 0 }, 'verification failed: size differs from opt.expected.size'],
+            [{ sha256: other, size }, 'verification failed: sha256 differs from opt.expected.sha256'],
+        ]
+        for (let [expected, msg] of cases) {
+            let events = []
+            let r = fsCopyFileSafe(src, tar, { expected, onTrace: (e) => events.push([e.type, e.reason, e.ok]) })
+            assert.strict.deepStrictEqual(r, { error: msg })
+            assert.strict.deepStrictEqual(fs.readFileSync(tar, 'utf8'), 'old')
+            assert.strict.deepStrictEqual(files(), ['s.bin', 't.bin'])
+            assert.strict.deepStrictEqual(events[events.length - 1], ['done', 'verify', false])
+        }
+    })
+
+    //驗的是暫存檔(複製後之內容), 非來源: 複製出之內容與來源不同即擋下
+    it(`should verify the temporary copy, not the source`, function() {
+        let cfs = {
+            ...fs,
+            copyFileSync: (a, b, m) => {
+                fs.copyFileSync(a, b, m)
+                fs.appendFileSync(b, '!')
+            },
+            statSync: fs.statSync,
+            lstatSync: fs.lstatSync
+        }
+        let r = fsCopyFileSafeCore(src, tar, { fs: cfs, crypto, expected: { sha256: sha } })
+        assert.strict.deepStrictEqual(r, { error: 'verification failed: sha256 differs from opt.expected.sha256' })
+        assert.strict.deepStrictEqual(fs.readFileSync(tar, 'utf8'), 'old')
+        assert.strict.deepStrictEqual(files(), ['s.bin', 't.bin'])
+    })
+
+    it(`should verify the file itself when the target is the source`, function() {
+        assert.strict.deepStrictEqual(fsCopyFileSafe(src, src, { expected: { size } }), { success: `done: ${src}` })
+        assert.strict.deepStrictEqual(fsCopyFileSafe(src, src, { expected: { size: size + 1 } }), { error: 'verification failed: size differs from opt.expected.size' })
+    })
+
+    it(`should reject an invalid expected without touching any file`, function() {
+        let bad = [{}, { sha256: 'abc' }, { sha256: sha.slice(0, 63) }, { size: -1 }, { size: 1.5 }, { sha512: sha }, { sha256: sha, sha512: 'x' }, 'x', 1, [], { sha256: 1 }]
+        for (let expected of bad) {
+            let r = fsCopyFileSafe(src, `${fd}/new/n.bin`, { expected })
+            assert.strict.deepStrictEqual(r, { error: MSG_OPT }, JSON.stringify(expected))
+            assert.strict.deepStrictEqual(files(), ['s.bin', 't.bin'])
+        }
+    })
+
+    it(`Core should require the injected methods only when expected needs them`, function() {
+        let min = { statSync: fs.statSync, lstatSync: fs.lstatSync, mkdirSync: fs.mkdirSync, copyFileSync: fs.copyFileSync, renameSync: fs.renameSync, unlinkSync: fs.unlinkSync }
+        assert.strict.ok(fsCopyFileSafeCore(src, tar, { fs: min }).success)
+        assert.strict.ok(fsCopyFileSafeCore(src, tar, { fs: min, expected: { size } }).success)
+        assert.strict.deepStrictEqual(fsCopyFileSafeCore(src, tar, { fs: min, expected: { sha256: sha } }), { error: 'invalid opt.fs: must be an object providing statSync, lstatSync, mkdirSync, copyFileSync, renameSync, unlinkSync, openSync, readSync, closeSync' })
+        assert.strict.deepStrictEqual(fsCopyFileSafeCore(src, tar, { fs, expected: { sha256: sha } }), { error: 'invalid opt.crypto: must be an object providing createHash' })
+        assert.strict.ok(fsCopyFileSafeCore(src, tar, { fs, crypto, expected: { sha256: sha } }).success)
+    })
+
+})
+
+
+describe(`fsCopyFileSafe opt.expected緊接改名比對 (排程第895項外審)`, function() {
+
+    let fd = './test/_tmp/fsCopyFileSafeCommitVerify'
+    let src = `${fd}/s.bin`
+    let tar = `${fd}/t.bin`
+    let sha = crypto.createHash('sha256').update('new content', 'utf8').digest('hex')
+
+    beforeEach(function() {
+        fs.rmSync(fd, { recursive: true, force: true })
+        fs.mkdirSync(fd, { recursive: true })
+        fs.writeFileSync(src, 'new content')
+        fs.writeFileSync(tar, 'old')
+    })
+
+    after(function() {
+        fs.rmSync(fd, { recursive: true, force: true })
+    })
+
+    it(`should not commit a temporary file rewritten in place after the commit attempt began`, function() {
+        let n = 0
+        let r = fsCopyFileSafe(src, tar, {
+            expected: { sha256: sha },
+            onTrace: (e) => {
+                if (e.type === 'attempt' && e.step === 'commit') {
+                    n++
+                    let tmp = fs.readdirSync(fd).find((v) => v !== 's.bin' && v !== 't.bin')
+                    fs.writeFileSync(`${fd}/${tmp}`, 'NEW CONTENT') //同長度原地改寫, 檔案識別不變
+                }
+            },
+        })
+        assert.strict.deepStrictEqual([n, r], [1, { error: 'verification failed: sha256 differs from opt.expected.sha256' }])
+        assert.strict.deepStrictEqual(fs.readFileSync(tar, 'utf8'), 'old')
+        assert.strict.deepStrictEqual(fs.readdirSync(fd).sort(), ['s.bin', 't.bin'])
     })
 
 })

@@ -79,6 +79,7 @@
 | 選填回呼之呼叫錯誤承接: 觀察／串流／政策／消費／述詞／資料各類回呼之處置、站點全集(排程第 843、845 項;2026-12-04 ws867 新增) | `sgud/rule/rulebook_callback.md` | R-CALLBACK-01 | 約 7 |
 | 陣列 Proxy 之 `length`: 收陣列而照 `length` 走訪之非同步流程先確認可信(排程第 845 項②、第 867 項;2026-12-04 ws867b 新增) | `sgud/rule/rulebook_arraylength.md` | R-ARRAY-LENGTH-01 | 約 3 |
 | 偽隨機數: `pseudoRandom` 為 MT19937(公開參考值與獨立實作驗;缺 `MATRIX_A` 時約第 12,050 個起週期 7,264)、`pseudoRandom*`／`random*` 之亂數單一出處、逐值產生器 `pseudoRandom(seed, true)`、種子只收 `'start1'`／有限數字／字串(排程第 885 項,Gitea #287、#294;2026-12-04 ws885、ws885b) | `sgud/rule/rulebook_random.md` | R-PRNG-01 | 約 5 |
+| 依使用端收斂需求以 opt 擴充既有函數(17 組: 站點全集、嚴格鍵與一般鍵之分、重疊例外與標籤遮罩之指引;2026-12-04 ws895,排程第 895 項) | `sgud/rule/rulebook_optext.md` | R-OPT-EXT-01 | 約 4 |
 
 ## R-SCOPE-01 收錄判準:函數須符合其一才收進 wsemi(使用者 2026-11-01)
 
@@ -171,6 +172,7 @@
 - `R-ARRAY-LENGTH-01` → `rulebook_arraylength.md`: 收陣列而照 `length` 走訪之非同步流程,須先確認 `length` 為合法陣列長度且不小於自有索引鍵所示(2026-12-04 ws867b)
 - `R-CALLBACK-01` → `rulebook_callback.md`: 選填回呼之呼叫錯誤依其契約承接;函式庫自行消費之回傳值不得留下未處理之拒絕;述詞回呼回傳 generator 物件視為失敗(2026-12-04 ws867)
 - `R-PRNG-01` → `rulebook_random.md`: 偽隨機數一律經 `pseudoRandom` 之 MT19937(`genrand_real2`),輸出以公開參考值與獨立實作驗;逐值產生器用 `pseudoRandom(seed, true)`;種子非 `'start1'`／有限數字／字串即拋錯(2026-12-04 ws885、ws885b,排程第 885 項)
+- `R-OPT-EXT-01` → `rulebook_optext.md`: 既有函數加 opt 時不給新鍵之呼叫逐位不變;影響判定、列舉或寫入之鍵給了而無效即失敗,其餘依 K3(2026-12-04 ws895,排程第 895 項)
 - `R-EXEC-RETRY-SEAM-01` → `rulebook_execseam.md`: `execCli` 之 `opt.stopRetryIf`(失敗而將重試時判定中止,可回 Promise)、`opt.beforeRetry`(每次重試前給逾時或中止,可回 Promise),`done` 之 `reason` `'stopped'`;未給時逐位元同修前(2026-12-03 ws835)
 - `R-EXEC-KILLTREE-01` → `rulebook_execseam.md`: `execProcessKillPid` 於 Linux/macOS 以 `ps -A -o pid=,ppid=` 一次列舉、由深至淺發 SIGKILL,ps 不可用時仍對 pid 發出後 reject,不經 tree-kill(已自相依移除)(2026-12-03 ws835)
 - `R-OPT-VAL-DEFER-01` → `rulebook_optval_defer.md`: 數值類 opt 之 debug 警告一律經 `optVal.defer()`,業務鍵全部讀完後才至多讀一次 debug;站點全集 46 檔與盤點指令 `node test/tools/scanOptValCalls.mjs`(2026-12-03 ws835)

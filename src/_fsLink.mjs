@@ -331,14 +331,18 @@ function isSameFileFollow(fpA, fpB, { fs }) {
 
 
 //chkCopyTree, 整份複製寫入前之走訪(組路徑之join與實際複製相同): link為'src'(來源任一層含連結)、'tar'(寫入目標之對應路徑任一段為連結, fdTar本身不查)或''; hardLink為將覆寫之目標檔(與來源同一檔者不寫, 不計)中是否有連結數大於1者
-function chkCopyTree(fdSrc, fdTar, { fs, join }) {
+function chkCopyTree(fdSrc, fdTar, { fs, join, skip }) {
     let hardLink = false
 
-    //walk, bTo為對應之目標資料夾是否可能存在項目(不存在或非資料夾者其下沒有項目, 不再判定目標)
-    let walk = (fdFrom, fdTo, bTo) => {
+    //walk, bTo為對應之目標資料夾是否可能存在項目(不存在或非資料夾者其下沒有項目, 不再判定目標); rel為自fdSrc起以'/'串接之相對路徑, skip(選配, fsCopyFolder之opt.funSkip)為true者不查亦不走入
+    let walk = (fdFrom, fdTo, bTo, rel) => {
         for (let name of fs.readdirSync(fdFrom)) {
             let fpFrom = join(fdFrom, name)
             let s = fs.lstatSync(fpFrom)
+            let relName = rel === '' ? name : `${rel}/${name}`
+            if (skip && skip(relName, fpFrom, s.isDirectory())) {
+                continue
+            }
             if (kindOf(s, fpFrom, { fs }) === 'link') {
                 return 'src'
             }
@@ -349,7 +353,7 @@ function chkCopyTree(fdSrc, fdTar, { fs, join }) {
                 return 'tar'
             }
             if (s.isDirectory()) {
-                let r = walk(fpFrom, fpTo, kind === 'dir')
+                let r = walk(fpFrom, fpTo, kind === 'dir', relName)
                 if (r !== '') {
                     return r
                 }
@@ -361,7 +365,7 @@ function chkCopyTree(fdSrc, fdTar, { fs, join }) {
         return ''
     }
 
-    let link = walk(fdSrc, fdTar, true)
+    let link = walk(fdSrc, fdTar, true, '')
     return { link, hardLink }
 }
 

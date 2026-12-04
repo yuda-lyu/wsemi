@@ -73,6 +73,7 @@
   2. **判定**: 路徑依實際操作所用之組法正規化(`path.resolve`;非同步複製之 `path` 未提供者 `path.join`)後取實際路徑(`fs.realpathSync.native`,無 `native` 者 `fs.realpathSync`);尚不存在者取最近之既存上層.以實際路徑字串相同,或以 `statSync({ bigint: true })` 之 `dev`、`ino` 相同(同一資料夾之他處掛載、大小寫寫法)逐層比對;上層屬性不可讀(`EPERM`、`EACCES`)者只比字串;其他錯誤(不存在除外)即失敗.
   3. `realpathSync` 為 `fsCopyFolderCore`(兩模式)與 `fsSyncFolderCore` 之必要方法(R-FS-DEPS-01),缺漏於任何寫入前回相依訊息.
   4. 同步之整份複製分支於複製端再判定一次,其拒收改用同步之訊息;同一檔保護(R-FS-SAMEFILE-01)保留為第二道.
+  5. **唯一例外(2026-12-04 ws895,排程第 895 項 B8)**: `fsCopyFolderCore`(含 `fsCopyFolder`)給了 `opt.funSkip` 時,**目標嚴格位於來源之內**(非相同、非目標包含來源)且目標之某一段前綴資料夾被 `funSkip` 回 `true` 者允許(走訪不進入該子樹);複製前先建立目標並取其 `dev`、`ino`,走訪中遇同一資料夾一律不進入(防呼叫端寫法與實際名稱不同,如大小寫、無 `realpathSync.native` 之注入 fs);取不到檔案識別碼或 `path` 無 `basename` 者仍拒收.前綴判定時之 `isFolder` 依該段實際種類(尚不存在者為 `true`),建立目標用與重疊判定相同之正規化路徑(含 `..` 之寫法於 POSIX 直接交給 `mkdir` 會建到判定以外之處),建不成資料夾即拒收;複製期間每次建立或寫入前另核對目標根目錄仍為同一 `dev`、`ino`(他行程換成指向來源內他處之連結即停,否則遞迴複製進自己).單一擁有者 `_fsOverlap.relNamesInside` 與 `fsCopyFolderCore.chkInside`.用途: 把專案樹複製到其內之工作夾(排除該夾).
 - **適用範圍(判準)**: 以資料夾為來源與目標、遞迴寫入或以列舉決定刪寫之函數.`fsRenameFolder` 系刻意不套(新路徑須不存在;移入自身由作業系統拒絕).
 - **單一擁有者**: `src/_fsOverlap.mjs`(`isOverlap`);複製端於 `chkBeforeCopy` 呼叫,同步端於 `fsSyncFolderCore` 判定來源之後呼叫.
 - **盤點指令**(Grep,範圍 `src/`): `isOverlap`.

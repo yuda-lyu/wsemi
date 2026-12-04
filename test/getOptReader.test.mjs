@@ -1071,3 +1071,129 @@ describe(`getOptReader`, function() {
     })
 
 })
+
+
+describe(`getOptReader rd.num, rd.warn, ropt.known (排程第895項B3)`, function() {
+
+    beforeEach(function() {
+        getOptReader.resetWarned()
+    })
+    after(function() {
+        getOptReader.resetWarned()
+    })
+
+    //rd.num: isenum判定後回轉換值(K4), 對稱rd.int
+    it(`rd.num should return the converted number for valid values`, function() {
+        let rd = getOptReader('t', { a: '0.25', b: ' 12.5 ', c: -0, d: '1e3', e: 7, f: 'NaN', g: Infinity, h: '0x10', i: true, j: new Number(1), k: null }) //eslint-disable-line no-new-wrappers
+        assert.strict.deepStrictEqual(rd.num('a', 1), 0.25)
+        assert.strict.deepStrictEqual(rd.num('b', 1), 12.5)
+        assert.strict.ok(Object.is(rd.num('c', 1), 0))
+        assert.strict.deepStrictEqual(rd.num('d', 1), 1000)
+        assert.strict.deepStrictEqual(rd.num('e', 1), 7)
+        for (let k of ['f', 'g', 'h', 'i', 'j', 'k', 'none']) {
+            assert.strict.deepStrictEqual(rd.num(k, 'def'), 'def', k)
+        }
+    })
+
+    it(`rd.num should apply the isenum range spec and warn like rd.int`, function() {
+        let msgs = []
+        let rd = getOptReader('t', { a: 120, b: 0, c: '0.5', debug: true, funLog: (m, info) => msgs.push([m, info]) })
+        assert.strict.deepStrictEqual(rd.num('a', 90, { gt: 0, max: 100 }, 'a number greater than 0 and at most 100'), 90)
+        assert.strict.deepStrictEqual(rd.num('b', 5, { gt: 0 }, 'a positive number'), 5)
+        assert.strict.deepStrictEqual(rd.num('c', 1, { use: 'ratio' }, 'a ratio'), 0.5)
+        assert.strict.deepStrictEqual(msgs.map((x) => x[0]), [
+            '[t] invalid opt.a: must be a number greater than 0 and at most 100, using default 90',
+            '[t] invalid opt.b: must be a positive number, using default 5',
+        ])
+        assert.strict.deepStrictEqual(msgs[0][1], { fn: 't', reason: 'invalid', key: 'a' })
+    })
+
+    //rd.warn: 同一出口與去重表, 僅debug
+    it(`rd.warn should use the same outlet once per message and only with debug`, function() {
+        let msgs = []
+        let f = (m, info) => msgs.push([m, info])
+        let orig = console.warn
+        let cw = []
+        console.warn = (m) => cw.push(m)
+        try {
+            getOptReader('t', { funLog: f }).warn('x', 'a thing', 'y') //debug非true: funLog不讀, 亦不得退到console.warn
+            getOptReader('t', {}).warn('x2', 'a thing', 'y')
+        }
+        finally {
+            console.warn = orig
+        }
+        assert.strict.deepStrictEqual([msgs, cw], [[], []])
+        let rd = getOptReader('t', { debug: true, funLog: f })
+        assert.strict.deepStrictEqual(rd.warn('notes', 'a non-empty object', 'built-in'), undefined)
+        rd.warn('notes', 'a non-empty object', 'built-in')
+        rd.warn('notes', 'a heading string', 'built-in') //同鍵不同訊息各一次
+        rd.warn('notes', 'a non-empty object') //無預設描述
+        rd.warn(Symbol('s'), null, 5)
+        assert.strict.deepStrictEqual(msgs.map((x) => x[0]), [
+            '[t] invalid opt.notes: must be a non-empty object, using default built-in',
+            '[t] invalid opt.notes: must be a heading string, using default built-in',
+            '[t] invalid opt.notes: must be a non-empty object, ignored',
+            '[t] invalid opt.?: must be a valid value, ignored',
+        ])
+        assert.strict.deepStrictEqual(msgs[0][1], { fn: 't', reason: 'invalid', key: 'notes' })
+        getOptReader('t', { debug: true, funLog: f }).warn('notes', 'a non-empty object', 'built-in')
+        assert.strict.deepStrictEqual(msgs.length, 4) //每行程一次
+        getOptReader('t', {
+            debug: true,
+            funLog: () => {
+                throw new Error('x')
+            }
+        }).warn('z', 'q') //出口拋錯不外拋
+    })
+
+    //ropt.known: 僅debug, 列鍵名不取值
+    it(`ropt.known should report undeclared keys only with debug, without reading their values`, function() {
+        let msgs = []
+        let f = (m, info) => msgs.push([m, info.reason, info.key])
+        let n = 0
+        let opt = { 'aa': 1, 'funLog': f, 'debug': true, 'nmae': 'secret-value', 'bad key!': 2 }
+        Object.defineProperty(opt, 'getter', {
+            get: () => {
+                n++
+                return 1
+            },
+            enumerable: true
+        })
+        getOptReader('t', opt, { known: ['aa'] })
+        assert.strict.deepStrictEqual(msgs, [
+            ['[t] invalid opt.nmae: unknown option, ignored', 'unknown', 'nmae'],
+            ['[t] invalid opt: unknown option, ignored', 'unknown', ''],
+            ['[t] invalid opt.getter: unknown option, ignored', 'unknown', 'getter'],
+        ])
+        assert.strict.deepStrictEqual(n, 0)
+        msgs.length = 0
+        getOptReader.resetWarned()
+        getOptReader('t', { zz: 1, funLog: f }, { known: [] }) //debug非true
+        getOptReader('t', { zz: 1, debug: true, funLog: f }) //未給known
+        getOptReader('t', { zz: 1, debug: true, funLog: f }, { known: 'zz' }) //known非陣列
+        assert.strict.deepStrictEqual(msgs, [])
+        getOptReader('t', { zz: 1, debug: true, funLog: f }, { known: [] })
+        assert.strict.deepStrictEqual(msgs.map((x) => x[0]), ['[t] invalid opt.zz: unknown option, ignored'])
+    })
+
+})
+
+
+describe(`getOptReader ropt.known先濾後限 (排程第895項外審)`, function() {
+
+    it(`should report an unknown key that comes after 1024 declared ones`, function() {
+        let opt = { debug: true }
+        let known = []
+        for (let i = 0; i < 1023; i++) {
+            opt[`k${i}`] = 1
+            known.push(`k${i}`)
+        }
+        opt.extra = 1 //自有鍵第1025個
+        let msgs = []
+        opt.funLog = (msg) => msgs.push(msg)
+        opt.typo895 = 1
+        getOptReader('t895 known', opt, { known: [...known, 'extra'] })
+        assert.strict.deepStrictEqual(msgs, ['[t895 known] invalid opt.typo895: unknown option, ignored'])
+    })
+
+})

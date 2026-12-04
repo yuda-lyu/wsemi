@@ -118,6 +118,7 @@ describe(`排程第681項: execProcessKillPid之子行程不開視窗(windowsHid
                 'execCliSession.mjs': 1,
                 'execProcess.mjs': 3,
                 'execProcessKillPid.mjs': 2, //taskkill(Windows)與ps(Linux/macOS, 排程第487項①起不經tree-kill)各1處
+                'execProcessKillPidSync.mjs': 2, //同步版(排程第895項B5): spawnSync之taskkill與ps各1處
             })
         })
 

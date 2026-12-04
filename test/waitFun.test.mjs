@@ -289,3 +289,266 @@ describe(`waitFun 輪詢不重疊(R-PM-SETTLE-01規則13)`, function() {
     })
 
 })
+
+
+describe(`waitFun opt.timeoutMs (排程第895項B13)`, function() {
+
+    //traceFor, 事件序列只取型別與reason
+    let brief = (es) => es.map((e) => e.reason === undefined ? e.type : `${e.type}:${e.reason}`)
+
+    it(`should reject 'exceeded timeoutMs' and stop polling at the time limit`, async function() {
+        let clock = useFakeClock()
+        try {
+            let calls = 0
+            let rec = traceRec()
+            let out = null
+            let pm = waitFun(() => {
+                calls++
+                return false
+            }, { timeInterval: 100, timeoutMs: 250, onTrace: rec.on })
+            pm.then(() => {
+                out = 'ok'
+            }, (e) => {
+                out = e
+            })
+            await clock.advance(249)
+            assert.strict.deepStrictEqual(out, null)
+            await clock.advance(1)
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.strict.deepStrictEqual(out, 'exceeded timeoutMs')
+            let n = calls
+            await clock.advance(1000)
+            assert.strict.deepStrictEqual(calls, n) //停止輪詢
+            assert.strict.deepStrictEqual(n, 3) //立即呼叫、100、200
+            assert.strict.deepStrictEqual(brief(rec.events).filter((s) => s.startsWith('reject')), ['reject:timeout'])
+            assert.strict.deepStrictEqual(rec.events[rec.events.length - 1].type, 'reject')
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
+    it(`should cover a never-settling fun (immediate call) and ignore its later result`, async function() {
+        let clock = useFakeClock()
+        try {
+            let release = null
+            let out = []
+            let rec = traceRec()
+            waitFun(() => new Promise((resolve) => {
+                release = resolve
+            }), { timeoutMs: 50, onTrace: rec.on }).then(() => out.push('ok'), (e) => out.push(e))
+            await clock.advance(50)
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.strict.deepStrictEqual(out, ['exceeded timeoutMs'])
+            release(true)
+            await clock.advance(5000)
+            assert.strict.deepStrictEqual(out, ['exceeded timeoutMs'])
+            assert.strict.deepStrictEqual(brief(rec.events), ['call', 'reject:timeout'])
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
+    it(`should ignore the outcome of an in-flight poll after the time limit, including its rejection`, async function() {
+        let clock = useFakeClock()
+        let unhandled = []
+        let on = (e) => unhandled.push(e)
+        process.on('unhandledRejection', on)
+        try {
+            for (let late of ['reject', 'resolve']) {
+                let calls = 0
+                let settle = null
+                let out = []
+                let rec = traceRec()
+                waitFun(() => {
+                    calls++
+                    if (calls === 1) {
+                        return false
+                    }
+                    return new Promise((resolve, reject) => {
+                        settle = late === 'reject' ? () => reject(new Error('late')) : () => resolve(true)
+                    })
+                }, { timeInterval: 10, timeoutMs: 35, onTrace: rec.on }).then(() => out.push('ok'), (e) => out.push(e))
+                await clock.advance(35)
+                await new Promise((resolve) => setImmediate(resolve))
+                assert.strict.deepStrictEqual(out, ['exceeded timeoutMs'])
+                let n = rec.events.length
+                settle()
+                await new Promise((resolve) => setImmediate(resolve))
+                await new Promise((resolve) => setImmediate(resolve))
+                assert.strict.deepStrictEqual(out, ['exceeded timeoutMs'])
+                assert.strict.deepStrictEqual(calls, 2)
+                //定案後不再通知(不得有result、resolve、第二個reject)
+                assert.strict.deepStrictEqual([rec.events.length, brief(rec.events).slice(-1)], [n, ['reject:timeout']], late)
+            }
+            assert.strict.deepStrictEqual(unhandled, [])
+        }
+        finally {
+            process.off('unhandledRejection', on)
+            clock.restore()
+        }
+    })
+
+    it(`should resolve normally before the time limit and keep attemptNum behaviour`, async function() {
+        let clock = useFakeClock()
+        try {
+            let n = 0
+            let out = []
+            waitFun(() => ++n >= 3, { timeInterval: 10, timeoutMs: 1000 }).then(() => out.push('ok'), (e) => out.push(e))
+            await clock.advance(25)
+            waitFun(() => false, { timeInterval: 10, attemptNum: 2, timeoutMs: 1000 }).then(() => out.push('ok'), (e) => out.push(e))
+            await clock.advance(40)
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.strict.deepStrictEqual(out, ['ok', 'exceeded attemptNum'])
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
+    //定案後不留總時限計時器: 追蹤以60123毫秒排定之計時器是否皆被清除
+    it(`should clear the time limit timer once settled`, async function() {
+        let st = globalThis.setTimeout
+        let ct = globalThis.clearTimeout
+        let live = new Set()
+        let made = 0
+        globalThis.setTimeout = (f, ms, ...a) => {
+            let h = st(f, ms, ...a)
+            if (ms === 60123) {
+                made++
+                live.add(h)
+            }
+            return h
+        }
+        globalThis.clearTimeout = (h) => {
+            live.delete(h)
+            return ct(h)
+        }
+        try {
+            await waitFun(() => true, { timeoutMs: 60123 })
+            await waitFun(() => {
+                throw new Error('e')
+            }, { timeoutMs: 60123 }).catch(() => {})
+            let i = 0
+            await waitFun(() => ++i >= 2, { timeInterval: 1, timeoutMs: 60123 })
+            i = 0
+            await waitFun(() => {
+                i++
+                if (i >= 2) {
+                    throw new Error('e2')
+                }
+                return false
+            }, { timeInterval: 1, timeoutMs: 60123 }).catch(() => {})
+            await waitFun(() => false, { timeInterval: 1, attemptNum: 1, timeoutMs: 60123 }).catch(() => {})
+            assert.strict.deepStrictEqual([made, live.size], [5, 0])
+        }
+        finally {
+            globalThis.setTimeout = st
+            globalThis.clearTimeout = ct
+        }
+    })
+
+    //非預期之timeoutMs視為未給(K3)
+    it(`should treat an invalid timeoutMs as absent`, async function() {
+        for (let v of [0, -1, 1.5, Infinity, '0x10', true, new Number(5), 2147483648]) { //eslint-disable-line no-new-wrappers
+            let clock = useFakeClock()
+            try {
+                let out = []
+                waitFun(() => false, { timeInterval: 10, attemptNum: 3, timeoutMs: v }).then(() => out.push('ok'), (e) => out.push(e))
+                await clock.advance(60)
+                await new Promise((resolve) => setImmediate(resolve))
+                assert.strict.deepStrictEqual(out, ['exceeded attemptNum'], String(v))
+            }
+            finally {
+                clock.restore()
+            }
+        }
+    })
+
+})
+
+
+describe(`waitFun opt.timeoutMs之期限與清理 (排程第895項外審)`, function() {
+
+    let block = (ms) => {
+        let t = Date.now()
+        while (Date.now() - t < ms) {
+            //同步佔住事件迴圈
+        }
+    }
+
+    it(`should not let an async success that arrives after the limit win over a late timer`, async function() {
+        //立即呼叫
+        let r1 = waitFun(() => Promise.resolve().then(() => true), { timeoutMs: 5 }).then(() => 'ok', (e) => e)
+        block(40)
+        assert.strict.deepStrictEqual(await r1, 'exceeded timeoutMs')
+        //輪詢中
+        let n = 0
+        let r2 = await waitFun(() => {
+            if (++n === 1) {
+                return false
+            }
+            return Promise.resolve().then(() => {
+                block(60)
+                return true
+            })
+        }, { timeInterval: 5, timeoutMs: 30 }).then(() => 'ok', (e) => e)
+        assert.strict.deepStrictEqual([r2, n], ['exceeded timeoutMs', 2])
+        //期限之後之拒絕同樣忽略
+        let r3 = waitFun(() => Promise.resolve().then(() => {
+            throw new Error('late')
+        }), { timeoutMs: 5 }).then(() => 'ok', (e) => e)
+        block(40)
+        assert.strict.deepStrictEqual(await r3, 'exceeded timeoutMs')
+    })
+
+    it(`should not start another poll once the limit has passed`, async function() {
+        let n = 0
+        let r = waitFun(() => {
+            n++
+            return false
+        }, { timeInterval: 5, timeoutMs: 20 }).then(() => 'ok', (e) => e)
+        await new Promise((resolve) => setImmediate(resolve)) //立即呼叫之後續(設定輪詢)已完成
+        block(60)
+        assert.strict.deepStrictEqual(await r, 'exceeded timeoutMs')
+        assert.strict.deepStrictEqual(n, 1)
+    })
+
+    it(`should report a synchronous throw as is even after an async poll and past the limit`, async function() {
+        let n = 0
+        let boom = new Error('sync')
+        let r = await waitFun(() => {
+            if (++n === 1) {
+                return Promise.resolve(false)
+            }
+            block(60)
+            throw boom
+        }, { timeInterval: 5, timeoutMs: 30 }).then(() => 'ok', (e) => e)
+        assert.strict.ok(r === boom, String(r))
+    })
+
+    it(`should still resolve a synchronous true even when it took longer than the limit`, async function() {
+        let r = await waitFun(() => {
+            block(30)
+            return true
+        }, { timeoutMs: 5 }).then(() => 'ok', (e) => e)
+        assert.strict.deepStrictEqual(r, 'ok')
+    })
+
+    it(`should clear the limit timer when reading another option throws`, async function() {
+        let events = []
+        let boom = new Error('bad')
+        let r = await waitFun(() => false, {
+            timeoutMs: 20,
+            onTrace: (e) => events.push(e.type),
+            get attemptNum() {
+                throw boom
+            },
+        }).then(() => 'ok', (e) => e)
+        assert.strict.ok(r === boom)
+        await new Promise((resolve) => setTimeout(resolve, 80))
+        assert.strict.deepStrictEqual(events, ['call', 'result']) //其後無timeout事件
+    })
+
+})

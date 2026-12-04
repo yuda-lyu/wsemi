@@ -1,4 +1,4 @@
-import { MASK, LIM, NONE, BL_AB, tryCall, isProxy, ownData, pickList, getCtx, spansOf, applyIvs, maskStr, addSecrets, splitsPair } from './_diagKit.mjs'
+import { MASK, LIM, NONE, BL_AB, tryCall, isProxy, ownData, pickList, getCtx, spansOf, applyIvs, remaskLabels, maskStr, addSecrets, splitsPair } from './_diagKit.mjs'
 
 
 //LINE_MAX, 一列(含其換行)至多此字元數者整列一次遮罩(同maskDiagText不截長度之上限)
@@ -44,7 +44,7 @@ let merge = (ivs) => {
  * chunk：字串照用；Uint8Array等ArrayBuffer視圖與ArrayBuffer以UTF-8串流解碼(多位元組字元被切在兩塊之間亦正確，flush時補完不完整之位元組為U+FFFD)；數字、布林、bigint以String轉換；undefined與null視為空；
  * 包裝字串解包；其他(Symbol、函數、一般物件、可偵測之Proxy、無法解碼之二進位)無法檢查其內容，以***取代該塊(fail-closed，不執行其toString)
  *
- * secrets同maskDiagText(字串陣列或getDiagSecrets之結果，取其detail清單；各秘密內建其JSON跳脫形(一層與兩層)，如逐列之JSON紀錄(含巢狀之JSON字串)內含引號、反斜線、換行之金鑰亦被遮)，於建立時取快照(其後清單之變動不影響)；清單無法使用(可偵測之Proxy、存取器之項、來源無法讀取之getDiagSecrets結果、型別不合)時每段皆輸出***(fail-closed)。
+ * secrets同maskDiagText(字串陣列〔項可帶標籤{ value, label }，規則同maskDiagText〕或getDiagSecrets之結果，取其detail清單；各秘密內建其JSON跳脫形(一層與兩層)，如逐列之JSON紀錄(含巢狀之JSON字串)內含引號、反斜線、換行之金鑰亦被遮)，於建立時取快照(其後清單之變動不影響)；清單無法使用(可偵測之Proxy、存取器之項、來源無法讀取之getDiagSecrets結果、型別不合)時每段皆輸出***(fail-closed)。
  * opt同maskDiagText(patterns、credPatterns，只讀自有資料屬性)；opt.credPatterns為false時只遮已知秘密與opt.patterns(供模型輸出等不宜以樣式判定之文字)
  *
  * 與maskDiagText之差異：①長列分段輸出全文而不截斷(maskDiagText對超過20000字元者只輸出前20000字元並接…(len=原長))；②樣式之scope為'message'者在逐列輸入下作用於每一列(單列不含換行加4空白at)；③引號或中括號未閉合之憑證值只遮至該列(段)結尾，不跨列；
@@ -69,6 +69,10 @@ let merge = (ivs) => {
  * let sm2 = genDiagStreamMasker([])
  * console.log(sm2.push('auth: Bearer abc.def\n'))
  * // => 'auth: Bearer ***\n'
+ *
+ * let sm4 = genDiagStreamMasker([{ value: 'sk-123456789', label: '<key>' }])
+ * console.log(sm4.push('a sk-12345') + sm4.push('6789 b\n') + sm4.flush())
+ * // => 'a <key> b\n'
  *
  * let sm3 = genDiagStreamMasker(['sk-123456789'], { credPatterns: false })
  * console.log(sm3.push('password=demo sk-123456789\n'))
@@ -102,6 +106,7 @@ function genDiagStreamMasker(secrets, opt) {
     let skip = false
     let dec = null
     let waitUndec = false //上次停在尚不能判定之換行(其後文字到達即須重判)
+    let tail = '' //已交出之尾段(至多最長秘密長度減1), 只於秘密帶標籤時保留: 標籤與其後之原文可能跨兩次交出拼出秘密
 
     let reset = () => {
         buf = ''
@@ -110,6 +115,17 @@ function genDiagStreamMasker(secrets, opt) {
         skip = false
         dec = null
         waitUndec = false
+        tail = ''
+    }
+
+    //emit, 一段交出前之再比對(同maskStr之remaskLabels, 另接上已交出之尾段); 未帶標籤時原樣
+    let emit = (o) => {
+        if (ctx === null || ctx.mt.labels === null) {
+            return o
+        }
+        let r = remaskLabels(o, ctx.mt, tail)
+        tail = (tail + r).slice(-Math.max(1, ctx.mt.maxLen - 1))
+        return r
     }
 
     //take, 交出至位置k(絕對位置)
@@ -280,7 +296,7 @@ function genDiagStreamMasker(secrets, opt) {
                 break
             }
             if (e > 0 && e - p <= LINE_MAX) {
-                out += maskSeg(buf.slice(p, e))
+                out += emit(maskSeg(buf.slice(p, e)))
                 take(e)
                 continue
             }
@@ -294,7 +310,7 @@ function genDiagStreamMasker(secrets, opt) {
             if (wEnd < 0) {
                 break //等待其後之文字
             }
-            out += forced(wEnd, e > 0 && wEnd === e)
+            out += emit(forced(wEnd, e > 0 && wEnd === e))
         }
         compact()
         return out

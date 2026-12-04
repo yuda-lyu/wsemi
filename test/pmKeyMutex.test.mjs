@@ -1,6 +1,8 @@
 import assert from 'assert'
 import pmKeyMutex from '../src/pmKeyMutex.mjs'
 import { nonFunValues } from './tools/caseKit.mjs'
+import { useFakeClock, traceRec } from './tools/timeKit.mjs'
+import { fiveOnTrace, watchUnhandled, keysByType, allPrimitive, badProp, recMeta } from './tools/execCliTraceKit.mjs'
 
 
 describe(`pmKeyMutex`, function() {
@@ -280,6 +282,349 @@ describe(`pmKeyMutex 非函數之任務(dspec §11 W-15甲②; 比照pmQueue、p
             order.push('z')
         })
         assert.strict.deepStrictEqual(order, ['z'])
+    })
+
+})
+
+
+describe(`pmKeyMutex run(key, fn, { waitMs }) (排程第895項B15)`, function() {
+
+    let tick = () => new Promise((resolve) => setImmediate(resolve))
+    let gate = () => {
+        let open = null
+        let pm = new Promise((resolve) => {
+            open = resolve
+        })
+        return { pm, open }
+    }
+
+    it(`should reject 'exceeded waitMs' for a waiter, never run its fn, and keep the queue order`, async function() {
+        let clock = useFakeClock()
+        try {
+            let mx = pmKeyMutex()
+            let log = []
+            let g1 = gate()
+            let p1 = mx('k', async () => {
+                log.push('1s')
+                await g1.pm
+                log.push('1e')
+                return 'v1'
+            })
+            let p2 = mx('k', () => log.push('2'), { waitMs: 10 })
+            let e2 = null
+            p2.catch((e) => {
+                e2 = e
+            })
+            let p3 = mx('k', () => {
+                log.push('3')
+                return 'v3'
+            })
+            await clock.advance(10)
+            await tick()
+            assert.strict.deepStrictEqual(e2, 'exceeded waitMs')
+            assert.strict.deepStrictEqual(log, ['1s'])
+            //放棄者未使佇列清除: 之後來者仍排在持有者之後, 不並行
+            let p4 = mx('k', () => {
+                log.push('4')
+                return 'v4'
+            })
+            await tick()
+            assert.strict.deepStrictEqual(log, ['1s'])
+            g1.open()
+            assert.strict.deepStrictEqual([await p1, await p3, await p4], ['v1', 'v3', 'v4'])
+            assert.strict.deepStrictEqual(log, ['1s', '1e', '3', '4'])
+            await clock.advance(100)
+            assert.strict.deepStrictEqual(log, ['1s', '1e', '3', '4'])
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
+    it(`should not apply waitMs once fn has started, and clear the counts afterwards`, async function() {
+        let clock = useFakeClock()
+        try {
+            let mx = pmKeyMutex()
+            let g = gate()
+            let p = mx('k', async () => {
+                await g.pm
+                return 'done'
+            }, { waitMs: 5 })
+            await clock.advance(50)
+            g.open()
+            assert.strict.deepStrictEqual(await p, 'done')
+            let pErr = mx('k', () => Promise.reject('boom'), { waitMs: 5 })
+            await assert.rejects(pErr, (e) => e === 'boom')
+            //waitMs為0: 空佇列照常執行
+            assert.strict.deepStrictEqual(await mx('k', () => 'z', { waitMs: 0 }), 'z')
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
+    it(`should treat an invalid waitMs as no limit, and ignore opt when absent`, async function() {
+        for (let v of [-1, 1.5, '0x1', Infinity, true, null, undefined]) {
+            let clock = useFakeClock()
+            try {
+                let mx = pmKeyMutex()
+                let g = gate()
+                let p1 = mx('k', () => g.pm)
+                let got = []
+                mx('k', () => 'v2', { waitMs: v }).then((r) => got.push(r), (e) => got.push(e))
+                await clock.advance(20)
+                assert.strict.deepStrictEqual(got, [], String(v))
+                g.open('x')
+                await p1
+                await tick()
+                assert.strict.deepStrictEqual(got, ['v2'], String(v))
+            }
+            finally {
+                clock.restore()
+            }
+        }
+    })
+
+})
+
+
+describe(`pmKeyMutex opt.waitMs於事件迴圈被佔住時 (排程第895項外審)`, function() {
+
+    it(`should not start a job whose wait limit passed before its turn, even when the timer is late`, async function() {
+        let mx = pmKeyMutex()
+        let ran = []
+        let p1 = mx('K', async () => {
+            let t = Date.now()
+            while (Date.now() - t < 40) {
+                //同步佔住事件迴圈, 計時器遲到
+            }
+            ran.push('a')
+            return 'a'
+        })
+        let p2 = mx('K', () => {
+            ran.push('b')
+            return 'b'
+        }, { waitMs: 5 }).then((v) => v, (e) => e)
+        let p3 = mx('K', () => {
+            ran.push('c')
+            return 'c'
+        })
+        assert.strict.deepStrictEqual(await Promise.all([p1, p2, p3]), ['a', 'exceeded waitMs', 'c'])
+        assert.strict.deepStrictEqual(ran, ['a', 'c'])
+    })
+
+    it(`should run a job with nobody ahead even when the caller keeps the event loop busy past waitMs`, async function() {
+        let mx = pmKeyMutex()
+        let p = mx('K', () => 'x', { waitMs: 5 }).then((v) => v, (e) => e)
+        let t = Date.now()
+        while (Date.now() - t < 40) {
+            //呼叫端其後之同步工作
+        }
+        assert.strict.deepStrictEqual(await p, 'x')
+    })
+
+})
+
+
+//觀察回調(R-TRACE-01): 事件queue{ahead}、start、done{ok}、timeout{ms,by}、skip; 測試以事件同步, 時間規格以假時鐘
+describe(`pmKeyMutex run(key, fn, { onTrace }) (排程第895項續)`, function() {
+
+    let gate = () => {
+        let open = null
+        let pm = new Promise((resolve) => {
+            open = resolve
+        })
+        return { pm, open }
+    }
+    let block = (ms) => {
+        let t = Date.now()
+        while (Date.now() - t < ms) {
+            //同步佔住事件迴圈, 使等候計時器遲到
+        }
+    }
+    let pick = (e) => {
+        let o = { ...e }
+        delete o.type
+        return Object.keys(o).length === 0 ? e.type : [e.type, o]
+    }
+
+    it(`should notify queue (with the number ahead), start and done in mutex order, done before the caller settles`, async function() {
+        let mx = pmKeyMutex()
+        let log = []
+        let on = (tag) => (e) => log.push([tag, pick(e)])
+        let g = gate()
+        let a = mx('k', () => g.pm, { onTrace: on('A') }).then((v) => log.push(['A', 'resolved', v]))
+        let b = mx('k', () => Promise.reject('boom'), { onTrace: on('B'), waitMs: 60000 }).catch((e) => log.push(['B', 'rejected', e]))
+        let c = mx('k', () => {
+            throw new Error('sync')
+        }, { onTrace: on('C') }).catch((e) => log.push(['C', 'rejected', e.message]))
+        let d = mx('other', () => 'd', { onTrace: on('D') }).then((v) => log.push(['D', 'resolved', v]))
+        //排入時即通知(同步於run呼叫內), 不待輪到
+        assert.strict.deepStrictEqual(log, [['A', ['queue', { ahead: 0 }]], ['B', ['queue', { ahead: 1 }]], ['C', ['queue', { ahead: 2 }]], ['D', ['queue', { ahead: 0 }]]])
+        await d
+        g.open('va')
+        await Promise.all([a, b, c])
+        let seq = (tag) => log.filter((x) => x[0] === tag).map((x) => x.slice(1))
+        assert.strict.deepStrictEqual(seq('A'), [[['queue', { ahead: 0 }]], ['start'], [['done', { ok: true }]], ['resolved', 'va']])
+        assert.strict.deepStrictEqual(seq('B'), [[['queue', { ahead: 1 }]], ['start'], [['done', { ok: false }]], ['rejected', 'boom']])
+        assert.strict.deepStrictEqual(seq('C'), [[['queue', { ahead: 2 }]], ['start'], [['done', { ok: false }]], ['rejected', 'sync']])
+        assert.strict.deepStrictEqual(seq('D'), [[['queue', { ahead: 0 }]], ['start'], [['done', { ok: true }]], ['resolved', 'd']])
+        //互斥: 同key者於前一呼叫done之後才start
+        let at = (tag, type) => log.findIndex((x) => x[0] === tag && (x[1] === type || x[1][0] === type))
+        assert.strict.ok(at('A', 'done') < at('B', 'start') && at('B', 'done') < at('C', 'start'), JSON.stringify(log))
+        //同key排隊全部結束後重新計數
+        let r = traceRec()
+        await mx('k', () => 1, { onTrace: r.on })
+        assert.strict.deepStrictEqual(pick(r.events[0]), ['queue', { ahead: 0 }])
+    })
+
+    it(`should notify timeout by the timer at exactly waitMs before rejecting, and skip when the turn comes`, async function() {
+        let clock = useFakeClock()
+        try {
+            let mx = pmKeyMutex()
+            let g = gate()
+            let rec = traceRec()
+            let ran = 0
+            let log = []
+            let holder = mx('k', () => g.pm)
+            let w = mx('k', () => ++ran, {
+                waitMs: 5000,
+                onTrace: (e) => {
+                    log.push(pick(e))
+                    rec.on(e)
+                },
+            }).catch((e) => log.push(['rejected', e]))
+            await clock.advance(4999)
+            assert.strict.deepStrictEqual(log, [['queue', { ahead: 1 }]])
+            await clock.advance(1)
+            await rec.wait((e) => e.type === 'timeout')
+            await w
+            assert.strict.deepStrictEqual(log, [['queue', { ahead: 1 }], ['timeout', { ms: 5000, by: 'timer' }], ['rejected', 'exceeded waitMs']])
+            g.open('x')
+            await holder
+            await rec.wait((e) => e.type === 'skip')
+            assert.strict.deepStrictEqual([log.slice(3), ran], [['skip'], 0])
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
+    it(`should notify timeout once, by the deadline check, when the event loop is held past waitMs`, async function() {
+        let mx = pmKeyMutex()
+        let rec = traceRec()
+        let log = []
+        let holder = mx('k', async () => {
+            block(40)
+        })
+        let w = mx('k', () => 'w', {
+            waitMs: 5,
+            onTrace: (e) => {
+                log.push(pick(e))
+                rec.on(e)
+            },
+        }).catch((e) => log.push(['rejected', e]))
+        await Promise.all([holder, w])
+        await rec.wait((e) => e.type === 'skip')
+        await new Promise((resolve) => setTimeout(resolve, 20)) //否定斷言之觀察窗: 其後不得再有timeout事件
+        assert.strict.deepStrictEqual(log, [['queue', { ahead: 1 }], ['timeout', { ms: 5, by: 'deadline' }], 'skip', ['rejected', 'exceeded waitMs']])
+    })
+
+    it(`should not notify timeout again when a job abandoned by the timer reaches its turn after waitMs`, async function() {
+        let mx = pmKeyMutex()
+        let g = gate()
+        let rec = traceRec()
+        let holder = mx('k', () => g.pm)
+        let w = mx('k', () => 'w', { waitMs: 5, onTrace: rec.on }).catch((e) => e)
+        assert.strict.deepStrictEqual(await w, 'exceeded waitMs')
+        block(20) //輪到時距呼叫必已逾waitMs
+        g.open()
+        await holder
+        await rec.wait((e) => e.type === 'skip')
+        assert.strict.deepStrictEqual(rec.events.map(pick), [['queue', { ahead: 1 }], ['timeout', { ms: 5, by: 'timer' }], 'skip'])
+    })
+
+    it(`should append a call made from inside the queue event behind the one being queued`, async function() {
+        let mx = pmKeyMutex()
+        let order = []
+        let g = gate()
+        let inner = null
+        let outer = mx('k', async () => {
+            order.push('outer-start')
+            await g.pm
+            order.push('outer-end')
+        }, {
+            onTrace: (e) => {
+                if (e.type === 'queue' && inner === null) {
+                    inner = mx('k', () => order.push('inner'))
+                }
+            },
+        })
+        await new Promise((resolve) => setImmediate(resolve))
+        assert.strict.deepStrictEqual(order, ['outer-start'])
+        g.open()
+        await Promise.all([outer, inner])
+        assert.strict.deepStrictEqual(order, ['outer-start', 'outer-end', 'inner'])
+    })
+
+    it(`should give the same results without onTrace, with a recording, throwing, rejecting or invalid onTrace, and with an unreadable one`, async function() {
+        let run = async (opt) => {
+            let clock = useFakeClock()
+            try {
+                let mx = pmKeyMutex()
+                let g = gate()
+                let out = []
+                let add = (p) => p.then((v) => out.push(['ok', v]), (e) => out.push(['ng', e]))
+                let ps = [
+                    add(mx('k', () => g.pm, opt())),
+                    add(mx('k', () => 'late', Object.assign(opt(), { waitMs: 10 }))),
+                    add(mx('k', () => Promise.reject('boom'), opt())),
+                    add(mx('k', () => 'c', opt())),
+                    add(mx('k', 'not-a-function', opt())),
+                ]
+                await clock.advance(10)
+                g.open('a')
+                await Promise.all(ps)
+                return out
+            }
+            finally {
+                clock.restore()
+            }
+        }
+        let unh = watchUnhandled()
+        try {
+            let want = await run(() => ({}))
+            assert.strict.deepStrictEqual(want, [['ng', 'invalid fn: must be a function'], ['ng', 'exceeded waitMs'], ['ok', 'a'], ['ng', 'boom'], ['ok', 'c']])
+            let rec = traceRec()
+            for (let onTrace of fiveOnTrace(rec.on)) {
+                assert.strict.deepStrictEqual(await run(() => ({ onTrace })), want, String(onTrace))
+            }
+            assert.strict.ok(rec.events.length > 0)
+            assert.strict.deepStrictEqual(await run(() => badProp({}, 'onTrace', 'boom')), want, 'unreadable onTrace')
+            await new Promise((resolve) => setImmediate(resolve))
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.strict.deepStrictEqual(unh.list, [])
+        }
+        finally {
+            unh.stop()
+        }
+    })
+
+    it(`should pass frozen events of primitive fields without a receiver, and notify nothing for an invalid fn`, async function() {
+        let mx = pmKeyMutex()
+        let tr = recMeta()
+        let g = gate()
+        let holder = mx('k', () => g.pm, { onTrace: tr.on })
+        let w = mx('k', () => 'w', { onTrace: tr.on, waitMs: 0 }).catch((e) => e)
+        assert.strict.deepStrictEqual(await w, 'exceeded waitMs')
+        g.open()
+        await holder
+        await tr.wait((e) => e.type === 'skip')
+        await assert.rejects(mx('k', 1, { onTrace: tr.on }))
+        assert.strict.ok(tr.meta.every(([self, frozen]) => self === undefined && frozen === true))
+        assert.strict.ok(allPrimitive(tr.events))
+        assert.strict.deepStrictEqual(keysByType(tr.events), { queue: 'ahead,type', start: 'type', timeout: 'by,ms,type', done: 'ok,type', skip: 'type' })
+        assert.strict.deepStrictEqual(tr.events.length, 6) //holder: queue,start,done; 放棄者: queue,timeout,skip; 非函數: 無
     })
 
 })

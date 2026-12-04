@@ -1,4 +1,7 @@
 import isfun from './isfun.mjs'
+import getOptReader from './getOptReader.mjs'
+import getTrace from './getTrace.mjs'
+import nowMono from './_nowMono.mjs'
 
 
 /**
@@ -8,9 +11,13 @@ import isfun from './isfun.mjs'
  *
  * 各caller之成敗互相獨立：某個fn拋錯(reject)只會將錯誤傳回給該次呼叫者，不會阻擋同key後續排隊之caller執行。不同key各自獨立排隊，彼此並行。當某key之佇列全數結束(無排隊中亦無執行中)，會自動清除該key之內部記錄，避免Map無限增長
  *
+ * run之第3引數opt可限等候時間(opt.waitMs)：自呼叫起於waitMs毫秒內仍未輪到(fn未開始)者，該次呼叫reject固定字串'exceeded waitMs'，其fn永不執行，輪次到時略過；同key之其後呼叫照排隊順序執行，互斥不受影響。fn已開始者不受waitMs約束(執行時間不限)；事件迴圈被同步佔住致計時器遲到時，fn開始前另以單調時鐘比對期限，超過者同樣放棄(呼叫時前面無人排隊者不比對)。waitMs為0代表下一個計時器輪次前仍未輪到即reject(即實質上只在不需等候時執行)
+ *
+ * run之第3引數可給觀察回調opt.onTrace(格式為(e)=>{}，e為凍結之事件物件{ type, ... }，同步且不帶接收者呼叫，回傳值、拋錯與rejection皆忽略，未給時行為同前，規則見sgud/rule/rulebook.md之R-TRACE-01)，只通知本次呼叫之事件：'queue'{ ahead }為排入該key之佇列(於run呼叫內同步通知，ahead為排在前面之呼叫數，含執行中與已放棄而輪次未到者)；'start'為即將呼叫fn；'done'{ ok }為fn已完成(resolve為true、reject或拋錯為false)，於本次呼叫之Promise落定之前；'timeout'{ ms, by }為逾opt.waitMs而放棄(ms即waitMs；by為'timer'代表等候計時器到期，'deadline'代表輪到時以單調時鐘判定已逾)，於reject之前；'skip'為放棄者之輪次到時略過(fn不執行；由計時器放棄者此時早已reject)。fn非函數者不排入佇列、不通知
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/pmKeyMutex.test.mjs Github}
  * @memberOf wsemi
- * @returns {Function} 回傳run函數，第1參數key為分組識別字串(相同key循序執行，不同key並行)，第2參數fn為待執行之非同步函數(回傳Promise)。run回傳為Promise，resolve回傳fn成功結果而reject回傳fn失敗結果；fn非函數時(執行期提交之工作，不同步拋錯)該次呼叫之Promise立即以固定字串'invalid fn: must be a function'被reject，不排入該key之佇列、不等待同key前面之呼叫、不影響同key其他呼叫(修前為排隊輪到時以引擎原生TypeError被reject)
+ * @returns {Function} 回傳run函數，第1參數key為分組識別字串(相同key循序執行，不同key並行)，第2參數fn為待執行之非同步函數(回傳Promise)，第3參數opt為選填之設定物件{ waitMs, onTrace, debug, funLog }(waitMs為有效整數0~2147483647，數字字串亦可，非預期之輸入視為未給即不限等候；onTrace見上，非函數或讀取拋錯視為未給；debug、funLog同getOptReader)。run回傳為Promise，resolve回傳fn成功結果而reject回傳fn失敗結果；fn非函數時(執行期提交之工作，不同步拋錯)該次呼叫之Promise立即以固定字串'invalid fn: must be a function'被reject，不排入該key之佇列、不等待同key前面之呼叫、不影響同key其他呼叫(修前為排隊輪到時以引擎原生TypeError被reject)
  * @example
  *
  * async function topAsync() {
@@ -84,6 +91,20 @@ import isfun from './isfun.mjs'
  *     // test2
  *     // ["then k1: #k1","catch k2: err-k2","then k3: #k3"]
  *
+ *     //等候上限: 前一個工作佔住key超過waitMs者reject, 其fn不執行
+ *     let mx = pmKeyMutex()
+ *     let p1 = mx('W', () => new Promise((resolve) => setTimeout(() => resolve('w1'), 200)))
+ *     let p2 = mx('W', () => 'w2', { waitMs: 50 }).catch((e) => e)
+ *     console.log(JSON.stringify(await Promise.all([p1, p2])))
+ *     // ["w1","exceeded waitMs"]
+ *
+ *     //觀察回調: 本次呼叫之事件
+ *     let mt = pmKeyMutex()
+ *     let es = []
+ *     await mt('T', () => 't', { onTrace: (e) => es.push(e) })
+ *     console.log(JSON.stringify(es))
+ *     // [{"type":"queue","ahead":0},{"type":"start"},{"type":"done","ok":true}]
+ *
  * }
  * topAsync().catch(() => {})
  *
@@ -98,46 +119,137 @@ function pmKeyMutex() {
         //每個 key 當前排隊中 (含執行中) 的 caller 數, 用於最後一個釋放時清掉 entry
         let counts = new Map()
 
-        let run = async (key, fn) => {
+        //release, 佇列內一個工作結束(含放棄者之輪次略過) → decrement 計數
+        let release = (key) => {
+            let cnt = counts.get(key) - 1
+            if (cnt <= 0) {
+                //最後一個 caller 結束 → 清掉 entry 避免 Map 無限增長
+                counts.delete(key)
+                chains.delete(key)
+            }
+            else {
+                counts.set(key, cnt)
+            }
+        }
 
-            //fn 為執行期提交之工作: 無效以固定字串 (不回顯值) reject 該次呼叫, 不排隊 (不動 chains、counts), 判定本身拋錯 (如已撤銷之 Proxy) 亦視為無效
+        let run = async (key, fn, opt) => {
+
+            //fn 為執行期提交之工作: 無效以固定字串 (不回顯值) reject 該次呼叫, 不排隊 (不動 chains、counts), 判定本身拋錯 (如已撤銷之 Proxy) 亦視為無效; 不排隊者不通知onTrace
             if (!isfun(fn)) {
                 return Promise.reject('invalid fn: must be a function')
             }
 
+            //waitMs, 等候上限(排程第895項B15): 有效整數計時毫秒(0~2147483647), 非預期視為未給(不限); opt只在給了第3引數時讀
+            //trace, 觀察回調opt.onTrace(R-TRACE-01), 讀取拋錯者視為未給
+            let waitMs = null
+            let trace = null
+            if (opt !== undefined && opt !== null) {
+                let rd = getOptReader('wsemi pmKeyMutex', opt)
+                waitMs = rd.int('waitMs', null, { use: 'timer' }, 'an integer from 0 to 2147483647')
+                try {
+                    trace = getTrace(opt)
+                }
+                catch (err) {
+                    trace = null
+                }
+            }
+
             //取得當前 chain 尾; 若無則以 resolved promise 起頭
             let prev = chains.get(key) || Promise.resolve()
+            let ahead = counts.get(key) || 0 //排在前面(含執行中、已放棄而輪次未到者)之呼叫數
+
+            //abandoned, 等候逾時者其輪次到時不執行fn; started, fn已開始(其後不再逾時)
+            let abandoned = false
+            let started = false
+            let tmr = null
+            let tStart = (waitMs !== null && waitMs > 0 && ahead > 0) ? nowMono() : null //前面無人者沒有等候, 不以期限否決(呼叫端其後之同步工作不算等候)
+            //abandon, 放棄(逾等候上限), by為'timer'或'deadline'
+            let abandon = (by) => {
+                abandoned = true
+                if (trace) {
+                    trace('timeout', { ms: waitMs, by })
+                }
+            }
+            let work = async () => {
+                //事件迴圈被同步佔住時計時器晚於本微任務執行, 開始fn之前另以單調時鐘比對期限(waitMs為0者以計時器輪次判定)
+                if (!abandoned && tStart !== null && nowMono() - tStart > waitMs) {
+                    abandon('deadline')
+                }
+                if (abandoned) {
+                    if (trace) {
+                        trace('skip', {})
+                    }
+                    return undefined
+                }
+                started = true
+                if (tmr !== null) {
+                    clearTimeout(tmr)
+                    tmr = null
+                }
+                if (!trace) {
+                    return await fn()
+                }
+                trace('start', {})
+                let v
+                try {
+                    v = await fn()
+                }
+                catch (err) {
+                    trace('done', { ok: false })
+                    throw err
+                }
+                trace('done', { ok: true })
+                return v
+            }
 
             //新 caller 接在尾端: 不論 prev 成功或失敗, 都要輪到自己執行 fn
             //(prev 的成敗不該影響後續 caller 是否有機會跑)
-            let next = prev.then(async () => {
-                return await fn()
-            }, async () => {
-                return await fn()
-            })
+            let next = prev.then(work, work)
 
             //把 chain 尾推進到自己; 用 .catch(() => {}) 包一層防止 unhandled rejection
             //(後續 caller 仍從原 next 取結果, 此包裝只影響「鏈尾 reference」)
             chains.set(key, next.catch(() => {}))
 
             //increment 計數
-            counts.set(key, (counts.get(key) || 0) + 1)
+            counts.set(key, ahead + 1)
 
-            try {
-                return await next
+            //queue事件於chains與counts更新之後通知: 回調內再以同key呼叫者排在本呼叫之後
+            if (trace) {
+                trace('queue', { ahead })
             }
-            finally {
-                //caller 結束 (不論成敗) → decrement 計數
-                let cnt = counts.get(key) - 1
-                if (cnt <= 0) {
-                    //最後一個 caller 結束 → 清掉 entry 避免 Map 無限增長
-                    counts.delete(key)
-                    chains.delete(key)
+
+            //未限等候: 同前版
+            if (waitMs === null) {
+                try {
+                    return await next
                 }
-                else {
-                    counts.set(key, cnt)
+                finally {
+                    release(key)
                 }
             }
+
+            //限等候: 計數於輪次結束(執行完或略過)時才減, 放棄者不使佇列提前清除(否則同key之後來者與執行中者並行)
+            return new Promise((resolve, reject) => {
+                tmr = setTimeout(() => {
+                    tmr = null
+                    if (!started) {
+                        abandon('timer')
+                        reject('exceeded waitMs')
+                    }
+                }, waitMs)
+                next.then((v) => {
+                    release(key)
+                    if (abandoned) {
+                        clearTimeout(tmr)
+                        reject('exceeded waitMs') //以期限比對放棄者(計時器尚未觸發); 已由計時器reject者此處無作用
+                        return
+                    }
+                    resolve(v)
+                }, (err) => {
+                    release(key)
+                    reject(err)
+                })
+            })
         }
 
         return run

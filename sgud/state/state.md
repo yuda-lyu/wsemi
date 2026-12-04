@@ -6,6 +6,12 @@
 
 ## 索引(哪類查哪檔)
 
+### ws895／ws895b(2026-12-04,排程第 895 項與其續輪,併第 890 項與第 876 項之 `chkPath` 純空白;兩輪同一次發布;未提交未發布):
+
+- **已做**: 依使用端收斂需求以 opt 擴充 17 組既有函數(清單與嚴格鍵之分見 `sgud/rule/rulebook_optext.md` R-OPT-EXT-01),新匯出 `buildOutputValidator`、`execProcessKillPidSync`、`fsGetFileHashSync`／`Core`、`getEnvValue`;`min:` 判定收嚴(破壞性變更第 111 項,`sgud/rule/rulebook_breaking_111on.md`);README〈Next release〉19 項(破壞性者於行內標 `(breaking)`);`dist/` 已重建;第 890 項(`domDetect` onTrace 案)改以事件同步與不變式斷言.外審(sol)後另修: `fsCopyFolder` 排除例外之防線(正規化建立、一般檔不作目標、目標根目錄身分重驗)、標籤秘密拼回之再比對、`fsCopyFileSafe.expected` 緊接 rename 比對、`execCli` 強制定案銷毀管道、同步殺程序之 `SIGKILL`、`waitFun`／`pmKeyMutex` 期限以單調時鐘比對、`getOptReader` `known` 先濾後限、`excludeNames` 依索引讀.ws895b: `pmKeyMutex` 之 `run` 補 `opt.onTrace`(R-TRACE-01);`execCliCore` 之批次檔解析與 `getEnvValue` 共用查找規則(`src/_envLookup.mjs`,第 112 項,R-EXEC-FAIL-01 規則 6).主控裁定: `fsCopyFolder` 之 `funSkip` 重疊例外保留.
+- **測試**: 各函數測試檔之〈排程第895項〉案(含〈排程第895項外審〉);新 `test/buildOutputValidator.test.mjs`、`test/getEnvValue.test.mjs`、`test/execProcessKillPidSync.test.mjs`、`test/fsGetFileHashSync.test.mjs`.全套 36439 passing、9 pending、0 failing.
+- **未做/待辦**: `_makeLineEmitter` 不匯出(單一使用端);`fsGetFileHashSync` 不支援 `xxhash64`;`fsCopyFolder` 之目標根目錄重驗只縮小不能消除路徑式競態;標籤為呼叫端指定字樣、原樣輸出(不得以秘密充當).
+
 ### ws885／ws885b(2026-12-04,排程第 885 項,Gitea #287、#294;1.9.99 之工作樹,未提交未發布,兩輪同一次發布):
 
 - **已做**: `pseudoRandom` 之 MT19937 修正(`mag01` 原為超大空陣列,扭轉漏 `MATRIX_A`,任何種子約自第 12,050 個起週期 7,264);`pseudoRandom*` 與 `random`、`randomRange`、`randomsRange`、`randomIntRange`、`randomIntsRange` 之亂數來源隨之修正(範圍換算之既有邊界見下);JSDoc 補演算法、換算、種子處理、逐值產生器(`pseudoRandom(seed, true)` 即「給種子→逐值取數」,不新增 API),範例值依修正後重算;**種子收嚴**(只收 `'start1'`、有限數字、字串,其他拋固定訊息;主控裁定).規則 R-PRNG-01(`sgud/rule/rulebook_random.md`),破壞性變更第 110 項,README〈Next release〉2 項.

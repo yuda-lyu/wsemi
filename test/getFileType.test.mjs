@@ -57,6 +57,13 @@ let newRows = [
     { name: 'laz', group: '', acp: 'application/vnd.laszip', exec: '' },
     { name: 'obj', group: '', acp: 'model/obj', exec: '', msg: 'obj亦為編譯目的檔副檔名，此處依3D模型(Wavefront OBJ)' },
     { name: 'gltf', group: '', acp: 'model/gltf+json', exec: '' },
+    //排程第895項B16: 網頁資產; group與exec為''(不進入群組accept字串, 既有分組不變)
+    { name: 'css', group: '', acp: 'text/css', exec: '' },
+    { name: 'js', group: '', acp: 'text/javascript', exec: '' },
+    { name: 'mjs', group: '', acp: 'text/javascript', exec: '' },
+    { name: 'cjs', group: '', acp: 'text/javascript', exec: '', msg: 'cjs無IANA登錄之副檔名，比照js取text/javascript' },
+    { name: 'map', group: '', acp: 'application/json', exec: '', msg: 'map亦為其他格式之副檔名，此處依source map(JSON)' },
+    { name: 'webmanifest', group: '', acp: 'application/manifest+json', exec: '' },
 ]
 
 
