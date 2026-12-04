@@ -12,6 +12,7 @@ import { INVALID, VALID_STR } from './tools/enumInputs.mjs'
 import { defineOptParam, INVALID_EINT_EXTRA } from './tools/optValKit.mjs'
 import { defineRangeParam } from './tools/rangeParamKit.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { refReals } from './tools/randOracle.mjs'
 import { BOUND_MSG, probeVstart, probeVend } from './tools/randBounds.mjs'
 
 
@@ -242,7 +243,7 @@ describe('optVal pseudoRandom* with a fixed seed (deterministic)', function() {
     it('pseudoRandomRange: not given vstart/vend (null) equal the defaults 0/1, numeric strings equal numbers, invalid bounds throw', function() {
         assert.strict.deepStrictEqual(pseudoRandomRange(null, null, 123), pseudoRandomRange(0, 1, 123))
         assert.strict.deepStrictEqual(pseudoRandomRange(' 2 ', '5', 123), pseudoRandomRange(2, 5, 123))
-        assert.strict.deepStrictEqual(pseudoRandomRange(null, null, 123), 0.6964691872708499)
+        assert.strict.deepStrictEqual(pseudoRandomRange(null, null, 123), refReals(123, 1)[0]) //MT19937參考值(mt19937Ref)
         assert.throws(() => pseudoRandomRange('abc', 1, 123), { message: 'invalid vstart: must be a valid number' })
         assert.throws(() => pseudoRandomRange(0, Infinity, 123), { message: 'invalid vend: must be a valid number' })
     })
@@ -256,7 +257,7 @@ describe('optVal pseudoRandom* with a fixed seed (deterministic)', function() {
     it('pseudoRandomIntRange: not given vstart/vend (null) equal the defaults 0/100, integer strings equal numbers, invalid bounds throw', function() {
         assert.strict.deepStrictEqual(pseudoRandomIntRange(null, null, 123), pseudoRandomIntRange(0, 100, 123))
         assert.strict.deepStrictEqual(pseudoRandomIntRange(' 20 ', '50', 123), pseudoRandomIntRange(20, 50, 123))
-        assert.strict.deepStrictEqual(pseudoRandomIntRange(null, null, 123), 70)
+        assert.strict.deepStrictEqual(pseudoRandomIntRange(null, null, 123), Math.floor(refReals(123, 1)[0] * 101)) //MT19937參考值(mt19937Ref)
         assert.throws(() => pseudoRandomIntRange(1.5, 100, 123), { message: 'invalid vstart: must be an integer' })
         assert.throws(() => pseudoRandomIntRange(0, '0x10', 123), { message: 'invalid vend: must be an integer' })
     })

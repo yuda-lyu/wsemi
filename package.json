@@ -1,6 +1,6 @@
 {
   "name": "wsemi",
-  "version": "1.9.99",
+  "version": "1.9.100",
   "main": "dist/wsemi.umd.js",
   "engines": {
     "node": "^20.16.0 || >=22.3.0"

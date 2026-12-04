@@ -6,6 +6,12 @@
 
 ## 索引(哪類查哪檔)
 
+### ws885／ws885b(2026-12-04,排程第 885 項,Gitea #287、#294;1.9.99 之工作樹,未提交未發布,兩輪同一次發布):
+
+- **已做**: `pseudoRandom` 之 MT19937 修正(`mag01` 原為超大空陣列,扭轉漏 `MATRIX_A`,任何種子約自第 12,050 個起週期 7,264);`pseudoRandom*` 與 `random`、`randomRange`、`randomsRange`、`randomIntRange`、`randomIntsRange` 之亂數來源隨之修正(範圍換算之既有邊界見下);JSDoc 補演算法、換算、種子處理、逐值產生器(`pseudoRandom(seed, true)` 即「給種子→逐值取數」,不新增 API),範例值依修正後重算;**種子收嚴**(只收 `'start1'`、有限數字、字串,其他拋固定訊息;主控裁定).規則 R-PRNG-01(`sgud/rule/rulebook_random.md`),破壞性變更第 110 項,README〈Next release〉2 項.
+- **測試**: `test/pseudoRandom.test.mjs`(公開參考值、BigInt 參考實作、不進入短週期、產生器、種子取值與收嚴、統計粗查與負對照)、`test/pseudoRandom*Range.test.mjs`、`test/random.test.mjs`、`test/randIntBounds.test.mjs`、`test/optValG4randRandom.test.mjs`;工具 `test/tools/mt19937Ref.mjs`、`randOracle.mjs`、`randStats.mjs`.修前紅、變異與全套數字見 ws885、ws885b 報告.
+- **未做/待辦**: 範圍函數換算之既有邊界(R-PRNG-01 已知限制;主控已併入待排項);下游內嵌舊產生器之 UMD 於各自重建時更新(w-optimization、w-statistic、w-trade-solve、w-trade-strategy).
+
 ### ws867c 最末輪(2026-12-04,排程第 874 項;與 ws867、ws867b 同一次發布;未提交未發布):
 
 - **已做**: `time2msTZ` 取樣與「前後各 1 日至多一次轉換」不符即四模式回 `null`(`sgud/rule/rulebook_time.md` R-TIME-CALC-01 反向);JSDoc 加常見組合(`'earlier'` 與預設相同即採用＝空窗拒收、重疊取早)、單次成本與限制.破壞性變更第 109 項.

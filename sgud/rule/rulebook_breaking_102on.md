@@ -64,3 +64,10 @@
 109.(2026-12-04,ws867c,排程第 874 項;與第 107、108 項同一次發布;規則見 `rulebook_time.md` R-TIME-CALC-01 反向 `time2msTZ`)舊 → 新:
    - **`time2msTZ`**: 牆鐘前後各 1 日之偏移取樣與「至多一次轉換」不符者(必有兩次以上轉換),原回某一候選或推移值(可能為錯誤之時刻;`'reject'` 亦可能回值)→ 四種 `disambiguation` 皆回 `null`.IANA 全部時區 1850～2100 所掃得之轉換點對拍 0 差(所見相鄰轉換最短間隔 167 小時),真實時區不受影響.取樣看不出之兩次轉換仍可能回值(R-TIME-CALC-01 反向之限制).
    - **下游(只記錄)**: 呼叫端以 `null` 表示拒收者行為不變(合成時區下由錯值改為拒收);詳見 ws867c 報告〈對下游之影響〉.
+
+110.(2026-12-04,ws885／ws885b,排程第 885 項,Gitea #287、#294;缺陷修正與收嚴;規則見 `rulebook_random.md` R-PRNG-01;自有套件不留相容(原則 14))舊 → 新:
+   - **①`pseudoRandom` 之輸出(以種子呼叫者之結果改變)**: 非 MT19937(`mag01` 為超大空陣列,扭轉漏 `MATRIX_A`;任何種子約自第 12,050 個起進入週期 7,264)→ MT19937 標準輸出.種子 0～9999 之第 1 個值改變者 5000 個、前 10 個值有任一改變者 9993 個;seed 5489 之前 10000 個值有 9600 個改變(第 2 個由 3694752794／2^32 → 581869302／2^32).字串種子與 `'start1'` 同.
+   - **②連帶**: `pseudoRandomRange`、`pseudoRandomsRange`、`pseudoRandomIntRange`、`pseudoRandomIntsRange`、`pseudoRandomIntsNdpRange` 同種子之結果改變;`random`、`randomRange`、`randomsRange`、`randomIntRange`、`randomIntsRange`(共用一條每模組實例一個之時間播種串流)由「累計取值逾約 1.2 萬個後重複(週期 7,264)」→ MT19937(各函數之換算式不變).JSDoc 之範例值隨之更新.內嵌舊產生器之 `dist` 於發布時重建前仍為舊演算法.
+   - **③種子之收嚴(`pseudoRandom` 與 5 個 wrapper)**: `'start1'`、有限數字、字串以外者,由成為種子 0(`null`、布林及其包裝物件、`NaN`、`±Infinity`、物件、陣列、函數、`Date`)或依文字取雜湊(BigInt、Symbol、字串與數字之包裝物件)→ 同步 `throw Error('invalid seed: must be a string or a valid number')`.**不變**: `undefined` 視為未給;有限數字之取整與模數語意(`seed >>> 0`)、字串(含 `''`)之雜湊;範圍參數之檢測先於種子.
+   - **不變**: 各函數之簽章、回傳型別與值域、範圍參數之檢測與拋錯;`randomIntsNdpRange`、`genID`(用 `Math.random`).
+   - **下游(只記錄,本輪不改他套件)**: 直接匯入 `pseudoRandom` 者只有 w-statistic `makeShifts`(`src/makeShifts.mjs:76`;其種子已檢為 0～4294967295 之整數,收嚴不影響):抽樣(`count` 小於可用位移數)之位移改變,以之計算之 p 值可能隨之改變;窮舉者不變;其測試於兩版 wsemi 結果相同.w-optimization 之整數抽取(預設 `randInt` 即 `randomIntRange`,另各 adapter 直接匯入)於長時間運算時原會週期化,現不再.內嵌舊產生器之下游 UMD 於各自重建時更新.詳見 ws885、ws885b 報告〈對下游之影響〉.

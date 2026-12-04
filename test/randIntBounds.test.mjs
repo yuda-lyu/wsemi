@@ -6,6 +6,7 @@ import pseudoRandomIntsRange from '../src/pseudoRandomIntsRange.mjs'
 import randomIntsNdpRange from '../src/randomIntsNdpRange.mjs'
 import pseudoRandomIntsNdpRange from '../src/pseudoRandomIntsNdpRange.mjs'
 import rang from '../src/rang.mjs'
+import { refInts } from './tools/randOracle.mjs'
 
 
 //第221項第二批第2輪第3批(ws272c): 隨機整數於安全整數邊界之結果須恆在[vstart, vend]; rang兩端有效但計算結果溢位須回[]
@@ -84,12 +85,13 @@ describe(`random integers at the safe integer bounds (ws272c)`, function() {
         }
     })
 
-    it(`the pseudo random functions should give the same values as before the clamp for ordinary ranges (fixed values taken from the pre-edit sources; the clamp acts only on results beyond vend)`, function() {
-        //不含預設種子'start1'(其每次呼叫遞增全域計數, 結果隨行程內先前呼叫而異); 字串種子為確定性, 'BH-01:S-123'之值亦為函數 JSDoc 範例
-        assert.strict.deepStrictEqual(pseudoRandomIntRange(123, 4567, 'BH-01:S-123'), 4381)
-        assert.strict.deepStrictEqual(pseudoRandomIntRange(-50, 50, 'x'), -18)
-        assert.strict.deepStrictEqual(pseudoRandomIntsRange(10, 20, 5, 'abc'), [16, 17, 13, 19, 19])
-        assert.strict.deepStrictEqual(pseudoRandomIntsRange(0, 1000, 6, 'seed-9'), [943, 333, 371, 53, 577, 833])
+    it(`the pseudo random functions should map the reference values for ordinary ranges (the clamp acts only on results beyond vend)`, function() {
+        //不含預設種子'start1'(其每次呼叫遞增全域計數, 結果隨行程內先前呼叫而異); 字串種子為確定性
+        //應有值由MT19937參考實作推得(refInts: floor(u * (vend - vstart + 1) + vstart), 超出vend者鉗制), 一般範圍不觸及鉗制
+        assert.strict.deepStrictEqual(pseudoRandomIntRange(123, 4567, 'BH-01:S-123'), refInts(123, 4567, 1, 'BH-01:S-123')[0])
+        assert.strict.deepStrictEqual(pseudoRandomIntRange(-50, 50, 'x'), refInts(-50, 50, 1, 'x')[0])
+        assert.strict.deepStrictEqual(pseudoRandomIntsRange(10, 20, 5, 'abc'), refInts(10, 20, 5, 'abc'))
+        assert.strict.deepStrictEqual(pseudoRandomIntsRange(0, 1000, 6, 'seed-9'), refInts(0, 1000, 6, 'seed-9'))
     })
 
     it(`randomIntsNdpRange should return distinct integers within [vstart, vend] (small ranges at the bound; the range() sampling is exact)`, function() {

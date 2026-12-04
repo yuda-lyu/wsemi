@@ -1,93 +1,35 @@
 import assert from 'assert'
 import pseudoRandomsRange from '../src/pseudoRandomsRange.mjs'
+import { MT5489_FIRST10, refReals } from './tools/randOracle.mjs'
 
 
 describe(`pseudoRandomsRange`, function() {
 
     //因平行化測試故呼叫順序不同, 導致連續相依性測試會無法一致, 故seed=start1(1)須手動測試
 
-    it(`should return [ 0.6964691872708499, 0.28155276202596724 ] when input null, null, 2, 123`, function() {
-        let r = pseudoRandomsRange(null, null, 2, 123)
-        let rr = [0.6964691872708499, 0.28155276202596724]
-        assert.strict.deepStrictEqual(r, rr)
+    //JSDoc: 回傳n個位於[vstart, vend)之偽隨機數, 依序取pseudoRandom(seed, true)之值u換算u * (vend - vstart) + vstart; pseudoRandom為MT19937 genrand_real2
+    it(`should return the first 10 MT19937 32-bit outputs for seed 5489 when the range is [0, 2^32)`, function() {
+        assert.strict.deepStrictEqual(pseudoRandomsRange(0, 4294967296, 10, 5489), MT5489_FIRST10)
     })
 
-    it(`should return [ 0.8510874302592129, 0.5495069304015487 ] when input null, null, 2, 12.3`, function() {
-        let r = pseudoRandomsRange(null, null, 2, 12.3)
-        let rr = [0.8510874302592129, 0.5495069304015487]
-        assert.strict.deepStrictEqual(r, rr)
-    })
+    for (let seed of [123, 12.3, 'abc', 'def', 'BH01S123', 'BH-01:S-123']) {
 
-    it(`should return [ 0.6314232510048896, 0.7160592079162598 ] when input null, null, 2, 'abc'`, function() {
-        let r = pseudoRandomsRange(null, null, 2, 'abc')
-        let rr = [0.6314232510048896, 0.7160592079162598]
-        assert.strict.deepStrictEqual(r, rr)
-    })
+        it(`should return the MT19937 reference values for seed ${JSON.stringify(seed)} when input null, null (defaults 0, 1)`, function() {
+            assert.strict.deepStrictEqual(pseudoRandomsRange(null, null, 2, seed), refReals(seed, 2))
+        })
 
-    it(`should return [ 0.6314232510048896, 0.7160592079162598 ] when input null, null, 2, 'abc'`, function() {
-        let r = pseudoRandomsRange(null, null, 2, 'abc')
-        let rr = [0.6314232510048896, 0.7160592079162598]
-        assert.strict.deepStrictEqual(r, rr)
-    })
+        it(`should map the MT19937 reference values to [12.3, 456.7) for seed ${JSON.stringify(seed)}`, function() {
+            let rr = refReals(seed, 2).map((u) => u * (456.7 - 12.3) + 12.3)
+            assert.strict.deepStrictEqual(pseudoRandomsRange(12.3, 456.7, 2, seed), rr)
+        })
 
-    it(`should return [ 0.9743434484116733, 0.6514900834299624 ] when input null, null, 2, 'def'`, function() {
-        let r = pseudoRandomsRange(null, null, 2, 'def')
-        let rr = [0.9743434484116733, 0.6514900834299624]
-        assert.strict.deepStrictEqual(r, rr)
-    })
+    }
 
-    it(`should return [ 0.007978770649060607, 0.5637312876060605 ] when input null, null, 2, 'BH01S123'`, function() {
-        let r = pseudoRandomsRange(null, null, 2, 'BH01S123')
-        let rr = [0.007978770649060607, 0.5637312876060605]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 0.9579511017072946, 0.24845449766144156 ] when input null, null, 2, 'BH-01:S-123'`, function() {
-        let r = pseudoRandomsRange(null, null, 2, 'BH-01:S-123')
-        let rr = [0.9579511017072946, 0.24845449766144156]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 321.81090682316574, 137.42204744433985 ] when input 12.3, 456.7, 2, 123`, function() {
-        let r = pseudoRandomsRange(12.3, 456.7, 2, 123)
-        let rr = [321.81090682316574, 137.42204744433985]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 390.52325400719417, 256.5008798704483 ] when input 12.3, 456.7, 2, 12.3`, function() {
-        let r = pseudoRandomsRange(12.3, 456.7, 2, 12.3)
-        let rr = [390.52325400719417, 256.5008798704483]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 292.90449274657294, 330.51671199798585 ] when input 12.3, 456.7, 2, 'abc'`, function() {
-        let r = pseudoRandomsRange(12.3, 456.7, 2, 'abc')
-        let rr = [292.90449274657294, 330.51671199798585]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 292.90449274657294, 330.51671199798585 ] when input 12.3, 456.7, 2, 'abc'`, function() {
-        let r = pseudoRandomsRange(12.3, 456.7, 2, 'abc')
-        let rr = [292.90449274657294, 330.51671199798585]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 445.2982284741476, 301.8221930762753 ] when input 12.3, 456.7, 2, 'def'`, function() {
-        let r = pseudoRandomsRange(12.3, 456.7, 2, 'def')
-        let rr = [445.2982284741476, 301.8221930762753]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 15.845765676442534, 262.82218421213327 ] when input 12.3, 456.7, 2, 'BH01S123'`, function() {
-        let r = pseudoRandomsRange(12.3, 456.7, 2, 'BH01S123')
-        let rr = [15.845765676442534, 262.82218421213327]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 438.0134695987217, 122.71317876074463 ] when input 12.3, 456.7, 2, 'BH-01:S-123'`, function() {
-        let r = pseudoRandomsRange(12.3, 456.7, 2, 'BH-01:S-123')
-        let rr = [438.0134695987217, 122.71317876074463]
-        assert.strict.deepStrictEqual(r, rr)
+    it(`should keep the first values when n is larger (same seed, same prefix)`, function() {
+        let a = pseudoRandomsRange(0, 1, 5, 'abc')
+        let b = pseudoRandomsRange(0, 1, 700, 'abc')
+        assert.strict.deepStrictEqual(b.slice(0, 5), a)
+        assert.strict.deepStrictEqual(b, refReals('abc', 700)) //超過一次扭轉(624個)
     })
 
 })

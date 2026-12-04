@@ -2,138 +2,37 @@ import assert from 'assert'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
 import pseudoRandomIntsNdpRange from '../src/pseudoRandomIntsNdpRange.mjs'
+import { refIntsNdp, refReals } from './tools/randOracle.mjs'
 
 
 describe(`pseudoRandomIntsNdpRange`, function() {
 
     //因平行化測試故呼叫順序不同, 導致連續相依性測試會無法一致, 故seed=start1(1)須手動測試
 
-    it(`should return [ 94, 76 ] when input null, null, 2, 123`, function() {
-        let r = pseudoRandomIntsNdpRange(null, null, 2, 123)
-        let rr = [94, 76]
-        assert.strict.deepStrictEqual(r, rr)
+    //以pseudoRandom(seed, true)之值u_i(MT19937 genrand_real2)作排序鍵floor(u_i * size)(size = vend - vstart + 1), 由小到大排列索引0~size-1(同鍵依索引), 取前n個後加vstart
+    it(`should return [ 1, 4, 7, 9, 8, 0, 3, 2, 5, 6 ] for seed 5489 when the range is [0, 9] (keys floor(reference output / 2^32 * 10) = 8,1,9,8,1,9,9,2,6,3)`, function() {
+        assert.strict.deepStrictEqual(pseudoRandomIntsNdpRange(0, 9, 10, 5489), [1, 4, 7, 9, 8, 0, 3, 2, 5, 6])
     })
 
-    it(`should return [ 69, 82 ] when input null, null, 2, 12.3`, function() {
-        let r = pseudoRandomIntsNdpRange(null, null, 2, 12.3)
-        let rr = [69, 82]
-        assert.strict.deepStrictEqual(r, rr)
-    })
+    for (let seed of [123, 12.3, 'abc', 'def', 'BH01S123', 'BH-01:S-123']) {
+        for (let [vstart, vend] of [[null, null], [0, 100], [123, 4567]]) {
 
-    it(`should return [ 20, 28 ] when input null, null, 2, 'abc'`, function() {
-        let r = pseudoRandomIntsNdpRange(null, null, 2, 'abc')
-        let rr = [20, 28]
-        assert.strict.deepStrictEqual(r, rr)
-    })
+            it(`should return the permutation of the MT19937 reference values for input ${vstart}, ${vend}, 2, ${JSON.stringify(seed)}`, function() {
+                let rr = refIntsNdp(vstart === null ? 0 : vstart, vend === null ? 100 : vend, 2, seed)
+                assert.strict.deepStrictEqual(pseudoRandomIntsNdpRange(vstart, vend, 2, seed), rr)
+            })
 
-    it(`should return [ 20, 28 ] when input null, null, 2, 'abc'`, function() {
-        let r = pseudoRandomIntsNdpRange(null, null, 2, 'abc')
-        let rr = [20, 28]
-        assert.strict.deepStrictEqual(r, rr)
-    })
+        }
+    }
 
-    it(`should return [ 64, 34 ] when input null, null, 2, 'def'`, function() {
-        let r = pseudoRandomIntsNdpRange(null, null, 2, 'def')
-        let rr = [64, 34]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 0, 26 ] when input null, null, 2, 'BH01S123'`, function() {
-        let r = pseudoRandomIntsNdpRange(null, null, 2, 'BH01S123')
-        let rr = [0, 26]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 71, 77 ] when input null, null, 2, 'BH-01:S-123'`, function() {
-        let r = pseudoRandomIntsNdpRange(null, null, 2, 'BH-01:S-123')
-        let rr = [71, 77]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 94, 76 ] when input 0, 100, 2, 123`, function() {
-        let r = pseudoRandomIntsNdpRange(0, 100, 2, 123)
-        let rr = [94, 76]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 69, 82 ] when input 0, 100, 2, 12.3`, function() {
-        let r = pseudoRandomIntsNdpRange(0, 100, 2, 12.3)
-        let rr = [69, 82]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 20, 28 ] when input 0, 100, 2, 'abc'`, function() {
-        let r = pseudoRandomIntsNdpRange(0, 100, 2, 'abc')
-        let rr = [20, 28]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 20, 28 ] when input 0, 100, 2, 'abc'`, function() {
-        let r = pseudoRandomIntsNdpRange(0, 100, 2, 'abc')
-        let rr = [20, 28]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 64, 34 ] when input 0, 100, 2, 'def'`, function() {
-        let r = pseudoRandomIntsNdpRange(0, 100, 2, 'def')
-        let rr = [64, 34]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 0, 26 ] when input 0, 100, 2, 'BH01S123'`, function() {
-        let r = pseudoRandomIntsNdpRange(0, 100, 2, 'BH01S123')
-        let rr = [0, 26]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 71, 77 ] when input 0, 100, 2, 'BH-01:S-123'`, function() {
-        let r = pseudoRandomIntsNdpRange(0, 100, 2, 'BH-01:S-123')
-        let rr = [71, 77]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    //vstart不為0者: 回傳值落於[vstart, vend], 即0~(vend-vstart)之索引加上vstart(排程第492項第1批; 修前未加偏移而回0~(vend-vstart)之索引, 與randomIntsNdpRange不同)
-    //  各值為同seed、vstart=0之索引(上方0, 100另有案例; 此處以0, 4444之同序索引)加123
-    it(`should return [ 2651, 3977 ] when input 123, 4567, 2, 123`, function() {
-        let r = pseudoRandomIntsNdpRange(123, 4567, 2, 123)
-        let rr = [2651, 3977]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 1941, 4457 ] when input 123, 4567, 2, 12.3`, function() {
-        let r = pseudoRandomIntsNdpRange(123, 4567, 2, 12.3)
-        let rr = [1941, 4457]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 601, 3426 ] when input 123, 4567, 2, 'abc'`, function() {
-        let r = pseudoRandomIntsNdpRange(123, 4567, 2, 'abc')
-        let rr = [601, 3426]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 601, 3426 ] when input 123, 4567, 2, 'abc'`, function() {
-        let r = pseudoRandomIntsNdpRange(123, 4567, 2, 'abc')
-        let rr = [601, 3426]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 1106, 3256 ] when input 123, 4567, 2, 'def'`, function() {
-        let r = pseudoRandomIntsNdpRange(123, 4567, 2, 'def')
-        let rr = [1106, 3256]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 2989, 306 ] when input 123, 4567, 2, 'BH01S123'`, function() {
-        let r = pseudoRandomIntsNdpRange(123, 4567, 2, 'BH01S123')
-        let rr = [2989, 306]
-        assert.strict.deepStrictEqual(r, rr)
-    })
-
-    it(`should return [ 4011, 372 ] when input 123, 4567, 2, 'BH-01:S-123'`, function() {
-        let r = pseudoRandomIntsNdpRange(123, 4567, 2, 'BH-01:S-123')
-        let rr = [4011, 372]
-        assert.strict.deepStrictEqual(r, rr)
+    it(`should return the whole permutation of the reference for a range with many tied keys (all 101 values of [0, 100])`, function() {
+        let seeds = [5489, 123, 'abc']
+        for (let seed of seeds) {
+            assert.strict.deepStrictEqual(pseudoRandomIntsNdpRange(0, 100, 101, seed), refIntsNdp(0, 100, 101, seed), `seed=${seed}`)
+        }
+        //鑑別力前提: 排序鍵若取floor(u * (size - 1)), 至少一個種子之排列不同
+        let other = (seed) => refReals(seed, 101).map((u, i) => ({ key: Math.floor(u * 100), i })).sort((a, b) => (a.key - b.key) || (a.i - b.i)).map((v) => v.i)
+        assert.ok(seeds.some((seed) => JSON.stringify(other(seed)) !== JSON.stringify(refIntsNdp(0, 100, 101, seed))))
     })
 
     describe(`回傳值落於[vstart, vend](盤點N-D: 修前回0~(vend-vstart)之索引而未加vstart偏移)`, function() {
@@ -207,10 +106,10 @@ describe(`pseudoRandomIntsNdpRange`, function() {
             assert.ok(d.indexOf(`seed為'start1'時每次呼叫自增，不在此限`) >= 0)
         })
 
-        it(`should be unchanged for vstart=0 (the former index result is already within [0, vend])`, function() {
-            //修前後 vstart=0 時結果相同: 上方既有固定值案例(如 null, null, 2, 123 -> [94, 76])續用
-            assert.strict.deepStrictEqual(pseudoRandomIntsNdpRange(0, 100, 2, 123), [94, 76])
-            assert.strict.deepStrictEqual(pseudoRandomIntsNdpRange(0, 100, 1, 'abc'), [20])
+        it(`should return the reference permutation for vstart=0 (values already within [0, vend], no offset effect)`, function() {
+            //vstart=0時無偏移, 結果即參考值推得之索引
+            assert.strict.deepStrictEqual(pseudoRandomIntsNdpRange(0, 100, 2, 123), refIntsNdp(0, 100, 2, 123))
+            assert.strict.deepStrictEqual(pseudoRandomIntsNdpRange(0, 100, 1, 'abc'), refIntsNdp(0, 100, 1, 'abc'))
         })
 
         it(`should return values in [vstart, vend] for numeric string bounds (the converted value is used)`, function() {
