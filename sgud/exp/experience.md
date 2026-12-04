@@ -189,3 +189,13 @@
 - **「拿掉起大於訖之檢查」是等價變異**: `getTimeBetween` 起大於訖時項數 ≤ 0,lodash `times` 回 `[]`;以隨機對拍(反序 1.5 萬次 0 差)為證,不去補一個不存在之案.
 - **`iseint` 對「十進位寫法經浮點轉換恰為整數」者回 false**(`'1.0000000000000001'`、`'1e-324'`):自寫「十進位數字且 `Number.isSafeInteger(Number(n))`」會收下,既有之 `'1.5'`、`'0x2'` 類案例殺不死此差異,須專列(外審 sol 指出).
 - **子行程執行器以 JSON 傳參**: 包裝物件經 JSON 變成字串,型別案例須於測試行程內直接呼叫.
+
+## ws864 輪(2026-12-04;第 864 項〔第 849、852 項〕,時區偏移檢查、IANA 時區換算、星期與時間差)
+
+- **Intl 之年份 0000 為「西元前 1 年」**: `formatToParts` 之 `year` 為 `'1'`、需加 `era: 'short'` 才看得到 `'BC'`;以 Intl 欄位算偏移者年 = 1 − Intl 年,否則 0000 年得 0001.0～99 年另須以 `setUTCFullYear` 建立(`Date.UTC` 對映 1900～1999,`genClockTZ` 原得 `+16655048:06`).
+- **V8 之 `getTimezoneOffset()` 截去偏移之秒**(Europe/Amsterdam 1800 年實為 +00:17:30 而得 −17,本機 getter 之欄位卻含秒);要精確偏移以「本機 getter 之牆鐘視為 UTC 減時刻」求.IANA 時區之含秒偏移以 Intl `timeZoneName: 'longOffset'` 可讀到(`'GMT+05:41:16'`),可作與「欄位相減」不同取法之參考解.
+- **含秒偏移之兩種輸出要分開**: ISO 字串要「字串即原時刻」(偏移取整分、欄位依之換算,使用端之回讀差即此);不含偏移之日期與時間戳要真實牆鐘(否則日界前後 30 秒內日期錯,外審 sol 以 Kathmandu 1900 抓到).
+- **Node 24 之 Temporal 須 `--harmony-temporal`**,可作 IANA 換算與 disambiguation 之第二種獨立實作(探測腳本用,不入測試以免依賴旗標);其 `ZonedDateTime` 無 `getTimeZoneTransition`,轉換點以參考偏移每 12 小時取樣加二分法求.
+- **ICU 之時區正規名與 IANA 不同**(`resolvedOptions().timeZone` 對 `'Asia/Kathmandu'` 回 `'Asia/Katmandu'`):斷言子行程之 TZ 已生效時,期望值亦經 `Intl.DateTimeFormat(…, { timeZone }).resolvedOptions().timeZone` 正規化.
+- **拿掉判斷函數之 assertDayjs 會牽動「把例外包成結果」之呼叫端**: `timemsTZ2past`／`expire` 之 core 有 try,dayjs 不可用之例外被包成「時間轉換失敗」;須在呼叫端於 t 驗證之後自呼叫 `assertDayjs`,先後次序錯了則無效之 t 也拋錯(外審 sol 第 3 條).
+- **`--no-parallel` 下有一個測試檔載入失敗即整批中止**: 修前紅之鏡像跑新函數之測試檔(模組不存在)要與缺陷測試分開跑,否則缺陷測試之紅燈看不到.

@@ -26,7 +26,7 @@ function dateTime(v) {
  * 2. 符合下列任一標準格式之字串，且該日期、時間確實存在：isday('YYYY-MM-DD')、istime('YYYY-MM-DDTHH:mm:ss')、istimems('YYYY-MM-DDTHH:mm:ss.SSS')、istimeTZ('YYYY-MM-DDTHH:mm:ss'加時區'Z'或'±HH:mm')、istimemsTZ('YYYY-MM-DDTHH:mm:ss.SSS'加時區'Z'或'±HH:mm')
  *
  * 數字一律為false(isDate(0)、isDate(1546300800000)改為false，毫秒時間戳請先以iseint判斷再自行轉Date)；數字字串('0'、'125'、'2019')、不存在之日期('2026-02-30')、非標準格式('2026/11/16'、'2019-01'、'2019'、'Nov 16 2026')皆為false；包裝物件(new String('2019-01-01'))為false(判斷函數只收原始值)
- * 字串之判定依isday、istime、istimems、istimeTZ、istimemsTZ，故與之相同依賴dayjs(UMD須先載入dayjs全域，未載入時與isday相同拋出invalid dayjs)；其餘輸入對任何值皆不拋錯(含已撤銷之Proxy，opt亦同，讀取即拋錯之opt視為未給)
+ * 字串之判定依isday、istime、istimems、istimeTZ、istimemsTZ，不需dayjs(排程第864項起，dayjs不可用時不再拋出invalid dayjs；帶時區者之偏移須為'Z'或'±HH:mm'且HH為00~23、mm為00~59)；其餘輸入對任何值皆不拋錯(含已撤銷之Proxy，opt亦同，讀取即拋錯之opt視為未給)
  *
  * 若opt.onlyCheckDateObject為true，則僅判斷是否為Date物件(以內部槽判定，不解析字串與數值)：無效日期(Invalid Date)與跨realm(例如iframe、vm)之Date亦回傳true，字串與數字一律false；偽造Symbol.toStringTag為'Date'之一般物件與Proxy為false(修前以Object.prototype.toString判定而為true，修後以內部槽判定)
  *

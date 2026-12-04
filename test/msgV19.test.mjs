@@ -106,7 +106,7 @@ describe('msgV19', function() {
 
         //內部不變式、環境缺失、操作狀態之 'invalid ...' 字面(非輸入無效之訊息), 逐一登記
         let allow = new Set([
-            'now2str.mjs', 'now2strp.mjs', 'nowDay2str.mjs', 'nowms2str.mjs', 'nowms2strp.mjs', 'timemsTZ2expire.mjs', 'timemsTZ2past.mjs', //invalid dayjs: 套件自身相依缺失
+            //排程第864項: now2str系不經dayjs、timemsTZ2past／expire改以_dayjs之assertDayjs拋出, 已無'invalid dayjs'字面, 自本清單移除
             '_dayjs.mjs', '_filterXSS.mjs', '_getDiff2Html.mjs', '_getHtmlToText.mjs', 'getUserAgent.mjs', //UMD須以script載入之環境缺失
             'pmDebounce.mjs', //invalid tLast: 計時器回呼內之內部狀態斷言, 非輸入
             'color.mjs', //invalid colors array / invalid value: 解析器內部不變式

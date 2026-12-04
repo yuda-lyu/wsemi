@@ -919,8 +919,8 @@ describe(`裁定表〈十四〉istimeTZ、istimemsTZ`, function() {
         assert.strict.deepStrictEqual(istimemsTZ('1979-07-01T00:48:15.783+08:00'), true)
     })
 
-    //〈十四-6〉原規格為「非有效偏移者維持修前之本機判定(空窗內false)」, 排程第428項改為與有效偏移者同一逐欄驗證(checkTZ之寬鬆收錄不變: 非空窗者仍true, '+24:00'仍false)
-    it(`〈十四-6〉(外審T6, 第428項) a suffix accepted by the former check but not a valid offset ('|08:00', '+99:99') is still accepted, and its time fields are validated without the local time zone`, function() {
+    //〈十四-6〉原規格為「非有效偏移者維持修前之本機判定(空窗內false)」, 排程第428項改為與有效偏移者同一逐欄驗證(checkTZ之寬鬆收錄); 排程第864項(缺陷修正, 破壞性變更第106項)起只收有效偏移, 非有效偏移一律false, 有效偏移者(+23:59)仍逐欄驗證而為true
+    it(`〈十四-6〉(外審T6, 第428項, 第864項) a suffix that is not a valid offset ('|08:00', '+99:99', '+24:00') is rejected, and a valid offset inside a local DST gap is validated without the local time zone`, function() {
         let inputs = [
             ['istimeTZ', '1979-07-01T00:48:15+99:99'],
             ['istimeTZ', '1979-07-01T00:48:15|08:00'],
@@ -932,8 +932,8 @@ describe(`裁定表〈十四〉istimeTZ、istimemsTZ`, function() {
             ['istimeTZ', '1979-07-01T00:48:15+24:00'],
         ]
         let r = run('Asia/Taipei', inputs)
-        //空窗內而時區無效者('+99:99'、'|08:00'、'+24:00'皆為checkTZ所收): 第428項起逐欄驗證為true(修前依本機時間往返而false); 非空窗者修前即true(checkTZ寬鬆, 不變); +23:59為有效偏移
-        assert.strict.deepStrictEqual(r.results, [true, true, true, true, true, true, true, true])
+        //時區無效者('+99:99'、'|08:00'、'+24:00'): 第864項起false(第428項至第864項前為checkTZ寬鬆收錄而true); +23:59為有效偏移, 空窗內之時刻逐欄驗證為true
+        assert.strict.deepStrictEqual(r.results, [false, false, false, false, false, false, true, false])
     })
 
 })
@@ -987,7 +987,8 @@ describe(`裁定表〈十五〉帶時區之11個轉換函數(ws430c3)`, function
         }
     })
 
-    it(`〈十五-3〉other inputs should not change (offsets, milliseconds, the years 0000~0099, suffixes accepted by the former check)`, function() {
+    //〈十五-3〉'|08:00'之列: 第864項起偏移無效回''(原為修前之寬鬆收錄而得'2019-01-01T12')
+    it(`〈十五-3〉other inputs should not change (offsets, milliseconds, the years 0000~0099), and a suffix that is not a valid offset gives '' (第864項)`, function() {
         let calls = [
             ['timeTZ2hour', '2019-01-01T12:34:56Z'],
             ['timeTZ2min', '2019-01-01T23:59:59-12:00'],
@@ -998,7 +999,7 @@ describe(`裁定表〈十五〉帶時區之11個轉換函數(ws430c3)`, function
             ['timeTZ2hour', '2019-02-29T12:34:56Z'],
             ['timemsTZ2past', '2020-10-18T12:34:54.000+08:00', '2020-10-18T12:34:56.000+08:00'],
         ]
-        let expected = ['2019-01-01T12', '2019-01-01T23:59', '0050-03-04', '2019-01-01T12:34:56', '2020-02-29T00', '2019-01-01T12', '', { today: true, msg: '2秒前', err: '' }]
+        let expected = ['2019-01-01T12', '2019-01-01T23:59', '0050-03-04', '2019-01-01T12:34:56', '2020-02-29T00', '', '', { today: true, msg: '2秒前', err: '' }]
         for (let tz of TZS) {
             assert.strict.deepStrictEqual(run(tz, calls), expected, tz)
         }

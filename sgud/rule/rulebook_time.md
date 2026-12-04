@@ -1,0 +1,49 @@
+# 規則帳本(時間函數: 時區偏移、IANA 時區與本機時區之換算、星期、曆日差、時間差、時分秒加減)
+
+本檔 2026-12-04(ws864,排程第 864 項〔第 849、852 項〕)新建;`rulebook_elem_b3.md` 已約 25KB,時間類之新規則另開此檔.索引見 `rulebook.md`;既有之 R-TZ-WALL-01、R-DAY-CALC-01 仍在 `rulebook_elem_b3.md`.
+
+## R-TZ-OFFSET-01 帶時區之時間字串只收有效之 UTC 偏移('Z' 或 '±HH:mm',HH 00～23、mm 00～59)
+
+- **出處**: 排程第 864 項缺陷 1(使用端回報 `'+99:99'`、`'+24:00'`、`'|08:00'` 判為真;Gitea 編號見主控之第 846 項彙整).取代 R-TZ-WALL-01〈十四-6〉之「checkTZ 寬鬆收錄」.
+- **規則**:
+  1. `_tz.checkTZ` 之偏移判定為 `/^[+-](?:[01]\d|2[0-3]):[0-5]\d$/`(ISO 8601、RFC 3339 之 time-numoffset)或結尾 `'Z'`;`_tz.isOffset(s)` 判整個字串恰為有效偏移,`_tz.offsetMin(s)` 轉分鐘數.修前之 `/[+|-]\d\d:\d\d/`(字元類內之 `|` 為字面)只檢後 6 字元有無此形.
+  2. 不收 `'±HHmm'`、`'±HH'`、小寫 `'z'`、秒、單位數之時、非 ASCII 數字;`'-00:00'` 收(RFC 3339 之未知本地偏移,修前即收).**不收 `±HHmm` 之理由**: 修前即不收(`checkTZ` 要冒號),使用端全掃描無此寫法(dayjs 之 `format('Z')` 為有冒號形,未見 `ZZ`),收之屬擴充而非修正.
+  3. **時之上限 23**: 依 RFC 3339 之文法(`time-hour` 為 00～23);不用現行實際偏移之範圍(−12:00～+14:00),因地方平時曾有 ±15 時以上(如 Asia/Manila 1844 年前 −15:56)且字串文法與資料無關.
+  4. 適用全部經 `checkTZ` 者: `istimeTZ`、`istimemsTZ`、`isDate`(其字串判定)、`timeTZ2day`／`hour`／`min`／`past`／`expire`、`timemsTZ2day`／`hour`／`min`／`time`／`past`／`expire`,及新函數 `getTimeDiff`、`addHour`／`addMinute`／`addSecond`、`timeTZ2offset`(經 `_tz.parseTimeAny`).
+- **測試**: `test/time864.test.mjs`〈缺陷1〉(6 種符號 × 100 × 100 之後綴全集 60000 個,期望取自逐字元判定之參考 `isOffsetRef`,另 17 種其他寫法;鑑別前提: 修前寬鬆判定與規格不同者 > 1000);改寫 `test/elemLevelRulesB3.test.mjs`〈十四-6〉〈十五-3〉、`test/timeWallGap428.test.mjs`(原以無效偏移驗空窗之列改用有效偏移).
+- **變異**: M01(時可為 24)、M02(分可為 60～99)、M03(改回修前判定)皆殺.
+
+## R-TZ-ZONE-01 時刻與時區之換算單一擁有者 `_tz`(偏移取自 Intl 或本機牆鐘之差、年份 0000～9999、含秒之偏移之處置)
+
+- **出處**: 排程第 864 項缺陷 2、3 與新增 7、8.
+- **規則**:
+  1. 牆鐘一律以「視為 UTC 之毫秒數」表示,`_tz.wallMs` 以 `setUTCFullYear`/`setUTCHours` 建立(年 0～99 不對映為 1900～1999),`_tz.fmtWall` 以 `toISOString` 取字串且年份須在 0000～9999(否則 `''`).
+  2. **IANA 時區之偏移**: `_tz.zoneFormatter(timeZone)` 為 `Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', era: 'short', … })`(語系固定;快取至多 1000 鍵,超過清空);`_tz.zoneOffsetMs(f, ms)` = 該時區之牆鐘欄位(紀元 BC 者年 = 1 − Intl 年;0000 年為 Intl 之西元前 1 年)視為 UTC 減時刻(取至整秒).修前 `genClockTZ` 以 `Date.UTC` 致 0099 年偏移為 `+16655048:06` 類、0000 年之年得 0001.
+  3. **本機時區之偏移**: `_tz.localOffsetMs(ms)` = 本機 getter 之牆鐘(`getFullYear` 不對映)視為 UTC 減時刻;不用 `getTimezoneOffset`(V8 對含秒之偏移截去秒,如 Europe/Amsterdam 1800 年 +00:17:30 得 −17).
+  4. **含秒之偏移(約 1900 年前之地方平時)**: `_tz.zoneWall(ms, f?)` 回 `{ wall, isoWall, offM }`——`wall` 為真實牆鐘(時刻加精確偏移),供不含偏移之輸出(`date2dayTZ`、`nowDay2str`、`now2strp`、`nowms2strp`、`genClockTZ` 之 `stamp8`／`date8`／`day8`／`getTimestamp`／`getDay`／`getDate`);`offM` 為偏移取最接近之整分(半分遠離 0,`roundOffMin`),`isoWall` 為時刻加 `offM`,供含偏移之 ISO 字串(`date2str`、`datems2str`、`date2strTZ`、`datems2strTZ`、`now2str`、`nowms2str`、`genClockTZ().iso8`),使字串以 `Date.parse` 即得原時刻.偏移為整分者(1900 年代以後之各時區)兩者相同.不用 dayjs 之 `format('Z')`(捨入至 15 分).
+  5. **時刻輸入**(`_instant.mjs`): Date 以 `Date.prototype.getTime.call` 之內部槽判定(他 realm 之 Date 收、偽造標籤與 Proxy 不收),數值以 `isenum`(含數字字串;小數依內建 Date 截去;超出 ±8.64e15 無效).
+  6. **反向 `time2msTZ`**: 以牆鐘前後各 1 日之偏移為候選、回驗候選時刻之偏移即候選偏移,得唯一、空窗(0 個)或重疊(2 個);`opt.disambiguation` 同 TC39 Temporal 之 ZonedDateTime(`compatible` 預設: 空窗以空窗前之偏移、重疊取早;`earlier`: 空窗以空窗後之偏移、重疊取早;`later`: 空窗同 compatible、重疊取晚;`reject`: 回 null),opt 以 `getOptReader` 讀一次.牆鐘年份 0000～9999,換算後之時刻可在 UTC 之範圍外(同 Temporal).
+  7. **now2str 系**(缺陷 3): 經 `_nowLocal.mjs`(`Date.now()` → `zoneWall`)格式化,不經 dayjs;不受使用端 dayjs 全域語系與 `preParsePostFormat` 影響(修前加阿拉伯語系時得 `٢٠٢٦-١٢-٠٤…`).
+- **外部套件查核(dspec〈函數歸屬與數值計算來源〉二)**: dayjs(已依賴)之 utc／timezone 外掛須 `dayjs.extend` 改全域、年 0～99 對映、`format('Z')` 捨入至 15 分、受全域語系影響——屬外部實作之已知缺陷無法以包裝避開;Temporal 於 Node 24 須旗標(`--harmony-temporal`)、瀏覽器支援不齊,不能作為執行期依賴,只作測試外之對拍參考.故以內建 `Intl.DateTimeFormat`(成熟之 ICU 時區資料)與 `Date` 之 UTC 方法包裝,未自寫時區資料或曆法.
+- **驗證**: 參考解 `test/tools/timeRef864.mjs`(偏移取自 Intl `timeZoneName: 'longOffset'`,與被測之「牆鐘欄位相減」不同取法;牆鐘以 Hinnant 整數算法,不經 Date;反向以前後 36 小時逐小時之偏移為候選);對拍(探測腳本,數字見 ws864 報告): 15 個時區 × 正向 368250 次對參考解與對 Temporal 皆 0 差、反向 4 模式 485640 次對 Temporal 0 差、本機 15 時區子行程 × 334125 次 0 差.
+- **變異**: M04(紀元不換算)、M05(`wallMs` 改 `Date.UTC`)、M06(有號 `Math.round`,負半分朝 0;America/Indiana/Knox 1850 −05:46:30 → −05:47)、M07(`getTimezoneOffset`)、M08(真實牆鐘改整分牆鐘)、M09、M10、M11(now2strp 改回 dayjs)、M20～M25、M29、M32 皆殺.
+- **站點全集**: `src/_tz.mjs`、`src/_instant.mjs`、`src/_nowLocal.mjs`、`src/genClockTZ.mjs`、`src/now2str.mjs`、`src/nowms2str.mjs`、`src/nowDay2str.mjs`、`src/now2strp.mjs`、`src/nowms2strp.mjs`、`src/date2str.mjs`、`src/datems2str.mjs`、`src/date2strTZ.mjs`、`src/datems2strTZ.mjs`、`src/date2dayTZ.mjs`、`src/time2msTZ.mjs`.盤點: `Grep "Intl.DateTimeFormat|Date.UTC|getTimezoneOffset" src` 除 `_tz.mjs` 外 0 處(2026-12-04).
+
+## R-TIME-CALC-01 星期、曆日差、時間差、時分秒加減與固定偏移換算不經本機時間
+
+- **出處**: 排程第 864 項新增 5、6、8(第 849 項星期;使用端之持倉天數、瞬時差、固定位移換算).
+- **規則**:
+  1. `getDayOfWeek(g)`(0 為星期日～6,同 `Date#getDay`)、`getMonthNthDayOfWeek(g, n, w)`(n 為 1～5 或 −1～−5,−1 為最後一個;g 為 `'YYYY-MM'` 或 `'YYYY-MM-DD'` 只取年月;無第 n 個回 `''`)、`getDayDiff(gStart, gEnd)`(gEnd − gStart 之整數日,O(1)):日曆欄位於 UTC 運算.
+  2. `getTimeDiff(tStart, tEnd, unit)`: 同為帶時區者依偏移換算為時刻相減;同為不帶時區者(日、秒、毫秒時間)視為同一固定時區之牆鐘相減;一帶一不帶回 null;`unit` 為必須參數(`'milliseconds'`～`'days'`,只認自有鍵;無效回 null,不以預設代之以免單位錯而不自知),不取整.
+  3. `addHour`／`addMinute`／`addSecond(t, n)`(`_addTime.mjs` 單一實作): 牆鐘加 n × 固定長度,偏移與精度照輸入('Z' 仍為 'Z');`timeTZ2offset(t, offset)`: 同一時刻換成另一有效偏移之寫法.
+  4. 數值結果無效回 null,字串結果無效回 `''`(dspec §5.3 C3);整數參數以 `iseint`(數字字串可).
+- **驗證**: 窮舉(探測腳本): `getDayOfWeek` 全部 3652425 日對 Sakamoto 0 差;`getDayDiff` 全部日對兩錨點(各 3652425)對 Hinnant 日數 0 差;`getMonthNthDayOfWeek` 全部 120000 月 × 10 個 n × 7 個 w(840 萬)對逐日列舉 0 差;`addHour`／`addMinute`／`addSecond`／`timeTZ2offset`／`getTimeDiff` 隨機各 30 萬對參考解 0 差.
+- **變異**: M14、M16～M19、M26～M28、M30、M31 皆殺;M15(n 收 −6)為等價(任一星期於一月內至多 5 次,n = −6 時 d ≤ 31 − 35 < 1 必回 `''`).
+- **站點全集**: `src/getDayOfWeek.mjs`、`src/getMonthNthDayOfWeek.mjs`、`src/getDayDiff.mjs`、`src/getTimeDiff.mjs`、`src/_addTime.mjs`、`src/addHour.mjs`、`src/addMinute.mjs`、`src/addSecond.mjs`、`src/timeTZ2offset.mjs`、`src/_tz.mjs`(`parseTimeAny`).
+
+## R-TIME-NODAYJS-01 判斷函數與 now2str 系不需 dayjs
+
+- **出處**: 排程第 864 項評估 4(使用端回報只用判斷函數之 UMD 內嵌 dayjs,約 +9 KB).
+- **規則**: `isday`、`istime`、`istimems`、`ismonth`、`istimeTZ`、`istimemsTZ`(連帶 `isDate`)與 now2str 系不 import `_dayjs`／`dayjs`,dayjs 不可用時不再拋 `invalid dayjs`.仍經 dayjs 解析者(`timemsTZ2past`／`expire`、`timeTZ2past`／`expire`、`getTimeObject`、`addMonth`)維持 dayjs 不可用時之失敗形式: `timemsTZ2past`／`expire` 於 t 驗證**之後**自呼叫 `_dayjs.assertDayjs()`(無效之 t 仍回其錯誤物件,同修前;外審 sol 第 3 條).
+- **證據**: 變更函數之匯入閉包(67 檔)之裸匯入只有 `lodash-es`;迷你 UMD(dayjs 不列 external,模擬下游打包): `isday`＋`istime` 16388 → 10828 位元組、`istimemsTZ` 16376 → 10837,皆不再內嵌 dayjs;`now2str` 7575 → 10914(不再內嵌 dayjs,但 `_tz` 較大,只用 now2str 者體積增加);完整 UMD 於無 dayjs 全域之 vm 環境呼叫上列函數皆不拋錯.
+- **變異**: M12(`isday` 改回修前)、M13(`assertDayjs` 移回 t 驗證前)皆殺.

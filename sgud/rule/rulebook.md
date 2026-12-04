@@ -74,6 +74,7 @@
 | 破壞性變更紀錄(第 84 項起;第 84 項為 wsr1〔第 428、650、621②、647 項〕、第 85 項為 wsr2〔第 663 項批 11 併 A 輪需裁示 ①②⑤〕、第 86 項為 wsr3、第 87 項為 ws719、第 88 項為 ws719b、第 89 項為 ws722、第 90 項為 ws725;新增之項附於此檔,2026-11-27 起) | `sgud/rule/rulebook_breaking_84on.md` | 破壞性變更紀錄 | 約 25 |
 | 結構函數之元素層級與自有鍵: 參數層回空結果、元素層依用途拋錯或佔位、鍵只看自有可列舉字串鍵、欄位名正規化、函數值視為 null、長度不符之 `opt.debug` 提示(排程第 430 項第二批 14 個函數;2026-11-14 ws430b 新增) | `sgud/rule/rulebook_elem.md` | R-ELEM-LEVEL-01 | 約 10 |
 | 結構函數第三批: 列之訊息指出 row[i]、單一空元素不當空陣列、中性可設定之預設值(`opt.empty`／`opt.emptyHead`)、範圍參數;儲存格文字表示法單一擁有者 `_cellText`;差異比對之 modify 配對單一擁有者 `_diffPair`(arrDiff 逐格比對);帶時區時刻依其時區驗證(排程第 430 項第三批 14 個函數;2026-11-15 ws430c 新增) | `sgud/rule/rulebook_elem_b3.md` | R-ELEM-LEVEL-02、R-CELL-TEXT-01、R-DIFF-PAIR-01、R-TZ-WALL-01、R-DAY-CALC-01(日曆日加減與月末日,第 846 項 ws846,2026-12-03) | 約 25 |
+| 時間函數: 帶時區之偏移只收 'Z'／'±HH:mm'、IANA 與本機時區之換算單一擁有者 `_tz`、星期、曆日差、時間差、時分秒加減、判斷函數與 now2str 系不需 dayjs(排程第 864 項〔第 849、852 項〕;2026-12-04 ws864 新增) | `sgud/rule/rulebook_time.md` | R-TZ-OFFSET-01、R-TZ-ZONE-01、R-TIME-CALC-01、R-TIME-NODAYJS-01 | 約 9 |
 | 結構運算與參數定義(排程第 492 項第 7 批 ws492h,2026-11-19): C7 第 1 參數型別不對回輸出型別之空結果、單一空元素視為一個元素(18 函數)、`arrSep` 只收設定物件、範圍型 opt 超出範圍改預設與帶預設值之位置參數視同 opt(N-B 19 列處置表)、W-06 簽名／JSDoc／行為一致 | `sgud/rule/rulebook_struct7.md` | R-STRUCT-ARG1-01、R-ELEM-LEVEL-03、R-ARRSEP-OBJ-01、R-OPT-RANGE-01 | 約 12 |
 
 ## R-SCOPE-01 收錄判準:函數須符合其一才收進 wsemi(使用者 2026-11-01)
@@ -130,6 +131,10 @@
 - `R-CELL-TEXT-01` → `rulebook_elem_b3.md`: R-CELL-TEXT-01 儲存格之文字表示法單一擁有者 `_cellText`(`ltdtkeys2mat` 與 `arrDiff` 共用;鍵排序後之 JSON `stableStringify` 與 `ltdtDiffByKey` 共用)
 - `R-DIFF-PAIR-01` → `rulebook_elem_b3.md`: R-DIFF-PAIR-01 差異比對之「先刪後增配對為 modify」單一擁有者 `_diffPair`(`strDiff` 與 `arrDiff` 共用;arrDiff 以 diffArrays 逐元素、逐列再逐格)
 - `R-TZ-WALL-01` → `rulebook_elem_b3.md`: R-TZ-WALL-01 帶時區之時刻依其時區之固定偏移逐欄驗證(`istimeTZ`、`istimemsTZ`;`_tz.isWallTime`),不經本機時間往返比對
+- `R-TZ-OFFSET-01` → `rulebook_time.md`: R-TZ-OFFSET-01 帶時區之時間字串只收有效之 UTC 偏移('Z' 或 '±HH:mm',HH 00～23、mm 00～59;第 864 項)
+- `R-TZ-ZONE-01` → `rulebook_time.md`: R-TZ-ZONE-01 時刻與時區之換算單一擁有者 `_tz`(Intl 或本機牆鐘之差取偏移、年 0000～9999、含秒之偏移: 不含偏移之輸出取真實牆鐘、ISO 字串取整分偏移;`time2msTZ` 同 Temporal 之 disambiguation)
+- `R-TIME-CALC-01` → `rulebook_time.md`: R-TIME-CALC-01 星期、曆日差、時間差、時分秒加減與固定偏移換算不經本機時間
+- `R-TIME-NODAYJS-01` → `rulebook_time.md`: R-TIME-NODAYJS-01 判斷函數與 now2str 系不需 dayjs;`timemsTZ2past`／`expire` 於 t 驗證後自呼叫 `assertDayjs`
 - `R-DAY-CALC-01` → `rulebook_elem_b3.md`: R-DAY-CALC-01 日曆日之加減與月末日(`addDay`、`addYear`〔2/29 落在非閏年取 2/28〕、`getMonthLastDay`)經 `_tz.utcDay` 以 UTC 日曆運算,不經本機時間、不經 dayjs(dayjs 之時區與年 0～99 對映缺陷),年 0000～9999、無效回 `''`;`getTimeBetween` 起訖相同回 `[tstart]`(頭尾皆含)
 - `R-ENTRY-CONVERT-01` → `rulebook_judge_sites_r2e.md`(〈第 492 項 ws492a 處置結果〉): R-ENTRY-CONVERT-01 對外入口之數值參數(必須參數或 opt 鍵)以 `isenum`(整數 `iseint`)判定,通過即 `cdbl`(`cint`)轉型後使用、取值只讀一次;內部已必為數值者(瀏覽器事件屬性、已轉型之值、依型別分流)可用 lodash／原生判斷不改;回布林者無效回 `false`,opt 無效視為未給,訊息不帶值(使用者 2026-11-16;`domIsClientXYIn`、`domGetBoudRectRefSelf`、`interp1` stairs 之 `xMin`／`xMax`)
 - `R-ENTRY-THROW-01` → `rulebook_judge_sites_r2e.md`(〈第 492 項 ws492b 處置結果〉): R-ENTRY-THROW-01 必須參數為陣列或物件者無效即同步拋 `invalid <名稱>: must be <種類>`(不帶值,元素帶索引),空陣列／空物件合法;真陣列以 `Array.isArray` 判定(R-OBJ-ITER-01 規則 2);opt 非一般物件視為未給、布林鍵只有 `true` 生效;鍵只看自有可列舉字串鍵(使用者 2026-11-03「都A」;`objSortByKeys`、`treeToFilepath`)

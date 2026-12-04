@@ -1,9 +1,12 @@
-import ot from 'dayjs'
-import isfun from './isfun.mjs'
+import nowLocal from './_nowLocal.mjs'
 
 
 /**
  * 取得目前至秒時間，產生無特殊字串之時間戳
+ *
+ * 回傳'YYYYMMDDHHmmss'(14位數字)，為執行環境之本機時區之現在時間(本機時區依執行環境，如Node.js之TZ環境變數；指定時區請用genClockTZ(timeZone).stamp8())，年份為4位數
+ *
+ * 格式化不經dayjs之format(排程第864項起)：不受使用端dayjs全域語系與外掛影響(修前於preParsePostFormat外掛加阿拉伯語系時成在地字形)，不需dayjs
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/now2strp.test.mjs Github}
  * @memberOf wsemi
@@ -11,20 +14,12 @@ import isfun from './isfun.mjs'
  * @example
  *
  * console.log(now2strp())
- * // => dayjs().format('YYYYMMDDHHmmss') //use dayjs or moment
+ * // => '20261204080000' (本機時區為Asia/Taipei時之例)
  *
  */
 function now2strp() {
-
-    //check
-    if (!isfun(ot)) {
-        throw new Error(`invalid dayjs`)
-    }
-
-    let d = ot()
-    let r = d.format('YYYYMMDDHHmmss')
-
-    return r
+    let { wall } = nowLocal()
+    return wall.slice(0, 19).replace(/[-T:]/g, '')
 }
 
 

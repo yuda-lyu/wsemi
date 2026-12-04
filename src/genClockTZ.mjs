@@ -1,3 +1,4 @@
+import tz from './_tz.mjs'
 import iseint from './iseint.mjs'
 
 
@@ -10,7 +11,7 @@ function pad(n, len = 2) {
 /**
  * 產生以指定IANA時區錨定之時鐘物件，其現在時間與格式化皆隨指定時區，不隨系統(執行環境)時區
  *
- * now2str系列隨系統時區，排程環境之系統時區可能為UTC+0，使日誌、檔名與「當日」判定差8小時；本函數產生之時鐘以IANA時區字串(如Asia/Taipei)錨定現在時間，不受系統時區影響。時間欄位與UTC偏移取自執行環境內建之Intl.DateTimeFormat(不經系統本地時間解析，故系統時區有夏令時間者，其轉換間隙亦不影響結果)，不修改dayjs等全域物件
+ * now2str系列隨系統時區，排程環境之系統時區可能為UTC+0，使日誌、檔名與「當日」判定差8小時；本函數產生之時鐘以IANA時區字串(如Asia/Taipei)錨定現在時間，不受系統時區影響。時間欄位與UTC偏移取自執行環境內建之Intl.DateTimeFormat(不經系統本地時間解析，故系統時區有夏令時間者，其轉換間隙亦不影響結果)，不修改dayjs等全域物件。年份0000~0099之偏移與日期加減不對映為1900~1999(排程第864項修正：修前0099年之偏移為'+16655048:06'類、0000年之年份得0001)；偏移含秒者(約1900年以前之地方平時)：iso8之偏移取最接近之整分、時刻欄位依該偏移換算(同date2strTZ)，其餘方法取真實牆鐘(同date2dayTZ)
  *
  * 回傳物件之方法皆為閉包，不依賴this，可解構取用或當作函數傳遞(如const { iso8 } = clock)；同一函數提供兩組方法名並列(同一函數、同一行為)：iso8/stamp8/date8/day8供管線類消費端，getISO/getNow/getDay/getDate/formatTime/getTimestamp供排程殼類消費端，兩類使用端慣用名稱不同故皆保留
  *
@@ -68,49 +69,28 @@ function pad(n, len = 2) {
 function genClockTZ(timeZone) {
 
     //check, 必須參數: 同步拋錯(工廠), 須為非空原始字串且為Intl接受之時區名稱(不回顯輸入值), 驗證用之值即使用之值
-    let dtf = null
-    if (typeof timeZone === 'string' && timeZone !== '') {
-        try {
-            dtf = new Intl.DateTimeFormat('en-US', {
-                timeZone,
-                hourCycle: 'h23',
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-            })
-        }
-        catch (err) {
-            dtf = null
-        }
-    }
+    let dtf = tz.zoneFormatter(timeZone) //非字串、空字串、Intl不接受者為null; 與date2strTZ等同一格式器(語系固定、含紀元)
     if (dtf === null) {
         throw new Error('invalid timeZone: must be an IANA time zone string')
     }
 
-    //now, 現在時間於指定時區之各欄位與UTC偏移(分鐘): 欄位取自Intl, 偏移為「該時區牆鐘時間視為UTC」與實際時刻之差, 皆不經系統本地時間
+    //now, 現在時間於指定時區之各欄位與UTC偏移(分鐘): 偏移取自Intl之牆鐘(紀元BC者年=1-Intl年)與時刻之差(以setUTCFullYear建立, 年份0~99不對映為1900~1999; 修前以Date.UTC致0099年之偏移為+16655048:06類, 0000年經Intl之西元前1年得年份1; 排程第864項),
+    //  不含偏移之欄位(stamp8等)為該時區之真實牆鐘; iso8之偏移取最接近之整分, 其欄位為「時刻加該整分偏移」(字串所表之時刻即現在; 與date2strTZ同一實作tz.zoneWall), 皆不經系統本地時間
+    let fields = (w) => {
+        let dt = new Date(w)
+        return { y: dt.getUTCFullYear(), mo: dt.getUTCMonth() + 1, d: dt.getUTCDate(), h: dt.getUTCHours(), mi: dt.getUTCMinutes(), s: dt.getUTCSeconds() }
+    }
     let now = () => {
         let ms = Date.now()
-        let o = {}
-        dtf.formatToParts(ms).forEach((v) => {
-            o[v.type] = v.value
-        })
-        let y = Number(o.year)
-        let mo = Number(o.month)
-        let d = Number(o.day)
-        let h = Number(o.hour)
-        let mi = Number(o.minute)
-        let s = Number(o.second)
-        let off = Math.round((Date.UTC(y, mo - 1, d, h, mi, s) - Math.floor(ms / 1000) * 1000) / 60000)
-        return { y, mo, d, h, mi, s, off }
+        let { wall, isoWall, offM } = tz.zoneWall(ms, dtf)
+        return { ...fields(wall), off: offM, iso: fields(isoWall) }
     }
 
     let iso8 = () => {
         let t = now()
         let a = Math.abs(t.off)
-        return `${pad(t.y, 4)}-${pad(t.mo)}-${pad(t.d)}T${pad(t.h)}:${pad(t.mi)}:${pad(t.s)}${t.off < 0 ? '-' : '+'}${pad(Math.floor(a / 60))}:${pad(a % 60)}`
+        let i = t.iso
+        return `${pad(i.y, 4)}-${pad(i.mo)}-${pad(i.d)}T${pad(i.h)}:${pad(i.mi)}:${pad(i.s)}${t.off < 0 ? '-' : '+'}${pad(Math.floor(a / 60))}:${pad(a % 60)}`
     }
 
     let stamp8 = () => {
@@ -142,12 +122,11 @@ function genClockTZ(timeZone) {
             n = Number(offsetDay)
         }
         let t = now()
-        let r = new Date(Date.UTC(t.y, t.mo - 1, t.d + n)) //以日曆日加減(UTC日期運算), 不受夏令時間影響
-        let y = r.getUTCFullYear()
-        if (Number.isNaN(y) || y < 0 || y > 9999) {
-            r = new Date(Date.UTC(t.y, t.mo - 1, t.d)) //偏移使年份超出0000至9999, 視為未給, 改用0
+        let r = tz.utcDay(t.y, t.mo, t.d + n) //以日曆日加減(UTC日期運算, 年份0~99不對映; 修前Date.UTC使0000~0099年對映為1900~1999), 不受夏令時間影響
+        if (r === '') {
+            r = tz.utcDay(t.y, t.mo, t.d) //偏移使年份超出0000至9999, 視為未給, 改用0
         }
-        return `${pad(r.getUTCFullYear(), 4)}-${pad(r.getUTCMonth() + 1)}-${pad(r.getUTCDate())}`
+        return r
     }
 
     let formatTime = (s) => {

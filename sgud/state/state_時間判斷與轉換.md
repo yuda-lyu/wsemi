@@ -2,6 +2,14 @@
 
 本檔 2026-11-27(wsr1)新建(`state_dom與資料.md` 已約 37.8KB,另開類型檔);帶時區者之前一輪(第 430 項第三批〈十四〉〈十五〉)之現況見 `sgud/state/state_結構函數.md`(2026-11-27 wsr2 自 `state_dom與資料.md` 抽出).只記現況、不寫過程(過程見 `sgud/exp/experience.md`);索引見 `sgud/state/state.md`.新增之現況附於本檔最前.
 
+## 時區偏移之檢查、時區換算、星期與時間差等(排程第 864 項〔第 849、852 項〕;ws864,2026-12-04;package.json version 1.9.97 之工作樹,未提交未發布)
+
+- **已做**(規則 `sgud/rule/rulebook_time.md` R-TZ-OFFSET-01、R-TZ-ZONE-01、R-TIME-CALC-01、R-TIME-NODAYJS-01;破壞性變更第 106 項):
+  - 缺陷: `istimeTZ`／`istimemsTZ` 只收 `'Z'`／`'±HH:mm'`(HH 00～23、mm 00～59;連帶 `isDate`、`time*TZ2*`);`genClockTZ` 年份 0000～0099 之偏移與日期;now2str 系不經 dayjs(`_nowLocal.mjs`);判斷函數不需 dayjs(`timemsTZ2past`／`expire` 於 t 驗證後自呼叫 `assertDayjs`).
+  - 新增 14 函數: `getDayOfWeek`、`getMonthNthDayOfWeek`、`getDayDiff`、`getTimeDiff`、`date2str`、`datems2str`、`date2strTZ`、`datems2strTZ`、`date2dayTZ`、`time2msTZ`、`timeTZ2offset`、`addHour`、`addMinute`、`addSecond`;內部 `_tz`(`parseTimeAny`、`zoneWall` 等)、`_instant.mjs`、`_addTime.mjs`.index 匯出,README〈Next release〉9 項.
+- **測試**: 新 `test/time864.test.mjs`(多時區子行程 `test/tools/time864Runner.mjs`)、14 個 `test/<新函數>.test.mjs`、參考解 `test/tools/timeRef864.mjs`、`test/tools/addTimeCases864.mjs`、`test/tools/badValues864.mjs`;改 `test/elemLevelRulesB3.test.mjs`〈十四-6〉〈十五-3〉、`test/timeWallGap428.test.mjs`、`test/msgV19.test.mjs`(allow 清單移除已無 `invalid dayjs` 字面之 7 檔).修前紅、窮舉、對拍、變異(32 項 31 殺、1 等價)與全套之數字見 ws864 報告與 R-TZ-ZONE-01.
+- **已知缺口/待辦**: `genClockTZ` 於現在時刻之年份超出 0000～9999(只在假冒時鐘時)仍輸出 5 位年份之字串(修前即同,未改);只用 `now2str` 系之下游迷你 UMD 不再內嵌 dayjs 但體積增約 3.3KB(`_tz` 較大);下游改用新函數由主控分派(站點見 ws864 報告〈對下游之影響〉).
+
 ## 日曆日加減與月末日、`getTimeBetween` 起訖相同(排程第 846 項;ws846,2026-12-03;package.json version 1.9.96 之工作樹,未提交未發布)
 
 - **已做**(規則 `sgud/rule/rulebook_elem_b3.md` R-DAY-CALC-01;破壞性變更第 105 項):

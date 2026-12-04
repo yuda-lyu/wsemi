@@ -71,6 +71,7 @@
   4. 等價證據: 新舊差分(`tmp` 腳本,已清除;數字存於本輪報告)7 時區(UTC、Asia/Taipei、America/New_York、Europe/London、Australia/Sydney、Pacific/Apia、America/Sao_Paulo)× 每時區 5444307 次呼叫(23 個函數,結構化欄位組合含越界值、6 萬筆隨機時刻、16 種畸形寫法,含毫秒與 9 種時區後綴):修後結果之雜湊 7 時區相同;UTC 與 Asia/Taipei 新舊 0 處不同;其餘 5 時區之差異共 2300 次,皆為修前失敗(`false`、`''`、error)而修後成功,0 處反向.
 
 - **擴及日曆日加減、月末日與 `getTimeBetween` 起訖相同(排程第 846 項,ws846 2026-12-03;使用者同日裁示甲)**: 見下 R-DAY-CALC-01.
+- **非有效偏移之寬鬆收錄已撤銷(排程第 864 項,ws864 2026-12-04;缺陷修正,破壞性變更第 106 項)**: 上列「checkTZ 所收而非有效偏移者(`'|08:00'`、`'+99:99'`、`'+24:00'`)寬鬆收錄」改為一律 false,見 `rulebook_time.md` R-TZ-OFFSET-01;判斷函數不再 `assertDayjs`,見 R-TIME-NODAYJS-01.
 
 ## R-DAY-CALC-01 日曆日之加減與月末日不經本機時間、不經 dayjs(`addDay`、`addYear`、`getMonthLastDay`);`getTimeBetween` 頭尾皆含
 

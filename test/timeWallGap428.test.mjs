@@ -48,9 +48,9 @@ for (let [, t] of GAPS) {
         [['istimems', ms], true],
         [['isday', d], true],
         [['ismonth', t.slice(0, 7)], true],
-        [['istimeTZ', `${t}+99:99`], true], //checkTZ所收之非有效偏移(寬鬆收錄不變)
-        [['istimeTZ', `${t}|08:00`], true],
-        [['istimemsTZ', `${ms}+24:00`], true],
+        [['istimeTZ', `${t}+08:00`], true], //排程第864項起只收有效偏移(原'+99:99'、'|08:00'、'+24:00'之寬鬆收錄改為false, 見test/time864.test.mjs), 故此處改以有效偏移驗空窗內之時刻欄位
+        [['istimeTZ', `${t}Z`], true],
+        [['istimemsTZ', `${ms}-05:00`], true],
         [['isDate', t], true],
         [['isDate', ms], true],
         [['time2day', t], d],
@@ -89,7 +89,7 @@ let controlCalls = [
     [['ismonth', '2019-13'], false],
     [['ismonth', '2019-00'], false],
     [['istimeTZ', '2019-01-01T12:34:56+08:00'], true],
-    [['istimeTZ', '2019-02-29T12:34:56|08:00'], false],
+    [['istimeTZ', '2019-02-29T12:34:56+08:00'], false], //排程第864項起'|08:00'本身即無效, 改以有效偏移驗不存在之日
     [['istimemsTZ', '2019-01-01T12:34:56.789Z'], true],
     [['time2day', '2019-02-30T00:00:00'], ''],
     [['time2hour', '2019-01-01T12:34:56'], '2019-01-01T12'],

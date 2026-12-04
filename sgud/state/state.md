@@ -6,6 +6,10 @@
 
 ## 索引(哪類查哪檔)
 
+### ws864 修正輪(2026-12-04,排程第 864 項〔第 849、852 項〕;1.9.97 之工作樹,未提交未發布)之現況:
+
+- 見 `sgud/state/state_時間判斷與轉換.md` 首節: `istimeTZ`／`istimemsTZ` 只收有效偏移、`genClockTZ` 年份 0000～0099、now2str 系與判斷函數不需 dayjs;新增星期、曆日差、時間差、IANA 時區換算(`date2strTZ`、`time2msTZ` 等)、時分秒加減等 14 函數(`sgud/rule/rulebook_time.md`;破壞性變更第 106 項).
+
 ### ws846 修正輪(2026-12-03,排程第 846 項;1.9.96 之工作樹,未提交未發布)之現況:
 
 - 見 `sgud/state/state_時間判斷與轉換.md` 首節: 新增 `addDay`、`addYear`、`getMonthLastDay`(R-DAY-CALC-01,不經本機時間、不經 dayjs),`getTimeBetween` 起訖相同改回 `[tstart]`(破壞性變更第 105 項).

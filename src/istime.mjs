@@ -1,4 +1,3 @@
-import ot from './_dayjs.mjs'
 import tz from './_tz.mjs'
 import isestr from './isestr.mjs'
 
@@ -6,7 +5,7 @@ import isestr from './isestr.mjs'
 /**
  * 判斷是否為秒時間
  *
- * 年份限0000~9999(含0000~0099，不依dayjs將兩位數年份對映為1900~1999，見_dayjs.mjs)，須為標準寫法'YYYY-MM-DDTHH:mm:ss'
+ * 年份限0000~9999(含0000~0099，不依dayjs將兩位數年份對映為1900~1999，見_dayjs.mjs)，須為標準寫法'YYYY-MM-DDTHH:mm:ss'；不需dayjs(排程第864項起，dayjs不可用時不再拋'invalid dayjs')
  *
  * 時區：輸入不帶時區，為所給之牆鐘時刻，逐欄驗證年、月、日(依格里曆之閏年)、時、分、秒是否在範圍內，不經本機時間往返比對，故結果不受執行環境之時區影響(本機時區之夏令空窗內之時刻亦為有效)
  *
@@ -33,8 +32,7 @@ function istime(v) {
         return false
     }
 
-    //dayjs不可用(UMD未載入dayjs全域)時維持修前之拋錯(原經dayjs解析而拋'invalid dayjs'), 使呼叫端之失敗形式不變
-    ot.assertDayjs()
+    //不需dayjs: 排程第864項起不再於dayjs不可用時拋'invalid dayjs'(判定不經dayjs, 原守門只為維持失敗形式, 卻使只用本函數之下游UMD內嵌dayjs)
 
     //逐欄驗證, 不經本機時間往返比對(原以本機時區解析再format比對, 於本機時區之夏令空窗內差1小時而誤判無效; 排程第428項)
     return tz.isWallTime(v, false)

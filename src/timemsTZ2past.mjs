@@ -1,7 +1,6 @@
 import ot from './_dayjs.mjs'
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
-import isfun from './isfun.mjs'
 import istimemsTZ from './istimemsTZ.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
 import pickOpt from './_pickOpt.mjs'
@@ -219,15 +218,14 @@ function timemsTZ2past(t, tNow = null, opt = {}) {
     }
 
     //check
-    if (!isfun(ot)) {
-        throw new Error(`invalid dayjs`)
-    }
-
-    //check
     if (!istimemsTZ(t)) {
         let msgT = 'invalid t: must be a time string YYYY-MM-DDTHH:mm:ss.SSS with a time zone (Z, +HH:mm or -HH:mm)'
         return retError(msgT, msgT) //狀態模式之msg與預設模式之err為同一則訊息
     }
+
+    //check, dayjs不可用(UMD未載入dayjs全域)時, 有效之t拋'invalid dayjs': 包裝ot恆為函數, 原『!isfun(ot)』守門不會觸發, 修前由istimemsTZ之assertDayjs代為拋出;
+    //排程第864項起istimemsTZ不需dayjs, 故於t驗證後明示(無效之t仍回上列錯誤, 同修前; 否則core內之解析錯誤被try攔截而成'時間轉換失敗'; 外審sol第3條)
+    ot.assertDayjs()
 
     //r, 須攔截非預期錯誤(如dayjs解析或格式化異常), 否則會外拋至呼叫端
     let r = null
