@@ -78,6 +78,7 @@
 | 結構運算與參數定義(排程第 492 項第 7 批 ws492h,2026-11-19): C7 第 1 參數型別不對回輸出型別之空結果、單一空元素視為一個元素(18 函數)、`arrSep` 只收設定物件、範圍型 opt 超出範圍改預設與帶預設值之位置參數視同 opt(N-B 19 列處置表)、W-06 簽名／JSDoc／行為一致 | `sgud/rule/rulebook_struct7.md` | R-STRUCT-ARG1-01、R-ELEM-LEVEL-03、R-ARRSEP-OBJ-01、R-OPT-RANGE-01 | 約 12 |
 | 選填回呼之呼叫錯誤承接: 觀察／串流／政策／消費／述詞／資料各類回呼之處置、站點全集(排程第 843、845 項;2026-12-04 ws867 新增) | `sgud/rule/rulebook_callback.md` | R-CALLBACK-01 | 約 7 |
 | 陣列 Proxy 之 `length`: 收陣列而照 `length` 走訪之非同步流程先確認可信(排程第 845 項②、第 867 項;2026-12-04 ws867b 新增) | `sgud/rule/rulebook_arraylength.md` | R-ARRAY-LENGTH-01 | 約 3 |
+| 重試與退避 `pmRetry`、程序存活 `isPidAlive`、程序清單 `execProcessList`／`execProcessListSync`、注入環境變數物件之鍵名大小寫(排程第 907、903 項;2026-12-04 ws907 新增) | `sgud/rule/rulebook_proc.md` | R-PM-RETRY-01、R-PROC-ALIVE-01、R-PROC-LIST-01、R-ENV-CASE-01 | 約 6 |
 | 偽隨機數: `pseudoRandom` 為 MT19937(公開參考值與獨立實作驗;缺 `MATRIX_A` 時約第 12,050 個起週期 7,264)、`pseudoRandom*`／`random*` 之亂數單一出處、逐值產生器 `pseudoRandom(seed, true)`、種子只收 `'start1'`／有限數字／字串(排程第 885 項,Gitea #287、#294;2026-12-04 ws885、ws885b) | `sgud/rule/rulebook_random.md` | R-PRNG-01 | 約 5 |
 | 依使用端收斂需求以 opt 擴充既有函數(17 組: 站點全集、嚴格鍵與一般鍵之分、重疊例外與標籤遮罩之指引;2026-12-04 ws895,排程第 895 項) | `sgud/rule/rulebook_optext.md` | R-OPT-EXT-01 | 約 4 |
 

@@ -8,6 +8,9 @@ import { maskUrlCred } from './_diagKit.mjs'
 import { fsErrCode, fsErrCause, fsErrSan } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import fsDownloadFileVerifyCore from './fsDownloadFileVerifyCore.mjs'
+import envLookup from './_envLookup.mjs'
+import isPidAlive from './isPidAlive.mjs'
+import { PID_MAX } from './_execKillKit.mjs'
 
 
 //manifestMs, extractMs: 取自opt.stallMs與opt.totalMs, opt類參數, 有效數字且為大於0之計時毫秒(isenum, use: 'timer', gt: 0, 可帶小數), 非預期(含0、負數、Infinity、超過計時器上限、'0x10'、包裝物件等)視為未給、改用預設30000與600000, 不報錯、不夾至上限
@@ -717,8 +720,17 @@ function buildCtx(opt, col) {
         if (env !== undefined && (typeof env !== 'object' || env === null)) {
             throw bad(`invalid opt.env: must be an object`)
         }
+        //Windows之環境變數名不分大小寫, 但{...process.env}展開後之物件鍵分大小寫: 原名讀不到時, 他種大小寫之W_BIN_OFFLINE等須仍讀得到, 否則離線設定失效而連網
+        //原名一律先直接取值(只讀一次, 同修前); 僅Windows且無原名之自有可列舉鍵時才找大小寫變體(查找規則同getEnvValue之內部_envLookup: 取字典序第一個, 即子行程實收者); 讀取拋錯照拋(本try以E_ARG回報, fail-closed)
+        let win32Env = get(globalThis, 'process.platform') === 'win32'
         let envStr = (k) => {
             let v = get(env, k)
+            if (v === undefined && win32Env && env !== undefined && !Object.prototype.propertyIsEnumerable.call(env, k)) {
+                let r = envLookup(env, k, true)
+                if (r !== null) {
+                    v = r.value
+                }
+            }
             return typeof v === 'string' ? v.trim() : ''
         }
         o.envCache = envStr('W_BIN_CACHE')
@@ -1883,19 +1895,10 @@ function unitBudget(e, T, hasMirror) {
 }
 
 
-//pidAlive, 本機行程是否存在(process.kill(pid, 0)只檢查不送訊號): ESRCH為不存在; EPERM(存在而無權限)與其他錯誤皆視為存在
+//pidAlive, 本機行程是否存在: 判定之單一擁有者為isPidAlive(process.kill(pid, 0)只檢查不送訊號; ESRCH為不存在, EPERM與其他錯誤皆視為存在)
+//  呼叫端之pid已確認為正之安全整數; 超過pid_t上限者(isPidAlive判無效回false)視為存在而交由持有上限判定(process.kill對此類值拋ERR_INVALID_ARG_TYPE而非ESRCH, 同原判定)
 function pidAlive(pid) {
-    try {
-        let kill = get(globalThis, 'process.kill')
-        if (!isfun(kill)) {
-            return true
-        }
-        kill.call(globalThis.process, pid, 0)
-        return true
-    }
-    catch (err) {
-        return codeOf(err) !== 'ESRCH'
-    }
+    return pid > PID_MAX || isPidAlive(pid)
 }
 
 
@@ -3317,7 +3320,7 @@ function offlineErr(ctx, missing) {
  * @param {Function} opt.Readable 輸入stream之Readable, 須有toWeb、fromWeb、from
  * @param {Function} opt.pipeline 輸入stream/promises之pipeline
  * @param {Function} opt.spawn 輸入child_process之spawn(解壓用)
- * @param {Object} [opt.env={}] 輸入環境變數物件(讀W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE、SystemRoot); 安全相關opt(其中之離線與鏡像設定決定是否連網與下載來源), 給了(非undefined)須為物件, null、數字、字串等無效值E_ARG(不當作未給而遮掉離線設定); 對外函數fsEnsureBins之undefined取process.env
+ * @param {Object} [opt.env={}] 輸入環境變數物件(讀W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE、SystemRoot; 變數名於Windows不分大小寫、其他平台分大小寫, 查找規則同getEnvValue, 故{ ...process.env }展開之物件於Windows以他種大小寫設定者亦讀得到); 安全相關opt(其中之離線與鏡像設定決定是否連網與下載來源), 給了(非undefined)須為物件, null、數字、字串等無效值E_ARG(不當作未給而遮掉離線設定); 對外函數fsEnsureBins之undefined取process.env
  * @returns {Promise} 回傳Promise, resolve回傳物件{ [name]: 絕對路徑 }(檔案組為其組資料夾), 另有不可列舉之屬性: leftovers(刪不掉之暫存夾[{ name, fp, error }])、manifest(本次採用之清單, 凍結: { source('base'、'remote'、'mirror-last'、'baseline'), url(主幹清單或鏡像之manifest-last.json之位置, 否則null), refetched(是否重取主幹清單), pkg, mode, repo, commit, manifestPath, version, note })、entries(所取各項之清單項{ [name]: 依清單之形式, sha256為小寫 }, 凍結, 供呼叫端知所用版本)、bundles(各檔案組{ [name]: { dir, id, files: { [組內路徑]: 絕對路徑 } } }, 凍結), reject回傳帶code之Error
  * @example
  * //need test in nodejs

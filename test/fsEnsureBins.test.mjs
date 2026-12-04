@@ -11,6 +11,7 @@ import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsEnsureBins from '../src/fsEnsureBins.mjs'
 import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
+import fsEnsureBinsBudget from '../src/fsEnsureBinsBudget.mjs'
 import zipStore from './tools/zipStore.mjs'
 import { traceRec, useFakeClock } from './tools/timeKit.mjs'
 
@@ -523,6 +524,98 @@ describe(`fsEnsureBins with a local server`, function() {
         assert.strict.equal(fs.readFileSync(r['tool.exe']).equals(tool), true)
         let e = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t6env0'), env: { W_BIN_OFFLINE: '0' }, fetch: failFetch }))
         assert.strict.equal(e.code, 'E_NETWORK') //'0'不是離線
+    })
+
+    //排程第903項: Windows之{ ...process.env }展開後之物件鍵分大小寫, 他種大小寫之W_BIN_*須仍讀得到(否則離線設定失效而連網); 其他平台之鍵名分大小寫, 行為不變
+    //本組一律注入fetch(failFetch)與替身, 修前版跑到亦不會對外連線
+    it(`should read W_BIN_OFFLINE of any letter case on Windows, and only the exact name elsewhere (903)`, async function() {
+        let win32 = process.platform === 'win32'
+        for (let env of [{ w_bin_offline: '1' }, { W_Bin_Offline: 'true' }, { w_BIN_OFFLINE: ' 1 ' }]) {
+            fetchCalls = []
+            let e = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903a'), env, fetch: failFetch, maxAttempts: 1 }))
+            assert.strict.equal(e.code, win32 ? 'E_OFFLINE_MISSING' : 'E_NETWORK', JSON.stringify(env))
+            assert.strict.equal(fetchCalls.length, win32 ? 0 : 1, JSON.stringify(env))
+        }
+    })
+
+    it(`should read W_BIN_MIRROR and W_BIN_CACHE of any letter case on Windows, for the public function and the budget (903)`, async function() {
+        let win32 = process.platform === 'win32'
+        if (!win32) {
+            this.skip()
+        }
+        let shared = fx('t903shared')
+        let r1 = await ens(mf([fTool()]), { pkgRoot: fx('t903b'), env: { w_bin_cache: shared }, fetch: mapFetch })
+        assert.strict.equal(r1['tool.exe'], path.join(shared, 'w-t', sha(tool), 'tool.exe'))
+        fetchCalls = []
+        let root2 = fx('t903c')
+        let r2 = await ens(mf([fTool()]), { pkgRoot: root2, env: { W_Bin_Mirror: shared, w_bin_offline: '1' }, fetch: failFetch })
+        assert.strict.equal(r2['tool.exe'], cachePath(root2, tool, 'tool.exe'))
+        assert.strict.deepStrictEqual(fetchCalls, [])
+        //預算(fsEnsureBinsBudget)經同一讀取: 鏡像使預算加大(每個來源多一次)
+        let bVar = fsEnsureBinsBudget(mf([fTool()]), { pkgRoot: fx('t903d'), env: { w_bin_mirror: shared } })
+        let bNone = fsEnsureBinsBudget(mf([fTool()]), { pkgRoot: fx('t903d'), env: {} })
+        let bExact = fsEnsureBinsBudget(mf([fTool()]), { pkgRoot: fx('t903d'), env: { W_BIN_MIRROR: shared } })
+        assert.strict.equal(bVar, bExact)
+        assert.strict.ok(bNone < bVar, `${bNone} ${bVar}`)
+    })
+
+    it(`should keep the exact-name lookup on other platforms (process.platform faked to linux) (903)`, async function() {
+        let d = Object.getOwnPropertyDescriptor(process, 'platform')
+        Object.defineProperty(process, 'platform', { ...d, value: 'linux' })
+        try {
+            fetchCalls = []
+            let e = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903i'), env: { w_bin_offline: '1' }, fetch: failFetch, maxAttempts: 1 }))
+            assert.strict.equal(e.code, 'E_NETWORK')
+            fetchCalls = []
+            let e2 = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903j'), env: { W_BIN_OFFLINE: '1' }, fetch: failFetch }))
+            assert.strict.equal(e2.code, 'E_OFFLINE_MISSING')
+            assert.strict.deepStrictEqual(fetchCalls, [])
+        }
+        finally {
+            Object.defineProperty(process, 'platform', d)
+        }
+    })
+
+    it(`should read an exact name exactly once and keep its value, even when it reads as undefined (903)`, async function() {
+        let reads = 0
+        let env = {}
+        Object.defineProperty(env, 'W_BIN_OFFLINE', {
+            enumerable: true,
+            get: () => {
+                reads++
+                return reads === 1 ? undefined : '1'
+            }
+        })
+        env.w_bin_offline = '1' //原名之自有鍵存在(值undefined)時, 不改用大小寫變體(子行程亦收不到)
+        fetchCalls = []
+        let e = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903k'), env, fetch: failFetch, maxAttempts: 1 }))
+        assert.strict.equal(e.code, 'E_NETWORK')
+        assert.strict.equal(reads, 1)
+    })
+
+    it(`should keep reading inherited properties, prefer the upper-case key over a variant and fail closed on a throwing env (903)`, async function() {
+        //繼承鍵照舊讀(查無自有鍵時以原名直接取值)
+        let e = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903e'), env: Object.create({ W_BIN_OFFLINE: '1' }), fetch: failFetch }))
+        assert.strict.equal(e.code, 'E_OFFLINE_MISSING')
+        //同名不同大小寫並存: Windows取字典序第一個(大寫者, 即子行程實收者); 其他平台只認原名
+        fetchCalls = []
+        let e2 = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903f'), env: { w_bin_offline: '1', W_BIN_OFFLINE: '0' }, fetch: failFetch, maxAttempts: 1 }))
+        assert.strict.equal(e2.code, 'E_NETWORK')
+        //非字串之值仍視為未給
+        let e3 = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903g'), env: { w_bin_offline: 1 }, fetch: failFetch, maxAttempts: 1 }))
+        assert.strict.equal(e3.code, 'E_NETWORK')
+        //讀取拋錯者拒絕(不得當成未給而連網)
+        fetchCalls = []
+        let env = {}
+        Object.defineProperty(env, 'W_BIN_OFFLINE', {
+            enumerable: true,
+            get: () => {
+                throw new Error('env getter')
+            }
+        })
+        let e4 = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903h'), env, fetch: failFetch }))
+        assert.strict.equal(e4.code, 'E_ARG')
+        assert.strict.deepStrictEqual(fetchCalls, [])
     })
 
     //---------------- D5 解壓 ----------------

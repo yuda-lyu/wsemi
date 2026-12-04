@@ -237,3 +237,10 @@
 - **缺陷的後果要查到長序列,不停在「與標準值不同」**(ws885b,#294 指出): 首輪只比前段與固定長度之統計,沒查週期;缺 `MATRIX_A` 之扭轉使任何種子約自第 12,050 個起週期 7,264,`random()` 這類行程共用之串流因此重複.偽隨機之檢查窗取 10 萬以上,並數相異值、查週期;嚴重度與下游影響隨之改寫.
 - **缺陷版之參考變體可核對 oracle 忠實度**(提出端之作法): 把自寫 oracle 之串流換成缺陷變體,跑舊原始碼應全綠(直接用公開值之案除外),證明 oracle 之換算公式忠於被測之 wrapper.
 - **`git apply` 套用提出端之 patch 到 `./tmp` 之副本**: `git archive` 之換行要依 patch 產生端(npm 包為 CRLF)選 `core.autocrlf`;用 `--directory=<副本相對路徑>` 於 repo 根套用,先 `--check`.
+
+## ws907 輪(2026-12-04;第 907、903 項,`pmRetry`、`isPidAlive`、`execProcessList`)
+
+- **Windows 之 `process.kill(pid, 0)` 對非 4 倍數之 PID 會回成功**(系統捨去低位):實測本行程 PID+1、+2 皆「存活」、5 回 `EPERM`(即 4 之 System).只對實際取得之 PID 有意義,寫進 JSDoc,不要自行改判(系統未保證 PID 恆為 4 倍數).
+- **PowerShell 輸出含非 ASCII 之值**:不設 `[Console]::OutputEncoding`(受限語言模式拒絕),改以 `([int[]][char[]]$s) -join ','` 輸出 UTF-16 碼元,受限語言模式可用,JS 端 `String.fromCharCode` 還原.
+- **`env LC_ALL=C ps …`** 比改子行程之 env 省事,且 `lstart` 可由 `Date.parse` 解析;BusyBox `ps` 不支援 `lstart`.本機無 Linux 時以斷網容器之現成映像取真實輸出當夾具.
+- **變異讓流程永遠等下去者**(如上限判斷改 `<=`、存活恆真)以 `--bail` 單獨跑,否則整批卡在每案之時限而判「未判定」.

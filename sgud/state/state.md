@@ -6,6 +6,12 @@
 
 ## 索引(哪類查哪檔)
 
+### ws907(2026-12-04,排程第 907 項併第 903 項;1.9.101 之工作樹,未提交未發布):
+
+- **已做**: 新匯出 `pmRetry`、`isPidAlive`、`execProcessList`／`execProcessListSync`(R-PM-RETRY-01、R-PROC-ALIVE-01、R-PROC-LIST-01,`sgud/rule/rulebook_proc.md`);`fsEnsureBinsCore` 之鎖存活判定改經 `isPidAlive`、`opt.env` 之鍵名於 Windows 不分大小寫(R-ENV-CASE-01;破壞性變更第 113 項);README〈Next release〉4 項;`dist/` 已重建(ESM 逐檔與 UMD 皆取得新匯出).
+- **測試**: 新 `test/pmRetry.test.mjs`、`test/isPidAlive.test.mjs`、`test/execProcessList.test.mjs`、`test/execProcessListSync.test.mjs`、`test/tools/procListKit.mjs`;`test/fsEnsureBins.test.mjs` 增第 903 項 4 案、`test/fsEnsureBinsLock.test.mjs` 增超過 `pid_t` 之紀錄值 1 案.全套與變異之數字見 ws907 報告.
+- **未做/待辦**: BusyBox `ps` 不支援 `lstart`(精簡 Linux 映像查詢即失敗);`pmRetry` 不套 `execCli`、`fsDownloadFileVerify` 之內建重試;下游改用站點見 ws907 報告(各套件自行改).
+
 ### ws895／ws895b(2026-12-04,排程第 895 項與其續輪,併第 890 項與第 876 項之 `chkPath` 純空白;兩輪同一次發布;未提交未發布):
 
 - **已做**: 依使用端收斂需求以 opt 擴充 17 組既有函數(清單與嚴格鍵之分見 `sgud/rule/rulebook_optext.md` R-OPT-EXT-01),新匯出 `buildOutputValidator`、`execProcessKillPidSync`、`fsGetFileHashSync`／`Core`、`getEnvValue`;`min:` 判定收嚴(破壞性變更第 111 項,`sgud/rule/rulebook_breaking_111on.md`);README〈Next release〉19 項(破壞性者於行內標 `(breaking)`);`dist/` 已重建;第 890 項(`domDetect` onTrace 案)改以事件同步與不變式斷言.外審(sol)後另修: `fsCopyFolder` 排除例外之防線(正規化建立、一般檔不作目標、目標根目錄身分重驗)、標籤秘密拼回之再比對、`fsCopyFileSafe.expected` 緊接 rename 比對、`execCli` 強制定案銷毀管道、同步殺程序之 `SIGKILL`、`waitFun`／`pmKeyMutex` 期限以單調時鐘比對、`getOptReader` `known` 先濾後限、`excludeNames` 依索引讀.ws895b: `pmKeyMutex` 之 `run` 補 `opt.onTrace`(R-TRACE-01);`execCliCore` 之批次檔解析與 `getEnvValue` 共用查找規則(`src/_envLookup.mjs`,第 112 項,R-EXEC-FAIL-01 規則 6).主控裁定: `fsCopyFolder` 之 `funSkip` 重疊例外保留.

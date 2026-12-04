@@ -1,0 +1,65 @@
+# 規則帳本: 重試與退避、程序存活與清單、環境變數查找(排程第 907 項併第 903 項,2026-12-04 ws907 新增)
+
+## R-PM-RETRY-01 `pmRetry`: 判定以回呼注入,不帶領域語意
+
+收錄依據: 判準 1(4 個下游套件各自實作重試＋退避)與判準 3;使用者 2026-12-04 裁示收錄.`execCli`、`fsDownloadFileVerify` 之內建重試**不改用**(其重試與守門、逐次逾時、雜湊驗證交纏,改用即改變行為).
+
+規則:
+
+1. `fun(n)`(n 由 1 起)之回傳／resolve 與拋錯／reject 一律交 `shouldRetry(r, n)`,`r` 為 `{ status: 'fulfilled', value }` 或 `{ status: 'rejected', reason }`(同 `Promise.allSettled`),每次交回調者新建(回調改寫不影響其他回調與回傳).
+2. 回傳(或 resolve)**恰為 `true`** 才重試;僅在尚有剩餘嘗試次數時呼叫.最後一次之值原樣 resolve、原因原樣 reject(不包裝).
+3. 預設: `maxAttempts` 3(正整數;非預期含 `Infinity` 視為未給)、`shouldRetry` 只在 `rejected` 時、`delayMs` 為 `min(1000*n, 15000)`(同 `execCli` 之間隔規則).`delayMs` 收數值(固定間隔)或 `(n) => ms`;函數回傳非有效毫秒(`isenum` `use:'timer'`)時該次用預設退避.
+4. 述詞、`delayMs` 拋錯或 reject(兩者皆可回 Promise,一併等待),以及等待本身之拋錯,即停止並以該錯誤 reject(`settle` 之 `by` 為 `error`);述詞回傳 generator 物件以固定訊息 reject;已撤銷之函數 Proxy 改固定訊息(R-CALLBACK-01 規則 5、6).`onRetry` 屬觀察回調:拋錯與拒絕忽略、不等待(R-CALLBACK-01 規則 1).
+5. `fun` 非函數 reject 固定字串 `'invalid fun: must be a function'`,不呼叫任何回調(R-PM-ARG-01 ②).
+6. `opt.onTrace`: `attempt`、`result`、`wait`、`settle`(`by`: `stop`／`max`／`error`／`invalid`),每次呼叫恰一次 `settle`(R-TRACE-01).
+
+- 盤點指令: `git grep -n -E "pmRetry" -- src test`
+- 測試: `test/pmRetry.test.mjs`(假時鐘推進＋事件同步);`npx mocha --no-parallel test/pmRetry.test.mjs --timeout 60000`.
+- 已知限制: 不另設逾時(`fun` 永不落定則不落定,需限時者於 `fun` 內用 `pmTimeout`);等待期間不提供中斷;一個重試預算(多種重試各有獨立次數者須自行以回調記帳).
+
+## R-PROC-ALIVE-01 `isPidAlive`: ESRCH 才算不存活
+
+規則(主控 2026-12-04 裁定):
+
+1. `process.kill(pid, 0)`:成功為 `true`;`ESRCH` 為 `false`;`EPERM` 與其他任何錯誤為 `true`(用於鎖之過期判定時不誤判為已死);無 `process.kill`(瀏覽器)亦 `true`.
+2. `pid` 須為 1～2147483647 之整數(同 `execProcessKillPid`,`_execKillKit` 之 `PID_CHK`,數字字串亦可);無效回 `false` 且**不探測**(`kill(0,0)`、負值作用於行程群組).判斷函數,永不拋錯.
+3. 單一擁有者: `fsEnsureBinsCore` 之鎖存活判定改經本函數(`pidAlive`);鎖紀錄之超過 `pid_t` 上限者仍視為存活(結果同修前).
+
+- 盤點指令: `git grep -n -E "process\.kill\(|kill\.call\(" -- src`(只允許 `isPidAlive.mjs` 之探測,與 `_execKillKit.mjs` 之送訊號)
+- 測試: `test/isPidAlive.test.mjs`、`test/fsEnsureBinsLock.test.mjs`(超過上限之紀錄值).
+- 已知限制: PID 回收時無從分辨身分(需身分者用 `execProcessList` 之 `startMs`);POSIX 之殭屍行程視為存在;Windows 之非 4 倍數值被系統視為相鄰行程(實測 `pid+1`、`pid+2` 回成功、`5` 回 `EPERM`).
+
+## R-PROC-LIST-01 `execProcessList`／`execProcessListSync`: 不以部分清單代替失敗
+
+規則:
+
+1. 欄位固定 `{ pid, ppid, name, startMs, memBytes, cpuMs }`,**不提供命令列**(命令列可能含憑證);依 `pid` 由小到大;未提供之起始時間為 `null`.
+2. Windows: PowerShell(`windowsHide`、不經 shell、`-EncodedCommand`)一次取得;優先 `NtQuerySystemInformation`(Reflection.Emit 定義,不編譯 C#),自我核對(本行程之列、映像名、起始時間、CPU 與工作集量級)不符、受限語言模式、32 位元 PowerShell 一律退回 `Get-CimInstance Win32_Process`;映像名以 UTF-16 碼元輸出(純 ASCII,受限語言模式可用).
+3. 其他平台: `env LC_ALL=C.UTF-8 TZ=UTC0 ps -A -o pid= -o ppid= -o rss= -o time= -o lstart= -o comm=`(UTF-8 使非 ASCII 行程名不被印成 `?`;UTC 使 `lstart` 無夏令重複時段之歧義,解析時以 GMT 讀;逐欄 `-o`).CIM 查詢只取所需屬性(`-Property`),不向 WMI 要 `CommandLine`.
+4. 失敗(無法啟動、逾時、離開碼非 0、缺邊界、筆數不符、任一列不合、空清單)非同步版 reject 字串 `'process list query failed: <src> <原因>'`、同步版回 `null`;**絕不回部分清單或空陣列**.
+5. 預設逾時 30000 毫秒(CIM 於高負載下可達數十秒).事件 `run`／`result`(含 `via`)／`settle`.
+
+- 單一擁有者: `src/_execProcList.mjs`(指令、解析、判定、事件);執行函數沿用 `_execPortPids` 之 `runCmd`／`runCmdSync`.
+- 測試: `test/execProcessList.test.mjs`、`test/execProcessListSync.test.mjs`(注入輸出;procps 實機輸出夾具;本機實跑只讀、只對本測試所起之子行程送訊號;API 與 CIM 兩路徑比對,另含受限語言模式與 32 位元 PowerShell 之退回),工具 `test/tools/procListKit.mjs`.
+- 已知限制: BusyBox `ps`(Alpine 精簡映像)不支援 `lstart`,查詢即失敗;Linux 之 `comm` 至多 15 字元;macOS 之 `comm` 可能是自訂 `argv[0]` 或 `(名稱)`;ps 路徑之完整性依離開碼與逐列解析(無尾標筆數);procps 設有 `LIBPROC_HIDE_KERNEL` 者不列核心執行緒(使用者之系統設定,不覆蓋);ps 之時間欄只到秒;Windows 之 `ppid` 於父行程結束後仍留著(判父子須併用 `startMs`);32 位元 Windows 一律走 CIM(未實測於真 32 位元系統,64 位元系統上之 32 位元 PowerShell 已實測).
+
+## R-ENV-CASE-01 讀注入之環境變數物件依平台決定鍵名是否分大小寫
+
+規則: 讀「呼叫端傳入或 `{ ...process.env }` 展開之環境變數物件」之站點,其鍵名判定依平台(Windows 不分大小寫、其他平台只認原名),查找經 `getEnvValue` 或其核心 `_envLookup`;直接讀原生 `process.env` 者不在此限(Windows 之 `process.env` 本即不分大小寫).安全相關之鍵讀取拋錯須 fail-closed.`fsEnsureBinsCore` 之 `envStr` 原名先直接取值(含繼承與不可列舉屬性,每鍵只讀一次),僅 Windows 且無原名之自有可列舉鍵時才查大小寫變體.
+
+站點全集(2026-12-04;盤點指令 `git grep -n -E "process\.env|opt\.env|envLookup\(|get\(env," -- src`):
+
+| 站點 | 讀取之鍵 | 處置 |
+|---|---|---|
+| `fsEnsureBinsCore.mjs` `envStr`(`fsEnsureBins`、`fsEnsureBinsBudget` 同經) | `W_BIN_CACHE`、`W_BIN_MIRROR`、`W_BIN_OFFLINE`、`SystemRoot`／`SYSTEMROOT`／`windir`、`COMPUTERNAME`／`HOSTNAME` | 已套(本輪;原名先取值,原名之自有鍵不存在時才查變體) |
+| `execCliCore.mjs` 批次檔解析(`envGet`) | `PATH`、`NoDefaultCurrentDirectoryInExePath` | 已套(ws895b,R-EXEC-FAIL-01 規則 6) |
+| `execCliCore.mjs` `buildSpawnEnv` | 併入時去除大小寫不同之同名鍵 | 已套(既有) |
+| `execCliCore.mjs`(`comspec`)、`_execPortPids.mjs`、`_execProcList.mjs`(`SystemRoot`) | 原生 `process.env` | 刻意不套(原生物件) |
+| `fsEnsureBins.mjs`、`fsEnsureBinsBudget.mjs`、`execCliCore.mjs` `whereList` 之呼叫 | 原樣轉傳 `process.env` | 不讀值 |
+| `_execSnap.mjs` `snapEnv` | 逐鍵複製,不查找 | 不屬本規則 |
+
+- 測試: `test/fsEnsureBins.test.mjs`(排程第 903 項之 5 案,含假平台 `linux`、原名只讀一次).
+
+## 變更紀錄
+
+- 2026-12-04(ws907): 新增本檔(R-PM-RETRY-01、R-PROC-ALIVE-01、R-PROC-LIST-01、R-ENV-CASE-01);`fsEnsureBinsCore` 之存活判定改經 `isPidAlive`、環境變數改依平台查找(破壞性變更第 113 項).

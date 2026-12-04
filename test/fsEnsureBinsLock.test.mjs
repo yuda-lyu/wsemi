@@ -702,6 +702,20 @@ describe(`fsEnsureBins cross-process lock`, function() {
         }
     })
 
+    it(`should keep treating a recorded pid beyond the pid range as an alive holder, so the lock expires only by its limit (排程第907項: 存活判定改用isPidAlive後結果不變)`, async function() {
+        resetRoutes()
+        let root = fx('bigpid')
+        let L = lockDirOf(path.join(root, 'bin-cache'), `f/${sha(tool)}/tool.exe`)
+        putLock(L, { pid: 3000000000, at: Date.now(), limitMs: 3600000, token: 'crafted-bigpid' })
+        let tr = traceRec()
+        let e = await catchErr(ens(mf([fTool()]), { pkgRoot: root, totalMs: 300, onTrace: tr.on }))
+        assert.strict.equal(e && e.code, 'E_LOCK_TIMEOUT')
+        assert.strict.deepStrictEqual(tr.events.filter((v) => v.type === 'lock-takeover'), [])
+        assert.strict.equal(ownerOf(L).token, 'crafted-bigpid')
+        assert.strict.equal(hits.length, 0)
+        fsDeleteFolder(L)
+    })
+
     it(`should only wait by the host's pid when the lock holder's host is the same or unknown: a lock from another host expires only by its limit (rule 19)`, async function() {
         let exited = spawn(process.execPath, ['-e', ''], { windowsHide: true })
         let deadPid = exited.pid

@@ -15,7 +15,7 @@ import mergeInject from './_mergeInject.mjs'
  *
  * 他程序正在取得同一單位時, fsEnsureBins先等候其完成(上限即本預算)再重新檢查快取, 持有者失敗時才自行取得, 故並行之首次取得最壞約為本預算之兩倍(兩個程序競爭同一單位: 先等他方持鎖取得至其預算, 他方失敗後自行取得再一個預算)。預設不倍乘(只回傳單一程序取得之預算); 使用端之測試等會有程序同時取得同一單位者, 給opt.concurrent為true取得並行(兩個程序競爭同一單位)時之最壞: 2×(各單位預算之和)＋取主幹清單之上限(主幹模式且非離線者; 各程序於取鎖前各取一次、不在他方持鎖之等候內, 故不乘2)。不計等候期間持有者連續更換(每換一個持有者重新起算等候上限)之情形。
  *
- * 清單與選項之格式與檢核同fsEnsureBins(manifest為清單物件或JSON檔路徑, opt.pkgRoot必填, opt.names選取部分檔), 無效時同步拋出同樣之帶code之Error('E_ARG'、'E_MANIFEST', 訊息同fsEnsureBins); 環境變數(W_BIN_MIRROR、W_BIN_OFFLINE)由process.env讀取, 可以opt.env取代。
+ * 清單與選項之格式與檢核同fsEnsureBins(manifest為清單物件或JSON檔路徑, opt.pkgRoot必填, opt.names選取部分檔), 無效時同步拋出同樣之帶code之Error('E_ARG'、'E_MANIFEST', 訊息同fsEnsureBins); 環境變數(W_BIN_MIRROR、W_BIN_OFFLINE)由process.env讀取, 可以opt.env取代(變數名之大小寫判定同fsEnsureBins)。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBinsBudget.test.mjs Github}
  * @memberOf wsemi
