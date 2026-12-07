@@ -26,6 +26,23 @@ function isFullRoot(k, win32) {
 }
 
 
+//stripLongPrefix, Windows之長路徑前綴(排程第917項, dp916回饋#10): '\\?\C:\…'為'C:\…'、'\\?\UNC\srv\share\…'為'\\srv\share\…'(前綴之分隔字元'/'與反斜線皆認, UNC不分大小寫); 其他形式(\\?\Volume{…}\…、\\?\GLOBALROOT\…、\\.\起首之裝置命名空間)原樣
+//  只供對外isPathInside於Windows語意時用(fsSyncFolderCore之落點核對不經此, 其兩側同源); \\?\路徑內之'..'、'/'原為字面, 去前綴後依一般規則解析(含此類字面段之路徑於Windows不可建立)
+let reLongDrive = /^[\\/]{2}\?[\\/]([A-Za-z]:[\\/][\s\S]*)$/
+let reLongUnc = /^[\\/]{2}\?[\\/]unc[\\/]([\s\S]*)$/i
+function stripLongPrefix(fp) {
+    let m = reLongDrive.exec(fp)
+    if (m) {
+        return m[1]
+    }
+    m = reLongUnc.exec(fp)
+    if (m) {
+        return '\\\\' + m[1]
+    }
+    return fp
+}
+
+
 /**
  * 路徑是否嚴格位於資料夾內(不含資料夾本身)
  *
@@ -60,4 +77,5 @@ function isPathInside(root, fp, { path, includeSelf }) {
 }
 
 
+export { stripLongPrefix }
 export default isPathInside

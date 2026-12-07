@@ -75,7 +75,7 @@
 
 ## R-EXEC-WINHIDE-01 起子行程一律 `windowsHide: true`,含經第三方庫起者(`execProcessKillPid`;排程第 681 項〔低〕,wsr3 2026-11-27)
 
-- **依據**: 全域技能 role-command-windows §7.1(背景行程〔detached、服務、排程〕再起之子行程,每一處 `child_process` 呼叫皆設 `windowsHide: true`;由無主控台之行程起主控台程式而不隱藏時,Windows 為其新建主控台視窗).
+- **依據**: 全域技能 role-handler-for-command-windows §7.1(背景行程〔detached、服務、排程〕再起之子行程,每一處 `child_process` 呼叫皆設 `windowsHide: true`;由無主控台之行程起主控台程式而不隱藏時,Windows 為其新建主控台視窗).
 - **實測(2026-11-27,detached 之 worker 無主控台,以 `EnumWindows` 每 1 ms 輪詢新出現之可見視窗,另以 `Get-Process | Where-Object { $_.MainWindowHandle -ne 0 }` 前後比對;共 3 次 detached 行程,結束後回驗無殘留)**: 修前(`tree-kill` 經 `exec('taskkill /pid N /T /F')`,無 `windowsHide`)2 次皆於 worker 啟動後約 0.5～0.8 秒(即呼叫 `execProcessKillPid` 時)出現新視窗(`CASCADIA_HOSTING_WINDOW_CLASS` 之 WindowsTerminal,及 `PseudoConsoleWindow` 之 OpenConsole;其一為 taskkill 失敗路徑〔目標已隨父行程之 job object 結束〕、其一為成功路徑);修後 1 次 0 個,且 worker 內呼叫耗時 433～735 ms → 120 ms.前後比對法(`Get-Process`)兩側皆 0(視窗僅閃現數十毫秒,事後比對漏掉),故以高頻輪詢為準.
 - **規則**:
   1. `execProcessKillPid` 於 `process.platform === 'win32'`(於呼叫時讀取)自行 `cp.spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, shell: false, stdio: ['ignore', 'ignore', 'pipe'] })`(以 `cp.spawn` 屬性取用,同 `execProcess`,測試可暫換);其餘平台仍用 `tree-kill`(以 `ps`／`pgrep` 遞迴找子 pid 後逐一發 signal,無視窗問題).**2026-12-03 ws835(排程第 487 項①)起其餘平台不再經 `tree-kill`,改自行 `cp.spawn('ps', ['-A', '-o', 'pid=,ppid='], { windowsHide: true, shell: false })` 列舉,見 `rulebook_execseam.md` R-EXEC-KILLTREE-01;`tree-kill` 已自相依移除,規則 3 之盤點隨之: 本套件之 `dependencies` 已無使用 `child_process` 者,本庫自身之 `child_process` 呼叫為 10 處(`execProcessKillPid` 2 處).**

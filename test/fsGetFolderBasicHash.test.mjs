@@ -85,7 +85,7 @@ describe(`fsGetFolderBasicHash 失敗回報(R-FS-REJECT-01)`, function() {
         { id: 'GB05', when: '真實fs: 子資料夾ACL拒列(readdirSync EPERM)', want: (o) => rejected(o.errStr), rule: RULE.r2tree, win: true },
         { id: 'GB06', when: 'Core注入fs: readdirSync拋null', want: () => rejected('null'), rule: RULE.r2tree },
         { id: 'GB07', when: '真實fs: 夾內檔案ACL拒讀', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
-        { id: 'GB08', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('null'), rule: RULE.r2 },
+        { id: 'GB08', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('invalid fd: must be an existing folder'), rule: RULE.r2entry },
     ])
 
     //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.r2opt)

@@ -40,6 +40,7 @@ let add = (o) => {
 add({ fn: 'fsIsFile', kind: 'bool', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })
 add({ fn: 'fsIsFolder', kind: 'bool', params: [{ i: 0, name: 'fd' }], args: (v) => [v], ctl: 'nopedir' })
 add({ fn: 'fsExists', kind: 'bool', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })
+add({ fn: 'fsIsSameFile', kind: 'bool', params: [{ i: 0, name: 'fpA' }, { i: 1, name: 'fpB' }], args: (v, i) => (i === 0 ? [v, F] : [F, v]), ctl: 'nope.txt' }) //排程第917項第1項: 無效路徑先於相依檢查回false(不拋錯, 不受opt.whenUnknown影響)
 
 //同步結果物件
 add({ fn: 'fsReadText', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })

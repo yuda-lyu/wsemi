@@ -7,7 +7,7 @@ import { scanCpHide } from './tools/cpHideScan.mjs'
 
 
 //排程第681項: execProcessKillPid於Windows不得以不帶windowsHide之方式起子行程(原經tree-kill以exec起「taskkill /pid N /T /F」而不帶windowsHide, 由無主控台之detached背景行程呼叫時閃出主控台視窗)
-//  規格來源: 全域技能role-command-windows §7.1(背景行程再起之子行程, 每一處child_process呼叫皆設windowsHide: true)與主控派工第681項
+//  規格來源: 全域技能role-handler-for-command-windows §7.1(背景行程再起之子行程, 每一處child_process呼叫皆設windowsHide: true)與主控派工第681項
 //  實測(非自動化: 會於桌面閃出視窗, 只於派工期間以detached行程取3次樣本): 修前detached之worker呼叫execProcessKillPid約0.5秒時新出現WindowsTerminal與OpenConsole視窗(2次皆重現), 修後0個; 見報告
 //  驗法: 子行程(test/tools/killWinRunner.mjs)以攔截替身取代child_process之spawn、exec、execFile與process.kill(不呼叫真實函數, 不可能真的殺程序), 記錄呼叫之選項;
 //    另以AST掃描src內全部child_process之呼叫皆帶windowsHide: true(本庫自身之呼叫點)

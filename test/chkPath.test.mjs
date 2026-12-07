@@ -231,3 +231,85 @@ describe(`chkPath opt.nonBlank (排程第895項B6、第876項)`, function() {
     })
 
 })
+
+
+describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function() {
+
+    //規則(R-CHKPATH-01, sgud/rule/rulebook_judge_nothrow.md): opt.file為true時須為可寫入之檔案路徑, 與寫入類fs函數之入口拒收同一判定(R-FS-PROTECTED-01之isProtectedFilePath)加最末段為單一檔名(isFileName之Windows嚴格規則); 只依字面
+    let MSG = 'invalid fp: must be a file path'
+    let accept = [
+        'C:\\x\\a.txt', 'a.txt', './a.txt', '..\\a.txt', 'x/y/a.txt', '/abs/a.txt', 'C:a.txt', '.hidden', 'a.b.c',
+        '\\\\?\\C:\\x\\a.txt', '\\\\srv\\share\\a.txt', '\\\\?\\UNC\\srv\\share\\a.txt', 'C:/x/a.txt', '\\x\\a.txt',
+    ]
+    let reject = [
+        //尾端分隔字元
+        'C:\\x\\', 'x/', 'x\\', '/abs/dir/',
+        //最末段為'.'、'..'
+        '.', '..', 'x/.', 'x\\..', 'C:\\x\\.',
+        //根
+        '\\', '/', 'C:', 'C:\\', 'C:/', 'C:.', 'C:..', '\\\\srv\\share', '\\\\srv\\share\\', '//srv/share', '\\\\srv',
+        //\\?\UNC\之伺服器與分享根(去除前綴後同UNC根判定)
+        '\\\\?\\UNC\\srv\\share', '\\\\?\\UNC\\srv', '//?/UNC/srv/share',
+        //裝置命名空間、具名管道、\\?\其他形式
+        '\\\\.\\C:\\x\\a.txt', '\\\\.\\pipe\\x', '//./pipe/x', '\\\\?\\GLOBALROOT\\Device\\x\\a.txt', '\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\a.txt', '\\\\srv\\pipe\\x',
+        //最末段非單一檔名: 保留裝置名、尾端點或空白、<>:"|?*、控制字元
+        'x\\nul', 'x\\con.txt', 'NUL', 'com1', 'x\\a.txt.', 'x\\a.txt ', 'x\\a<b', 'x\\a:b', 'C:\\x\\a:stream', 'x\\a|b', 'x\\a?b', 'x\\a*b', 'x\\a"b', 'x\\a\x01b',
+        //磁碟相對而其後為保留裝置名(去除'X:'後判定)
+        'C:con', 'c:NUL.txt',
+    ]
+
+    it(`should accept writable file paths`, function() {
+        for (let v of accept) {
+            assert.strict.deepStrictEqual(chkPath(v, 'fp', { file: true }), '', v)
+        }
+    })
+
+    it(`should reject paths that are not writable file paths with a fixed message (no value)`, function() {
+        for (let v of reject) {
+            assert.strict.deepStrictEqual(chkPath(v, 'fp', { file: true }), MSG, JSON.stringify(v))
+        }
+    })
+
+    it(`default (no opt.file, false, non-boolean) keeps the current behaviour: all of the above are accepted`, function() {
+        for (let v of [...accept, ...reject]) {
+            assert.strict.deepStrictEqual(chkPath(v, 'fp'), '', v)
+            assert.strict.deepStrictEqual(chkPath(v, 'fp', { file: false }), '', v)
+            for (let o of [{ file: 'true' }, { file: 1 }, { file: new Boolean(true) }, Object.create({ file: true }), 'x']) { // eslint-disable-line no-new-wrappers
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', o), '', v)
+            }
+        }
+    })
+
+    it(`order: basic checks, nonBlank and segment come first`, function() {
+        assert.strict.deepStrictEqual(chkPath('', 'fp', { file: true }), 'invalid fp: must be a non-empty string')
+        assert.strict.deepStrictEqual(chkPath('a\0b', 'fp', { file: true }), 'invalid fp: must not contain a NUL character')
+        assert.strict.deepStrictEqual(chkPath('   ', 'fp', { file: true, nonBlank: true }), 'invalid fp: must be a non-blank string')
+        assert.ok(chkPath('x\\', 'fp', { file: true, segment: true }).startsWith('invalid fp: must be a single file or folder name'))
+        assert.strict.deepStrictEqual(chkPath('nul', 'fp', { file: true, segment: false }), MSG)
+        assert.strict.deepStrictEqual(chkPath('a.txt', 'fp', { file: true, segment: true }), '')
+    })
+
+    it(`overlapping namespace prefixes (\\\\?\\UNC\\?\\… repeated) are rejected with the fixed message without recursing into a stack overflow (排程第917項外審)`, function() {
+        this.timeout(60000)
+        let v = '\\\\?\\' + 'UNC\\?\\'.repeat(30000) + 'x\\a.txt'
+        assert.strict.deepStrictEqual(chkPath(v, 'fp', { file: true }), MSG)
+        assert.strict.deepStrictEqual(chkPath('\\\\?\\UNC\\?\\x\\a.txt', 'fp', { file: true }), MSG)
+        assert.strict.deepStrictEqual(chkPath('\\\\?\\UNC\\.\\x\\a.txt', 'fp', { file: true }), MSG)
+        assert.strict.deepStrictEqual(chkPath('//?/unc/?/x/a.txt', 'fp', { file: true }), MSG)
+        //一般之\\?\UNC\路徑照常
+        assert.strict.deepStrictEqual(chkPath('\\\\?\\UNC\\srv\\share\\a.txt', 'fp', { file: true }), '')
+    })
+
+    it(`debug: a non-boolean file warns with fixed words (no value)`, function() {
+        parseNumOpt.resetWarned()
+        let logs = []
+        chkPath('x\\', 'fp', { file: true, debug: true, funLog: (msg, info) => logs.push([msg, info]) })
+        assert.strict.deepStrictEqual(logs, [])
+        chkPath('x\\', 'fp', { file: 'SECRET-VALUE', debug: true, funLog: (msg, info) => logs.push([msg, info]) })
+        assert.strict.deepStrictEqual(logs.map((x) => x[1].key), ['file'])
+        assert.ok(!String(logs[0][0]).includes('SECRET-VALUE'))
+        assert.strict.deepStrictEqual(logs.map((x) => [x[0], x[1].fn]), [['[wsemi chkPath] invalid opt.file: must be a boolean, using default false', 'wsemi chkPath']])
+        parseNumOpt.resetWarned()
+    })
+
+})

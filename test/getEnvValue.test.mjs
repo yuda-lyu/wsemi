@@ -54,3 +54,37 @@ describe(`getEnvValue (排程第895項B15)`, function() {
     })
 
 })
+
+
+describe(`getEnvValue之opt.keepUndefined(排程第917項b輪, 第912項)`, function() {
+
+    //規格: getEnvValue之JSDoc「opt.keepUndefined: 相符之鍵其值為undefined時是否回傳{ key, value: undefined }, 預設false代表視為未設定而回傳null(同前版); 給true者可分辨『鍵在而值為undefined』與『無此鍵』(回傳null); 非布林值視為未給」
+
+    it(`true時鍵在而值為undefined回{ key, value: undefined }, 無此鍵仍回null(兩平台)`, function() {
+        let r1 = getEnvValue({ Gone: undefined, HOME: '/h' }, 'Gone', { platform: 'linux', keepUndefined: true })
+        assert.strict.deepStrictEqual(r1, { key: 'Gone', value: undefined })
+        assert.ok(Object.prototype.hasOwnProperty.call(r1, 'value'), 'value key present')
+        assert.strict.deepStrictEqual(getEnvValue({ HOME: '/h' }, 'Gone', { platform: 'linux', keepUndefined: true }), null)
+        assert.strict.deepStrictEqual(getEnvValue({ Gone: undefined }, 'gone', { platform: 'linux', keepUndefined: true }), null) //分大小寫
+        assert.strict.deepStrictEqual(getEnvValue({ Gone: undefined }, 'GONE', { platform: 'win32', keepUndefined: true }), { key: 'Gone', value: undefined })
+        //win32: 字典序第一個相符者之值為undefined時回該鍵(其餘大小寫變體子行程亦收不到)
+        assert.strict.deepStrictEqual(getEnvValue({ a: 'x', A: undefined }, 'a', { platform: 'win32', keepUndefined: true }), { key: 'A', value: undefined })
+        //有值者同前
+        assert.strict.deepStrictEqual(getEnvValue({ a: 'x', A: undefined }, 'a', { platform: 'linux', keepUndefined: true }), { key: 'a', value: 'x' })
+        //只認自有可列舉鍵
+        assert.strict.deepStrictEqual(getEnvValue(Object.create({ X: undefined }), 'X', { platform: 'linux', keepUndefined: true }), null)
+        let ne = {}
+        Object.defineProperty(ne, 'X', { value: undefined, enumerable: false })
+        assert.strict.deepStrictEqual(getEnvValue(ne, 'X', { platform: 'linux', keepUndefined: true }), null)
+    })
+
+    it(`預設(未給、false、非布林值)同前版: 值為undefined者回null, 且debug時警告非布林值`, function() {
+        for (let o of [{}, { keepUndefined: false }, { keepUndefined: 'true' }, { keepUndefined: 1 }, { keepUndefined: null }, undefined]) {
+            assert.strict.deepStrictEqual(getEnvValue({ Gone: undefined }, 'Gone', { platform: 'linux', ...(o || {}) }), null)
+        }
+        let msgs = []
+        getEnvValue({ Gone: undefined }, 'Gone', { platform: 'linux', keepUndefined: 'yes', debug: true, funLog: (m) => msgs.push(m) })
+        assert.ok(msgs.some((m) => m === '[wsemi getEnvValue] invalid opt.keepUndefined: must be a boolean, using default false'), JSON.stringify(msgs))
+    })
+
+})

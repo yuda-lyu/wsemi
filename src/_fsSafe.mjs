@@ -4,6 +4,7 @@ import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { rePipe, statOrNull, isRedirectDir, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
+import { tmpNameOf } from './_tmpName.mjs'
 
 
 //fs之Safe系(fsCopyFileSafeCore、fsRenameFileSafeCore、fsCopyFolderSafeCore、fsRenameFolderSafeCore、fsDeleteFileSafeCore、fsDeleteFolderSafeCore)共用之占用類重試、暫存名、opt讀取、目標種類、刪除與清除、資料夾就位, 內部共用不對外(R-FS-SAFE-01)
@@ -126,11 +127,14 @@ function trimSep(fp, path) {
 }
 
 
-//tmpPathOf, 與目標同資料夾之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomicCore, 使用端既有之暫存檔過濾仍適用); 資料夾版之呼叫端先以trimSep去除尾端分隔字元; avoid為同一次呼叫內已用之暫存名
+//tmpNameOf(暫存名之最末段長度上限, R-FS-SAFE-01規則14)之單一實作在_tmpName.mjs(fsDownloadFileVerifyCore之.part暫存名同用; 排程第917項b輪自本檔移出, 內容不變)
+
+
+//tmpPathOf, 與目標同資料夾之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomicCore, 使用端既有之暫存檔過濾仍適用); 最末段超過255位元組者截短目標名之部分(tmpNameOf), 仍以「.行程pid-時間戳base36-隨機4碼.tmp」結尾; 資料夾版之呼叫端先以trimSep去除尾端分隔字元; avoid為同一次呼叫內已用之暫存名
 function tmpPathOf(fp, avoid = '') {
     let r = ''
     do {
-        r = `${fp}.${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.tmp`
+        r = tmpNameOf(fp, `.${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.tmp`)
     } while (r === avoid)
     return r
 }
@@ -151,12 +155,16 @@ function readBool(rd, key) {
 //readCoreOpt, Safe系6個Core與原子寫入家族之opt讀取之單一實作(K3、V4丙、V5、V11、K9): 經同一份getOptReader(只讀一般物件之自有屬性、每鍵只取一次描述子、不拋錯; opt非一般物件或不可讀時各鍵視為未給)於入口依序預讀fs、path、onTrace、retries(與overwrite)
 //  fixed為對外函數固定之{ fs, path }(Node內建): 給定時不讀opt.fs、opt.path(存取器亦不被呼叫), Core為null(fs、path取自opt; withPath為false者不讀path而為null)
 //  retries: 見readRetries; overwrite: withOverwrite為true者才讀, 只有原始布林true才為true(會取代既有目標); onTrace經getTrace之規則(非函數為null)
-//  回傳{ fs, path, trace, retries, overwrite }; 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
-function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true) {
+//  createParent: withCreate為true者(原子寫入家族, 排程第917項)才讀, 只有原始布林false才為false(不建立上層資料夾), 未給或非預期者為true(預設自動建立, 同前版)
+//  回傳{ fs, path, trace, retries, overwrite, createParent }; 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
+function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate = false) {
     let keys = fixed ? [] : (withPath ? ['fs', 'path'] : ['fs'])
     keys.push('onTrace', 'retries')
     if (withOverwrite) {
         keys.push('overwrite')
+    }
+    if (withCreate) {
+        keys.push('createParent')
     }
     let rd = getOptReader(`wsemi ${fn}`, opt, { keys })
     let fs = fixed ? fixed.fs : rd.read('fs')
@@ -164,7 +172,8 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true) {
     let trace = getTrace({ onTrace: rd.read('onTrace') })
     let retries = readRetries(rd)
     let overwrite = withOverwrite ? readBool(rd, 'overwrite') : false
-    return { fs, path, trace, retries, overwrite }
+    let createParent = withCreate ? rd('createParent', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false : true
+    return { fs, path, trace, retries, overwrite, createParent }
 }
 
 

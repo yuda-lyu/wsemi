@@ -14,11 +14,12 @@ import fsWriteAtomic, { KIND_TEXT } from './_fsWriteAtomic.mjs'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsWriteTextAtomic.test.mjs Github}
  * @memberOf wsemi
- * @param {String} fp 輸入檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立
+ * @param {String} fp 輸入檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立(opt.createParent為false者不建立)
  * @param {String} c 輸入檔案內容utf-8字串，必須給定(空字串為有效內容)
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件，只讀其自有屬性，非一般物件或不可讀時各鍵取預設，預設{}
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
+ * @param {Boolean} [opt.createParent=true] 輸入上層資料夾不存在時是否自動建立布林值，只有原始布林false才不建立：上層須為既存之資料夾(或指向資料夾之連結)，否則回傳error為'invalid fp: must be in an existing folder'，不建立任何項目；非預期之輸入視為未給(取預設true)，預設true(自動建立)
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.createParent為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsWriteTextAtomicCore，預設null
  * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串(同fsWriteText)；提供鍵error代表錯誤訊息(說明字串或Error物件，不帶輸入值)；暫存檔無法清除時另帶leftovers為[{ fp, error }]

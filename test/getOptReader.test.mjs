@@ -26,9 +26,9 @@ import { hostileValues, withGetter, revoked, boom } from './tools/hostileValues.
 //  R9 rd.strict: opt為invalid/unreadable拋'invalid opt: must be a readable object'; key非字串拋'invalid opt.?: must be <desc>'; 未給取def; 讀取拋錯或未通過check拋'invalid opt.<key>: must be <desc>'
 //  R10 rd.status(key): 'absent'|'given'|'unreadable'(opt非一般物件一律'absent'); key非字串(Symbol等)寬鬆視為未給
 //  R11 check回傳Promise視為未通過, 其rejection標記為已處理; debug時讀取拋錯亦警告(reason為'unreadable')
-//  R12 rd.int(key, def, spec, desc): iseint(v, spec)判定, 有效以cint轉數值(-0為0), 無效或讀取拋錯取def(debug時警告, 預設值描述為String(def))
-//  第805項④(K3例外之整數鍵; 使用端回饋: 自組rd.strict＋iseint＋cint):
-//  R13 rd.strictInt(key, def, spec, desc): 判定同R12, 拋錯之條件與訊息同R9(未給取def原樣; 給了而無效、讀取拋錯即拋; opt非一般物件即拋), 有效以cint轉數值(-0為0), 不警告; rd.int不變
+//  R12 rd.int(key, def, spec, desc): iseint(v, spec)判定, 有效者去頭尾空白後以Number取值(同iseint判定所用之值, 不經cint; 排程第917項b輪)(-0為0), 無效或讀取拋錯取def(debug時警告, 預設值描述為String(def))
+//  第805項④(K3例外之整數鍵; 使用端回饋: 自組rd.strict＋iseint＋cint(現行轉值不經cint, 值相同)):
+//  R13 rd.strictInt(key, def, spec, desc): 判定同R12, 拋錯之條件與訊息同R9(未給取def原樣; 給了而無效、讀取拋錯即拋; opt非一般物件即拋), 有效者轉值同R12(-0為0), 不警告; rd.int不變
 
 
 let hv = hostileValues()
@@ -841,7 +841,7 @@ describe(`getOptReader`, function() {
 
         let SPEC = { min: 0, max: 2000 }
 
-        it(`有效(數字或數字字串)以cint轉為數值: '20'→20、' 7 '→7、'1e3'→1000、'-0'→0、-0→0(非-0)、5→5`, function() {
+        it(`有效(數字或數字字串)轉為數值(去頭尾空白後以Number取值): '20'→20、' 7 '→7、'1e3'→1000、'-0'→0、-0→0(非-0)、5→5`, function() {
             let rd = getOptReader('t', { s: '20', w: ' 7 ', e: '1e3', mz: '-0', nz: -0, n: 5 })
             let r = ['s', 'w', 'e', 'mz', 'nz', 'n'].map((k) => rd.int(k, 99, SPEC, 'an integer from 0 to 2000'))
             assert.strict.deepStrictEqual(r, [20, 7, 1000, 0, 0, 5])
@@ -886,7 +886,7 @@ describe(`getOptReader`, function() {
 
     describe(`R13 rd.strictInt(第805項④)`, function() {
 
-        //規格: getOptReader之JSDoc規則10「rd.strictInt(key, def, spec, desc)嚴格版之整數讀取: 判定同規則6(iseint(v, spec)), 拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'; key非字串拋'invalid opt.?: must be <desc>'; 讀取拋錯或未通過判定拋'invalid opt.<key>: must be <desc>'; 訊息不含傳入之值, 不警告); 未給(undefined、null)原樣回傳def; 有效者以cint轉為數值後回傳(-0為0)。rd.int之行為不變」
+        //規格: getOptReader之JSDoc規則10「rd.strictInt(key, def, spec, desc)嚴格版之整數讀取: 判定同規則6(iseint(v, spec)), 拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'; key非字串拋'invalid opt.?: must be <desc>'; 讀取拋錯或未通過判定拋'invalid opt.<key>: must be <desc>'; 訊息不含傳入之值, 不警告); 未給(undefined、null)原樣回傳def; 有效者轉為數值後回傳(同規則6，-0為0)。rd.int之行為不變」
         let SPEC = { min: 0, max: 2000 }
         let DESC = 'an integer from 0 to 2000'
         let MSG = `invalid opt.a: must be ${DESC}`
@@ -900,7 +900,7 @@ describe(`getOptReader`, function() {
             return 'no throw'
         }
 
-        it(`有效(數字或數字字串)以cint轉為數值: '20'→20、' 7 '→7、'1e3'→1000、'-0'→0、-0→0(非-0)、5→5`, function() {
+        it(`有效(數字或數字字串)轉為數值(去頭尾空白後以Number取值): '20'→20、' 7 '→7、'1e3'→1000、'-0'→0、-0→0(非-0)、5→5`, function() {
             let rd = getOptReader('t', { s: '20', w: ' 7 ', e: '1e3', mz: '-0', nz: -0, n: 5 })
             let r = ['s', 'w', 'e', 'mz', 'nz', 'n'].map((k) => rd.strictInt(k, 99, SPEC, DESC))
             assert.strict.deepStrictEqual(r, [20, 7, 1000, 0, 0, 5])

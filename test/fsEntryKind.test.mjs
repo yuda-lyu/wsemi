@@ -197,7 +197,7 @@ describe(`fs 判定函數之項目種類(R-FS-ENTRY-01)`, function() {
             assert.strict.strictEqual(fsIsFolderCore('/a/l', { fs: m.fs }), false)
         })
 
-        it(`lstatSync ENOENT/ENOTDIR is false; other lstatSync errors are thrown by isFile/isFolder only when statSync succeeds (same as before)`, function() {
+        it(`lstatSync ENOENT/ENOTDIR is false; other lstatSync errors give false from isFile/isFolder even when statSync succeeds (task 917 item 3: no throw, no path)`, function() {
             let mk = (code) => Object.assign(new Error('lstat ' + code), { code })
             let thrower = (code) => () => {
                 throw mk(code)
@@ -210,10 +210,11 @@ describe(`fs 判定函數之項目種類(R-FS-ENTRY-01)`, function() {
             }
             let ifsA = { statSync: thrower('EACCES'), lstatSync: thrower('EACCES') }
             assert.strict.deepStrictEqual([fsExistsCore('/x', { fs: ifsA }), fsIsFileCore('/x', { fs: ifsA }), fsIsFolderCore('/x', { fs: ifsA })], [false, false, false])
-            let ifsB = { statSync: () => ({}), lstatSync: thrower('EPERM') }
+            //R-FS-ENTRY-01(排程第917項第3項, ds916回饋#10): lstatSync拋出不存在以外之錯誤而statSync可取得者, 判定函數回false(項目本身之種類判不出即為否), 不拋出(修前照拋lstatSync之錯誤, Node原生錯誤之訊息帶路徑); fsExistsCore仍為true(項目存在)
+            let ifsB = { statSync: () => ({ isFile: () => true, isDirectory: () => true }), lstatSync: thrower('EPERM') }
             assert.strict.strictEqual(fsExistsCore('/x', { fs: ifsB }), true)
-            assert.throws(() => fsIsFileCore('/x', { fs: ifsB }), /lstat EPERM/)
-            assert.throws(() => fsIsFolderCore('/x', { fs: ifsB }), /lstat EPERM/)
+            assert.strict.strictEqual(fsIsFileCore('/x', { fs: ifsB }), false)
+            assert.strict.strictEqual(fsIsFolderCore('/x', { fs: ifsB }), false)
         })
 
         it(`Windows named pipe paths are not passed to the injected fs`, function() {

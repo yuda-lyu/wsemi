@@ -139,14 +139,15 @@ describe(`fsCopyFile 失敗回報(R-FS-REJECT-01)`, function() {
 
     it(`CF05 should resolve { error } (not reject) with useSync:false when opt.fs.lstatSync throws in the pre-check`, function() {
         let { r } = runFsFail('CF05')
-        //R-FS-REJECT-01 規則2: 前置檢查之拋錯在try內, 回傳結果物件者轉為{ error }, 不觸發reject(Error物件原樣, R-FS-RESULT-01 規則5)
-        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'Error', v: 'Error: lstat boom' } }, ...ev0 })
+        //R-FS-REJECT-01 規則2: 前置檢查不得拋出, 回傳結果物件者為{ error }, 不觸發reject
+        //R-FS-ENTRY-01 規則2(排程第917項第3項, 破壞性變更第114項①): 判定函數之lstatSync拋錯回false而不拋出, 來源以不存在之固定說明字串回報(原為lstatSync之Error原樣)
+        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'string', v: 'invalid fpSrc: must be an existing file' } }, ...ev0 })
     })
 
     it(`CF06 should return { error } (not throw synchronously) with useSync:true when opt.fs.lstatSync throws in the pre-check`, function() {
         let { r } = runFsFail('CF06')
-        //R-FS-REJECT-01 規則2: 不得同步拋出, 回傳結果物件者轉為{ error }
-        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'return', k: 'result', keys: ['error'], error: { k: 'Error', v: 'Error: lstat boom' } }, ...ev0 })
+        //R-FS-REJECT-01 規則2: 不得同步拋出, 回傳結果物件者為{ error }; 訊息同CF05(排程第917項第3項)
+        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'return', k: 'result', keys: ['error'], error: { k: 'string', v: 'invalid fpSrc: must be an existing file' } }, ...ev0 })
     })
 
 })

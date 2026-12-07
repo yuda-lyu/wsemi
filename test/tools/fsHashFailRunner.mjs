@@ -110,6 +110,7 @@ let RULE = {
     rType: 'R-HASH-TYPE-01: opt.type給了而無效即拒絕(不改用預設、先於讀檔與列舉), 拒絕值為不帶輸入值之固定說明字串',
     r1any: 'R-FS-REJECT-01 規則1: 注入物拋出之任意值(null、undefined、字串)經_errToStr轉字串(R-CODEC-ERR-01 規則3: null得\'null\')',
     r2: 'R-FS-REJECT-01 規則2: 前置檢查(含opt.fs經{ fs, ...opt }覆蓋後之lstatSync拋錯)在try內, 不得同步拋出、不得以非字串reject',
+    r2entry: 'R-FS-REJECT-01 規則2、R-FS-ENTRY-01 規則2(排程第917項第3項, 破壞性變更第114項①): 前置檢查之判定函數(fsIsFileCore、fsIsFolderCore)遇lstatSync拋錯(任何值)回false而不拋出, 以不存在之固定說明字串reject(不帶路徑), 不得同步拋出',
     r2tree: 'R-FS-REJECT-01 規則2: fsTreeFolderCore、fsGetFilesInFolderCore之同步拋錯經雜湊族傳上者依規則1轉字串(原生錯誤得\'operation failed (code <CODE>)\', R-FS-ERRMSG-01)',
     r2opt: 'R-FS-REJECT-01 規則2: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)同, 對外函數之{ fs, ...opt }展開與Core之get(opt, …)皆在try內, 不得同步拋出、不得以非字串reject',
     r3: 'R-FS-REJECT-01 規則3: 串流事件監聽器本體包try, 呼叫注入物拋錯即以規則1之字串reject, 不得懸置、不得以出錯後之雜湊resolve',

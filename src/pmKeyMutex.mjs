@@ -11,7 +11,11 @@ import nowMono from './_nowMono.mjs'
  *
  * 各caller之成敗互相獨立：某個fn拋錯(reject)只會將錯誤傳回給該次呼叫者，不會阻擋同key後續排隊之caller執行。不同key各自獨立排隊，彼此並行。當某key之佇列全數結束(無排隊中亦無執行中)，會自動清除該key之內部記錄，避免Map無限增長
  *
- * run之第3引數opt可限等候時間(opt.waitMs)：自呼叫起於waitMs毫秒內仍未輪到(fn未開始)者，該次呼叫reject固定字串'exceeded waitMs'，其fn永不執行，輪次到時略過；同key之其後呼叫照排隊順序執行，互斥不受影響。fn已開始者不受waitMs約束(執行時間不限)；事件迴圈被同步佔住致計時器遲到時，fn開始前另以單調時鐘比對期限，超過者同樣放棄(呼叫時前面無人排隊者不比對)。waitMs為0代表下一個計時器輪次前仍未輪到即reject(即實質上只在不需等候時執行)
+ * run之第3引數opt可限等候時間(opt.waitMs)：自呼叫起於waitMs毫秒內仍未輪到(fn未開始)者，該次呼叫reject固定字串'exceeded waitMs'，其fn永不執行，輪次到時略過；同key之其後呼叫照排隊順序執行，互斥不受影響。fn已開始者不受waitMs約束(執行時間不限)；事件迴圈被同步佔住致計時器遲到時，fn開始前另以單調時鐘比對期限，超過者同樣放棄(呼叫時前面無人排隊者不比對)。waitMs為0代表等候計時器觸發(下一個計時器輪次)時仍未輪到即reject(前面之fn於此之前以微任務完成者，本次仍會輪到而執行)
+ *
+ * waitMs之等候計時器不unref(排程第917項b輪評估後維持)：即使前面執行中之fn不佔事件迴圈(如等待永不落定之Promise或已unref之計時器)，行程亦會存活至等候到期並處理逾時(reject 'exceeded waitMs')，不會帶著未落定之等候結束；計時器只保證行程存活至有機會處理逾時，不保證準時(事件迴圈被同步佔住時reject隨之延後)；停止等候(reject)、fn開始執行、fn落定為不同時點，waitMs只決定前兩者何者先發生。代價為此情形下行程最多多存活waitMs。未給waitMs者不設計時器，不延長行程。
+ *
+ * 續行之時序：fn落定後，同key之下一個呼叫若緊接在後且會執行(未因逾waitMs而放棄)，其fn於微任務中即開始(其同步部分先執行)，先於本次呼叫端在await run(...)之後之續行(給waitMs時，下一個fn在其內之第一個await之後之部分亦可能先於該續行)；下一個為已放棄者時先略過之，其後之fn之開始與本次之續行孰先不保證；互斥只涵蓋fn本身，呼叫端於await之後之程式不在臨界區內，須於臨界區內完成之收尾(讀取時刻、寫入狀態、通知等)請放在fn之內。
  *
  * run之第3引數可給觀察回調opt.onTrace(格式為(e)=>{}，e為凍結之事件物件{ type, ... }，同步且不帶接收者呼叫，回傳值、拋錯與rejection皆忽略，未給時行為同前，規則見sgud/rule/rulebook.md之R-TRACE-01)，只通知本次呼叫之事件：'queue'{ ahead }為排入該key之佇列(於run呼叫內同步通知，ahead為排在前面之呼叫數，含執行中與已放棄而輪次未到者)；'start'為即將呼叫fn；'done'{ ok }為fn已完成(resolve為true、reject或拋錯為false)，於本次呼叫之Promise落定之前；'timeout'{ ms, by }為逾opt.waitMs而放棄(ms即waitMs；by為'timer'代表等候計時器到期，'deadline'代表輪到時以單調時鐘判定已逾)，於reject之前；'skip'為放棄者之輪次到時略過(fn不執行；由計時器放棄者此時早已reject)。fn非函數者不排入佇列、不通知
  *
@@ -229,6 +233,7 @@ function pmKeyMutex() {
             }
 
             //限等候: 計數於輪次結束(執行完或略過)時才減, 放棄者不使佇列提前清除(否則同key之後來者與執行中者並行)
+            //等候計時器刻意不unref(排程第917項b輪): 保證等候中之呼叫於waitMs內落定, 前面之fn不佔事件迴圈時行程亦存活至到期並reject, 不帶著未落定之呼叫結束
             return new Promise((resolve, reject) => {
                 tmr = setTimeout(() => {
                     tmr = null

@@ -16,13 +16,14 @@ import fsWriteAtomic, { KIND_TEXT } from './_fsWriteAtomic.mjs'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsWriteTextAtomicCore.test.mjs Github}
  * @memberOf wsemi
- * @param {String} fp 輸入檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可)
+ * @param {String} fp 輸入檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可；opt.createParent為false者不建立)
  * @param {String} c 輸入檔案內容utf-8字串，必須給定(空字串為有效內容)
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性且每鍵只讀一次(經getOptReader，於入口依序讀fs、path、onTrace、retries，其後debug；故存取器與opt.debug之警告先於fp與內容之檢查)；未給或為null時各鍵取預設，非一般物件(陣列、函數、類別實例等)或不可讀(已撤銷之Proxy)時各鍵視為未給(opt.fs亦取不到而為相依無效)，單一鍵之存取器拋錯只使該鍵取預設；其後之檢查順序為fp、內容、opt.fs、目標種類，預設{}
  * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供lstatSync(不存在須以錯誤碼ENOENT或ENOTDIR回報，其餘錯誤使本次失敗；{ bigint: true }時須提供dev與非0之ino，否則就位時不比對識別、失敗時暫存檔不刪除而記入leftovers)、mkdirSync、writeFileSync(第3參數為{ encoding: 'utf8', flag: 'wx' }，須依flag排他建立)、renameSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入或讀取拋錯視為未給，預設3；無上限，過大之值會同步阻塞很久
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值，如'[wsemi fsWriteTextAtomic] invalid opt.retries: must be a non-negative integer, using default 3')，出口為opt.funLog或console.warn，同一行程只警告一次，讀取拋錯視為未給，預設false
+ * @param {Boolean} [opt.createParent=true] 輸入上層資料夾不存在時是否自動建立布林值，只有原始布林false才不建立：上層須為既存之資料夾或指向資料夾之連結(以statSync跟進連結判定，同fsIsFolderCore之opt.followLink，此時opt.fs須另提供statSync)，否則回傳error為'invalid fp: must be in an existing folder'，不建立任何項目；非預期之輸入或讀取拋錯視為未給(取預設true)，於入口在retries之後讀取，預設true(自動建立)
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.createParent為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值，如'[wsemi fsWriteTextAtomic] invalid opt.retries: must be a non-negative integer, using default 3')，出口為opt.funLog或console.warn，同一行程只警告一次，讀取拋錯視為未給，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，僅opt.debug為true時讀取，未給則用console.warn，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'commit'即以暫存檔取代目標之rename，'cleanup'即清除暫存檔)，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為暫存檔無法清除(含step為'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為主操作是否成功(不因leftovers而改變)、reason：成功為'renamed'(暫存檔已取代目標)，失敗為'prepare'(輸入無效、相依缺漏、目標種類不合、上層資料夾無法建立)、'write'(暫存檔建立或寫入失敗)、'rename'(非占用類錯誤，或占用類用盡))
  * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串(同fsWriteText)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，如'invalid fp: must be a non-empty string'、'invalid c: must be a string'、'invalid fp: must be a file or not exist'，不帶輸入值；暫存檔於就位前被他方換掉者為'not committed: the temporary file was replaced by another entry'；fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\起首之裝置路徑(含具名管道)、磁碟與UNC以外之\\?\路徑、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面)不查狀態即為'invalid fp: must be a file path'(不依存在與否；於c之檢查之前)；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；暫存檔無法清除時另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)

@@ -628,3 +628,46 @@ describe(`pmKeyMutex run(key, fn, { onTrace }) (排程第895項續)`, function()
     })
 
 })
+
+
+describe(`pmKeyMutex 等候計時器與續行之時序(排程第917項b輪, 第912項)`, function() {
+
+    //規格(pmKeyMutex之JSDoc): ①「waitMs之等候計時器不unref: 等候中之呼叫必於waitMs內落定, 即使前面執行中之fn不佔事件迴圈, 行程亦會存活至等候到期並如實reject」
+    //②「fn落定後, 同key之下一個fn於微任務中即開始(其同步部分先執行), 先於本次呼叫端在await run(...)之後之續行; 互斥只涵蓋fn本身」
+
+    it(`①前面之fn等待永不落定之Promise(不佔事件迴圈)時, 等候者仍於waitMs後reject而行程不提前結束(子行程); 未給waitMs者行程照常結束而不等候`, async function() {
+        this.timeout(60000)
+        let { spawnSync } = await import('child_process')
+        let url = new URL('../src/pmKeyMutex.mjs', import.meta.url).href
+        let code = (w) => `import pmKeyMutex from ${JSON.stringify(url)}; let mx = pmKeyMutex(); mx('k', () => new Promise(() => {})); let t0 = Date.now(); mx('k', () => 'never', ${w}).then((v) => console.log('RESOLVED ' + v), (e) => console.log('REJECTED ' + e + ' ' + (Date.now() - t0 >= 150 ? 'late' : 'early')))`
+        let r1 = spawnSync(process.execPath, ['--input-type=module', '-e', code('{ waitMs: 200 }')], { encoding: 'utf8', timeout: 30000, windowsHide: true })
+        assert.strict.strictEqual(r1.error, undefined, String(r1.error))
+        assert.strict.strictEqual(String(r1.stdout).trim(), 'REJECTED exceeded waitMs late', String(r1.stderr))
+        let r2 = spawnSync(process.execPath, ['--input-type=module', '-e', code('undefined')], { encoding: 'utf8', timeout: 30000, windowsHide: true })
+        assert.strict.strictEqual(r2.error, undefined, String(r2.error))
+        assert.strict.strictEqual(r2.status, 0) //未給waitMs: 無計時器, 事件迴圈空即結束, 等候者未落定(不輸出)
+        assert.strict.strictEqual(String(r2.stdout).trim(), '')
+    })
+
+    for (let mode of ['none', 'waitMs']) {
+        it(`②fn落定後同key下一個fn之開始先於本次呼叫端之續行(${mode === 'none' ? '未限等候' : '限等候'})`, async function() {
+            let mx = pmKeyMutex()
+            let log = []
+            let o = mode === 'waitMs' ? { waitMs: 60000 } : undefined
+            let pa = (async () => {
+                await mx('k', async () => {
+                    log.push('A fn')
+                    return 'a'
+                }, o)
+                log.push('A cont')
+            })()
+            let pb = mx('k', async () => {
+                log.push('B start')
+                return 'b'
+            }, o)
+            await Promise.all([pa, pb])
+            assert.strict.deepStrictEqual(log, ['A fn', 'B start', 'A cont'])
+        })
+    }
+
+})

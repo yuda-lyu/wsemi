@@ -83,10 +83,11 @@ describe(`fsDeleteFileCore 結果物件(R-FS-RESULT-01)`, function() {
 
     it(`RO31 should return { error } instead of throwing synchronously when the injected fs.lstatSync of the pre-check throws`, function() {
         let { r } = runFsFail('RO31')
-        //R-FS-RESULT-01 規則7: 前置檢查(注入opt.fs之lstatSync拋錯)在try內, 轉為{ error }不同步拋出(原同步拋出); 規則5: Error原樣、null轉'null'
+        //R-FS-RESULT-01 規則7: 前置檢查在try內, 不同步拋出
+        //R-FS-ENTRY-01(排程第917項第3項): 判定函數(fsIsFileCore)於lstatSync拋出不存在以外之錯誤時回false而不拋錯, 前置檢查依「已存在而非檔案」回固定訊息, 不刪除(修前為lstatSync之錯誤原樣'Error: lstat boom'、'null')
         assert.strict.deepStrictEqual({ Error: r.out.Error, null: r.out.null, ...ev(r) }, {
-            Error: rErr('Error: lstat boom', true),
-            null: rErr('null'),
+            Error: rErr('invalid fp: must be a file or not exist'),
+            null: rErr('invalid fp: must be a file or not exist'),
             ...ev0,
         })
     })

@@ -248,7 +248,7 @@ describe(`fsWriteBufferAtomic`, function() {
 
     })
 
-    //規格: 目標檔被他行程開著時(Windows: rename回EPERM)有上限地重試, 放開後成功; 持續占用則回error, 舊內容完整, 不留暫存檔(role-command-windows §2.6)
+    //規格: 目標檔被他行程開著時(Windows: rename回EPERM)有上限地重試, 放開後成功; 持續占用則回error, 舊內容完整, 不留暫存檔(role-handler-for-command-windows §2.6)
     describe(`Windows真實占用: 子行程以openSync開著目標檔`, function() {
 
         it(`(win32) should retry while the target is open and replace it byte for byte after the holder releases it`, async function() {

@@ -3274,6 +3274,47 @@ function offlineErr(ctx, missing) {
 }
 
 
+//MSG_OFFLINE_HINT, rejectText之離線缺檔固定說明(不帶路徑、網址、sha256; 應放之位置見錯誤物件之missing)
+let MSG_OFFLINE_HINT = 'missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it'
+
+
+//rejectTextOf, 錯誤物件之rejectText(排程第917項C-a, 使用端收斂: 各套件原各自將錯誤轉成reject字串): 「[錯誤碼] 訊息」, 不含路徑、網址與sha256(V20)
+//  E_OFFLINE_MISSING(本函數所建): 只列缺檔之名稱(missing各項之name, 檔案組為組名; 名稱經清單白名單)與固定說明MSG_OFFLINE_HINT, 不用其多行之message
+//  其他本函數所建或下載核心標註之錯誤: 其message(已不帶路徑、網址、sha256與輸入值, V20), 多行者換行(連同其前後之空白)換成一個空白而成一行
+//  其餘(非本函數所建, 預期不會到達): 固定詞彙'operation failed'; 無字串code者以'E_UNKNOWN'
+function rejectTextOf(e) {
+    let code = codeStr(e)
+    let head = `[${code !== null ? code : 'E_UNKNOWN'}] `
+    let own = isOwnErr(e) || _tagged.has(e)
+    if (own && code === 'E_OFFLINE_MISSING') {
+        let names = []
+        let ms = get(e, 'missing')
+        if (Array.isArray(ms)) {
+            for (let m of ms) {
+                let n = get(m, 'name')
+                if (isStr(n) && n !== '') {
+                    names.push(n)
+                }
+            }
+        }
+        return `${head}${names.join(', ')}: ${MSG_OFFLINE_HINT}`
+    }
+    let msg = own ? get(e, 'message') : null
+    return head + (isStr(msg) && msg !== '' ? msg.replace(/\s*[\r\n]+\s*/g, ' ') : 'operation failed')
+}
+
+
+//setRejectText, 於最終拒絕之錯誤物件附rejectText(可列舉之自有屬性, 同其他欄位); 非物件或無法寫入(凍結等)者略過, 不影響拒絕
+function setRejectText(e) {
+    try {
+        if (e !== null && typeof e === 'object') {
+            e.rejectText = rejectTextOf(e)
+        }
+    }
+    catch (err) {}
+}
+
+
 /**
  * 後端nodejs依清單取得外部執行檔(快取、鏡像、GitHub)並以清單之SHA-256與大小校驗, 回傳各檔之絕對路徑, 可傳入fs、fetch、spawn與環境變數
  *
@@ -3293,7 +3334,7 @@ function offlineErr(ctx, missing) {
  *
  * 併發: 同程序內同一最終檔且來源設定相同之併發呼叫共用同一次取得(其onProgress只通知最先呼叫者)。跨程序(及同程序內來源設定不同而不共用者)以快取資料夾內之鎖只取得一次(規則帳本R-BIN-ENSURE-01規則19; 位置、格式、等候、接手、上限與事件見fsEnsureBins): 鎖為<快取>/.lock-<鍵>資料夾(內含owner.json), 快取未命中時才取, 持鎖期間取得、校驗、發布, 成功、失敗、例外皆釋放; 他程序等候, 鎖釋放後重新檢查快取, 命中即用; 持有者已不在、逾其上限、紀錄無法解析者可接手(同一個鎖只有一個程序接手); 等候逾上限reject E_LOCK_TIMEOUT; 離線且無鏡像者只等候不建立; 無法建立鎖時不加鎖照舊取得; 持鎖時清除確定無主之暫存(.work-<pid>-*與<sha256>內之*.<pid>.*.part); 離線缺檔之清除只在離線且有鏡像時, 該單位之夾於持鎖時清、快取資料夾於reject前只刪空夾(規則20; 見fsEnsureBins)。取得預算見fsEnsureBinsBudget(同一算式)。跨程序仍以暫存檔與原子更名保證不讀到半檔, 更名失敗而最終檔已是期望內容視為成功。各檔依清單順序逐一取得。
  *
- * 錯誤: reject帶code之Error: 'E_ARG'(參數)、'E_MANIFEST'(清單, 帶field)、'E_OFFLINE_MISSING'(離線缺檔, 帶missing)、'E_EXTRACT'(解壓)、'E_RENAME'(移入快取)、'E_LOCK_TIMEOUT'(等候他程序之取得逾上限, step為'lock', 另帶holderPid為持有者之PID或null; 訊息為固定詞彙, 不帶路徑與值), 以及fsDownloadFileVerify之code('E_HTTP'、'E_NETWORK'、'E_TIMEOUT'、'E_TIMEOUT_TOTAL'、'E_SIZE_MISMATCH'、'E_HASH_MISMATCH'、'E_FS'等, 訊息前綴fsEnsureBins[<pkg>] file[<name>] from <github|url>); 皆帶step, 屬某檔者另帶pkg與bin(檔名; 檔案組為組名, 另帶file[組內直接來源檔之錯誤與解出成員之不符為組內路徑; 組之壓縮檔與分割檔之取得錯誤為該壓縮檔或分割檔之檔名; 解壓失敗只在該批只有一個成員時帶其組內路徑], 訊息前綴fsEnsureBins[<pkg>] bundle[<組名>] file[<同file之值>])。訊息與欄位內之網址帳密一律遮蔽(鏡像網址帶帳密者須傳入opt.fetch處理認證, 否則E_ARG)。訊息一律不帶路徑、網址與輸入值(V20): 清單之來源、欄位之值、鏡像與清單網址之值、快取與暫存之路徑、sha256與大小皆不在訊息內(清單欄位以位置如files[0].sha256標示, 實際值與期望值見錯誤物件之expected、actual欄位); Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'), cause亦為只含固定詞彙與錯誤碼之Error。安全相關之選項(opt.mirror、opt.offline、opt.fetch、opt.names、opt.floatingManifestUrl與注入之fs、crypto、Readable、pipeline、spawn、path)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(包裝布林new Boolean亦無效); 非安全選項opt.onProgress非預期時視為未給而改用預設；決定寫入目標之opt.cacheDir給了(非undefined與null)而無效(非原始字串、空字串、含NUL字元)即E_ARG(不改走W_BIN_CACHE或預設位置)。
+ * 錯誤: reject帶code之Error: 'E_ARG'(參數)、'E_MANIFEST'(清單, 帶field)、'E_OFFLINE_MISSING'(離線缺檔, 帶missing)、'E_EXTRACT'(解壓)、'E_RENAME'(移入快取)、'E_LOCK_TIMEOUT'(等候他程序之取得逾上限, step為'lock', 另帶holderPid為持有者之PID或null; 訊息為固定詞彙, 不帶路徑與值), 以及fsDownloadFileVerify之code('E_HTTP'、'E_NETWORK'、'E_TIMEOUT'、'E_TIMEOUT_TOTAL'、'E_SIZE_MISMATCH'、'E_HASH_MISMATCH'、'E_FS'等, 訊息前綴fsEnsureBins[<pkg>] file[<name>] from <github|url>); 皆帶step, 屬某檔者另帶pkg與bin(檔名; 檔案組為組名, 另帶file[組內直接來源檔之錯誤與解出成員之不符為組內路徑; 組之壓縮檔與分割檔之取得錯誤為該壓縮檔或分割檔之檔名; 解壓失敗只在該批只有一個成員時帶其組內路徑], 訊息前綴fsEnsureBins[<pkg>] bundle[<組名>] file[<同file之值>])。訊息與欄位內之網址帳密一律遮蔽(鏡像網址帶帳密者須傳入opt.fetch處理認證, 否則E_ARG)。訊息一律不帶路徑、網址與輸入值(V20): 清單之來源、欄位之值、鏡像與清單網址之值、快取與暫存之路徑、sha256與大小皆不在訊息內(清單欄位以位置如files[0].sha256標示, 實際值與期望值見錯誤物件之expected、actual欄位); Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'), cause亦為只含固定詞彙與錯誤碼之Error。安全相關之選項(opt.mirror、opt.offline、opt.fetch、opt.names、opt.floatingManifestUrl與注入之fs、crypto、Readable、pipeline、spawn、path)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(包裝布林new Boolean亦無效); 非安全選項opt.onProgress非預期時視為未給而改用預設；決定寫入目標之opt.cacheDir給了(非undefined與null)而無效(非原始字串、空字串、含NUL字元)即E_ARG(不改走W_BIN_CACHE或預設位置)。錯誤物件另有rejectText(字串, 排程第917項): 格式'[錯誤碼] 訊息', 不含路徑、網址與sha256, 供使用端直接以字串reject; E_OFFLINE_MISSING者只列缺檔之名稱(檔案組為組名)與固定說明('[E_OFFLINE_MISSING] <名稱, …>: missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it'), 其餘為'[錯誤碼] '加message(多行者換行連同其前後空白換成一個空白而成一行); 既有欄位與message不變。
  *
  * 破壞性變更(wsemi-run10, 規則帳本sgud/rule/rulebook_breaking_39to44.md第42項): 網址之釘選判定收緊(只收版本標籤之資產網址與40碼提交之原始檔網址); 名稱leftovers、manifest、entries、bundles拒收; 主幹模式於主幹清單取不到時先用鏡像之manifest-last.json, 取得之檔不符時另連api.github.com重取; E_OFFLINE_MISSING之missing各項另有bundle; 結果另有不可列舉之manifest、entries、bundles。
  *
@@ -3355,6 +3396,7 @@ async function fsEnsureBinsCore(manifest, opt = {}) {
     }
     catch (err) {
         let e = ctx !== null ? withLeftovers(ctx, err) : err //任一失敗出口(含清單重取後之名稱選取): 附上本次各項刪不掉之暫存
+        setRejectText(e) //單一失敗出口附rejectText(排程第917項C-a)
         if (trace) {
             trace('settle', { ok: false, code: codeStr(e) })
         }

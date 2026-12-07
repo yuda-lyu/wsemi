@@ -4,6 +4,7 @@ import { dirnameWin32 } from './_fsParentDir.mjs'
 
 
 //複製、同步與合併之連結、同一檔、硬連結判定, 內部共用不對外(R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-SAMEFILE-01、R-FS-HARDLINK-01); 資料夾內之項目一律以注入之lstatSync(不跟進連結)判定, 單一檔之寫入目標以statSync(跟進連結)判定
+//  同一檔判定(sameOfStats、sameFileOf)亦為對外fsIsSameFile(Core)與isPathInside之opt.real之單一實作(排程第917項)
 
 
 //固定訊息(不帶路徑): 同步與複製各以自己之參數名稱呼
@@ -143,22 +144,25 @@ function isRedirectDir(fp, { fs }) {
 }
 
 
-//lstatOrFalse, 判定函數(fsIsFileCore、fsIsFolderCore)之lstatSync: 不存在(ENOENT)或上層不是資料夾(ENOTDIR)回false; 其他錯誤者statSync亦拋錯回false, statSync可取得者照拋lstatSync之錯誤(無法判定型別; 同前版先以statSync判存在、再以lstatSync判型別之結果)
+//lstatOrFalse, 判定函數(fsIsFileCore、fsIsFolderCore)之lstatSync: 任何錯誤(不存在、上層不是資料夾、無權限等)皆回false, 不拋錯
+//  排程第917項(ds916回饋#10): 原於lstatSync拋出不存在以外之錯誤而statSync可取得時照拋lstatSync之錯誤(Node原生錯誤之訊息帶路徑); 判定函數不得以帶路徑之錯誤拋出, 項目本身之種類判不出者依「只認項目本身」之語意為否
 function lstatOrFalse(fp, { fs }) {
     try {
         return fs.lstatSync(fp)
     }
     catch (err) {
-        if (isMissing(err)) {
-            return false
-        }
-        try {
-            fs.statSync(fp)
-        }
-        catch (err2) {
-            return false
-        }
-        throw err
+        return false
+    }
+}
+
+
+//statOrFalse, 判定函數於opt.followLink為true時之statSync(跟進連結): 任何錯誤(不存在、懸空連結、無權限等)皆回false, 不拋錯(排程第917項B-1)
+function statOrFalse(fp, { fs }) {
+    try {
+        return fs.statSync(fp)
+    }
+    catch (err) {
+        return false
     }
 }
 
@@ -184,9 +188,21 @@ function kindByLstat(fp, { fs }) {
 }
 
 
-//isSameFile, 兩狀態(以{ bigint: true }取得)是否為同一檔(R-FS-SAMEFILE-01): dev與ino相同; 取不到ino(未回傳或為0)者無法判定, 視為不同
+//sameOfStats, 兩狀態(以{ bigint: true }取得; 無狀態為null)之同一檔判定之單一實作(R-FS-SAMEFILE-01規則1; 對外fsIsSameFileCore與內部各判定共用): 任一為null(不存在)為'diff'; 任一取不到ino(未回傳或為0)為'unknown'(無法判定); dev與ino皆相同為'same', 否則'diff'
+function sameOfStats(a, b) {
+    if (a === null || b === null) {
+        return 'diff'
+    }
+    if (!a.ino || !b.ino) {
+        return 'unknown'
+    }
+    return a.ino === b.ino && a.dev === b.dev ? 'same' : 'diff'
+}
+
+
+//isSameFile, 兩狀態(皆非null)是否為同一檔(R-FS-SAMEFILE-01): 經sameOfStats, 取不到ino者無法判定, 視為不同
 function isSameFile(a, b) {
-    return Boolean(a.ino) && a.ino === b.ino && a.dev === b.dev
+    return sameOfStats(a, b) === 'same'
 }
 
 
@@ -196,11 +212,9 @@ function fileId(s) {
 }
 
 
-//isSameFilePath, 兩路徑目前是否指向同一檔(不跟進最後一段之連結); 任一不存在回false
+//isSameFilePath, 兩路徑目前是否指向同一檔(不跟進最後一段之連結; sameFileOf之follow為false); 任一不存在、取不到ino回false; ENOENT、ENOTDIR以外之錯誤照拋
 function isSameFilePath(fpA, fpB, { fs }) {
-    let a = statOrNull(fpA, { fs }, { bigint: true })
-    let b = statOrNull(fpB, { fs }, { bigint: true })
-    return a !== null && b !== null && isSameFile(a, b)
+    return sameFileOf(fpA, fpB, { fs, follow: false, strict: true }) === 'same'
 }
 
 
@@ -227,7 +241,11 @@ function isProtectedPath(fp) {
             return isProtectedPath(rest)
         }
         if (/^unc[\\/]/i.test(rest)) {
-            return isProtectedPath('\\\\' + rest.slice(4))
+            let inner = rest.slice(4)
+            if (/^[.?][\\/]/.test(inner)) {
+                return true //'\\?\UNC\?\…'、'\\?\UNC\.\…': 內層又為命名空間前綴, 非有效之UNC; 不再遞迴(重疊之前綴原可遞迴至堆疊溢位而拋RangeError, 排程第917項外審)
+            }
+            return isProtectedPath('\\\\' + inner)
         }
         return true
     }
@@ -319,14 +337,39 @@ function statFollowOrNull(fp, { fs }) {
 }
 
 
-//isSameFileFollow, 讀fpA寫fpB之函數於寫入前之判定(R-FS-SAMEFILE-01): 兩路徑字串相同, 或跟進連結後之dev與ino相同(寫入會跟進連結); 任一不存在(字串相同者除外)或取不到ino回false
+//sameFileOf, 兩路徑是否指向同一檔之單一實作(R-FS-SAMEFILE-01; 內部isSameFileFollow、isSameFilePath與對外fsIsSameFileCore共用), 回'same'、'diff'或'unknown'(判定見sameOfStats):
+//  follow為true以statFollowOrNull(statSync跟進連結; Windows具名管道不取狀態而視為不存在), false以statOrNull(lstatSync, 不跟進最後一段之連結), 皆以{ bigint: true }取得; 依序取fpA、fpB之狀態
+//  ENOENT、ENOTDIR以外之錯誤: strict為true者照拋(內部: 判定出錯即失敗, 取fpA出錯即不取fpB), false者記為無法判定而續取另一者, 另一者不存在為'diff'(不存在者不可能被覆寫), 否則'unknown'
+function sameFileOf(fpA, fpB, { fs, follow, strict }) {
+    let one = (fp) => {
+        try {
+            return { s: follow ? statFollowOrNull(fp, { fs }) : statOrNull(fp, { fs }, { bigint: true }), bad: false }
+        }
+        catch (err) {
+            if (strict) {
+                throw err
+            }
+            return { s: undefined, bad: true }
+        }
+    }
+    let a = one(fpA)
+    let b = one(fpB)
+    if (a.s === null || b.s === null) {
+        return 'diff'
+    }
+    if (a.bad || b.bad) {
+        return 'unknown'
+    }
+    return sameOfStats(a.s, b.s)
+}
+
+
+//isSameFileFollow, 讀fpA寫fpB之函數於寫入前之判定(R-FS-SAMEFILE-01): 兩路徑字串相同, 或跟進連結後之dev與ino相同(寫入會跟進連結; sameFileOf之follow為true); 任一不存在(字串相同者除外)或取不到ino回false; ENOENT、ENOTDIR以外之錯誤照拋
 function isSameFileFollow(fpA, fpB, { fs }) {
     if (fpA === fpB) {
         return true
     }
-    let a = statFollowOrNull(fpA, { fs })
-    let b = statFollowOrNull(fpB, { fs })
-    return a !== null && b !== null && isSameFile(a, b)
+    return sameFileOf(fpA, fpB, { fs, follow: true, strict: true }) === 'same'
 }
 
 
@@ -447,10 +490,13 @@ export {
     isLocalPipeOut,
     rmTree,
     lstatOrFalse,
+    statOrFalse,
     realFn,
     isRedirectDir,
     kindByLstat,
     fileId,
+    sameOfStats,
+    sameFileOf,
     isSameFileFollow,
     chkCopyTree,
     detachHardLink,

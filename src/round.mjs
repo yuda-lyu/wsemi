@@ -10,6 +10,9 @@ import pickOpt from './_pickOpt.mjs'
  *
  * v須為有效數字(isenum: 有限數字，或去頭尾空白後為十進位寫法之數字字串)，其餘(Infinity、'Infinity'、'0x10'、'1e400'、'-'、''、null、包裝物件等)回傳空字串；
  * idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不是則用預設0，不報錯。
+ * 半位之處理：v為數字時以其十進位文字(即JS印出之最短表示，String(v))逐位取捨(Decimal；唯正負號保留數值本身之號，-0與捨入為零之負數得-0，而String(-0)為'0')，不以其二進位值或二進位乘積計算，故與Math.round(v * 10 ** idig) / 10 ** idig在半位附近互有不同(排程第917項b輪，第912項：使用端對拍運算所得之浮點100001筆中448筆不同)：
+ * 如round(1.005, 2)為1.01(印出為1.005，第3位5進位)，而Math.round(1.005 * 100) / 100為1(乘積為100.49999999999999)；運算所得之6.0649999999999995以round(_, 2)為6.06(印出之文字第3位為4)，而Math.round(_ * 100) / 100為6.07(乘積捨入為606.5)。
+ * 兩者不可互換；要與Math.round(x * 100) / 100逐位相同者請直接用該式，要以印出之十進位文字取捨者用本函數。數字字串則依其文字本身取捨(不經Number先捨入)。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/round.test.mjs Github}
  * @memberOf wsemi
@@ -115,6 +118,12 @@ import pickOpt from './_pickOpt.mjs'
  *
  * console.log(round(1.2345, 101))
  * // => 1 (idig非0~100之有效整數, 改用預設0)
+ *
+ * console.log(round(1.005, 2), Math.round(1.005 * 100) / 100)
+ * // => 1.01 1 (本函數依印出之文字'1.005'取捨; 後者之乘積為100.49999999999999)
+ *
+ * console.log(round(6.0649999999999995, 2), Math.round(6.0649999999999995 * 100) / 100)
+ * // => 6.06 6.07 (本函數依印出之文字取捨; 後者之乘積捨入為606.5)
  *
  */
 function round(v, idig = 0, opt = {}) {

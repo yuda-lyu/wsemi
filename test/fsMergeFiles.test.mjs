@@ -322,9 +322,30 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
         })
     }
 
-    //注入點2: 寫入流已建立後, 切片檢查(fsIsFileCore內fs.lstatSync)拋出: reject同上, 且寫入流須destroy(釋放fd)
+    //注入點2: 寫入流已建立後, 開啟切片之讀取流(fs.createReadStream)拋出: reject同上, 且寫入流須destroy(釋放fd)
+    //  排程第917項第3項: 原注入於切片檢查(fsIsFileCore內fs.lstatSync), 判定函數改為lstatSync任何錯誤皆回false而不再拋出(破壞性變更第114項①), 該處已無拋出值可轉換, 改注入於其後同一try內之讀取流
+    let statFileP = { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false }
     for (let c of mergeCases) {
-        it(`${c.same ? '(守門) ' : ''}should reject with '${c.msg}' and destroy the write stream when fs.lstatSync throws ${c.name} for the slice after the write stream was created [R-CODEC-ERR-01之2]`, async function() {
+        it(`${c.same ? '(守門) ' : ''}should reject with '${c.msg}' and destroy the write stream when fs.createReadStream throws ${c.name} for the slice after the write stream was created [R-CODEC-ERR-01之2]`, async function() {
+            let ws = new Writable({
+                write(chunk, enc, cb) {
+                    cb()
+                },
+            })
+            let fsFake = mkFs({
+                createWriteStream: () => ws,
+                lstatSync: (p) => (p === fpIn ? statFileP : statFolder),
+            })
+            fsFake.createReadStream = thrower(c.mk())
+            let r = await settleShown(fsMergeFilesCore([fpIn], fpOut, { fs: fsFake }))
+            assert.strict.deepStrictEqual(r, { s: 'reject', v: c.msg })
+            assert.strict.deepStrictEqual(ws.destroyed, true)
+        })
+    }
+
+    //排程第917項第3項(ds916回饋#10, 破壞性變更第114項①): 寫入流已建立後, 切片檢查之fs.lstatSync拋出(任何值), 判定函數回false而不拋出, 以固定訊息reject(只帶索引不帶路徑), 寫入流須destroy, 不刪除任何切片
+    for (let c of mergeCases) {
+        it(`should reject 'invalid fpsIn[0]: must be an existing file' and destroy the write stream when fs.lstatSync throws ${c.name} for the slice after the write stream was created (排程第917項第3項)`, async function() {
             let ws = new Writable({
                 write(chunk, enc, cb) {
                     cb()
@@ -340,9 +361,12 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
                     return statFolder
                 },
             })
+            let unlinked = []
+            fsFake.unlinkSync = (p) => {
+                unlinked.push(p)
+            }
             let r = await settleShown(fsMergeFilesCore([fpIn], fpOut, { fs: fsFake }))
-            assert.strict.deepStrictEqual(r, { s: 'reject', v: c.msg })
-            assert.strict.deepStrictEqual(ws.destroyed, true)
+            assert.strict.deepStrictEqual({ r, unlinked, destroyed: ws.destroyed }, { r: { s: 'reject', v: 'invalid fpsIn[0]: must be an existing file' }, unlinked: [], destroyed: true })
         })
     }
 

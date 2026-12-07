@@ -1,6 +1,6 @@
 {
   "name": "wsemi",
-  "version": "1.9.104",
+  "version": "1.9.105",
   "main": "dist/wsemi.umd.js",
   "engines": {
     "node": "^20.16.0 || >=22.3.0"
@@ -12,7 +12,7 @@
     "dayjs": "^1.11.23",
     "decimal.js": "^10.6.0",
     "diff": "^9.0.0",
-    "diff2html": "^3.4.58",
+    "diff2html": "^3.4.66",
     "eventemitter3": "^5.0.4",
     "fuse.js": "^7.5.0",
     "hash-wasm": "^4.12.0",

@@ -493,6 +493,51 @@ describe(`fsEnsureBins with a local server`, function() {
         assert.strict.equal(m1.archive.mirrorPath, path.join(mirror, 'w-t', sha(zip), 'k6-v1.zip'))
     })
 
+    //---------------- rejectText(排程第917項C-a): '[code] 訊息'一行, 不帶路徑、網址、sha256; 既有欄位與message不變 ----------------
+
+    let HINT = 'missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it'
+    let noLeak = (e, root, extra = []) => {
+        for (let s of [root, sha(tool), sha(zip), sha(exe), sha(ffzip), VURL, 'raw.githubusercontent.com', 'https://', '\n', ...extra]) {
+            assert.strict.equal(e.rejectText.includes(s), false, `${e.code}: ${s}`)
+        }
+    }
+
+    it(`rejectText of E_OFFLINE_MISSING lists only the missing names (file, archive member, split archive) with fixed words (R-BIN-ENSURE-01, 第917項C-a)`, async function() {
+        let root = fx('rtoff')
+        let mirror = path.join(root, 'mirror')
+        let e = await catchErr(ens(mf([fTool(), fK6(), fFf()]), { pkgRoot: root, offline: true, mirror, fetch: failFetch }))
+        assert.strict.equal(e.code, 'E_OFFLINE_MISSING')
+        assert.strict.equal(e.rejectText, `[E_OFFLINE_MISSING] tool.exe, k6.exe, ffmpeg.exe: ${HINT}`)
+        noLeak(e, root, [mirror, 'k6-v1.zip', 'ff.zip'])
+        //既有欄位與message不變(message仍為多行之完整說明)
+        assert.strict.equal(e.missing.length, 3)
+        assert.strict.equal(e.message.split('\n')[0], 'fsEnsureBins[w-t]: offline (W_BIN_OFFLINE or opt.offline), 3 external executable file(s) or bundle(s) are not in the cache or the mirror:')
+        let e1 = await catchErr(ens(mf([fTool(), fK6()]), { pkgRoot: root, offline: true, names: 'k6.exe', fetch: failFetch }))
+        assert.strict.equal(e1.rejectText, `[E_OFFLINE_MISSING] k6.exe: ${HINT}`)
+    })
+
+    it(`rejectText of E_ARG, E_FS, E_HASH_MISMATCH, E_HTTP is '[code] message' with the message of the error, without path, url or sha256 (第917項C-a)`, async function() {
+        let root = fx('rtother')
+        let eArg = await catchErr(ens(mf([fTool()]), { pkgRoot: root, names: ['nope.exe'] }))
+        assert.strict.equal(eArg.rejectText, '[E_ARG] fsEnsureBins[w-t]: invalid opt.names: must only contain names in the manifest')
+        noLeak(eArg, root)
+        //多行之message換行(連同其前後空白)換成一個空白而成一行
+        let oneLine = (s) => s.replace(/\s*[\r\n]+\s*/g, ' ')
+        let eHash = await catchErr(ens(mf([fTool({ path: 'bin/bad.exe' })]), { pkgRoot: root, maxAttempts: 1 }))
+        assert.ok(eHash.message.includes('\n'), '前提: 此錯誤之message為多行')
+        assert.strict.equal(eHash.rejectText, `[E_HASH_MISMATCH] ${oneLine(eHash.message)}`)
+        noLeak(eHash, root, [sha(toolBad)])
+        let eHttp = await catchErr(ens(mf([fTool({ path: 'bin/none.exe' })]), { pkgRoot: root, maxAttempts: 1 }))
+        assert.strict.equal(eHttp.rejectText, `[E_HTTP] ${oneLine(eHttp.message)}`)
+        noLeak(eHttp, root, ['none.exe'])
+        let root2 = fx('rtfs')
+        fs.mkdirSync(path.join(cachePath(root2, tool, 'tool.exe'), 'inner'), { recursive: true })
+        let eFs = await catchErr(ens(mf([fTool()]), { pkgRoot: root2, fetch: failFetch }))
+        assert.strict.equal(eFs.code, 'E_FS')
+        assert.strict.equal(eFs.rejectText, `[E_FS] ${oneLine(eFs.message)}`)
+        noLeak(eFs, root2)
+    })
+
     it(`should name the mirror structure in E_OFFLINE_MISSING when no mirror is set, without any path, url or hash value in the message (T6, O3, V20)`, async function() {
         let root = fx('t6nomirror')
         let e = await catchErr(ens(mf([fTool()]), { pkgRoot: root, offline: true, fetch: failFetch }))

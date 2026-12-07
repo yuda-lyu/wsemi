@@ -59,6 +59,7 @@
 | `_execSnap.mjs` `snapEnv` | 逐鍵複製,不查找 | 不屬本規則 |
 
 - 測試: `test/fsEnsureBins.test.mjs`(排程第 903 項之 5 案,含假平台 `linux`、原名只讀一次).
+- **值為 `undefined` 之鍵(2026-12-07 ws917b,排程第 912 項)**: 相符之鍵之值為 `undefined` 者,`_envLookup` 預設視為未設定(回 `null`;Node 傳子行程時略過該鍵,win32 下同名之其他大小寫變體亦不傳——鍵存在即排除他種寫法);`getEnvValue` 之 `opt.keepUndefined: true`(經 `rd`,非布林視為未給、debug 時警告)改回 `{ key, value: undefined }`,供合併環境物件之呼叫端分辨「鍵在而值為 `undefined`」與「無此鍵」.`_envLookup(env, name, win32, keepUndefined = false)` 之第 4 參數只由 `getEnvValue` 傳入;其他呼叫者(`execCliCore` 之 `envGet`、`fsEnsureBinsCore` 之 `envStr`)不傳,行為不變.測試: `test/getEnvValue.test.mjs` 之「opt.keepUndefined」(兩平台、預設與非布林、debug 警告;修前紅 2 案).`opt.keepUndefined` 於查找 `env` 之前讀取(各函數先讀完 opt 之通例);opt 為 Proxy 而其陷阱於此時改寫 `env` 者,結果依改寫後之 `env`(外審 ws917b-sol#7 記下,不改:存取器與 Proxy 之副作用不在 opt 之契約內).
 
 ## 變更紀錄
 

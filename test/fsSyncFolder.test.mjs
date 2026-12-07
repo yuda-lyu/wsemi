@@ -413,7 +413,7 @@ describe(`fsSyncFolder 失敗回報(R-FS-REJECT-01)`, function() {
         { id: 'SY03', when: '真實fs: 目標存在, 來源含懸空junction', want: () => rejected('invalid fdSrc: must not contain a link'), rule: RULE.r1pre },
         { id: 'SY04', when: '真實fs: 目標之上層為檔案(ENOTDIR)', want: (o) => rejected(o.errStr), rule: RULE.r4c },
         { id: 'SY05', when: 'Core注入fs: 目標存在, 新增檔案複製時createWriteStream拋Error', want: () => rejected('Error: ws boom'), rule: RULE.r4c },
-        { id: 'SY06', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('null'), rule: RULE.r2 },
+        { id: 'SY06', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('invalid fdSrc: must be an existing folder'), rule: RULE.r2entry },
         //SY07、SY08(外審 opus F13): 刪除目標內多出之項目失敗, 拒絕值為fsDeleteFileCore/fsDeleteFolderCore之error經字串化之結果; 注入之Error帶原生code(EBUSY、EPERM), 依R-FS-ERRMSG-01得固定詞彙'operation failed (code X)'(不再是'Error: busy'、'Error: perm'), 且該項目仍在(left須為true, 否則期望值即不成立)
         { id: 'SY07', when: 'Core注入fs: 目標內多出之檔案, unlinkSync拋EBUSY', want: (o) => rejected(o.left ? 'operation failed (code EBUSY)' : '<old.txt應仍在>'), rule: RULE.r4cDel },
         { id: 'SY08', when: 'Core注入fs: 目標內多出之資料夾, rmSync拋EPERM', want: (o) => rejected(o.left ? 'operation failed (code EPERM)' : '<oldDir應仍在>'), rule: RULE.r4cDel },

@@ -3,6 +3,7 @@ import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import isu8arr from './isu8arr.mjs'
+import fsIsFolderCore from './fsIsFolderCore.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
 import { codeOf, tmpPathOf, readCoreOpt, targetKind, commitTmp, finish, newState, ownedId } from './_fsSafe.mjs'
 
@@ -24,6 +25,10 @@ let taKeys = taProto.keys
 
 //MSG_KIND, 目標種類不合(資料夾、連結、特殊項目; 同fsCopyFileSafeCore之fpTar)
 let MSG_KIND = 'invalid fp: must be a file or not exist'
+
+
+//MSG_PARENT, opt.createParent為false而上層資料夾不存在(或不是資料夾)
+let MSG_PARENT = 'invalid fp: must be in an existing folder'
 
 
 //readView, buf之可讀檢視: 以內建keys判可讀(已分離之ArrayBuffer、可變長ArrayBuffer縮小後之越界檢視與長度追蹤越界皆拋TypeError), 再以內建存取器取buffer、byteOffset、byteLength重建一份Uint8Array供寫入(子類覆寫之byteLength、檢查後之再改寫皆不影響寫入之範圍); 不可讀回null
@@ -66,8 +71,8 @@ let KIND_BUF = {
 //work, 寫入主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsWriteAtomic統一轉為結果物件與收尾
 function work(fp, c, opt, st, kind, fixed) {
 
-    //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙): fs、path(對外函數固定為內建)、onTrace、retries
-    let o = readCoreOpt(kind.fn, opt, fixed, false)
+    //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙): fs、path(對外函數固定為內建)、onTrace、retries、createParent(排程第917項)
+    let o = readCoreOpt(kind.fn, opt, fixed, false, true, true)
     let fs = o.fs
     st.fs = fs
     st.trace = o.trace
@@ -88,8 +93,8 @@ function work(fp, c, opt, st, kind, fixed) {
         return { error: ck.msg }
     }
 
-    //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; lstatSync供判目標種類與暫存檔之識別, unlinkSync供失敗時清除暫存檔
-    let msgDeps = chkFsDeps({ fs }, { fs: ['lstatSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'unlinkSync'] })
+    //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; lstatSync供判目標種類與暫存檔之識別, unlinkSync供失敗時清除暫存檔; opt.createParent為false者另需statSync(上層資料夾之判定跟進連結)
+    let msgDeps = chkFsDeps({ fs }, { fs: o.createParent ? ['lstatSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'unlinkSync'] : ['lstatSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'unlinkSync', 'statSync'] })
     if (msgDeps) {
         return { error: msgDeps }
     }
@@ -101,9 +106,15 @@ function work(fp, c, opt, st, kind, fixed) {
     }
 
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(recursive: 已存在之資料夾或指向資料夾之連結不視為錯誤; 沒有要建立之資料夾(純檔名即本進程工作目錄、UNC根)時為''而不建立), 失敗即回報建立之錯誤
+    //  opt.createParent為false者不建立(排程第917項, gm916b裁5): 上層須為資料夾(跟進連結, 判定同fsIsFolderCore之followLink, 需statSync), 否則回報MSG_PARENT, 不建立任何項目
     let fd = fsParentDir(fp, { path: o.path })
     if (fd !== '') {
-        fs.mkdirSync(fd, { recursive: true })
+        if (o.createParent) {
+            fs.mkdirSync(fd, { recursive: true })
+        }
+        else if (!fsIsFolderCore(fd, { fs, followLink: true })) {
+            return { error: MSG_PARENT }
+        }
     }
 
     //check, 寫入前重判內容(774b外審sol R13): 入口檢查之後, Core之注入fs(lstatSync、mkdirSync)與opt.path可執行呼叫端之程式而使緩衝區分離或縮小, 失效之檢視會被寫成較短或0位元組; 重判至寫入之間無呼叫端之程式

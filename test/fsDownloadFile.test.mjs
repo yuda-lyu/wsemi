@@ -329,10 +329,12 @@ describe(`fsDownloadFile 失敗回報(R-FS-REJECT-01)`, function() {
         assert.strict.deepStrictEqual({ s: res.s, k: res.k, v: res.v, leftover: r.out.leftover, ...ev(r) }, { s: 'reject', k: 'string', v: 'invalid opt.Readable: must be an object providing fromWeb', leftover: [false, false], ...ev0 })
     })
 
-    it(`DL08 should reject a 'failed to download: Error: lstat boom' string (not an Error, without the url and the path) when the injected fs.lstatSync throws while checking the output folder`, function() {
+    it(`DL08 should not stop at the output folder check and download as usual when the injected fs.lstatSync throws while checking the output folder (排程第917項第3項)`, function() {
         let { r } = runFsFail('DL08')
-        //R-FS-REJECT-01 規則2: 前置檢查(注入之fs之lstatSync拋錯)一律在try內, 依規則1轉字串(下載失敗之格式'failed to download: <原因>'); 原因為無code之Error, 取其字串'Error: lstat boom'(原僅取message, 且前綴帶url[…]與file[…])
-        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'reject', k: 'string', v: fail + 'Error: lstat boom' }, ...ev0 })
+        //R-FS-REJECT-01 規則2: 前置檢查不得同步拋出、不得以非字串reject
+        //R-FS-ENTRY-01 規則2(排程第917項第3項, 破壞性變更第114項①): 判定函數(fsIsFolderCore)之lstatSync拋錯回false而不拋出, 輸出夾視為不是資料夾而以mkdirSync(recursive)建立(已存在不為錯誤), 其後照常fetch與寫入(原以'failed to download: Error: lstat boom' reject)
+        //fetch恰一次(替身), 寫入內容為回應本體, 夾具內只留輸出檔(無暫存檔殘留)
+        assert.strict.deepStrictEqual({ res: r.out.res, urls: r.out.urls, content: r.out.content, names: r.out.names, ...ev(r) }, { res: { s: 'resolve', k: 'string', v: r.out.p }, urls: ['http://fake.invalid/x'], content: 'abc', names: ['x.bin'], ...ev0 })
     })
 
     //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 只Core收opt(外審 opus F02; 斷言與規則句見itOptUnreadable: R-FS-REJECT-01 規則2); 讀取opt非下載失敗亦非輸出夾之檢查, 依規則1之通則為String(err)

@@ -182,6 +182,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
         assert.deepStrictEqual(sites, {
             '_fsLink.mjs': { isProtectedPath: 3 },
             '_fsSafe.mjs': { isProtectedPath: 2, isProtectedFilePath: 1 },
+            'chkPath.mjs': { isProtectedFilePath: 1 }, //排程第917項第6項: opt.file(可寫之檔案路徑)之判定
             'downloadExcelFileFromData.mjs': { isProtectedFilePath: 1 },
             'execCliJsonFile.mjs': { isProtectedFilePath: 1 },
             'fsBuildWriteStreamText.mjs': { isProtectedFilePath: 1 },

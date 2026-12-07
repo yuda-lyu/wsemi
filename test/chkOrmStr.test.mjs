@@ -442,6 +442,7 @@ describe('chkOrmStr 與 cvOrmFind 單一出處(規則5)', function() {
             '_ormMsgClean.mjs', //訊息鍵名清除(成對代理不拆開), 非檢核
             '_ormPathCut.mjs', //路徑尾端截斷時切點避開代理對(僅比對碼元範圍, 字串良構判定一律委派chkOrmStr; cvOrmFind與chkOrmData共用)
             '_strCp.mjs', //strTruncate之opt.byCodePoint以code point切取(僅比對碼元範圍), 非檢核(排程第895項B1)
+            '_tmpName.mjs', //暫存名截短: codePointAt只用於計UTF-8位元組數並依碼位截短(不拆代理對), 不判定良構, 非檢核(排程第917項b輪, R-FS-SAFE-01規則14)
             'chkOrmStr.mjs', //唯一擁有者
             'str2u8arr.mjs', //UTF-8互轉(R-UTF8-01), 另一用途
         ])

@@ -4,7 +4,6 @@ import safeText from './_safeText.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
 import iseint from './iseint.mjs'
 import isenum from './isenum.mjs'
-import cint from './cint.mjs'
 
 
 //載入時取得之內建(讀取opt所用者: 呼叫端其後改寫這幾個全域不影響讀取; 其餘內建如Map、String.prototype、JSON依執行環境)
@@ -115,9 +114,10 @@ function runCheck(check, v) {
 }
 
 
-//toInt, rd.int與rd.strictInt之轉值(已通過iseint者): cint轉為數值, -0為0
+//toInt, rd.int與rd.strictInt之轉值(已通過iseint者): 去頭尾空白後Number取值(同iseint之取值, 檢測之值即使用之值), -0為0
+//不經cint(排程第917項b輪): 對通過iseint之值兩者逐值相同(以約64萬筆含各種空白、正負號、指數、小數點寫法之對拍為證), 而cint之失敗診斷出口(_diagIfAsked)會使只用getOptReader之下游打包帶入整條診斷鏈
 function toInt(v) {
-    let n = cint(v)
+    let n = Number(typeof v === 'string' ? v.trim() : v)
     return n === 0 ? 0 : n
 }
 
@@ -164,11 +164,11 @@ function defText(def) {
  * 3. 讀取時點：opt.debug於本函數呼叫時讀(opt.funLog只於debug為true時才讀)；第3參數之keys(鍵名陣列，選配)之各鍵於本函數呼叫時依序預讀(快照於入口：其後opt被改寫不影響這些鍵)，順序為keys之各鍵、debug、funLog(已讀者不重讀)；未列於keys之鍵於首次存取時讀
  * 4. rd(key, def, check, desc, defDesc)寬鬆：未給取def；給了之值須通過check(回傳恰為true)才原樣回傳(檢測之值即使用之值，不轉換)；check拋錯、回傳非true(含回傳Promise，其rejection標記為已處理)、或check非函數(程式誤用)，以及讀取拋錯，皆視為非預期而取def；key非字串(Symbol等，程式誤用)視為未給
  * 5. rd.strict(key, def, check, desc)嚴格：opt為'invalid'或'unreadable'時拋Error('invalid opt: must be a readable object')；key非字串拋Error('invalid opt.?: must be <desc>')；未給取def；讀取拋錯或未通過check(同規則4)拋Error('invalid opt.<key>: must be <desc>')；訊息只含程式常數(key、desc)，不含傳入之值(K9)，不警告
- * 6. rd.int(key, def, spec, desc)整數類執行參數：以iseint(v, spec)判定(數字或數字字串，spec為iseint之範圍設定)，有效者以cint轉為數值後回傳(-0為0)，未給、無效或讀取拋錯原樣回傳def(debug時警告同規則7，預設值描述於def為數字、布林、bigint、null、undefined時為String(def)，其餘種類為'the default')
+ * 6. rd.int(key, def, spec, desc)整數類執行參數：以iseint(v, spec)判定(數字或數字字串，spec為iseint之範圍設定)，有效者轉為數值後回傳(字串去頭尾空白後以Number取值，同iseint判定所用之值，-0為0)，未給、無效或讀取拋錯原樣回傳def(debug時警告同規則7，預設值描述於def為數字、布林、bigint、null、undefined時為String(def)，其餘種類為'the default')
  * 7. opt.debug須恰為true才輸出警告(非布林或'true'視為false)：rd、rd.int遇非預期之輸入(未通過check或讀取拋錯)另輸出一則警告，格式為'[tag] invalid opt.key: must be desc, using default defDesc'，只含程式常數(tag、key、desc、defDesc)，不含傳入之值(K9)；出口為opt.funLog(函數，以(msg, { fn, reason, key })呼叫，fn為tag，reason為'invalid'(未通過check)或'unreadable'(讀取拋錯)，其拋錯與回傳之rejection皆忽略)，未給則console.warn；同一tag、同一key每個行程只警告一次(去重表與wsemi內部之opt警告共用，上限256筆)
  * 8. 警告之訊息與去重不含輸入值，故不需經getDiag之遮罩
  * 9. 通過檢測之值原樣回傳(陣列、物件以參照回傳，不複製)：陣列型之鍵要使用「檢測當下之副本」者(檢測之後陣列被改寫、元素為存取器或經Proxy而每次讀取可能不同)，於check內先複製、檢測副本，通過時把副本存於外部變數並回傳true，其後只用該副本(見範例)；複製拋錯同check拋錯，視為非預期
- * 10. rd.strictInt(key, def, spec, desc)嚴格版之整數讀取(K3例外之整數鍵，如決定刪除時機、資料口徑或可重現性之整數)：判定同規則6(iseint(v, spec)，spec為iseint之範圍設定如{ use, min, max })，拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'；key非字串拋'invalid opt.?: must be <desc>'；讀取拋錯或未通過判定拋'invalid opt.<key>: must be <desc>'；訊息不含傳入之值，不警告)；未給(undefined、null)原樣回傳def；有效者以cint轉為數值後回傳(-0為0)。rd.int之行為不變(無效一律取預設、不拋錯)
+ * 10. rd.strictInt(key, def, spec, desc)嚴格版之整數讀取(K3例外之整數鍵，如決定刪除時機、資料口徑或可重現性之整數)：判定同規則6(iseint(v, spec)，spec為iseint之範圍設定如{ use, min, max })，拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'；key非字串拋'invalid opt.?: must be <desc>'；讀取拋錯或未通過判定拋'invalid opt.<key>: must be <desc>'；訊息不含傳入之值，不警告)；未給(undefined、null)原樣回傳def；有效者轉為數值後回傳(同規則6，-0為0)。rd.int之行為不變(無效一律取預設、不拋錯)
  * 11. rd.num(key, def, spec, desc)非整數數值類執行參數(對稱rd.int)：以isenum(v, spec)判定(有效數字，字串型數字亦可；spec為isenum之範圍設定，如{ use, min, max, gt, lt }，未給spec即任意有限數)，有效者以Number轉為數值後回傳(檢測之值即使用之值，-0為0)，未給、無效或讀取拋錯原樣回傳def(寬鬆，debug時警告同規則7，預設值描述規則同rd.int)
  * 12. rd.warn(key, desc, defDesc)呼叫端之自訂警告(跨鍵或結構內容之檢查用)：僅debug為true時輸出，出口與rd之警告相同(funLog或console.warn)，格式為'[tag] invalid opt.key: must be desc, using default defDesc'，未給defDesc(非非空字串)則結尾為', ignored'；funLog收到之資訊為{ fn: tag, reason: 'invalid', key }；同一tag、key、desc、defDesc每個行程只警告一次(與rd之警告共用去重表)；key、desc、defDesc為呼叫端之程式常數，不應含輸入值；永不拋錯、回傳undefined
  * 13. ropt.known(宣告過之鍵名字串陣列)有給且debug為true時，於本函數呼叫時對opt之其餘自有可列舉字串鍵逐一提示'[tag] invalid opt.<鍵>: unknown option, ignored'(鍵名非短識別字者為'[tag] invalid opt: unknown option, ignored')；debug與funLog視為宣告過；至多提示1024個未宣告鍵(known本身亦至多取1024個)；只列鍵名、不讀其值、不呼叫存取器；funLog收到之reason為'unknown'；未給known則不提示(轉傳整份opt之函數多出之鍵屬常態，V7)
@@ -367,13 +367,13 @@ function getOptReader(tag, opt, ropt) {
         throw new Error(`invalid opt.${safeText(key, 64, '?')}: must be ${d}`)
     }
 
-    //int, 整數類執行參數(iseint判定, cint轉數值, -0為0)
+    //int, 整數類執行參數(iseint判定, toInt轉數值, -0為0)
     rd.int = (key, def, spec, desc) => {
         let v = rd(key, undefined, (x) => iseint(x, spec), desc, defText(def))
         return v === undefined ? def : toInt(v)
     }
 
-    //strictInt, 嚴格版之整數讀取(K3例外之整數鍵; 第805項④): 判定同rd.int(iseint), 拋錯之條件與訊息同rd.strict(經之, 不另寫一份); 未給原樣回傳def, 有效者以cint轉數值(-0為0); 不警告
+    //strictInt, 嚴格版之整數讀取(K3例外之整數鍵; 第805項④): 判定同rd.int(iseint), 拋錯之條件與訊息同rd.strict(經之, 不另寫一份); 未給原樣回傳def, 有效者以toInt轉數值(-0為0); 不警告
     rd.strictInt = (key, def, spec, desc) => {
         let v = rd.strict(key, undefined, (x) => iseint(x, spec), desc)
         return v === undefined ? def : toInt(v)

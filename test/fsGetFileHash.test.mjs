@@ -88,7 +88,7 @@ describe(`fsGetFileHash 失敗回報(R-FS-REJECT-01)`, function() {
         //FH03、FH04: 原生錯誤(EPERM)之拒絕值為固定詞彙加錯誤碼(o.errStr為子行程對同一真實錯誤依fsErrStr算出之'operation failed (code EPERM)', 不含路徑與系統訊息)
         { id: 'FH03', when: '真實fs: ACL拒讀, type=xxhash64', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
         { id: 'FH04', when: '真實fs: ACL拒讀, type預設sha512', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
-        { id: 'FH05', when: 'Core注入fs: lstatSync拋Error(非async函數)', want: () => rejected('Error: lstat boom'), rule: RULE.r2 },
+        { id: 'FH05', when: 'Core注入fs: lstatSync拋Error(非async函數)', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r2entry },
         //FH06(外審 opus F21): type=xxhash64分支之chunkSize=2^31(原懸置)與預設chunkSize之雜湊相同, 且createReadStream所收之highWaterMark為預設值64*1024*1024(否則期望值即不成立)
         { id: 'FH06', when: '輸入: type=xxhash64, chunkSize=2^31', want: (o) => resolved(o.hwm.length === 1 && o.hwm[0] === 64 * 1024 * 1024 ? o.hashDefault : `<highWaterMark應為預設值67108864, 實為${JSON.stringify(o.hwm)}>`), rule: RULE.r4aMax },
     ])

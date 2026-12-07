@@ -354,11 +354,18 @@ let cases = {
         return { p, res, leftover: [fs.existsSync(p), fs.existsSync(p + '.download')] }
     },
     DL08: async () => {
+        mkFx()
         let f = await imp('fsDownloadFileCore')
         let { pipeline } = await import('stream/promises')
         let { Readable } = await import('stream') //第492項第2批: 相依須齊全才走到輸出夾之檢查(缺Readable於其前即以相依無效reject)
         let p = fxp('x.bin')
-        return { p, res: await run(() => f('http://fake.invalid/x', p, { fs: lstatBoom(), Readable, pipeline })) }
+        //排程第917項第3項: 輸出夾之判定不再因lstatSync拋錯而中止, 其後即fetch, 故以替身記錄並回應(不連網路; 原未替換fetch, 改版後會對保留網域發出查詢)
+        let urls = []
+        let res = await withFetch(async (u) => {
+            urls.push(String(u))
+            return new Response('abc', { status: 200 })
+        }, () => run(() => f('http://fake.invalid/x', p, { fs: lstatBoom(), Readable, pipeline })))
+        return { p, res, urls, content: fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null, names: fs.readdirSync(fx).sort() }
     },
 
     //======== fsBuildWriteStreamText ========

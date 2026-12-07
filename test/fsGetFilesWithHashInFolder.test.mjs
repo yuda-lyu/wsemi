@@ -114,7 +114,7 @@ describe(`fsGetFilesWithHashInFolder 失敗回報(R-FS-REJECT-01)`, function() {
         { id: 'FW04', when: '真實fs: 夾內檔案ACL拒讀, type=xxhash64', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
         { id: 'FW05', when: '真實fs: 夾內檔案ACL拒讀, type預設md5', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
         { id: 'FW06', when: '真實fs: 子資料夾ACL拒列(readdirSync EPERM)', want: (o) => rejected(o.errStr), rule: RULE.r2tree, win: true },
-        { id: 'FW07', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('null'), rule: RULE.r2 },
+        { id: 'FW07', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('invalid fd: must be an existing folder'), rule: RULE.r2entry },
     ])
 
     //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.r2opt)

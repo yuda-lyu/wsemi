@@ -108,8 +108,8 @@ describe(`fsGetFileXxHash 失敗回報(R-FS-REJECT-01)`, function() {
         { id: 'XH07', when: '注入fs: 串流以字串str出錯', want: () => rejected('str'), rule: RULE.r1any },
         { id: 'XH15', when: '注入fs: 串流以Error(boom)出錯', want: () => rejected('Error: boom'), rule: RULE.r1err },
         { id: 'XH08', when: '注入fs: createReadStream拋Error(boom)', want: () => rejected('Error: boom'), rule: RULE.r1err },
-        { id: 'XH09', when: 'Core注入fs: lstatSync拋Error', want: () => rejected('Error: lstat boom'), rule: RULE.r2 },
-        { id: 'XH10', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('null'), rule: RULE.r2 },
+        { id: 'XH09', when: 'Core注入fs: lstatSync拋Error', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r2entry },
+        { id: 'XH10', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r2entry },
         { id: 'XH11', when: '注入fs: 串流data事件給null(data監聽器內hasher.update拋錯)', want: (o) => rejected(o.errStr), rule: RULE.r3 },
         //XH13、XH14、XH16、XH17: 與同一檔案以預設chunkSize計算之雜湊相同(XH14另須不為空內容之雜湊, 否則期望值即不成立)
         { id: 'XH13', when: '輸入: chunkSize=-1', want: (o) => resolved(o.hashDefault), rule: RULE.r4a },

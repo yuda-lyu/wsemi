@@ -33,6 +33,7 @@ import fsGetFilesWithHashInFolderCore from '../src/fsGetFilesWithHashInFolderCor
 import fsGetFolderBasicHashCore from '../src/fsGetFolderBasicHashCore.mjs'
 import fsGetFoldersInFolderCore from '../src/fsGetFoldersInFolderCore.mjs'
 import fsIsFileCore from '../src/fsIsFileCore.mjs'
+import fsIsSameFileCore from '../src/fsIsSameFileCore.mjs'
 import fsIsFolderCore from '../src/fsIsFolderCore.mjs'
 import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 import fsReadTextCore from '../src/fsReadTextCore.mjs'
@@ -47,6 +48,7 @@ import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
 import fsExists from '../src/fsExists.mjs'
 import fsIsFile from '../src/fsIsFile.mjs'
 import fsIsFolder from '../src/fsIsFolder.mjs'
+import fsIsSameFile from '../src/fsIsSameFile.mjs'
 import fsCreateFile from '../src/fsCreateFile.mjs'
 import fsWriteText from '../src/fsWriteText.mjs'
 import fsDeleteFileSafe from '../src/fsDeleteFileSafe.mjs'
@@ -168,6 +170,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsExistsCore', fsExistsCore, [R('a.txt')], 'bool', real],
         ['fsIsFileCore', fsIsFileCore, [R('a.txt')], 'bool', real],
         ['fsIsFolderCore', fsIsFolderCore, [R('d')], 'bool', real],
+        ['fsIsSameFileCore', fsIsSameFileCore, [R('a.txt'), R('d')], 'bool', real], //排程第917項
         ['fsGetFileBasicHashCore', fsGetFileBasicHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileHashCore', fsGetFileHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileXxHashCore', fsGetFileXxHashCore, [R('a.txt')], 'rej', real],
@@ -210,7 +213,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             let files = fs.readdirSync('./src').filter((n) => /^fs.*Core\.mjs$/.test(n)).map((n) => n.replace('.mjs', ''))
             let covered = new Set([...cores.map((c) => c[0].replace(/\(.*\)$/, '')), 'fsDownloadFileVerifyCore', 'fsEnsureBinsCore'])
             assert.deepStrictEqual(files.filter((n) => !covered.has(n)), [])
-            assert.strictEqual(files.length, 37, 'R-FS-DEPS-01站點全集為37個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)與第895項之fsGetFileHashSyncCore
+            assert.strictEqual(files.length, 38, 'R-FS-DEPS-01站點全集為38個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore與第917項之fsIsSameFileCore
         })
 
         for (let [name, f, args, ch, full] of cores) {
@@ -542,6 +545,10 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsExistsCore', (v) => fsExistsCore(v, { fs })],
             ['fsIsFileCore', (v) => fsIsFileCore(v, { fs })],
             ['fsIsFolderCore', (v) => fsIsFolderCore(v, { fs })],
+            ['fsIsSameFile(v, 檔)', (v) => fsIsSameFile(v, R('a.txt'))], //排程第917項: 兩參數各驗, 另一側為存在之同一檔
+            ['fsIsSameFile(檔, v)', (v) => fsIsSameFile(R('a.txt'), v)],
+            ['fsIsSameFileCore(v, 檔)', (v) => fsIsSameFileCore(v, R('a.txt'), { fs, path, whenUnknown: true })],
+            ['fsIsSameFileCore(檔, v)', (v) => fsIsSameFileCore(R('a.txt'), v, { fs, path, whenUnknown: true })],
         ]
 
         for (let [fname, f] of fns) {

@@ -807,7 +807,7 @@ describe(`fsEnsureBins cross-process lock`, function() {
         assert.strict.deepStrictEqual(fs.readdirSync(root2), [])
     })
 
-    it(`should retry a lock rename that meets EPERM or EBUSY (Windows delete-pending), read errors of the holder record, and get without a lock when the lock can never be made (rule 19, role-command-windows §4)`, async function() {
+    it(`should retry a lock rename that meets EPERM or EBUSY (Windows delete-pending), read errors of the holder record, and get without a lock when the lock can never be made (rule 19, role-handler-for-command-windows §4)`, async function() {
         //建立之更名遇EPERM兩次、釋放之更名遇EBUSY兩次: 重試後成功, 不殘留
         let nNew = 0
         let nRel = 0
