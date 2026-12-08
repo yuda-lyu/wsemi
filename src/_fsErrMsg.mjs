@@ -6,6 +6,10 @@ import errToStr from './_errToStr.mjs'
 let FIXED = 'operation failed'
 
 
+//PLAIN, fsPlainErr所建之Error, 以WeakSet登記(不於錯誤物件上加任何鍵)
+let PLAIN = new WeakSet()
+
+
 /**
  * 取錯誤值之錯誤碼，內部共用不對外(R-FS-ERRMSG-01)
  *
@@ -38,11 +42,29 @@ function fsErrCode(err) {
  * @returns {String} 回傳說明字串
  */
 function fsErrMsg(err) {
+    if (PLAIN.has(err)) { //fsPlainErr所建者只取訊息, 與以說明字串reject之前置檢查同文字
+        return err.message
+    }
     let c = fsErrCode(err)
     if (c !== null) {
         return `${FIXED} (code ${c})`
     }
     return errToStr(err)
+}
+
+
+/**
+ * 建立固定說明訊息之Error，內部共用不對外(排程第982項)
+ *
+ * 供同步拋出Error之fs函數(fsTreeFolderCore等)使用：同步呼叫端得到訊息為msg之Error；經fsErrMsg轉字串時只取msg(不加'Error: '前綴)，使以Promise回傳之上層函數(fsTreeFolderWithHashCore等)之拒絕值與其前置檢查之說明字串相同。msg須為不含路徑與輸入值之固定詞彙
+ *
+ * @param {String} msg 輸入固定說明訊息
+ * @returns {Error} 回傳Error
+ */
+function fsPlainErr(msg) {
+    let e = new Error(msg)
+    PLAIN.add(e)
+    return e
 }
 
 
@@ -113,5 +135,5 @@ function fsErrCause(err) {
 }
 
 
-export { fsErrCode, fsErrSan, fsErrMsgNet, fsErrCause }
+export { fsErrCode, fsErrSan, fsErrMsgNet, fsErrCause, fsPlainErr }
 export default fsErrMsg

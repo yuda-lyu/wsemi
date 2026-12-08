@@ -1,6 +1,6 @@
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
-import o2j from './o2j.mjs'
+import o2j from './_o2jBase.mjs' //不需診斷輸出, 用不含診斷出口之本體(排程第920項子項3)
 import str2b64 from './str2b64.mjs'
 import pickOpt from './_pickOpt.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'

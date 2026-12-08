@@ -1,4 +1,4 @@
-//本檔為內部使用, 不由index匯出: 暫存名之最末段長度上限(R-FS-SAFE-01規則14)之單一實作, 供_fsSafe(Safe系與原子寫入家族之暫存名)與fsDownloadFileVerifyCore(下載之.part暫存名)共用(排程第917項)
+//本檔為內部使用, 不由index匯出: 暫存名之最末段長度上限(R-FS-SAFE-01規則14)之單一實作, 供_fsSafe(Safe系與原子寫入家族之暫存名)與fsDownloadFileVerifyCore(下載之.part暫存名)共用(排程第917項); 截短(headBytes)另供genTmpFilePath之prefix(排程第920項b輪)
 //只依賴字串運算, 不帶入其他模組(下載函數之打包不因此增加相依)
 
 
@@ -14,6 +14,23 @@ function utf8Len(s) {
         n += c < 0x80 ? 1 : (c < 0x800 ? 2 : (c < 0x10000 ? 3 : 4))
     }
     return n
+}
+
+
+//headBytes, 字串自頭保留之最長前段, 其UTF-8位元組數不超過maxBytes(依碼位, 不拆代理對; 孤立代理碼元以3位元組計); maxBytes不大於0者回空字串
+//  暫存名截短之單一實作: tmpNameOf(最末段與suffix合計不超過TMP_NAME_MAX)與genTmpFilePath(prefix不超過150位元組, 排程第920項b輪)共用
+function headBytes(s, maxBytes) {
+    let keep = ''
+    let n = 0
+    for (let ch of s) {
+        let k = utf8Len(ch)
+        if (n + k > maxBytes) {
+            break
+        }
+        keep += ch
+        n += k
+    }
+    return keep
 }
 
 
@@ -33,16 +50,7 @@ function tmpNameOf(fp, suffix, win32) {
     if (utf8Len(name) <= room) {
         return fp + suffix
     }
-    let keep = ''
-    let n = 0
-    for (let ch of name) {
-        let k = utf8Len(ch)
-        if (n + k > room) {
-            break
-        }
-        keep += ch
-        n += k
-    }
+    let keep = headBytes(name, room)
     if ((keep + suffix).toLowerCase() === name.toLowerCase()) {
         let cs = [...keep]
         cs.pop()
@@ -52,4 +60,4 @@ function tmpNameOf(fp, suffix, win32) {
 }
 
 
-export { TMP_NAME_MAX, utf8Len, tmpNameOf }
+export { TMP_NAME_MAX, utf8Len, headBytes, tmpNameOf }

@@ -1,4 +1,4 @@
-import o2j from './o2j.mjs'
+import o2j from './_o2jBase.mjs' //不需診斷輸出, 用不含診斷出口之本體(排程第920項子項3)
 import isPlainObj from './isPlainObj.mjs'
 
 

@@ -105,4 +105,25 @@ describe(`haskey`, function() {
         assert.strict.deepStrictEqual(r, false)
     })
 
+    //JSDoc: 以in運算子判斷, 含原型鏈上之成員(排程第920項c輪, 行為不變只釘住)
+    it(`should return true for members on the prototype chain such as 'toString', 'constructor', '__proto__'`, function() {
+        for (let k of ['toString', 'constructor', 'hasOwnProperty', '__proto__', 'valueOf']) {
+            assert.strict.deepStrictEqual([k, haskey({}, k)], [k, true])
+            assert.strict.deepStrictEqual([k, Object.hasOwn({}, k)], [k, false])
+        }
+    })
+
+    it(`should return true for a method of a class instance and an inherited key from Object.create`, function() {
+        class A {
+            run() {}
+        }
+        assert.strict.deepStrictEqual(haskey(new A(), 'run'), true)
+        assert.strict.deepStrictEqual(haskey(Object.create({ p: 1 }), 'p'), true)
+    })
+
+    it(`should return false for prototype names when the object has no prototype`, function() {
+        assert.strict.deepStrictEqual(haskey(Object.create(null), 'toString'), false)
+        assert.strict.deepStrictEqual(haskey(Object.create(null), '__proto__'), false)
+    })
+
 })

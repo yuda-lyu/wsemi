@@ -5,7 +5,6 @@ import evem from '../src/evem.mjs'
 import evEmit from '../src/evEmit.mjs'
 import evEmitDelay from '../src/evEmitDelay.mjs'
 import strTruncate from '../src/strTruncate.mjs'
-import verifyValue from '../src/verifyValue.mjs'
 import filepathToTree from '../src/filepathToTree.mjs'
 import treeObj from '../src/treeObj.mjs'
 import arrLookupByMaxmin from '../src/arrLookupByMaxmin.mjs'
@@ -314,17 +313,6 @@ describe(`R-CALLBACK-01 選填回呼之呼叫錯誤承接(第843、845項)`, fun
             assert.deepStrictEqual(unhandled, [])
         })
 
-        it(`verifyValue之funCustom為async而reject: 仍以固定訊息拋錯, 無未處理之拒絕`, async function() {
-            let { unhandled } = await collectUnhandled(() => {
-                assert.throws(() => verifyValue('1', 'custom', {
-                    funCustom: async () => {
-                        throw new Error('custom boom')
-                    },
-                }), /^Error: invalid return\.err: must be a boolean when type is 'custom'$/)
-            })
-            assert.deepStrictEqual(unhandled, [])
-        })
-
         it(`同步運算回呼為已撤銷之函數Proxy: 拋固定訊息(strTruncate視為無附註); 一般拋錯之回呼原樣外拋`, function() {
             let boom = new Error('user boom')
             let thr = () => {
@@ -335,7 +323,6 @@ describe(`R-CALLBACK-01 選填回呼之呼叫錯誤承接(第843、845項)`, fun
                 ['soryItems', (f) => filepathToTree(fps, { soryItems: f }), /^Error: invalid opt\.soryItems: must be a callable function$/],
                 ['hookFun', (f) => treeObj({ a: 1 }, f), /^Error: invalid hookFun: must be a callable function$/],
                 ['beforeAddResult', (f) => arrLookupByMaxmin([{ value: 1 }], [{ max: 5, min: 0 }], { beforeAddResult: f }), /^Error: invalid opt\.beforeAddResult: must be a callable function$/],
-                ['funCustom', (f) => verifyValue('1', 'custom', { funCustom: f }), /^Error: invalid opt\.funCustom: must be a callable function$/],
             ]
             for (let [label, run, re] of cases) {
                 assert.throws(() => run(revokedFn()), re, label)

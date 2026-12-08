@@ -108,6 +108,9 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
                         else if (s.kind === 'thr') {
                             ok = rec.type === 'throw' && rec.val.__error === em
                         }
+                        else if (s.kind === 'null') {
+                            ok = rec.type === 'return' && rec.val === null
+                        }
                         else if (s.kind === 'own') {
                             ok = rec.type === 'reject' && s.own.re.test(msgOf(rec.val))
                         }
@@ -133,6 +136,11 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
                         let info = `control(${s.ctl}): ${rc.type} ${JSON.stringify(rc.val).slice(0, 100)}`
                         let badMsgs = bads.map(([bn]) => expMsg(p.name, bn))
                         assert.strict.deepStrictEqual(badMsgs.includes(m), false, info)
+                        if (s.kind === 'null') {
+                            //回傳值類(無效路徑回null者): 有效之對照路徑須回其實際位置(絕對路徑, 尾段依所給之寫法), 不得同為null
+                            assert.strict.deepStrictEqual(rc.type, 'return', info)
+                            assert.strict.ok(typeof rc.val === 'string' && path.isAbsolute(rc.val) && path.basename(rc.val) === path.basename(String(s.ctl)), info)
+                        }
                         if (p.ctlMsg !== undefined) {
                             assert.strict.deepStrictEqual(m, p.ctlMsg, info)
                         }

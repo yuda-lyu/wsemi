@@ -202,6 +202,7 @@ describe(`排程第676項①: catch不轉出原生錯誤文字(R-CATCH-TEXT-01)`
                 assert.strict.deepStrictEqual(r2.msg, m.msg)
                 assert.strict.deepStrictEqual(calls.length, 1)
                 assert.strict.deepStrictEqual(calls[0].lb, label)
+                assert.strict.deepStrictEqual(calls[0].safe, { errType: 'Error' }) //替身拋new Error(排程第920項子項3: 包裝轉交錯誤本身)
                 let s1 = spyConsole(() => fn[m.name](...m.mk(null, { returnWithStateAndMsg: true })))
                 assert.strict.deepStrictEqual(s1.logs, [], 'silent without a diagnostic exit')
                 let s2 = spyConsole(() => fn[m.name](...m.mk(null, { returnWithStateAndMsg: true, logDetail: true })))

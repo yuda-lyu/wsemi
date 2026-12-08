@@ -1,8 +1,5 @@
 import get from 'lodash-es/get.js'
-
-
-//reDev, Windows之保留裝置名(大小寫不分; 含COM0、LPT0與上標數字¹²³、CONIN$、CONOUT$): 比對名稱第一個點之前、去尾端空白後之部分, 故'nul.txt'、'CON .x'亦屬之
-let reDev = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9\xB9\xB2\xB3]|lpt[0-9\xB9\xB2\xB3])$/i
+import isWinDevName from './_winDevName.mjs'
 
 
 //reWin, Windows檔名不允許之字元: < > : " | ? * 與控制字元(0x00~0x1F); 分隔字元另判
@@ -122,8 +119,7 @@ function isFileName(v, opt = {}) {
         if (/[. ]$/.test(name)) {
             return false
         }
-        let stem = name.split('.')[0].replace(/ +$/, '')
-        if (reDev.test(stem)) {
+        if (isWinDevName(name)) {
             return false
         }
     }

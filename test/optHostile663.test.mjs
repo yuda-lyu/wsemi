@@ -436,14 +436,22 @@ describe(`第663項: 原始碼盤點(AST): 讀returnWithStateAndMsg者一律經_
     //已改之目標檔: 不得再以opt直接讀取(get(opt, …)、opt.xxx、opt['xxx']、解構自opt)
     it(`目標函數之原始碼: 無對opt之直接讀取, 且匯入_pickOpt(站點 ${NAMES.length} 檔, 每檔皆掃到opt讀取站點之快照後之讀取)`, function() {
         let bad = []
+        //SRC_OF, 讀取opt之本體另置於內部模組者(排程第920項子項3: j2o、o2j為本體加診斷出口, opt之業務鍵於本體讀取; 包裝只把opt當引數傳出)
+        let SRC_OF = { j2o: '_j2oBase', o2j: '_o2jBase' }
         for (let n of NAMES) {
-            let code = fs.readFileSync(path.join(srcDir, `${n}.mjs`), 'utf8')
+            let code = fs.readFileSync(path.join(srcDir, `${SRC_OF[n] || n}.mjs`), 'utf8')
             let r = scanOptReads(code)
             if (r.direct.length > 0) {
                 bad.push(`${n}: ${r.direct.length}`)
             }
             if (!/from '\.\/_pickOpt\.mjs'/.test(code)) {
                 bad.push(`${n}: no _pickOpt import`)
+            }
+            if (SRC_OF[n]) {
+                let w = scanOptReads(fs.readFileSync(path.join(srcDir, `${n}.mjs`), 'utf8'))
+                if (w.direct.length > 0) {
+                    bad.push(`${n}(wrapper): ${w.direct.length}`)
+                }
             }
         }
         assert.ok(bad.length === 0, `direct opt reads remain: ${bad.join('; ')}`)

@@ -119,12 +119,7 @@
 | src/isp0num.mjs:49 | `isnum(v)` 後判 `>= 0` | 同上 |
 | src/isnint.mjs:49 | `isint(v)` 後判 `cint(v) < 0` | 同上(整數符號判斷) |
 | src/isn0int.mjs:49 | `isint(v)` 後判 `cint(v) <= 0` | 同上 |
-| src/verifyValue.mjs:66 | `type === 'isnum'` 分支內 `isnum(value)` | 驗證器以型別名稱對應判斷函數,公開 API 語意,非計算 |
-| src/verifyValue.mjs:87 | `type === 'isint'` 分支 | 同上 |
-| src/verifyValue.mjs:94 | `type === 'ispint'` 分支 | 同上 |
-| src/verifyValue.mjs:101 | `type === 'isp0int'` 分支 | 同上 |
-| src/verifyValue.mjs:133 | `custom` 回傳值型別檢查 `!isnum(r.value) & !isstr(r.value)` | 型別守門,非計算 |
-| src/verifyValue.mjs:145 | `type === 'any'` 分支 `!isnum(value) && !isstr(value)` | 型別守門,非計算 |
+| ~~src/verifyValue.mjs:66、87、94、101、133、145~~ | (已隨 `verifyValue` 移除,排程第920項子項2;單值與資料陣列之檢測改用 `chkValue`／`chkValues`,R-CHK-VALUE-01) | 站點不存在 |
 
 ---
 

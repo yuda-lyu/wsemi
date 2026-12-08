@@ -537,3 +537,60 @@ describe(`arrGroupByMaxmin`, function() {
     })
 
 })
+
+
+describe(`arrGroupByMaxmin 先檢maxmins(第923項③)`, function() {
+
+    //spec(JSDoc maxmins): 上下限無效即throw(訊息不帶值), 且不論arr內容, 先於arr之檢查(arr為[]、非陣列亦拋)
+    let arrs = [
+        ['[]', []],
+        ['null', null],
+        ['undefined', undefined],
+        ['string', 'abc'],
+        ['number', 123],
+        ['object', { value: 1 }],
+        ['[null]', [null]],
+        ['valid', [1.1, 2.2]],
+    ]
+
+    for (let [label, arr] of arrs) {
+        it(`should throw for invalid limits of maxmins when arr is ${label}`, function() {
+            assert.throws(() => arrGroupByMaxmin(arr, [{ min: 0 }]), { message: 'invalid maxmins[0].max: must be a valid number' })
+            assert.throws(() => arrGroupByMaxmin(arr, [{ min: 0, max: 2 }, { min: 'x', max: 5 }]), { message: 'invalid maxmins[1].min: must be a valid number' })
+            assert.throws(() => arrGroupByMaxmin(arr, [{ rmin: 0, rmax: Infinity }], { keyMin: 'rmin', keyMax: 'rmax' }), { message: 'invalid maxmins[0].rmax: must be a valid number' })
+        })
+    }
+
+    //spec(JSDoc arr、maxmins): 對照, maxmins有效時arr為[]或非陣列回傳[](不拋); maxmins非陣列或[]時不論arr回傳[]
+    it(`should return [] (not throw) for an empty or non-array arr when maxmins is valid, and for any arr when maxmins is not an array or empty`, function() {
+        for (let [label, arr] of arrs.slice(0, 5)) {
+            assert.strict.deepStrictEqual(arrGroupByMaxmin(arr, [{ min: 0, max: 2 }]), [], label)
+        }
+        for (let [label, arr] of arrs) {
+            assert.strict.deepStrictEqual(arrGroupByMaxmin(arr, []), [], label)
+            assert.strict.deepStrictEqual(arrGroupByMaxmin(arr, null), [], label)
+        }
+    })
+
+    //dspec V20(訊息不回顯值; 排程第920項c輪, ws920b需裁示6): 讀上下限時存取器拋錯同無效, 改拋固定訊息, 不外拋原錯誤
+    it(`should throw the fixed message (not the original error) when reading a limit of maxmins throws`, function() {
+        let secret = () => {
+            throw new Error('SECRET-limit-7c1e')
+        }
+        let boxMax = Object.defineProperty({ min: 0 }, 'max', { get: secret, enumerable: true })
+        let boxMin = Object.defineProperty({ max: 2 }, 'min', { get: secret, enumerable: true })
+        let revoked = Proxy.revocable({ min: 0, max: 2 }, {})
+        revoked.revoke()
+        let cases = [
+            [[boxMax], 'invalid maxmins[0].max: must be a valid number'],
+            [[{ min: 0, max: 1 }, boxMin], 'invalid maxmins[1].min: must be a valid number'],
+            [[revoked.proxy], 'invalid maxmins[0].max: must be a valid number'],
+        ]
+        for (let [mms, message] of cases) {
+            for (let arr of [[1.1], []]) {
+                assert.throws(() => arrGroupByMaxmin(arr, mms), (err) => err.constructor === Error && err.message === message)
+            }
+        }
+    })
+
+})

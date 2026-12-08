@@ -1,0 +1,135 @@
+import isFileName from './isFileName.mjs'
+import getOptReader from './getOptReader.mjs'
+import isWinDevName from './_winDevName.mjs'
+
+
+//reBad, Windows檔名不允許之字元(同isFileName之Windows字元集; 分隔字元已於取最末段時切除)
+// eslint-disable-next-line no-control-regex
+let reBad = /[<>:"|?*\u0000-\u001F]/g
+
+
+//okDef, opt.def須本身即符合回傳值之不變式
+function okDef(v) {
+    return typeof v === 'string' && isFileName(v, { platform: 'win32', win32Strict: true })
+}
+
+
+//stripTail, 去尾端之點與半形空格(以迴圈: 正則/[. ]+$/對大量空格後接其他字元之名稱為平方時間)
+function stripTail(s) {
+    let n = s.length
+    while (n > 0 && (s[n - 1] === '.' || s[n - 1] === ' ')) {
+        n--
+    }
+    return s.slice(0, n)
+}
+
+
+//cutTo, 超過n碼位者截至n碼位, 保留副檔名(最後一個點起); 副檔名之碼位數≥n時直接截
+function cutTo(s, n) {
+    let cps = Array.from(s)
+    if (cps.length <= n) {
+        return s
+    }
+    let k = cps.lastIndexOf('.')
+    let ext = k < 0 ? [] : cps.slice(k)
+    if (ext.length < n) {
+        return cps.slice(0, n - ext.length).join('') + ext.join('')
+    }
+    return cps.slice(0, n).join('')
+}
+
+
+/**
+ * 任意字串轉為可用之單一檔名(路徑之一段，非路徑)
+ *
+ * 用於把外部來源之名稱(上傳檔名、遠端回傳之檔名、標題等)存為檔案之前。回傳值必為非空字串，且isFileName(回傳值, { platform: 'win32', win32Strict: true })為true(固定套Windows之嚴格規則而不依執行平台)，故只指向基準資料夾內之一個項目
+ *
+ * 依序：
+ * ①name非原始字串(含String包裝物件)回傳def
+ * ②取最末段：以'/'與'\'切分(不分平台)取最後一段，如'../a/b.docx'為'b.docx'、'a/b/'為空字串
+ * ③< > : " | ? *與控制字元(U+0000~U+001F)各換成'_'(一字換一字)
+ * ④去尾端之點與半形空格(U+0020)，故'.'、'..'、'...'為空字串
+ * ⑤結果為空字串者回傳def
+ * ⑥Windows保留裝置名(CON、PRN、AUX、NUL、CONIN$、CONOUT$、COM0~COM9、LPT0~LPT9與上標數字者，大小寫不分，含加副檔名與主檔名尾端帶空格者)前加'_'
+ * ⑦opt.maxLength有給且超過時截至maxLength個碼位，保留副檔名(最後一個點起之部分；其碼位數≥maxLength時不保留而直接截)；截後再依④去尾端之點與空格(為空字串者回傳def)，截後成為保留裝置名者前加'_'再截一次，故回傳值之碼位數不超過maxLength(回傳def者除外)。以碼位為界不拆代理對，組合字元與表情序列可能被拆開
+ *
+ * 不處理：DEL(U+007F)、C1控制字元與雙向控制等Unicode格式字元照原樣；各檔案系統之長度上限多以位元組或UTF-16碼元計，未給maxLength不截斷
+ * 不同之輸入可能得同一結果(如'a:b'與'a_b')，不保證唯一
+ * 永不拋錯：opt非一般物件或其鍵讀取拋錯者視為未給
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/sanitizeFileName.test.mjs Github}
+ * @memberOf wsemi
+ * @param {*} name 輸入名稱，非原始字串回傳def
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {String} [opt.def='unknown'] 輸入無可用名稱時之回傳值字串，本身須符合回傳值之不變式(如不可為空字串、'a/b'、'CON')，否則視為未給，不經清洗與截斷，預設'unknown'
+ * @param {Integer|String} [opt.maxLength=null] 輸入最大碼位數，須為正整數(數字字串亦可)，未給或非預期之輸入不截斷，預設null
+ * @returns {String} 回傳單一檔名字串
+ * @example
+ *
+ * console.log(sanitizeFileName('../a/b.docx'))
+ * // => b.docx
+ *
+ * console.log(sanitizeFileName('a:b*c?.txt'))
+ * // => a_b_c_.txt
+ *
+ * console.log(sanitizeFileName('end. '))
+ * // => end
+ *
+ * console.log(sanitizeFileName('CON'))
+ * // => _CON
+ *
+ * console.log(sanitizeFileName('NUL .txt'))
+ * // => _NUL .txt
+ *
+ * console.log(sanitizeFileName('..'))
+ * // => unknown
+ *
+ * console.log(sanitizeFileName('', { def: 'noname' }))
+ * // => noname
+ *
+ * console.log(sanitizeFileName('abcdefghij.docx', { maxLength: 8 }))
+ * // => abc.docx
+ *
+ * console.log(sanitizeFileName('CONSOLE.txt', { maxLength: 7 }))
+ * // => _CO.txt
+ *
+ */
+function sanitizeFileName(name, opt = {}) {
+
+    //rd
+    let rd = getOptReader('wsemi sanitizeFileName', opt, { keys: ['def', 'maxLength'] })
+    let def = rd('def', 'unknown', okDef, 'a file name', '\'unknown\'')
+    let maxLength = rd.int('maxLength', null, { use: 'count', min: 1 }, 'a positive integer')
+
+    //check
+    if (typeof name !== 'string') {
+        return def
+    }
+
+    //s, 最末段 → 替換 → 去尾端之點與空格
+    let s = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1)
+    s = stripTail(s.replace(reBad, '_'))
+    if (s === '') {
+        return def
+    }
+    if (isWinDevName(s)) {
+        s = `_${s}`
+    }
+    if (maxLength === null) {
+        return s
+    }
+
+    //截斷後仍須符合不變式
+    let t = stripTail(cutTo(s, maxLength))
+    if (t === '') {
+        return def
+    }
+    if (isWinDevName(t)) {
+        t = stripTail(cutTo(`_${t}`, maxLength)) //以'_'起首, 不為空字串亦不為裝置名
+    }
+
+    return t
+}
+
+
+export default sanitizeFileName

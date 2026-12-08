@@ -69,7 +69,6 @@ import fsDeleteFileSafeCore from '../src/fsDeleteFileSafeCore.mjs'
 import fsDeleteFolderSafeCore from '../src/fsDeleteFolderSafeCore.mjs'
 import genDiagFunLog from '../src/genDiagFunLog.mjs'
 import fsGetBinManifestEntry from '../src/fsGetBinManifestEntry.mjs'
-import verifyValue from '../src/verifyValue.mjs'
 import getFileHash from '../src/getFileHash.mjs'
 import getFileBasicHash from '../src/getFileBasicHash.mjs'
 import getFileXxHash from '../src/getFileXxHash.mjs'
@@ -82,7 +81,7 @@ import fsRenameFile from '../src/fsRenameFile.mjs'
 //失敗訊息之格式(dspec〈輸入參數之檢測機制〉§6 V19、V20; 使用者2026-11-16 W-22「1 甲」: V19為必須之文字格式; 排程第492項第9批, ws492j)
 //  V19: 輸入無效之失敗訊息一律為`invalid <名稱>: must …`(英文、固定詞彙), 名稱帶索引或鍵名, 不帶輸入值(V20)
 //  本檔: ①靜態防線(src內不得再有不合V19之輸入無效訊息之呼叫形式) ②各函數逐字斷言(期望值皆為手寫之固定訊息) ③V20之console不帶值
-//  例外(不屬本檔斷言): C11驗證器之終端使用者訊息(isUserPw、isUserName、isUserIdentify、verifyValue之資料驗證文字)、w-orm系共用詞彙(cvOrmFind、lowerFind之invalid find、chkOrmStr、chkOrmData)、操作失敗與環境缺失
+//  例外(不屬本檔斷言): C11驗證器之終端使用者訊息(isUserPw、isUserName、isUserIdentify之資料驗證文字; verifyValue已於排程第920項移除)、w-orm系共用詞彙(cvOrmFind、lowerFind之invalid find、chkOrmStr、chkOrmData)、操作失敗與環境缺失
 
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -320,15 +319,6 @@ describe('msgV19', function() {
             let r = await fsGetBinManifestEntry('x', { path: 'a/b.bin', url: 'https://example.com/a.bin' }).then(() => 'resolved', (e) => e)
             // 拒絕值為字串(fsErrMsg: Error之toString, 與同函數其他檢測訊息之既有形式一致, 如'Error: invalid fp: must be an existing file')
             assert.strict.deepStrictEqual(String(r && r.message !== undefined ? r.message : r), 'Error: invalid opt.url: must not be given together with opt.path (an entry has exactly one source)')
-        })
-
-        it('verifyValue: the four configuration errors of type custom are V19 (data validation texts of the C11 validator are kept)', function() {
-            assert.throws(() => verifyValue(1, 'custom', {}), { message: 'invalid opt.funCustom: must be a function when type is \'custom\'' })
-            assert.throws(() => verifyValue(1, 'custom', { funCustom: () => ({ err: 'x' }) }), { message: 'invalid return.err: must be a boolean when type is \'custom\'' })
-            assert.throws(() => verifyValue(1, 'custom', { funCustom: () => ({ err: true }) }), { message: 'invalid return.errmsg: must be a non-empty string when return.err is true and type is \'custom\'' })
-            assert.throws(() => verifyValue(1, 'custom', { funCustom: () => ({ err: false, value: {} }) }), { message: 'invalid return.value: must be a number or a string when type is \'custom\'' })
-            // 終端使用者顯示之文字(C11)維持原文
-            assert.strict.deepStrictEqual(verifyValue('x', 'pint').errmsg !== undefined, true)
         })
 
         for (let [name, f] of [['getFileHash', getFileHash], ['getFileBasicHash', getFileBasicHash], ['getFileXxHash', getFileXxHash]]) {

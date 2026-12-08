@@ -1,8 +1,5 @@
-import get from 'lodash-es/get.js'
+import o2jBase from './_o2jBase.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
-import isbol from './isbol.mjs'
-import isundefined from './isundefined.mjs'
-import pickOpt from './_pickOpt.mjs'
 
 
 /**
@@ -53,59 +50,10 @@ import pickOpt from './_pickOpt.mjs'
  *
  */
 function o2j(v, bFormat = false, opt = {}) {
-
-    //opt, 取快照: 讀取拋錯(已撤銷之Proxy、getter拋錯、陷阱拋錯)之opt或其鍵視為未給, 不拋錯(C1/K3: 無法轉型回預設值, 不拋錯)
-    let optSnap = pickOpt(opt, ['returnWithStateAndMsg'], [])
-
-    //returnWithStateAndMsg
-    let returnWithStateAndMsg = get(optSnap, 'returnWithStateAndMsg', null)
-    if (!isbol(returnWithStateAndMsg)) {
-        returnWithStateAndMsg = false
-    }
-
-    //retError
-    let retError = (msg) => {
-        if (returnWithStateAndMsg) {
-            return {
-                state: 'error',
-                msg,
-            }
-        }
-        else {
-            return ''
-        }
-    }
-
-    //check
-    if (isundefined(v)) {
-        return retError('invalid v: must not be undefined')
-    }
-
-    //c, 序列化失敗(如含BigInt、循環參照)原為catch吞掉回'', 與「本就轉出空字串」無從分辨
-    let c = ''
-    try {
-        if (bFormat) {
-            c = JSON.stringify(v, null, 2)
-        }
-        else {
-            c = JSON.stringify(v)
-        }
-    }
-    catch (err) {
-        //try內會執行呼叫端之toJSON、getter與Proxy陷阱, 可拋出任意值(含null、無原型物件); 原生訊息帶輸入內容(循環參照之構造器名與屬性名、toJSON所拋之文字), 故回固定訊息(V19、V20), 細節經opt之診斷出口(預設靜默)
+    //本體為_o2jBase(不含診斷出口, 供不需診斷之內部呼叫端), 本函數加上診斷出口: 序列化失敗之細節經opt之logDetail、funLog(預設靜默; 排程第920項子項3)
+    return o2jBase(v, bFormat, opt, (err) => {
         diagIfAsked(opt, '[wsemi o2j] can not serialize', err)
-        return retError('invalid v: must be serializable to JSON')
-    }
-
-    if (returnWithStateAndMsg) {
-        return {
-            state: 'success',
-            msg: c,
-        }
-    }
-    else {
-        return c
-    }
+    })
 }
 
 

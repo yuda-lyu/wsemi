@@ -113,4 +113,12 @@ describe(`j2o`, function() {
         assert.strict.deepStrictEqual(r, rr)
     })
 
+    //排程第920項子項3: 拆為不含診斷之本體與診斷包裝後, 診斷出口仍收(label, safe, detail), safe為{ errType }
+    it(`should hand the label and { errType: 'SyntaxError' } to opt.funLog when the text is not a valid json`, function() {
+        let calls = []
+        let r = j2o('{"a":pw1234', { returnWithStateAndMsg: true, funLog: (label, safe, detail) => calls.push([label, safe]) })
+        assert.strict.deepStrictEqual(r, { state: 'error', msg: 'invalid v: must be a valid JSON text' })
+        assert.strict.deepStrictEqual(calls, [['[wsemi j2o] can not parse', { errType: 'SyntaxError' }]])
+    })
+
 })

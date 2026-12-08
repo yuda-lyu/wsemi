@@ -4,6 +4,7 @@ import isbol from './isbol.mjs'
 import isstr from './isstr.mjs'
 import pickOpt from './_pickOpt.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
+import b64Fault from './_b64Fault.mjs'
 
 
 //crypto-js沒有支援chunk或stream機制, 無法處理大量資料
@@ -18,12 +19,15 @@ import diagIfAsked from './_diagIfAsked.mjs'
 //RFC 4648與TC39之Uint8Array.fromBase64皆規定解碼前忽略此類空白, 折行之base64(MIME/PEM)方能正確解出
 let reWhitespace = /[\t\n\f\r ]/g
 
-//reB64, base64字母表, padding僅可出現於末端且至多2個
-//RFC 4648 §3.3為MUST等級: 含字母表外之字元一律拒絕, 否則忽略非法字元會形成隱蔽通道、可繞過字串相等比較, 亦可能觸發實作缺陷
-let reB64 = /^[A-Za-z0-9+/]*={0,2}$/
+//字母表、padding位置與末段長度之規則見_b64Fault(與isb64共用之單一實作, 排程第920項b輪)
 
-//rePadTail, 取末端連續padding
-let rePadTail = /=+$/
+//MSG_FAULT, 各格式缺陷之訊息(不帶值)
+let MSG_FAULT = {
+    alphabet: 'invalid b64: must be a base64 string using only the base64 alphabet, with padding only at the end',
+    single: 'invalid b64: must be a base64 string whose last chunk is not a single character',
+    pad1: 'invalid b64: must be a base64 string whose last chunk has 3 characters when it has 1 padding',
+    pad2: 'invalid b64: must be a base64 string whose last chunk has 2 characters when it has 2 paddings',
+}
 
 
 /**
@@ -78,23 +82,10 @@ function b642u8arr(b64, opt = {}) {
     //b64c, 先剝除ASCII空白再驗證; 底層crypto-js對字母表外之字元查表得undefined並當成0位元, 不剝不驗則空白與非法字元皆會靜默解出錯誤位元組
     let b64c = b64.replace(reWhitespace, '')
 
-    //check, 字母表與padding位置
-    if (!reB64.test(b64c)) {
-        return retError('invalid b64: must be a base64 string using only the base64 alphabet, with padding only at the end')
-    }
-
-    //check, 長度與padding數須配對; 末段採loose(即Uint8Array.fromBase64之預設, 允許末段2或3字元不補padding), 但長度模4為1之末段一律無效
-    let nPad = b64c.length - b64c.replace(rePadTail, '').length
-    let nBody = b64c.length - nPad
-    let mod = nBody % 4
-    if (nPad === 0 && mod === 1) {
-        return retError('invalid b64: must be a base64 string whose last chunk is not a single character')
-    }
-    if (nPad === 1 && mod !== 3) {
-        return retError('invalid b64: must be a base64 string whose last chunk has 3 characters when it has 1 padding')
-    }
-    if (nPad === 2 && mod !== 2) {
-        return retError('invalid b64: must be a base64 string whose last chunk has 2 characters when it has 2 paddings')
+    //check, 字母表與padding位置, 長度與padding數須配對; 末段採loose(即Uint8Array.fromBase64之預設, 允許末段2或3字元不補padding), 但長度模4為1之末段一律無效
+    let fault = b64Fault(b64c)
+    if (fault !== null) {
+        return retError(MSG_FAULT[fault])
     }
 
     //u8a, 須攔截非預期錯誤, 否則會外拋至呼叫端

@@ -131,6 +131,14 @@ describe(`execCliFailDetail`, function() {
             }
         })
 
+        it(`should not throw and keep the whole collapsed stderr when n is a safe integer above 4294967295 (排程第920項b輪: 修前經strTruncate拋'invalid maxLen', 違反永不拋錯)`, function() {
+            for (let n of [4294967296, '4294967296', 5e9, 2 ** 53 - 1]) {
+                assert.strict.deepStrictEqual(execCliFailDetail({ attempts: 1, stderr: 'abc\n def' }, n), '，共試 1 次 → abc def', `n=${String(n)}`)
+            }
+            //界線: 4294967295仍為有效之截斷長度(未超長而原樣)
+            assert.strict.deepStrictEqual(execCliFailDetail({ attempts: 1, stderr: 'abc\n def' }, 4294967295), '，共試 1 次 → abc def')
+        })
+
     })
 
     //R-EXEC-FAIL-01之精神: 永不拋錯, 不可讀之輸入視為無資訊

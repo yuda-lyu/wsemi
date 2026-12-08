@@ -1,5 +1,4 @@
-import isenum from './isenum.mjs'
-import iseint from './iseint.mjs'
+import { DECL, numJudge } from './_chkNum.mjs'
 
 
 //本檔為內部使用, 不由index匯出
@@ -15,6 +14,7 @@ import iseint from './iseint.mjs'
  *   有給則依kind判定: 'eint'以iseint(v, { use: 'safe' })判定(安全整數), 'enum'以isenum(v)判定(有效數字, 無範圍限制)
  *   有效回傳Number(v)(數字字串去頭尾空白後取值, 其後只用轉換值)
  *   非有效(整數系之小數、超出安全整數範圍、Infinity、'0x10'、包裝物件、非數字字串、布林、物件、陣列等)throw Error(`invalid ${name}: must be an integer`或`invalid ${name}: must be a valid number`), 訊息不帶輸入值
+ *   判定、取值與種類描述經_chkNum(chkValue之N2、N2整數之同一實作; 排程第920項子項1收斂, 行為逐位不變)
  *
  * @param {*} v 輸入原值
  * @param {Number} def 輸入未給時之預設值
@@ -30,16 +30,13 @@ function rangeVal(v, def, name, kind) {
     }
 
     //判定, 無效throw(訊息不帶值)
-    if (kind === 'eint') {
-        if (!iseint(v, { use: 'safe' })) {
-            throw new Error(`invalid ${name}: must be an integer`)
-        }
-    }
-    else if (!isenum(v)) {
-        throw new Error(`invalid ${name}: must be a valid number`)
+    let d = kind === 'eint' ? DECL.N2_INT : DECL.N2
+    let n = numJudge(v, d)
+    if (Number.isNaN(n)) {
+        throw new Error(`invalid ${name}: must be ${d.desc}`)
     }
 
-    return Number(v)
+    return n
 }
 
 

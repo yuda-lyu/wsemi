@@ -394,6 +394,90 @@ describe(`interp1`, function() {
 })
 
 
+describe(`interp1 px之元素形式與ps無效時之回傳形狀(第923項③)`, function() {
+
+    let ps = [
+        { x: 1, y: 0.2 },
+        { x: 3, y: 1.2 },
+        { x: 4, y: 2 },
+    ]
+
+    let psKey = [
+        { a: 1, b: 0.2 },
+        { a: 3, b: 1.2 },
+        { a: 4, b: 2 },
+    ]
+
+    //spec(JSDoc px): px為陣列時各元素可為數值、陣列[x](取其首元素, 其餘元素不使用)、物件{[keyX]: x}; 結果同以數值給
+    it(`should accept number, [x] and { x } elements of an array px with the same results as numbers`, function() {
+        let r = interp1(ps, [2, [2.6], { x: 3.5 }, [3, 99, 'z'], '4', [' 2.6 '], { x: '3.5' }])
+        assert.strict.deepStrictEqual(r, [0.7, 1, 1.6, 1.2, 2, 1, 1.6])
+        assert.strict.deepStrictEqual(r, interp1(ps, [2, 2.6, 3.5, 3, 4, 2.6, 3.5]))
+    })
+
+    //spec(JSDoc px): 物件元素取keyX欄位(keyX同ps之opt.keyX); keyX非'x'時{ x }之元素為無效元素
+    it(`should read the keyX field of object elements with a custom opt.keyX, and treat { x } as an invalid element then`, function() {
+        let opt = { keyX: 'a', keyY: 'b' }
+        assert.strict.deepStrictEqual(interp1(psKey, [{ a: 2 }, [2.6], 3.5], opt), [0.7, 1, 1.6])
+        assert.strict.deepStrictEqual(interp1(psKey, [{ x: 2 }, { a: 2 }], opt), [{ err: 'invalid px[0]: must be a valid number' }, 0.7])
+    })
+
+    //spec(JSDoc px): 空陣列[]、首元素非有效數字之陣列、缺keyX欄位或其值非有效數字之物件為無效元素, 於原位輸出{ err }(不帶值), 輸出與px等長
+    it(`should output { err } in place for invalid element forms ([], [null], [[2]], {}, { x: 'abc' }, { x: Infinity })`, function() {
+        let px = [[], [null], [[2]], {}, { x: 'abc' }, { x: Infinity }, [2]]
+        let r = interp1(ps, px)
+        assert.strict.deepStrictEqual(r.length, px.length)
+        for (let i = 0; i < 6; i++) {
+            assert.strict.deepStrictEqual(r[i], { err: `invalid px[${i}]: must be a valid number` }, String(i))
+        }
+        assert.strict.deepStrictEqual(r[6], 0.7)
+    })
+
+    //spec(JSDoc px): px為單一值時只收數值; [x]為陣列px而回傳陣列, 物件之單一值為無效px
+    it(`should return an array for px [x], and { err: 'invalid px: must be a valid number or an array' } for a single object px`, function() {
+        assert.strict.deepStrictEqual(interp1(ps, [2]), [0.7])
+        assert.strict.deepStrictEqual(interp1(ps, [[2]]), [0.7])
+        assert.strict.deepStrictEqual(interp1(ps, [{ x: 2 }]), [0.7])
+        assert.strict.deepStrictEqual(interp1(ps, { x: 2 }), { err: 'invalid px: must be a valid number or an array' })
+        assert.strict.deepStrictEqual(interp1(ps, []), [])
+    })
+
+    //spec(JSDoc px): ps無效時(非陣列、無有效點、僅1個有效點、x非單調)不論px為單一值或陣列皆回傳單一之{ err, … }物件(非陣列)
+    it(`should return the same single { err } object (not an array) for an invalid ps whatever the shape of px`, function() {
+        let pss = [
+            ['not array', 'abc', { err: 'invalid ps: must be an array' }],
+            ['no valid point', [{ x: 'a', y: 1 }, { x: 'b', y: 2 }], null],
+            ['empty', [], null],
+            ['one valid point', [{ x: 1, y: 1 }, { x: 'b', y: 2 }], null],
+            ['not monotonic', [{ x: 1, y: 1 }, { x: 3, y: 2 }, { x: 2, y: 3 }], { err: 'invalid ps: must be monotonic in x' }],
+        ]
+        let pxs = [2, '2', [2], [2, [2.6], { x: 3.5 }], [[2]], [{ x: 2 }], [], [Infinity]]
+        for (let [label, psBad, exp] of pss) {
+            let rBase = interp1(psBad, 2)
+            assert.strict.deepStrictEqual(Array.isArray(rBase), false, label)
+            assert.strict.deepStrictEqual(typeof rBase.err, 'string', label)
+            assert.strict.deepStrictEqual(/^invalid ps/.test(rBase.err), true, label)
+            if (exp !== null) {
+                assert.strict.deepStrictEqual(rBase, exp, label)
+            }
+            for (let px of pxs) {
+                let r = interp1(psBad, px)
+                assert.strict.deepStrictEqual(Array.isArray(r), false, `${label} ${JSON.stringify(px)}`)
+                assert.strict.deepStrictEqual(r, rBase, `${label} ${JSON.stringify(px)}`)
+            }
+        }
+    })
+
+    //spec(JSDoc px 檢查順序): ps非陣列先於px; px無效先於ps之有效點檢查
+    it(`should check ps being an array first, then px, then the points of ps`, function() {
+        assert.strict.deepStrictEqual(interp1('abc', Infinity), { err: 'invalid ps: must be an array' })
+        assert.strict.deepStrictEqual(interp1([], Infinity), { err: 'invalid px: must be a valid number or an array' })
+        assert.strict.deepStrictEqual(interp1([{ x: 1, y: 1 }, { x: 3, y: 2 }, { x: 2, y: 3 }], { x: 2 }), { err: 'invalid px: must be a valid number or an array' })
+    })
+
+})
+
+
 describe(`interp1 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
 
     let ps = [

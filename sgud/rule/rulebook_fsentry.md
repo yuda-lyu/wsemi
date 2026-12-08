@@ -15,6 +15,19 @@
 - **測試**: `test/fsEntryKind.test.mjs`(實體 fs: 檔、資料夾、目錄連結、懸空連結、`.`／`..`／根／相對路徑、Windows 具名管道與連線計數;注入 fs: FIFO、socket、裝置檔、錯誤碼分支、管道路徑不呼叫 fs;刪除與建立類對懸空連結之回傳)、`test/fsDepsFailClosed.test.mjs`(相依訊息).指令: `npx mocha --no-parallel test/fsEntryKind.test.mjs test/fsDepsFailClosed.test.mjs --timeout 180000`.ws917a 增: `test/fsIsFile.test.mjs`、`test/fsIsFolder.test.mjs`〈opt.followLink…〉(junction、懸空 junction、掛載點型 junction、`minSize` 之界線與字串型數字、注入 `lstatSync` 拋錯而 `statSync` 可取得者為 `false`;檔案符號連結無權限時略過)、`test/fsCreateFolder.test.mjs`〈opt.followLink〉;連帶之 RO31~RO36、RO38(`test/fsDeleteFile.test.mjs` 等 7 檔)改斷言新結果.
 - **行為改變**: 見破壞性變更紀錄第 90 項、第 114 項①(ws917a).
 
+## R-FS-ROOT-RECHECK-01 列舉家族之根資料夾重驗失敗即失敗,子資料夾消失則略過(排程第 982 項;ws920a 子項 5)
+
+- **規則**:
+  1. `fsTreeFolderCore` 於入口檢查之後、首次列舉之前重驗根資料夾(`fsIsFolderCore`);重驗失敗(期間被刪除、換成檔案或連結、不可讀)**同步拋** `Error('invalid fd: must be an existing folder')`(與入口檢查同一訊息,不含路徑),不回 `[]`.
+  2. 子資料夾於走訪時消失或不再為資料夾者**略過**(該分支回 `[]`,照舊);兩者之差異寫於 JSDoc `@returns`.
+  3. 拋出之錯誤以 `_fsErrMsg.fsPlainErr` 建立(以 WeakSet 登記,不於錯誤物件加鍵),經 `fsErrMsg` 取其原訊息;非同步兄弟(`fsTreeFolderWithHashCore`、`fsGetFilesWithHashInFolderCore`、`fsGetFolderBasicHashCore`)reject 同一字串,同步兄弟(`fsGetFilesInFolderCore`、`fsGetFoldersInFolderCore`)拋同一 Error——皆經 `fsTreeFolderCore` 繼承,不各自重驗.
+  4. `fsSyncFolderCore` 列舉來源或目標時遇第 1 條之失敗,reject `invalid fdSrc: must be an existing folder`／`invalid fdTar: must be an existing folder`,**不刪除、不寫入**(原以空清單比對,來源消失時會刪除目標之全部項目).其他錯誤原樣外拋.
+  5. **據以刪除與寫入之列舉,子資料夾之取狀態失敗不得當成空資料夾**(ws920a 外審 sol #01): `fsTreeFolderCore` 之內部選項 `strictSub`(不列於文件,只認原始 `true`;`fsTreeFolderWithHashCore` 原樣轉交)為 `true` 時,子資料夾只以一次 `lstatSync` 判定——`ENOENT`、`ENOTDIR` 照第 2 條略過;其餘錯誤(EPERM 等)拋 `fsErrSan` 之 `operation failed (code <碼>)`;取得狀態而非實體資料夾(連結、檔案、`isRedirectDir`)者照舊略過(連結由呼叫端之連結核對拒收).`fsSyncFolderCore` 之來源與目標列舉皆給 `strictSub: true`,故子資料夾一時取不到狀態即 reject 該訊息,不刪除、不寫入.未給 `strictSub` 者(對外列舉函數)維持第 2 條之寬鬆略過(既有行為).
+  6. 保證範圍只及於列舉階段: 刪除階段之重讀(如連結核對)失敗時已刪者不回復,不在本條.
+- **不同類者**: `fsCopyFolderCore` 之遞迴檢查已回 `{ error }`(fail-closed);`fsCleanFolderCore`、`fsDeleteFolderCore` 只於頂層判定,無列舉後之重驗,不在本條.
+- **測試**: `test/fsRootRecheck.test.mjs`(以 `opt.fs` 注入於實體 fs 上之替身: 根之 `lstatSync`／`statSync` 自首次列舉前之那一次起拋 EPERM;刪除與寫入只記錄並拋錯;同步 3 函數拋 Error、非同步 3 函數 reject 字串;`fsSyncFolderCore` 來源與目標各 1 案不刪不寫;子資料夾消失 2 案仍略過;對照 1 案).修前紅 8/8.ws920a 外審後加: 子資料夾 ENOENT／ENOTDIR／EPERM 於寬鬆模式皆略過;`strictSub` 下 EPERM 拋、ENOENT／ENOTDIR 略過、`'true'` 字串不生效、取狀態為非資料夾者與實際位於他處者(注入之 `realpathSync`,限 Windows)略過其內容;`fsTreeFolderWithHashCore` 轉交 `strictSub` 而 reject;`fsSyncFolderCore` 來源與目標之子資料夾 EPERM(一次性與持續)皆 reject 而不刪不寫;入口檢查先於讀取 `opt.levelLimit`(不存在之 fd 拋錯而不警告).外審修正之修前紅 5 案(一次性 EPERM 時修前版已刪除或寫入).
+- **行為改變**: 見破壞性變更紀錄第 116 項②.
+
 ## R-FS-REALDIR-01 lstat 為資料夾而實際位於他處者視同連結(第二道)
 
 - **規則**:
@@ -50,7 +63,7 @@
 
 ## R-FS-NAME-01 單一名稱判定 `isFileName`
 
-- **規則**: 字串原樣、有限數字與 bigint 字串化,其餘型別 `false`;非空、非 `.`／`..`(以 `..` 起首之一般名稱可用),不含 `/`、反斜線、NUL;`opt.platform`(預設 `process.platform`,取不到 `process` 時套用 Windows 規則)恰為 `'win32'` 時另拒冒號與 `< > " | ? *`、控制字元 0x01~0x1F;`opt.win32Strict === true` 且為 Windows 規則時另拒尾端點或空白與保留裝置名(CON、PRN、AUX、NUL、CONIN$、CONOUT$、COM0~9、LPT0~9 與上標數字者,比對第一個點之前去尾端空白之部分,大小寫不分).不拋錯(`opt` 不可讀視為未給).不檢查長度.
+- **規則**: 字串原樣、有限數字與 bigint 字串化,其餘型別 `false`;非空、非 `.`／`..`(以 `..` 起首之一般名稱可用),不含 `/`、反斜線、NUL;`opt.platform`(預設 `process.platform`,取不到 `process` 時套用 Windows 規則)恰為 `'win32'` 時另拒冒號與 `< > " | ? *`、控制字元 0x01~0x1F;`opt.win32Strict === true` 且為 Windows 規則時另拒尾端點或空白與保留裝置名(CON、PRN、AUX、NUL、CONIN$、CONOUT$、COM0~9、LPT0~9 與上標數字者,比對第一個點之前去尾端空白之部分,大小寫不分).不拋錯(`opt` 不可讀視為未給).不檢查長度.保留裝置名之判定為單一實作 `src/_winDevName.mjs`,與 `sanitizeFileName` 共用(2026-12-08 ws920c,R-NAME-SANITIZE-01);去尾端空白以迴圈(原 `/ +$/` 對大量空格後接其他字元為平方時間,判定不變).
 - **收錄依據**(dspec〈wsemi收錄原則〉判準 1): 使用端之單一名稱判定(基本規則同、Windows 另拒冒號)見本輪報告之使用端清單;尾端點／空白與保留裝置名: 使用端以 Node 操作者經實測照字面處理、主控已裁定不另拒,下載後要給其他程式開啟者另拒,故以 `opt.win32Strict` 選配.
 - **測試**: `test/isFileName.test.mjs`(各平台之基本規則、字串化、各禁用字元、`win32Strict` 之裝置名與尾端、平台注入與預設).
 

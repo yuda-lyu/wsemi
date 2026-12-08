@@ -34,6 +34,7 @@ import fsGetFolderBasicHashCore from '../src/fsGetFolderBasicHashCore.mjs'
 import fsGetFoldersInFolderCore from '../src/fsGetFoldersInFolderCore.mjs'
 import fsIsFileCore from '../src/fsIsFileCore.mjs'
 import fsIsSameFileCore from '../src/fsIsSameFileCore.mjs'
+import fsRealPathCore from '../src/fsRealPathCore.mjs'
 import fsIsFolderCore from '../src/fsIsFolderCore.mjs'
 import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 import fsReadTextCore from '../src/fsReadTextCore.mjs'
@@ -171,6 +172,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsIsFileCore', fsIsFileCore, [R('a.txt')], 'bool', real],
         ['fsIsFolderCore', fsIsFolderCore, [R('d')], 'bool', real],
         ['fsIsSameFileCore', fsIsSameFileCore, [R('a.txt'), R('d')], 'bool', real], //排程第917項
+        ['fsRealPathCore', fsRealPathCore, [R('a.txt')], 'thr', real], //排程第920項b輪(R-FS-REALPATH-01): 相依無效同步拋出(不回null)
         ['fsGetFileBasicHashCore', fsGetFileBasicHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileHashCore', fsGetFileHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileXxHashCore', fsGetFileXxHashCore, [R('a.txt')], 'rej', real],
@@ -213,7 +215,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             let files = fs.readdirSync('./src').filter((n) => /^fs.*Core\.mjs$/.test(n)).map((n) => n.replace('.mjs', ''))
             let covered = new Set([...cores.map((c) => c[0].replace(/\(.*\)$/, '')), 'fsDownloadFileVerifyCore', 'fsEnsureBinsCore'])
             assert.deepStrictEqual(files.filter((n) => !covered.has(n)), [])
-            assert.strictEqual(files.length, 38, 'R-FS-DEPS-01站點全集為38個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore與第917項之fsIsSameFileCore
+            assert.strictEqual(files.length, 39, 'R-FS-DEPS-01站點全集為39個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore、第917項之fsIsSameFileCore與第920項b輪之fsRealPathCore
         })
 
         for (let [name, f, args, ch, full] of cores) {

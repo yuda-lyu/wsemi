@@ -42,6 +42,7 @@
 ### 已知限制
 
 - Proxy 另以 `ownKeys` 陷阱隱藏索引鍵並少報 `length` 者無從偵測.
+- 索引鍵檢查以 `Object.keys`(只列可列舉者):以不可列舉之索引配合少報 `length` 之 Proxy(不需 `ownKeys` 陷阱)亦無從偵測(2026-12-08 ws920a 外審 sol #04 以 `chkValues` 重現).改以 `Reflect.ownKeys` 核對可補,但改變本規則全部站點(`_arrayLength` 之使用檔)之既有行為,列需裁示,未改.
 - 多報(大於實際元素而不超過上界)者與稀疏陣列無從分辨,照走訪(缺之元素依各函數既有處置).
 - `fsMergeFilesCore` 之元素仍逐次讀取(元素為存取器者前後可不同,另有受保護路徑之再判);入口通過後其走訪仍逐次讀 `length`.
 - 索引鍵檢查為 O(n)(實測百萬筆約 90 ms).
@@ -49,3 +50,4 @@
 ### 變更紀錄
 
 - 2026-12-04(ws867、ws867b): ws867 套 `importResources`;ws867b 抽 `_arrayLength` 並套其餘站點(含外審指出之子程序參數與 `requests`);破壞性變更第 108 項.
+- 2026-12-08(ws920a): 〈已知限制〉補不可列舉之索引配合少報 `length` 者無從偵測(`chkValues` 亦經 `_arrayLength`);改以 `Reflect.ownKeys` 列需裁示,本輪未改.

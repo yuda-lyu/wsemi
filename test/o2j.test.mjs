@@ -201,4 +201,13 @@ describe(`o2j Error依JSON原生(R-CODEC-ERR-01之1a)`, function() {
         assert.strict.deepStrictEqual(r, '{"err":{"code":"E1"},"msg":"x"}')
     })
 
+    //排程第920項子項3: 拆為不含診斷之本體與診斷包裝後, bFormat仍轉交本體(縮排2格)
+    it(`should format with 2-space indent when bFormat is true, also with opt`, function() {
+        let v = { a: 1, b: [1] }
+        let rr = '{\n  "a": 1,\n  "b": [\n    1\n  ]\n}'
+        assert.strict.deepStrictEqual(o2j(v, true), rr)
+        assert.strict.deepStrictEqual(o2j(v, true, { returnWithStateAndMsg: true }), { state: 'success', msg: rr })
+        assert.strict.deepStrictEqual(o2j(v, false), '{"a":1,"b":[1]}')
+    })
+
 })

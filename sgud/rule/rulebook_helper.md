@@ -1,0 +1,106 @@
+# 規則帳本(輔助小工具函數: base64 判定、帶代碼之錯誤物件、暫存檔路徑、壓行、帶時區時間轉時刻)
+
+本檔收排程第 920 項 b 輪(ws920b,2026-12-08)新增之五個輔助函數,與 c 輪(ws920c,同日,第 1005 項)新增之三個函數及 CSV 引號之規則.需求出處為使用端多處自寫之同類函數(收錄於本套件,使用端其後改用).索引見 `sgud/rule/rulebook.md`〈索引〉.fs 類之 `fsRealPath` 見 `rulebook_fspath.md` R-FS-REALPATH-01.
+
+## R-B64-01 base64 之格式規則只有一份實作(`_b64Fault`),`isb64` 判定與 `b642u8arr` 驗證共用
+
+- **依據**: RFC 4648 §4(標準字母表)、§3.2(補齊)、§3.3(字母表外之字元須拒收)、§10(空字串為空資料之編碼);TC39 `Uint8Array.fromBase64` 之預設 `lastChunkHandling: 'loose'`;跨套件規格〈輸入參數之檢測機制〉C2(判斷類回布林、永不拋錯、不轉換).
+- **規則**:
+  1. **單一實作**: 字母表、補齊字元之位置與個數、末段長度之規則只寫在 `src/_b64Fault.mjs`(回缺陷種類 `'alphabet'`、`'single'`、`'pad1'`、`'pad2'` 或 `null`).`b642u8arr` 以缺陷種類對映原有之四則訊息(逐字不變),`isb64` 以 `null` 判 true.
+  2. **`isb64(v, opt)` 之語意**: 只收原始字串;預設同 `b642u8arr`(末段 2、3 字元可不補齊;長度模 4 為 1 者 false;有補齊者須與末段長度配對);`opt.padded` 恰為 `true` 時另要求長度為 4 之倍數;空字串 true;不收空白(`b642u8arr` 解碼前剝除 ASCII 空白,`isb64` 不剝)、不收 URL 安全字母表(`-`、`_`)、不收 `String` 包裝物件;不檢查末段未用之位元(同 `b642u8arr`).
+  3. **opt 依 K3**: 經 `getOptReader`;opt 非一般物件或讀取拋錯 → 未給;`padded` 非布林 → 未給(debug 警告固定詞彙).
+  4. **與 `b642u8arr` 之等價**: 不含空白之字串 s,`isb64(s)` 為 true 若且唯若 `b642u8arr(s, { returnWithStateAndMsg: true }).state === 'success'`.
+- **刻意不改用**: `src/_jsonType.mjs` 之 `reU8A`(`'[Uint8Array]::'` 前綴之內容)為「字母表 + 至多 2 個 `=`」,不檢末段長度(`'[Uint8Array]::A'` 為 u8a 標記而解為空陣列);改用 `isb64` 會使此類字串改判為一般字串,非逐位相同,故不改(列為待裁示).
+- **測試**: `test/isb64.test.mjs`(行為表 8 列;小字母表 5 種字元長度 0~8 共 488281 筆窮舉對 RFC 4648 逐字正則、4 種字元長度 0~7 窮舉對 `b642u8arr`、惡意值與惡意 opt);`test/b642u8arr.test.mjs`(既有;訊息逐字);`test/isThrowFree.test.mjs`(`isb64` 列入 `optFns`).
+- **盤點指令**: `git grep -n "_b64Fault" -- src`(應只有 `b642u8arr.mjs`、`isb64.mjs` 兩處匯入);`git grep -n -E "A-Za-z0-9\+/" -- src`(其他自寫之 base64 正則逐處判讀).
+
+## R-GEN-ERR-01 `genErr(code, message, extra)` 產生帶代碼之錯誤物件,訊息不併入值
+
+- **依據**: 跨套件規格 V20(訊息不回顯值);本套件內部 `fsEnsureBinsCore`、`fsDownloadFileVerifyCore` 之 `mkErr(code, message, extra)` 與使用端多數之寫法(參數順序 code 在前).
+- **規則**:
+  1. 回傳 `new Error(message)`,`name` 為 `'Error'`,`message` 原樣(不併入 `code` 與 `extra` 之值;需 `'[code] 訊息'` 之字串者自行組字).
+  2. `code` 為自有可列舉屬性(最後設定),同 Node 系統錯誤之 `err.code`.
+  3. `extra` 之自有可列舉字串鍵逐一以 `Object.defineProperty` 設為自有屬性(不經 setter;`'__proto__'` 只成為一般屬性、不改原型);`cause` 同原生為不可列舉;`code`、`message`、`name`、`stack` 不採用;Symbol 鍵與繼承鍵不採用;存取器只讀一次(先快照再建錯誤物件);逐鍵依當下之自有描述子取值,先前之存取器已移除之鍵略過、不往原型鏈取同名之繼承值(排程第920項b輪外審).
+  4. `extra` 為選配(K3):未給、非一般物件(陣列、Error、類別實例)或任一鍵讀取拋錯 → 整份視為未給(原子),不拋錯.
+  5. `code`、`message` 為必須:須為非空原始字串,否則同步拋 `invalid code: must be a non-empty string`／`invalid message: must be a non-empty string`(先 code 後 message;無效時不讀 extra).
+  6. 有 `Error.captureStackTrace` 者(V8)堆疊自呼叫端起算.
+- **測試**: `test/genErr.test.mjs`(行為表 6 列).
+- **盤點指令**: `git grep -n -E "function mkErr|e\.code = |err\.code = " -- src`(內部自寫之同類組法;本輪不改既有站點,見下).
+- **刻意不改用(本輪)**: 內部 `fsEnsureBinsCore`、`fsDownloadFileVerifyCore` 之 `mkErr` 另有 `rejectText` 等欄位與既有輸出,改用須逐位比對,不在本輪範圍.
+
+## R-TMP-PATH-01 `genTmpFilePath(ext, opt)` 之名稱、截短、遠端路徑與預留
+
+- **依據**: 使用端之暫存檔命名(截短目標名作前綴、pid、亂數、`wx` 預留、遠端 posix 路徑);R-OPT-WRITE-TARGET-01(寫入目標之鍵為 K3 例外);R-FS-ERRMSG-01(錯誤訊息固定詞彙加錯誤碼).
+- **規則**:
+  1. **名稱**: `prefix(截至 150 個 UTF-8 位元組) + pid + '.' + 8 碼英數 + ('.' + ext)`;截短與既有暫存名截短共用 `src/_tmpName.mjs` 之 `headBytes`(依碼位,不拆代理對、不切多位元組字元;孤立代理碼元以 3 位元組計).一段至多 150 + 10 + 1 + 8 + 1 + 32 = 202 位元組.
+  2. **亂數**: `crypto.randomBytes` 拒絕取樣(位元組 ≥ 248 捨棄,`% 62`),無模偏差.
+  3. **ext**: 可帶一個開頭之點;以點分隔之英數、`_`、`-` 段,至多 32 字元;未給(undefined、null、`''`)無副檔名;給了而無效同步拋錯(固定訊息).
+  4. **opt**: `prefix`、`posix`、`reserve` 為一般之鍵(K3,非預期 → 預設);`prefix` 不收路徑分隔字元(`/`、`\`)、Windows 檔名禁用字元(`< > : " | ? *`,同 `isFileName` 之 Windows 字元集;不分平台、遠端亦同,使同一前綴之結果不依執行平台)與控制字元(含 NUL、DEL)(排程第920項b輪外審補 `< > " | ? *`);`fd` 為寫入目標(`rd.strict`:給了而非「非空且不含 NUL 之字串」即拋;opt 非一般物件亦拋).
+  5. **本機**(預設): `path.resolve(fd ?? os.tmpdir(), 名稱)`;不建資料夾.
+  6. **遠端**(`posix: true`): `path.posix.join(fd, 名稱)`,不碰本機檔案系統;須給 `fd`;不可與 `reserve` 併用(皆拋錯).
+  7. **預留**(`reserve: true`): `openSync(路徑, 'wx')` 後關閉;`EEXIST` 換名重試至多 5 次(用盡拋 `operation failed (code EEXIST)`);其他錯誤即拋(經 `fsErrSan`,不帶路徑);關閉失敗先刪本次建立之檔再拋.
+  8. 相依注入之實作在 `src/_tmpPath.mjs`(`tmpPathWith`),對外函數固定內建 `fs`、`path`、`os`、`crypto.randomBytes`、`process.pid`;瀏覽器不支援.
+- **測試**: `test/genTmpFilePath.test.mjs`(行為表 8 列;替身 fs 驗重試、錯誤去路徑、關閉失敗之清除;實體夾具驗預留;多位元組與代理對之截短界線;2000 次不重複且 62 種字元皆出現);`test/fsSafeTmpName.test.mjs`(既有,`tmpNameOf` 不變).
+- **盤點指令**: `git grep -n "headBytes" -- src`(應只有 `_tmpName.mjs` 定義與 `_tmpPath.mjs` 一處使用).
+
+## R-STR-ONELINE-01 `strOneline(s, maxLen)` 壓行與截斷,`execCliFailDetail` 之摘要即以此產生
+
+- **規則**:
+  1. 連續空白(JavaScript `\s`,含換行、Tab、不換行空格、全形空格、行分隔字元、BOM)壓成單一半形空格,再去頭尾空白;零寬空格等非 `\s` 之格式字元保留.
+  2. `maxLen` 為有效整數(`iseint(…, { use: 'count' })`,0~4294967295,數字字串可)時委派 `strTruncate`(UTF-16 碼元計長、超長補 `'...'`);未給或非預期 → 不截斷(K3),不拋錯.
+  3. 非原始字串 → `''`;永不拋錯.
+  4. `execCliFailDetail` 之 stderr 壓行與截斷改為 `strOneline(stderr, n)`:對修前不拋錯之全部輸入逐位相同;修前於 `n` 為大於 4294967295 之安全整數且 stderr 壓行後非空時經 `strTruncate` 拋 `invalid maxLen`(違其「永不拋錯」),現回完整壓行後之文字(既有缺陷之修正,列為待裁示).
+- **測試**: `test/strOneline.test.mjs`(行為表 4 列;與「壓行後交 `strTruncate`」於 0~110 各長度同值);`test/execCliFailDetail.test.mjs`(既有 + 大 n 不拋錯一案).
+
+## R-TIME-TZ2MS-01 `timeTZ2ms(t)` 帶時區之時間字串轉時刻
+
+- **規則**:
+  1. 有效之定義即 `istimeTZ(t) || istimemsTZ(t)`(判斷函數為單一出處);其餘(不帶時區、只有日期、其他小數位數、無效偏移如 `+24:00`、無效日期、非字串、`String` 包裝物件)回 `null`,永不拋錯.
+  2. 以 `_tz.parseTimeAny` 逐欄解析,牆鐘減偏移;不經本機時間與 `Date.parse`,故不受執行環境時區影響;年份 0000~0099 不對映 1900~1999;無 `-0`.
+  3. 結果與 ISO 8601 之 `Date.parse` 同值(測試以之對拍).
+- **與使用端之差異(下游待辦)**: 使用端有以 `Date.parse` 接受任意字串者(含不帶時區之字串依本機時區解讀),改用本函數時該類輸入改回 `null`,須先確認其輸入皆帶時區.
+- **測試**: `test/timeTZ2ms.test.mjs`(行為表 4 列;11208 格有效輸入對 `Date.parse`;子行程以 4 個 TZ 驗不受本機時區影響).
+
+## R-NAME-SANITIZE-01 `sanitizeFileName(name, opt)` 之回傳值恆為可用之單一檔名
+
+- **依據**: 排程第 1005 項(使用者 2026-12-08 收錄);使用端多處各自寫法不一(有的未處理裝置名、控制字元或尾端點).
+- **不變式**: 任何輸入(含任何 `opt`)下回非空字串,且 `isFileName(回傳值, { platform: 'win32', win32Strict: true })` 為 `true`;不拋錯.
+- **規則**(依序):
+  1. `name` 非原始字串(含 `String` 包裝物件) → `def`.
+  2. 取最後一個 `/` 或 `\` 之後之部分(不分平台).
+  3. `< > : " | ? *` 與 U+0000～U+001F 一字換一字為 `_`.
+  4. 去尾端之點與半形空格(U+0020,同 `isFileName`);全形空格、不換行空格不去.
+  5. 空字串 → `def`.
+  6. 保留裝置名(判定單一實作 `src/_winDevName.mjs`,與 `isFileName` 共用)前加 `_`.
+  7. `maxLength`(正整數,數字字串可;`iseint` count 且 `min: 1`): 以**碼位**計,超過者保留副檔名(最後一個點起;其碼位數 ≥ `maxLength` 則直接截);截後再做 4(空 → `def`)、6;因 6 加了 `_` 者再截一次,故回傳(`def` 除外)之碼位數 ≤ `maxLength`.
+- **opt**(K3): `def` 須為本身滿足不變式之原始字串,否則 `'unknown'`;`def` 不清洗、不截斷(可長於 `maxLength`);`maxLength` 非預期 → 不截斷.
+- **刻意不做**: DEL、C1、雙向控制等字元不換(規格列未定;`isFileName` 亦收);不保證唯一;不處理位元組長度上限.
+- **已知限制**: 「不拋錯」不含超過引擎字串長度上限者(V8 約 5.4 億碼元;如整串即達上限之裝置名再加 `_`),由引擎拋 `RangeError`.
+- **效能**: 去尾端以迴圈,不用 `/[. ]+$/`(大量空格後接其他字元時為平方時間).
+- **測試**: `test/sanitizeFileName.test.mjs`(各列 + 固定種子 4000 筆不變式性質測試 + 60 萬字元線性時間).
+- **盤點指令**: `git grep -n "_winDevName" -- src`(應只有 `isFileName.mjs`、`sanitizeFileName.mjs` 匯入).
+
+## R-URL-HTTP-01 `isHttpUrl(v, opt)` 只判字面完整之 http／https 絕對網址
+
+- **依據**: 排程第 1005 項;使用端現有四種寬嚴不一之寫法(只看前綴、`new URL` 看協定、前綴加主機字元、嚴格版).
+- **規則**: 全部成立才 `true`: ①原始字串;②不含空白(`\s`)與 U+0000～U+001F、U+007F(不代去);③`^https?://` 起首(不分大小寫)且其後第一字元非 `/`、`\`;④`new URL` 可解析;⑤`opt.noAuth === true` 時 `username`、`password` 皆空.不另檢 `protocol`(③已保證).opt 依 K3;不拋錯.
+- **不判斷**: 主機是否存在或為內部位址、是否允許查詢字串與片段(使用端自判);反斜線依 URL 標準視同 `/`,依主機放行者須比對 `new URL(v).hostname`.
+- **執行環境**: ④以所在環境之 URL 實作為準(Node 24 與 Chromium 159 對拍約 5700 筆判定一致,少數 `hostname` 寫法不同).
+- **刻意不改用**: 內部 `_binRules`(只收 https)、`fsDownloadFileCore`、`fsDownloadFileVerifyCore`、`fsEnsureBinsCore` 之網址檢查各有自己之契約(收前後空白或只收 https 等),改用非逐位相同,故不改.
+- **測試**: `test/isHttpUrl.test.mjs`(規格範例表、各列、`opt`).
+
+## R-ENC-RFC5987-01 `encodeRfc5987(s)` 依 RFC 8187 之 attr-char
+
+- **依據**: RFC 8187 §3.2.1(`ext-value`、`attr-char`);排程第 1005 項.
+- **規則**: 非原始字串 → `''`;以 `TextEncoder` 取 UTF-8 位元組(孤立代理碼元自成 U+FFFD);位元組屬 `A-Z a-z 0-9 ! # $ & + - . ^ _ \` | ~` 者原樣,其餘 `%XX`(大寫).只回值部分.
+- **刻意不改用**: `getDiagSecrets` 之編碼變體與 `fsEnsureBinsCore` 之網址路徑段編碼(`encodeURIComponent`)字元集不同、用途不同.
+- **已知限制**: 編碼結果超過引擎字串長度上限者(每個非 attr-char 位元組佔 3 碼元)由引擎拋 `RangeError`,不另處理.
+- **測試**: `test/encodeRfc5987.test.mjs`(ASCII 128 字逐一、多位元組邊界、固定種子 2000 筆可由 `decodeURIComponent` 還原).
+
+## R-CSV-QUOTE-01 `getCsvStrFromData` 之字串儲存格雙引號寫兩個
+
+- **依據**: RFC 4180 §2 第 7 點;排程第 998 項高 5(修前原樣寫出,儲存格含 `"` 時欄位界線錯亂).
+- **規則**: 字串儲存格: 先去換行(既有行為),`"` 換為 `""`,再以 `"` 包住;數字、布林不加引號;分隔 `,`、行界 `\r\n`.
+- **刻意不變**: 儲存格內之換行仍移除(既有文件化行為,非 RFC 4180 之保留寫法).
+- **已知限制**: 本規則只及於原始字串儲存格;非字串者(`String` 包裝物件、`Symbol`)經 `cstr` 轉字串後不加引號,其內含 `"` 或 `,` 時欄位界線仍錯(既有行為,待裁示).
+- **測試**: `test/getCsvStrFromData.test.mjs`(以 `hucre/csv` 之 `parseCsv` 往返,含 500 筆固定種子隨機列)、`test/getDataFromExcelFileU8Arr.test.mjs`(`fmt: 'csv'` 往返).

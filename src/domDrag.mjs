@@ -5,7 +5,7 @@ import isestr from './isestr.mjs'
 import isenum from './isenum.mjs'
 import isfun from './isfun.mjs'
 import isEle from './isEle.mjs'
-import cint from './cint.mjs'
+import cint from './_cintBase.mjs' //不需診斷輸出, 用不含診斷出口之本體(排程第920項子項3)
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import domGetBoudRectRefSelf from './domGetBoudRectRefSelf.mjs'

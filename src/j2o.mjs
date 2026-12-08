@@ -1,7 +1,4 @@
-import get from 'lodash-es/get.js'
-import isbol from './isbol.mjs'
-import isestr from './isestr.mjs'
-import pickOpt from './_pickOpt.mjs'
+import j2oBase from './_j2oBase.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
 
 
@@ -27,54 +24,10 @@ import diagIfAsked from './_diagIfAsked.mjs'
  *
  */
 function j2o(v, opt = {}) {
-
-    //opt, 取快照: 讀取拋錯(已撤銷之Proxy、getter拋錯、陷阱拋錯)之opt或其鍵視為未給, 不拋錯(C1/K3: 無法轉型回預設值, 不拋錯)
-    let optSnap = pickOpt(opt, ['returnWithStateAndMsg'], [])
-
-    //returnWithStateAndMsg
-    let returnWithStateAndMsg = get(optSnap, 'returnWithStateAndMsg', null)
-    if (!isbol(returnWithStateAndMsg)) {
-        returnWithStateAndMsg = false
-    }
-
-    //retError
-    let retError = (msg) => {
-        if (returnWithStateAndMsg) {
-            return {
-                state: 'error',
-                msg,
-            }
-        }
-        else {
-            return {}
-        }
-    }
-
-    //check
-    if (!isestr(v)) {
-        return retError('invalid v: must be a non-empty string')
-    }
-
-    //c, 解析失敗原為catch吞掉回{}, 與「輸入本就是{}」無從分辨
-    let c = {}
-    try {
-        c = JSON.parse(v)
-    }
-    catch (err) {
-        //SyntaxError之訊息帶輸入片段(V20), 改為固定訊息; 其餘(引擎自身之非預期錯誤)亦為固定詞彙(V19、V20, 不轉出原生錯誤之文字), 細節經opt之診斷出口(預設靜默)
+    //本體為_j2oBase(不含診斷出口, 供不需診斷之內部呼叫端), 本函數加上診斷出口: 解析失敗之細節經opt之logDetail、funLog(預設靜默; 排程第920項子項3)
+    return j2oBase(v, opt, (err) => {
         diagIfAsked(opt, '[wsemi j2o] can not parse', err)
-        return retError(err instanceof SyntaxError ? 'invalid v: must be a valid JSON text' : 'can not convert v to obj')
-    }
-
-    if (returnWithStateAndMsg) {
-        return {
-            state: 'success',
-            msg: c,
-        }
-    }
-    else {
-        return c
-    }
+    })
 }
 
 

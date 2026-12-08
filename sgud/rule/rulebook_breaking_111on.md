@@ -25,3 +25,22 @@
    - **②`fsDownloadFileVerify(Core)` 之 `.part` 暫存名截短**: 同第 114 項②,暫存名 `<目標名>.<pid>.<12 位 16 進位>.part` 最末段逾 255 UTF-8 位元組者目標名之部分依碼位自頭保留而截短(原照接,長檔名寫出失敗);以「目標名 + `.`」前綴比對 `.part` 者於長檔名時比對不到,改以尾段比對;短檔名不變;截短後與目標名相同者再少保留一個字元(暫存檔不會是正式檔).
    - **非破壞,新增或只改文件**: `randomIntRange`／`randomIntsNdpRange` 之 `opt.random`(給了時之取值方式為新功能;給了時個數須為安全整數,兩函數皆同);`getEnvValue` 之 `opt.keepUndefined`(預設 `false` 同舊);`getOptReader` 之轉值不經 `cint`(值同舊,只影響打包內容);`execCli` 之 `truncated`、`round` 之半位、`pmKeyMutex` 之計時器與時序只改 JSDoc 與 README.
    - **下游影響**: ①以 `map`／`forEach` 直接傳入 `randomIntRange`、`randomIntsNdpRange` 者無已知者(盤點由主控跨套件執行,見本輪報告〈下游待辦〉);②同第 114 項②.
+116.(2026-12-08,ws920a,排程第 920 項;規則見 `rulebook_chk.md` R-CHK-VALUE-01、`rulebook_fsentry.md` R-FS-ROOT-RECHECK-01、`rulebook_diag_ext.md`〔R-DIAG-01 之原型存取器〕)舊 → 新:
+   - **①移除 `verifyValue`(子項 2,原則 14 不保留相容)**: `verifyValue(value, type, opt)` 不再匯出.改用 `chkValue(v, kind, name, opt)`(回 `{ ok, v, keep, msg }`,`err` 即 `!ok`、`errmsg` 即 `msg`、`value` 即 `v`;`v` 與舊 `value` 之差異: 數字類回轉換後之數字〔舊版保留有效之數字字串如 `'12'`〕,無效時為 `undefined`〔舊版為 `''`、`0` 或 `null`〕).型別對照: `'isstr'` → `'S2'`;`'isnum'` → `'N2'`(較嚴: 不收 `Infinity`、`'0x10'`、`'Infinity'`);`'isp0num'` → `'N2', { min: 0 }`;`'isn0num'` → `'N2', { max: 0 }`;`'isint'` → `'N2', { int: true }`;`'ispint'` → `'N2', { int: true, min: 1 }`;`'isp0int'` → `'N2', { int: true, min: 0 }`;`'isnint'` → `'N2', { int: true, max: -1 }`;`'isn0int'` → `'N2', { int: true, max: 0 }`;`'any'`(數字或任意字串)→ `typeof v === 'string' || chkValue(v, 'N3', name).ok`(較嚴: `Infinity` 與包裝物件無效);`'custom'` 與以函數為 `type`(舊版回 `type(value)` 為 `value` 且不失敗)→ 呼叫端自行呼叫其函數;字串 `'isfun'` 原即非有效類型(恆回錯誤),無對應(2026-12-08 ws920a 外審 sol #10 更正: 原載 `'any'` → 不檢測、`'isfun'` → `'F1'` 不成立,README 同步).訊息由中文改為 V19 之 `invalid <name>: must be …`.
+   - **②根資料夾於列舉時消失或不可讀(子項 5,排程第 982 項)**: `fsTreeFolderCore` 等列舉家族於入口檢查後、首次列舉前之根資料夾重驗失敗,由回 `[]`(視同空資料夾)→ 同步家族拋 `Error('invalid fd: must be an existing folder')`、非同步家族 reject 同字串;子資料夾消失仍略過(回該分支之 `[]`).`fsSyncFolderCore` 之來源或目標列舉失敗由「以空清單比對、可能刪除目標之全部項目」→ reject `invalid fdSrc: …`／`invalid fdTar: must be an existing folder`,不刪不寫.`fsSyncFolderCore` 列舉時子資料夾之取狀態失敗而非不存在(EPERM 等;外審 sol #01)由「當成空資料夾、其後可能刪除目標之對應項目」→ reject `operation failed (code <碼>)`,不刪不寫(內部選項 `strictSub`;對外列舉函數之子資料夾仍略過,不變).
+   - **③`maskDiagErr` 之原型存取器(子項 4)**: name、message 只在原型存取器上之錯誤(如 DOMException)含秘密者,由原樣回傳(秘密外洩)→ 回遮罩後之副本(副本以自有資料屬性定義 name、message);不含秘密者仍回原物件.
+   - **非破壞,新增或內部**: `chkValue`、`chkValues`(R-CHK-VALUE-01);`j2o`、`o2j`、`cint` 拆為內部本體(`_j2oBase`、`_o2jBase`、`_cintBase`)＋診斷出口,對外行為逐位不變,內部呼叫端改用本體(打包較小);`_rangeVal`、`_maxminsLimits` 經 `_chkNum`(逐位不變).
+   - **下游影響**: ①使用 `verifyValue` 者須改用 `chkValue`(盤點由主控跨套件執行,見本輪報告〈下游待辦〉);②依賴「根資料夾消失時列舉回 `[]`」者無已知者;③無.
+
+117.(2026-12-08,ws920b,排程第 920 項 b 輪;規則見 `rulebook_helper.md` R-B64-01、R-GEN-ERR-01、R-TMP-PATH-01、R-STR-ONELINE-01、R-TIME-TZ2MS-01,`rulebook_fspath.md` R-FS-REALPATH-01;與第 116 項同一次發布)舊 → 新:
+   - **①`execCliFailDetail` 之大 `n`(非破壞,修正)**: `n` 為大於 4294967295 之安全整數且 stderr 壓行後非空時,由經 `strTruncate` 拋 `invalid maxLen`(違其「永不拋錯」)→ 回完整之壓行後文字;其餘輸入逐位不變(對拍 6038 組).
+   - **非破壞,新增**: `isb64`、`genErr`、`genTmpFilePath`、`strOneline`、`fsRealPath`／`fsRealPathCore`、`timeTZ2ms`;內部 `_b64Fault`(`b642u8arr` 改用,訊息逐字不變,對拍 677896 組)、`_tmpName.headBytes`(`tmpNameOf` 改用,對拍 20093 組不變)、`_fsRealLocation`(`_fsOverlap` 改用,對拍不變)、`_tmpPath`.
+   - **文件**: `interp1` 之 `px` 元素形式與 `ps` 無效時之回傳形狀、`arrGroupByMaxmin`／`arrLookupByMaxmin` 之「先檢 `maxmins`」、`pm2resolve` 為 `pmConvertResolve` 之別名(行為不變,補測試釘住).
+   - **下游影響**: 無破壞;使用端自寫之同類函數可改用(盤點見本輪報告〈下游待辦〉).
+
+118.(2026-12-08,ws920c,排程第 920 項 c 輪、第 1005、998、1004 項;規則見 `rulebook_helper.md` R-NAME-SANITIZE-01、R-URL-HTTP-01、R-ENC-RFC5987-01、R-CSV-QUOTE-01;與第 116、117 項同一次發布)舊 → 新:
+   - **①`getCsvStrFromData` 字串儲存格內之雙引號(缺陷修正)**: 原樣寫出(`"5" pipe"`,破壞欄位界線)→ 依 RFC 4180 寫兩個(`"5"" pipe"`).只影響含 `"` 之字串儲存格;`getDataFromExcelFileU8Arr` 之 `fmt: 'csv'` 同.下游若在輸入端自行先把 `"` 寫成兩個者,改用後會變成四個,須移除自行處理.
+   - **②`arrGroupByMaxmin`／`arrLookupByMaxmin` 讀取上下限即拋錯者**: 外拋讀取之原錯誤 → 拋固定訊息 `invalid maxmins[i].<鍵>: must be a valid number`;其餘輸入逐位不變(對拍 20000 組).
+   - **非破壞,新增**: `sanitizeFileName`、`isHttpUrl`、`encodeRfc5987`;`fsRealPath`／`fsRealPathCore`(第 117 項之新函數,未曾發布)之 `\\?\UNC\` 前綴去除;內部 `_winDevName`(`isFileName` 改用,判定不變,對拍 800044 組;長名稱由平方時間改為線性).
+   - **相依**: `diff2html` `^3.4.66` → `^3.5.0`,`strDiffToHtml`、`domCompareText` 之輸出不變(對拍 1842 組).
+   - **文件**: `haskey` 以 `in` 判定(含原型鏈),行為不變.

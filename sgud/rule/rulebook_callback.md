@@ -13,9 +13,9 @@
    - `domDragPointer.cancelTouchMove`、`domDragBarAndScroll.getHeighRatio`／`getWidthRatio`: 拋錯或回傳 generator 物件時用該回呼之預設值(`true`、`1`、`1`)續作,錯誤以微任務原樣重拋(`_callUser` 之 `callPolicy`／`rethrowLater`),使監聽器之其餘工作照常(否則 `pressBar` 不發而 `freeBar` 仍發,touchmove 不取消而拖曳被瀏覽器捲動中斷).
    - 上列回呼為 async 函數時: 拒絕以微任務重拋(不留未處理之拒絕);`canPress`／`cancelTouchMove` 之回傳 Promise 為真值、判定照舊(JSDoc 載明須同步),比例回調之回傳 Promise 以 1 計(原得 `NaN` 座標).
    - 無 `queueMicrotask` 之環境以 `setTimeout` 重拋.
-4. **本庫自行消費或丟棄回傳值者,回傳之原生 Promise 被 reject 不得成為未處理之拒絕**: `domDetect.getSize`／`getBase`(視同拋錯而忽略)、`evEmit.funSettle`(忽略)、`evEmit.funEmit`(視同派發拋錯:`funSettle` 收到拒絕值並通報;回傳值仍原樣交回)、`strTruncate.funWithMsg`(視為無附註)、`verifyValue.funCustom`、`filepathToTree.soryItems`(本函數照常以其錯誤通道拋錯)、`pmHook`／`pmHookReject` 之 `cb`(before: 其拒絕視同 cb 拋錯,交 afterCatch;afterCatch: 以該拒絕值 reject;afterThen: 由 `pm.resolve` 承接;**回傳**才採納,cb **同步拋出**之 Promise 照舊以該物件 reject 而不採納〔否則永不落定者懸置〕;`getData` 取 `data` 而捨棄 cb 回傳之 Promise 者另標記已處理).單一擁有者 `src/_pmMarkHandled.mjs`(`pmMarkHandled`、`pmOnRejected`、`isNativePm`;只認原生 Promise,不呼叫一般 thenable 之 `then`,同 R-PM-SETTLE-01 規則 9).
+4. **本庫自行消費或丟棄回傳值者,回傳之原生 Promise 被 reject 不得成為未處理之拒絕**: `domDetect.getSize`／`getBase`(視同拋錯而忽略)、`evEmit.funSettle`(忽略)、`evEmit.funEmit`(視同派發拋錯:`funSettle` 收到拒絕值並通報;回傳值仍原樣交回)、`strTruncate.funWithMsg`(視為無附註)、~~`verifyValue.funCustom`~~(已移除,排程第920項)、`filepathToTree.soryItems`(本函數照常以其錯誤通道拋錯)、`pmHook`／`pmHookReject` 之 `cb`(before: 其拒絕視同 cb 拋錯,交 afterCatch;afterCatch: 以該拒絕值 reject;afterThen: 由 `pm.resolve` 承接;**回傳**才採納,cb **同步拋出**之 Promise 照舊以該物件 reject 而不採納〔否則永不落定者懸置〕;`getData` 取 `data` 而捨棄 cb 回傳之 Promise 者另標記已處理).單一擁有者 `src/_pmMarkHandled.mjs`(`pmMarkHandled`、`pmOnRejected`、`isNativePm`;只認原生 Promise,不呼叫一般 thenable 之 `then`,同 R-PM-SETTLE-01 規則 9).
 5. **述詞回呼回傳 generator 物件視為呼叫失敗**: `execCli.validate`(視同驗證失敗,stderr 前綴固定訊息)、`canPress`、`cancelTouchMove`、比例回調、`importResources` 之 `pathItem.func`(立即 reject `invalid pathItems.func: must not return a generator object`,不輪詢至逾次);判定單一擁有者 `src/_isGenObj.mjs`.`stopRetryIf`(`=== true`)對 generator 物件本即不通過;`waitFun` 之 `fun` 為必要參數(第 836 項定案之行為),不在本規則.
-6. **同步運算回呼之同步拋錯沿函數之錯誤通道外拋**(使用端之錯誤原樣): `treeObj` 之 `hookFun`、`filepathToTree.soryItems`、`arrLookupByMaxmin.beforeAddResult`、`verifyValue.funCustom`、`strTruncate.funWithMsg`.**無法呼叫之函數(已撤銷之 Proxy,以 `isUncallable` 於拋錯後判定)不以引擎原文外拋**: `strTruncate` 視為無附註(同 opt 不可讀之處置),其餘拋 `invalid <名>: must be a callable function`(`throwCallError`).回傳值為資料者(`hookFun`、`beforeAddResult`、`pmMap`／`pmSeries` 之結果、`evEmit` 之回傳值)原樣交呼叫端,含 Promise,其拒絕由呼叫端承接.
+6. **同步運算回呼之同步拋錯沿函數之錯誤通道外拋**(使用端之錯誤原樣): `treeObj` 之 `hookFun`、`filepathToTree.soryItems`、`arrLookupByMaxmin.beforeAddResult`、~~`verifyValue.funCustom`~~(已移除,排程第920項)、`strTruncate.funWithMsg`.**無法呼叫之函數(已撤銷之 Proxy,以 `isUncallable` 於拋錯後判定)不以引擎原文外拋**: `strTruncate` 視為無附註(同 opt 不可讀之處置),其餘拋 `invalid <名>: must be a callable function`(`throwCallError`).回傳值為資料者(`hookFun`、`beforeAddResult`、`pmMap`／`pmSeries` 之結果、`evEmit` 之回傳值)原樣交呼叫端,含 Promise,其拒絕由呼叫端承接.
 
 ### 盤點指令
 
@@ -46,7 +46,7 @@
 | 消費 | `domDetect.getSize`、`getBase` | `domDetect.mjs:141,216` | 已套(拒絕中之 Promise 本輪) |
 | 消費 | `evEmit.funSettle`、`funEmit` | `evEmit.mjs:124,154` | 已套(本輪) |
 | 消費 | `strTruncate.funWithMsg` | `strTruncate.mjs:80` | 已套(拒絕本輪;拋錯沿通道) |
-| 消費 | `verifyValue.funCustom` | `verifyValue.mjs:129` | 已套(同上) |
+| 消費 | ~~`verifyValue.funCustom`~~ | (已移除) | 站點不存在(`verifyValue` 於排程第920項子項2移除) |
 | 消費 | `filepathToTree.soryItems` | `filepathToTree.mjs:1055` | 已套(同上) |
 | 消費 | `pmHook`／`pmHookReject` 之 `cb` | `pmHook.mjs:294,314,325`、`pmHookReject.mjs:116` | 已套(本輪) |
 | 資料 | `treeObj` 之 `hookFun` | `treeObj.mjs`(入口包裝一次) | 已套(規則 6,無法呼叫者固定訊息) |

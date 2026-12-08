@@ -1,6 +1,7 @@
 // import fs from 'fs'
 import assert from 'assert'
 import { spawnSync } from 'child_process'
+import { parseCsv } from 'hucre/csv'
 import buildXlsx from './tools/buildXlsx.mjs'
 import replace from '../src/replace.mjs'
 import b642u8arr from '../src/b642u8arr.mjs'
@@ -361,6 +362,14 @@ describe(`getDataFromExcelFileU8Arr`, function() {
         it(`should keep the csv of a non-empty worksheet unchanged`, async function() {
             let r = await getDataFromExcelFileU8Arr(buildXlsx([[{ s: 'a' }], [{ s: '1' }]]), { fmt: 'csv' })
             assert.strict.deepStrictEqual(r, [{ sheetname: 'data', data: '"a"\r\n"1"\r\n' }])
+        })
+
+        //排程第920項c輪: fmt='csv'經getCsvStrFromData, 含雙引號之儲存格依RFC 4180寫為兩個雙引號, 讀回與儲存格相同
+        it(`should escape '"' in cells so that the csv of fmt='csv' reads back the cell values`, async function() {
+            let u8a = buildXlsx([[{ s: '5" pipe' }, { s: 'r1' }], [{ s: 'a,b' }, { s: '"' }]])
+            let r = await getDataFromExcelFileU8Arr(u8a, { fmt: 'csv' })
+            assert.strict.deepStrictEqual(r, [{ sheetname: 'data', data: '"5"" pipe","r1"\r\n"a,b",""""\r\n' }])
+            assert.strict.deepStrictEqual(parseCsv(r[0].data), [['5" pipe', 'r1'], ['a,b', '"']])
         })
     })
 

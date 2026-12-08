@@ -19,7 +19,7 @@ let names = fs.readdirSync(srcDir)
 let validators = new Set(['isUserPw', 'isUserName', 'isUserIdentify'])
 
 //opt為第2參數之判斷函數(其opt讀取亦不得拋錯, K3: opt之非預期輸入視為未給)
-let optFns = ['isint', 'ispint', 'isp0int', 'isDate', 'isenum', 'iseint']
+let optFns = ['isint', 'ispint', 'isp0int', 'isDate', 'isenum', 'iseint', 'isb64']
 
 
 describe(`判斷函數不應拋錯: src內全部is*函數 × 惡意輸入(W-20/W-21 批6裁定③)`, function() {

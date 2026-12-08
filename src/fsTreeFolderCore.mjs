@@ -2,11 +2,16 @@ import each from 'lodash-es/each.js'
 import optVal from './_optVal.mjs'
 import pickOpt from './_pickOpt.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
+import { isRedirectDir } from './_fsLink.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsLevelOpt from './_chkFsLevelOpt.mjs'
-import { fsErrSan } from './_fsErrMsg.mjs'
+import { fsErrCode, fsErrSan, fsPlainErr } from './_fsErrMsg.mjs'
 import readExcludeNames from './_fsExcludeNames.mjs'
+
+
+//MSG_FD, 根資料夾不是資料夾(入口檢查與列舉前之第二道檢查同訊息, 不帶輸入值)
+let MSG_FD = 'invalid fd: must be an existing folder'
 
 
 //opt.levelLimit: 列舉層數(iseint, use: 'count', min: 1, 上限4294967295)有效才限定層數, 未給或非預期(含null、0、負數、小數、Infinity)改用預設null(不限層數, 窮舉全部)
@@ -26,7 +31,7 @@ let RULE_LEVEL_LIMIT = { fn: 'fsTreeFolderCore', name: 'opt.levelLimit', kind: '
  * @param {Array} [opt.excludeNames=null] 輸入排除之資料夾名稱字串陣列：名稱(與readdirSync所列完全相同，區分大小寫)相符之資料夾(含指向資料夾之連結)不列入亦不走入；同名之檔案照列。決定列舉範圍，給了而非非空字串之陣列(或讀取拋錯、給此鍵而opt非一般物件)同步拋出Error('invalid opt.excludeNames: must be an array of non-empty strings'、'invalid opt: must be a readable object')，空陣列為不排除，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @returns {Array} 回傳列舉檔案或資料夾陣列，若fd不是資料夾則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值)，列舉時讀取資料夾失敗(如無讀取權限之EPERM)亦同步拋出Error，其訊息為固定詞彙加錯誤碼'operation failed (code EPERM)'(原生錯誤之訊息帶出路徑，不回傳原文；保留其code)，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
+ * @returns {Array} 回傳列舉檔案或資料夾陣列，若fd不是資料夾則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值)；根資料夾(fd)於入口檢查之後、列舉之前被移除或替換(第二道檢查失敗，含取狀態拋錯)時同樣同步拋出該Error，不回傳空陣列(排程第982項；原回傳[]而與空資料夾無從分辨)；子資料夾於列舉期間消失或不再是資料夾者則照舊略過：該子資料夾本身仍列出(取自上層之列舉)，其內容不列，不拋錯(子資料夾之取狀態失敗〔含無權限〕亦同此略過)；上述第二道檢查通過而讀取資料夾(readdirSync)失敗(如無讀取權限之EPERM，根資料夾與子資料夾皆然)則同步拋出Error，其訊息為固定詞彙加錯誤碼'operation failed (code EPERM)'(原生錯誤之訊息帶出路徑，不回傳原文；保留其code)，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @example
  * //need test in nodejs
  *
@@ -68,25 +73,53 @@ function fsTreeFolderCore(fd, opt = {}) {
 
     //check
     if (!fsIsFolderCore(fd, { fs })) {
-        throw new Error('invalid fd: must be an existing folder')
+        throw fsPlainErr(MSG_FD)
     }
 
     //levelLimit, opt.levelLimit以iseint判定(帳本G17、R-OPT-VAL-01、R-LEVEL-LIMIT-02): 須為有效整數且為個數並大於等於1, 有效則取Number(v)而限定層數, 未給或非預期(含null、0、負數、小數、Infinity、'0x10'、包裝物件)視為未給、改用預設null(不限層數, 窮舉全部; K3)
     //debug警告: 來源為內部呼叫端轉交之opt.optDbg(對外函數之opt), 未轉交者為本函數之opt; 只在非預期時讀一次debug(V11)
     //optDbg、levelLimit讀取拋錯(存取器、陷阱拋錯)視為未給(K3; 第663項)
-    let optLv = pickOpt(opt, ['optDbg', 'levelLimit'], [])
+    //strictSub: 內部選項(不列於文件; 據以刪除與寫入之呼叫端, 如fsSyncFolderCore, 才給true): 子資料夾取狀態失敗而非不存在(ENOENT、ENOTDIR)者拋出, 不當成空資料夾(外審sol #01)
+    let optLv = pickOpt(opt, ['optDbg', 'levelLimit', 'strictSub'], [])
     let optDbg = optLv.optDbg
+    let strictSub = optLv.strictSub === true
     //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次debug來源之opt.debug(V11, 排程第437項①)
     let col = optVal.defer()
     let levelLimit = col.take(optLv.levelLimit, null, RULE_LEVEL_LIMIT)
     col.flush(optDbg !== undefined ? optDbg : opt)
 
     //tree
-    function tree(fd) {
+    function tree(fd, isRoot) {
         let rs = []
 
-        //check
-        if (!fsIsFolderCore(fd, { fs })) {
+        //check, 根資料夾於入口檢查後、列舉前被移除或替換(競態)者同步拋出Error(同入口檢查之訊息, 不帶路徑), 不回傳空陣列偽裝成空資料夾(排程第982項); 子資料夾於列舉期間消失者視為無內容而略過(回傳[])
+        if (!isRoot && strictSub) {
+            //子資料夾只取一次狀態判定(判定函數對任何取狀態錯誤皆為否, 暫時性之失敗會被當成空資料夾而使呼叫端刪除對應項目): 不存在(ENOENT、ENOTDIR)者照舊略過, 其餘(EPERM等)拋固定詞彙加錯誤碼之Error
+            let s = null
+            try {
+                s = fs.lstatSync(fd)
+            }
+            catch (err) {
+                let cd = fsErrCode(err)
+                if (cd === 'ENOENT' || cd === 'ENOTDIR') {
+                    return rs
+                }
+                throw fsErrSan(err)
+            }
+            let isDir = false
+            try {
+                isDir = s.isDirectory() === true
+            }
+            catch (err) {}
+            //不是實體資料夾(連結、已換成檔案、實際位於他處之目錄連結; 同fsIsFolderCore)者照舊略過, 連結由呼叫端之連結核對拒收
+            if (!isDir || isRedirectDir(fd, { fs })) {
+                return rs
+            }
+        }
+        else if (!fsIsFolderCore(fd, { fs })) {
+            if (isRoot) {
+                throw fsPlainErr(MSG_FD)
+            }
             return rs
         }
 
@@ -131,7 +164,7 @@ function fsTreeFolderCore(fd, opt = {}) {
                 //tree
                 level += 1
                 if (levelLimit === null || level <= levelLimit) {
-                    rs = rs.concat(tree(fp))
+                    rs = rs.concat(tree(fp, false))
                 }
 
                 level -= 1
@@ -154,7 +187,7 @@ function fsTreeFolderCore(fd, opt = {}) {
         return rs
     }
 
-    return tree(fd)
+    return tree(fd, true)
 }
 
 

@@ -4,6 +4,7 @@
 //    env : 同步結果物件, 回傳{ error: 'invalid <名稱>: must be a non-empty string' }(NUL者為'invalid <名稱>: must not contain a NUL character')
 //    rej : 回傳Promise, reject同上之說明字串
 //    thr : 同步拋出Error, message同上(回傳陣列者與建構/監看類)
+//    null: 回傳值類, 回傳null(不拋錯; fsRealPath, 排程第920項b輪)
 //    own : 既有專屬訊息(fsDownloadFile、fsDownloadFileVerify、fsGetBinManifestEntry), 以own.re比對, 僅補NUL
 //  args(v, i): 傳入第i個路徑參數為v時之引數陣列(不含opt); Core之引數預設為args後接{ fs }, coreArgs可覆寫
 //  ctl: 對照用「有效但不存在」之路徑('nope.txt'檔案或'nopedir'資料夾), 其結果(若為失敗)之訊息不得等於該參數之無效路徑訊息(expMsg之全部值); null者不對照(下載類之有效路徑會連線)
@@ -41,6 +42,9 @@ add({ fn: 'fsIsFile', kind: 'bool', params: [{ i: 0, name: 'fp' }], args: (v) =>
 add({ fn: 'fsIsFolder', kind: 'bool', params: [{ i: 0, name: 'fd' }], args: (v) => [v], ctl: 'nopedir' })
 add({ fn: 'fsExists', kind: 'bool', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })
 add({ fn: 'fsIsSameFile', kind: 'bool', params: [{ i: 0, name: 'fpA' }, { i: 1, name: 'fpB' }], args: (v, i) => (i === 0 ? [v, F] : [F, v]), ctl: 'nope.txt' }) //排程第917項第1項: 無效路徑先於相依檢查回false(不拋錯, 不受opt.whenUnknown影響)
+
+//回傳值類
+add({ fn: 'fsRealPath', kind: 'null', params: [{ i: 0, name: 'p' }], args: (v) => [v], ctl: 'nope.txt' }) //排程第920項b輪(R-FS-REALPATH-01): 無效路徑先於相依檢查回null(不拋錯); 對照之不存在路徑回其實際位置
 
 //同步結果物件
 add({ fn: 'fsReadText', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })

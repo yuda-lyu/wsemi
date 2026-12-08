@@ -67,8 +67,11 @@ async function fsTreeFolderWithHashCore(fd, opt = {}) {
         //levelLimit, 原樣轉交fsTreeFolderCore判定(單一擁有者)
         let levelLimit = get(opt, 'levelLimit')
 
+        //strictSub, 內部選項(不列於文件), 原樣轉交fsTreeFolderCore: 據以刪除與寫入之呼叫端(fsSyncFolderCore)才給true(外審sol #01)
+        let strictSub = get(opt, 'strictSub') === true
+
         //optDbg, 本函數之opt轉交fsTreeFolderCore作為debug、funLog之來源(R-OPT-VAL-01), 由其於opt.levelLimit非預期時才讀一次(V11), 有效時不讀
-        return await core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit, optDbg: opt })
+        return await core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit, strictSub, optDbg: opt })
     }
     catch (err) {
         //opt不可讀之Error、前置檢查之字串、fsTreeFolderCore之readdirSync(EPERM等)Error、注入之fs拋出之任意值, 一律轉字串; 已為字串者原樣
@@ -78,7 +81,7 @@ async function fsTreeFolderWithHashCore(fd, opt = {}) {
 
 
 //core, 列舉並計算HASH; 任何失敗由fsTreeFolderWithHashCore統一轉字串reject
-async function core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit, optDbg }) {
+async function core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit, strictSub, optDbg }) {
 
     //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
     let msgFd = chkFsPath(fd, 'fd')
@@ -115,7 +118,7 @@ async function core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit
     // }
 
     //vfps
-    let vfps = fsTreeFolderCore(fd, { path, fs, levelLimit, optDbg })
+    let vfps = fsTreeFolderCore(fd, { path, fs, levelLimit, strictSub, optDbg })
     // console.log('vfps', vfps)
 
     //add hash

@@ -271,3 +271,31 @@
 - **截短類之名稱推導要查「截短後恰等於原名」**:暫存名「只保留目標名之開頭、再接尾段」,當目標名本身不超過上限而恰以本次之尾段結尾時,截短結果就是目標名——暫存檔即正式檔(外審以固定亂數重現).逐長度、逐字元類之測試全綠也抓不到,因為它們的目標名都不以尾段結尾;凡「截短＋接尾綴」之推導,另加「結果 ≠ 原名(不分大小寫)」之守門與一案.
 - **抽出共用函數時,呼叫端已取得之環境值要以參數傳入**:把 `tmpNameOf` 自 `_fsSafe` 搬出供下載 Core 共用時,其內直接讀 `process.platform`,而下載 Core 原本以 `get(globalThis, 'process…')` 容許無 `process` 之環境;共用後 Core 於開檔前即失敗.搬移「原樣不變」只對原呼叫者成立,新呼叫者之前提(平台、pid 之取法)要逐項對照,能傳入者以參數傳入.
 - **同一族函數之新選項,其前置檢查要兩邊一致**:`randomIntsNdpRange` 給了 `opt.random` 時檢查個數為安全整數,`randomIntRange` 卻沒有,外審指出後補上;新增同一選項於多個函數時,逐項列出各函數之檢查與錯誤訊息並排比對.
+
+## ws920a 輪(2026-12-08;第 920 項,`chkValue`／`chkValues`、移除 `verifyValue`、`j2o`／`o2j`／`cint` 拆核心、`maskDiagErr` 原型存取器、第 982 項根資料夾重驗)
+
+- **持續失敗之替身證不到「一時失敗」之缺陷**:`fsSyncFolderCore` 之子資料夾取狀態「每次皆 EPERM」之案於修前版亦 reject(其後之連結核對先拒),修前紅不成立;外審所指為**一次性**失敗(列舉時取不到、其後又取得).替身另給「只失敗一次」之模式才重現刪除與寫入;寫 fs 失敗之替身時,持續與一次性兩種各一案.
+- **判定函數對任何錯誤皆回否者,不可在其否之後再補查**:先 `fsIsFolderCore` 回否再 `lstatSync` 查錯誤碼,一次性之失敗於補查時已恢復而查不到;嚴格模式改為只取一次 `lstatSync` 並自錯誤碼判定.
+- **`util.types` 之 fallback 須先擋原始值**:`Number.prototype.valueOf.call(1)` 成功,以內建 `valueOf` 之品牌檢查判包裝物件時,原始值會被判為包裝;fallback 先回 `typeof v !== 'object'` 為否.兩路以同一組值(原始值、包裝、跨 realm 包裝、Proxy、一般物件)並排比對.
+- **mutcheck `--rerun` 未給 `--test-files`／`--test-cmd` 即每個變異跑 `npm test`**(本庫約 137 秒/變異),背景時限內跑不完;中斷後以 `--restore <輸出夾>` 還原並回驗,再以 `--test-cmd` 或 `--test-files` 重跑剩餘之 id.
+- **外審修正使行位移後,`--rerun` 對不上原 id**(以檔、行、欄、運算子對應,判為 gone);改以 `--at <檔:現行行>` 對同一段重產全部變異,報告以舊 id → 新結果對照.
+- **原型鏈之走訪有上限時,超過上限要視為「需處理」**:走訪 32 層未到 null 即停,若以「未見存取器」放行,第 33 層之 getter 不被檢查;上限外一律 fail-closed,並以 32 層與 31 層各一案守住.
+- **mutcheck 之 `--test-files` 須含直接 import 被變異檔之全部測試檔**:只挑「本輪改動之測試檔」時,既有測試能殺之變異會假存活(ws920a 之 M246、M253 只因清單缺 `test/fsLevelLimitOpt.test.mjs`);組清單前先 Grep `../src/<被變異檔>'` 列出全部 import 者.
+- **載入時取得之模組常數(如 `util.types` 之探測)要測其每條退回路徑**:同一行程內模組只載入一次,改不到 `globalThis.process`;以子行程(`test/tools/chkKindProbeRunner.mjs`)逐案換 `process` 或 `getBuiltinModule` 後以帶查詢字串之網址重新載入,讓「被採用之假 types 對任何值皆回 true」與品牌檢查之結果可分辨.
+
+## ws920b 輪(2026-12-08;第 920 項 b 輪,`isb64` 之 `padded`、`genTmpFilePath`、`genErr`、`strOneline`、`fsRealPath`／`fsRealPathCore`、`timeTZ2ms`,第 923 項③、第 993 項之文件)
+
+- **外審要求之防護落在共用模組時,改加在新呼叫端**:`_fsRealLocation` 自 `_fsOverlap` 抽出供 `fsRealPathCore` 共用,外審指出注入之 `dirname` 不往上會使其迴圈不止;初修改了共用模組,重讀任務書「`_fsOverlap` 逐位不變」後改為 Core 以包裝之 `dirname`(不往上即回原值,使原有之 `up === cur` 終止)傳入,共用模組還原至審查時之快照(`cmp` 逐位相同).
+- **以「兩個基準解析結果相同」判絕對路徑,基準須深於路徑所能消去之層數**:`path.resolve('/a', s) === path.resolve('/b', s)` 對 `..`、`../x` 為真(兩者皆消去至根),注入之 `realpathSync` 回相對路徑即被放行;改以 `'/a' + '/x'.repeat(s.length)` 為基準(每個 `..` 至少 2 字元),與 `isAbsolute` 於 win32、posix 共 48 種寫法逐筆相同.此缺陷由「等價」變異之證據腳本逐筆跑出(預期全等,實得 10 處不同),不是由測試抓到——變異之等價判定一律以腳本實跑,不只推論.
+- **`path.resolve('\\?\C:\')` 回 `'\\?\C:'`(去除尾端分隔字元)**:去除 `\\?\` 前綴後只剩 `C:`(磁碟相對),須補回 `\`;正則須同收有無尾端分隔字元兩種寫法.
+- **含「往上至根」「續解連結」迴圈之函數,變異可造成同步無窮迴圈**:`mocha --parallel` 下整次逾時(timeout-sync,逾時不算殺);於該測試檔首位放子行程限時(`spawnSync`,10 秒)之守門案,並以 mutcheck `--bail`(附 `--no-parallel`)跑,real、tmp 兩組之 timeout 由 3、5 降為 0.
+- **任務書子項限「只補測試與文件、行為不變」者,外審於該函數指出之缺陷不改碼**:第 923 項③之 `_maxminsLimits` 讀取拋錯外拋原錯誤一事,初修後還原(與修前逐位相同),列需裁示並附可直接套用之改法.
+- **本輪新增之測試檔須過 lint**:既有測試以 `/* eslint-disable no-new-wrappers */` 標明刻意之包裝物件;字串內之不可見字元(U+2028 等)改以 `\u{…}` 跳脫(eslint 之 `no-multi-str` 把 U+2028 當換行).以腳本改寫時,腳本內之字元以 `String.fromCodePoint` 取得(Write 工具會把四位之 `\u` 跳脫解碼成字元本身,正則內之 U+2028 即成語法錯誤).
+
+## ws920c 輪(2026-12-08;第 920 項 c 輪,`sanitizeFileName`、`isHttpUrl`、`encodeRfc5987`、`getCsvStrFromData` 之雙引號、`fsRealPathCore` 之 `\\?\UNC\…`)
+
+- **`path.win32.resolve` 對 UNC 之兩個陷阱**:`\\?\UNC\srv\share\…` 之根被視為 `\\?\UNC\`,故 `..` 可消去至分享根之上(須於解析**之前**改寫為 `\\srv\share\…`,事後去前綴無效);只有伺服器名之 `\\srv` 被解析為目前磁碟之本機路徑 `C:\srv`(缺分享名者不可改寫).
+- **去尾端字元不用 `/ +$/`、`/[. ]+$/`**:大量該字元後接其他字元時為平方時間(16 萬字元約 8 秒),以迴圈自尾端往回走.
+- **比對兩版之警告訊息前先 `getOptReader.resetWarned()`**:同一 tag、鍵每行程只警告一次,不清除則先呼叫者收到、後呼叫者收不到,等價變異之比對腳本因此誤報 1 案差異(差異隨呼叫順序換邊).
+- **`getOptReader` 之 `keys`、`use`、固定 `platform` 之變異不會被回傳值測到**:分別以「存取器記錄讀取順序」「超過 `use` 上限時之警告訊息」「暫時改寫 `process.platform`」三種案例擊殺.
+- **長時間之唯讀審查派 opencode,只靠提示詞禁用 shell 不夠**(skill[dispatch-opencode] 所列二擇一之前者):提示詞已寫明不得呼叫 shell,模型仍自行呼叫 `echo noop`,`bash: ask` 自動拒絕後整個工作階段結束(15 分鐘無任何產出);改帶 `continueLoopOnDeny: true` 重派即成,收回後自行核對內容(金絲雀、逐條依據).

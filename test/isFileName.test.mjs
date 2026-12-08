@@ -5,6 +5,14 @@ import isFileName from '../src/isFileName.mjs'
 //規格: isFileName之JSDoc(基本規則、Windows規則、win32Strict); 規則帳本R-FS-NAME-01
 describe(`isFileName`, function() {
 
+    it(`長名稱(大量空格後接其他字元)之裝置名判定為線性時間`, function() {
+        this.timeout(20000) //平方時間之寫法(/ +$/)於此長度需數分鐘
+        let opt = { platform: 'win32', win32Strict: true }
+        assert.strict.strictEqual(isFileName(' '.repeat(600000) + 'a', opt), true)
+        assert.strict.strictEqual(isFileName('con' + ' '.repeat(600000) + '.x', opt), false)
+        assert.strict.strictEqual(isFileName('con' + ' '.repeat(600000) + 'a', opt), true)
+    })
+
     //基本規則(各平台皆同): 字串化後非空、非'.'與'..'、不含'/'、反斜線、NUL
     let basic = [
         ['abc.txt', true],

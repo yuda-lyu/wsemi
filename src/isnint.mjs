@@ -1,5 +1,5 @@
 import isint from './isint.mjs'
-import cint from './cint.mjs'
+import cint from './_cintBase.mjs' //不需診斷輸出, 用不含診斷出口之本體(排程第920項子項3)
 
 
 /**

@@ -1,5 +1,6 @@
 import get from 'lodash-es/get.js'
-import { isMissing, statFollowOrNull, fileId } from './_fsLink.mjs'
+import { statFollowOrNull, fileId } from './_fsLink.mjs'
+import { realLocation } from './_fsRealLocation.mjs'
 
 
 //資料夾複製與同步之來源與目標重疊判定, 內部共用不對外(R-FS-OVERLAP-01): 以實際路徑判定兩者相同或一方位於另一方之內
@@ -10,28 +11,7 @@ let MSG_SYNC_OVERLAP = 'invalid fdTar: must not be the same as, inside, or conta
 let MSG_COPY_OVERLAP = 'invalid fpTar: must not be the same as, inside, or contain fpSrc'
 
 
-//realLocation, 路徑之實際位置: 依實際操作所用之組法(path.resolve, 非同步複製之path未提供者用path.join)正規化後, 自本身往上找第一個可解析者(realpathSync.native, 無native者realpathSync); 回{ real, whole }, whole為本身即可解析; 各層皆不存在回null; ENOENT、ENOTDIR以外之錯誤照拋
-function realLocation(fp, { fs, path }) {
-    let resolveReal = (p) => (typeof get(fs, 'realpathSync.native') === 'function' ? fs.realpathSync.native(p) : fs.realpathSync(p))
-    let cur = typeof get(path, 'resolve') === 'function' ? path.resolve(fp) : path.join(fp)
-    let whole = true
-    while (true) {
-        try {
-            return { real: resolveReal(cur), whole }
-        }
-        catch (err) {
-            if (!isMissing(err)) {
-                throw err
-            }
-        }
-        let up = path.dirname(cur)
-        if (up === cur) {
-            return null
-        }
-        cur = up
-        whole = false
-    }
-}
+//realLocation, 路徑之實際位置({ real, whole, at }; 各層皆不存在回null), 單一實作見_fsRealLocation(與fsRealPathCore共用, 排程第920項b輪抽出, 行為不變; 本檔只用real與whole)
 
 
 //idOf, 路徑之檔案識別鍵; 屬性不可讀(EPERM、EACCES, 如上層資料夾之權限)者視為取不到, 只以實際路徑字串比對

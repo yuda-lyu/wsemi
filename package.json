@@ -1,6 +1,6 @@
 {
   "name": "wsemi",
-  "version": "1.9.107",
+  "version": "1.9.108",
   "description": "自有套件之基礎函數庫:型別、資料轉換、時間、檔案、程序與DOM處理",
   "main": "dist/wsemi.umd.js",
   "engines": {
@@ -13,7 +13,7 @@
     "dayjs": "^1.11.23",
     "decimal.js": "^10.6.0",
     "diff": "^9.0.0",
-    "diff2html": "^3.4.66",
+    "diff2html": "^3.5.0",
     "eventemitter3": "^5.0.4",
     "fuse.js": "^7.5.0",
     "hash-wasm": "^4.12.0",
@@ -32,7 +32,7 @@
   "devDependencies": {
     "core-js": "^3.51.0",
     "playwright-core": "1.65.1",
-    "w-package-tools": "^1.1.37"
+    "w-package-tools": "^1.1.39"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",

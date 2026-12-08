@@ -124,8 +124,8 @@ let THROWER = (name) => `export default function ${name}() { throw new Error(${J
 let MIRRORS = [
     { name: 'cint', msg: 'can not convert v to integer', mk: (f, o) => [1.5, o], repl: ['cdbl.mjs', THROWER('cdbl')], dflt: 'throws' },
     { name: 'b642obj', msg: 'can not convert b64 to obj', mk: (f, o) => ['eyJhIjoxfQ==', o], repl: ['b642str.mjs', THROWER('b642str')], dflt: 'value' },
-    { name: 'obj2b64', msg: 'can not convert obj to b64', mk: (f, o) => [{ a: 1 }, o], repl: ['o2j.mjs', THROWER('o2j')], dflt: 'value' },
-    { name: 'obj2pb64', msg: 'can not convert data to b64', mk: (f, o) => [{ a: 1 }, 'k', o], repl: ['o2j.mjs', THROWER('o2j')], dflt: 'value' },
+    { name: 'obj2b64', msg: 'can not convert obj to b64', mk: (f, o) => [{ a: 1 }, o], repl: ['_o2jBase.mjs', THROWER('o2jBase')], dflt: 'value' }, //obj2b64改用不含診斷出口之本體(排程第920項子項3)
+    { name: 'obj2pb64', msg: 'can not convert data to b64', mk: (f, o) => [{ a: 1 }, 'k', o], repl: ['_o2jBase.mjs', THROWER('o2jBase')], dflt: 'value' },
     { name: 'pb642obj', msg: 'can not convert b64 to data', mk: (f, o) => ['YWJj', 'k', o], repl: ['aes2str.mjs', THROWER('aes2str')], dflt: 'value' },
 ]
 

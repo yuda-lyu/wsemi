@@ -1,4 +1,5 @@
 import assert from 'assert'
+import { parseCsv } from 'hucre/csv'
 import getCsvStrFromData from '../src/getCsvStrFromData.mjs'
 import { NON_ARR } from './tools/diffInputKit.mjs'
 
@@ -61,6 +62,67 @@ describe(`getCsvStrFromData`, function() {
             for (let v of [[{}], [null], [''], [[]]]) {
                 assert.strict.deepStrictEqual(getCsvStrFromData(v), { error: 'invalid data: must be an array of non-empty rows' })
             }
+        })
+    })
+
+    //RFC 4180 §2第7點(排程第920項c輪, 第998項高5): 以雙引號包住之字串格, 內含之雙引號寫為兩個雙引號; 讀回端用hucre之parseCsv(wsemi之相依)
+    //  格內之換行(\r\n、\r、\n)維持既有行為: 移除(JSDoc之例'\r\n'為""), 故往返之期望為移除換行後之字串
+    describe(`escape double quotes in quoted string cells (RFC 4180)`, function() {
+        let noEol = (s) => s.replace(/\r\n|\r|\n/g, '')
+        //expectBack, 期望之讀回值: 字串格移除換行, 布林為'true'或'false', 數字為其字串, null為''
+        let expectBack = (rows) => rows.map((row) => row.map((v) => (typeof v === 'string' ? noEol(v) : v === null ? '' : String(v))))
+
+        it(`should write each '"' inside a string cell as '""'`, function() {
+            assert.strict.deepStrictEqual(getCsvStrFromData([['5" pipe', 'r1']], false), '"5"" pipe","r1"\r\n')
+            assert.strict.deepStrictEqual(getCsvStrFromData([['"', '""', 'a"b"c']], false), '"""","""""","a""b""c"\r\n')
+        })
+
+        it(`should keep strings without '"' as before (comma, empty string, spaces)`, function() {
+            assert.strict.deepStrictEqual(getCsvStrFromData([['a,b', '', ' x ']], false), '"a,b",""," x "\r\n')
+        })
+
+        it(`should keep numbers, booleans, null unquoted`, function() {
+            assert.strict.deepStrictEqual(getCsvStrFromData([[1.5, true, false, null, 'q"']], false), '1.5,true,false,,"q"""\r\n')
+        })
+
+        it(`should read back the same rows and columns when cells contain '"', ',', line breaks or are empty`, function() {
+            let rows = [
+                ['5" pipe', 'r1'],
+                ['a,b', 'c"d,e'],
+                ['"', '""'],
+                ['', '"'],
+                ['line1\nline2', 'x\r\ny'],
+                ['z\r', '"\r\n"'],
+                ['"starts', 'ends"'],
+                ['中"文', '😀"'],
+            ]
+            for (let bom of [false, true]) {
+                let csv = getCsvStrFromData(rows, bom)
+                assert.strict.deepStrictEqual(parseCsv(csv), expectBack(rows))
+            }
+        })
+
+        it(`should read back what was written for 500 random rows (seeded)`, function() {
+            let seed = 920
+            let rnd = () => {
+                seed = (seed * 1103515245 + 12345) % 2147483648
+                return Math.floor(seed / 65536) % 32768
+            }
+            let atoms = ['"', '"', ',', 'a', ' ', '中', '\t', ';', '\n', '\r', '\r\n', '']
+            let cell = () => {
+                let s = ''
+                let n = rnd() % 6
+                for (let i = 0; i < n; i++) {
+                    s += atoms[rnd() % atoms.length]
+                }
+                return s
+            }
+            let rows = []
+            for (let i = 0; i < 500; i++) {
+                rows.push([cell(), cell(), cell()])
+            }
+            assert.strict.ok(rows.some((r) => r.some((v) => v.includes('"') && v.includes(','))), 'corpus: cells with both quote and comma')
+            assert.strict.deepStrictEqual(parseCsv(getCsvStrFromData(rows, false)), expectBack(rows))
         })
     })
 

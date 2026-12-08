@@ -2,7 +2,7 @@ import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import isstr from './isstr.mjs'
 import b642str from './b642str.mjs'
-import j2o from './j2o.mjs'
+import j2o from './_j2oBase.mjs' //不需診斷輸出, 用不含診斷出口之本體(排程第920項子項3)
 import pickOpt from './_pickOpt.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
 
