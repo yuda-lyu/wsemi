@@ -7,6 +7,7 @@ import fsCreateFolderCore from './fsCreateFolderCore.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, isRedirectDir, kindByLstat, chkCopyTree, detachHardLink, statFollowOrNull, fileId } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap, relNamesInside } from './_fsOverlap.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
@@ -397,7 +398,7 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
  * @memberOf wsemi
  * @param {String} fpSrc 輸入來源資料夾路徑字串
  * @param {String} fpTar 輸入目的資料夾路徑字串
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)；非一般物件時useSync等其他鍵亦不採用(取預設，同步回傳)
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、readdirSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)，useSync為true另需copyFileSync，為false另需createReadStream、createWriteStream(依內容另用mkdirSync；覆寫硬連結檔時另用unlinkSync，事前走訪發現須覆寫硬連結檔而缺少者於寫入前回報)。lstatSync亦用於寫入目標之對應路徑，不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤(同Node)，其他錯誤視為無法判定而失敗；覆寫既存目標檔時以第2參數{ bigint: true }取得來源與目標之dev與ino；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，useSync=false時以Promise resolve，不reject)
  * @param {Object} opt.path 輸入path物件，須提供dirname，useSync為true另需resolve，為false另需join；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing …'
  * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，預設true
@@ -411,24 +412,26 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
  */
 function fsCopyFolderCore(fpSrc, fpTar, opt = {}) {
 
-    //useSync, 先讀以決定失敗時之回傳形式; opt本身或其屬性不可讀時視為預設true
+    //o, 非一般物件之opt各鍵視為未給(含useSync、funSkip)(R-FS-DEPS-01規則7)
+    let o = fsDepsOpt(opt, []).opt
+
+    //useSync, 先讀以決定失敗時之回傳形式; 不可讀時視為預設true
     let useSync = null
     try {
-        useSync = get(opt, 'useSync', '')
+        useSync = get(o, 'useSync', '')
     }
     catch (err) {}
     if (!isbol(useSync)) {
         useSync = true
     }
 
-    //path, fs, funSkip, 讀取opt置於try內: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出, 轉為結果物件而不同步拋出(useSync=false時以Promise resolve)
-    let path = null
-    let fs = null
+    //path, fs, 讀取拋錯同未給(R-FS-DEPS-01規則7)
+    let { path, fs } = fsDepsOpt(o, ['path', 'fs'])
+
+    //funSkip, 讀取置於try內: getter拋錯轉為結果物件而不同步拋出(useSync=false時以Promise resolve); 不可視為未給(否則應排除者照常複製)
     let funSkip = null
     try {
-        path = get(opt, 'path')
-        fs = get(opt, 'fs')
-        funSkip = get(opt, 'funSkip')
+        funSkip = get(o, 'funSkip')
     }
     catch (err) {
         let rErr = {

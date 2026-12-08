@@ -1,6 +1,6 @@
-import get from 'lodash-es/get.js'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import getOptReader from './getOptReader.mjs'
 import { rePipe, lstatOrFalse, statOrFalse } from './_fsLink.mjs'
 
@@ -8,7 +8,7 @@ import { rePipe, lstatOrFalse, statOrFalse } from './_fsLink.mjs'
 /**
  * 後端nodejs判斷是否為檔案
  *
- * 只認一般檔案本身(R-FS-ENTRY-01)：以lstatSync(不跟進連結)之isFile()判定，連結(含指向檔案者與懸空連結)、資料夾與其他特殊項目(posix之具名管道FIFO、socket、裝置檔)皆回傳false；Windows具名管道路徑(以\\.\pipe\或\\?\pipe\起首)不取其狀態(取狀態即連上管道並耗用一個連線，且回報為檔案)，回傳false；lstatSync拋出任何錯誤(不存在ENOENT、上層不是資料夾ENOTDIR、無權限等)皆回傳false，不拋錯(排程第917項：原於lstatSync拋出不存在以外之錯誤而statSync可取得時照拋lstatSync之錯誤，其訊息帶路徑)；注入之opt.fs所回之狀態不合(非物件、isFile非函數或拋錯、opt.minSize所讀之size拋錯)者亦回傳false
+ * 只認一般檔案本身(R-FS-ENTRY-01)：以lstatSync(不跟進連結)之isFile()判定，連結(含指向檔案者與懸空連結)、資料夾與其他特殊項目(posix之具名管道FIFO、socket、裝置檔)皆回傳false；Windows具名管道路徑(本機以\\.\pipe\或\\?\pipe\起首；遠端之\\伺服器\pipe\…與\\?\UNC\伺服器\pipe\…，其以'/'起首之寫法只於Windows)不取其狀態(取狀態即連上管道並耗用一個連線，且回報為檔案)，回傳false；lstatSync拋出任何錯誤(不存在ENOENT、上層不是資料夾ENOTDIR、無權限等)皆回傳false，不拋錯(排程第917項：原於lstatSync拋出不存在以外之錯誤而statSync可取得時照拋lstatSync之錯誤，其訊息帶路徑)；注入之opt.fs所回之狀態不合(非物件、isFile非函數或拋錯、opt.minSize所讀之size拋錯)者亦回傳false
  *
  * opt.followLink為true時改以statSync(跟進連結)之isFile()判定：指向一般檔案之連結(含經中間連結者)為true，懸空連結為false，statSync拋出任何錯誤皆回傳false；Windows具名管道照樣不取狀態回傳false
  *
@@ -17,7 +17,7 @@ import { rePipe, lstatOrFalse, statOrFalse } from './_fsLink.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsIsFileCore.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入路徑字串，須為非空字串且不含NUL字元；非字串(含Buffer、Uint8Array、URL、包裝String物件)、空字串、含NUL字元者皆為無效路徑，回傳false(不走到fs，與路徑不存在同為false)
- * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入
+ * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'，不帶輸入值)，不回傳false
  * @param {Boolean} [opt.followLink=false] 輸入是否跟進連結判定布林值，true時以statSync判定(連結所指為一般檔案者為true)，須為原始布林，非預期之輸入(含'true'、1、包裝物件)視為未給(取預設false)，預設false
  * @param {Integer} [opt.minSize=null] 輸入檔案大小之下限(位元組)非負整數(數字字串亦可)，檔案大小小於之者回傳false，非預期之輸入(負數、非整數、非數字)視為未給(不限大小)，預設null
@@ -44,7 +44,7 @@ function isFileWith(fp, opt, fsFixed) {
     }
 
     //fs
-    let fs = fsFixed !== null ? fsFixed : get(opt, 'fs')
+    let fs = fsFixed !== null ? fsFixed : fsDepsOpt(opt, ['fs']).fs
 
     //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 同步拋出Error
     let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync'] })

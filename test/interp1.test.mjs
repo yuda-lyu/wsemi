@@ -755,3 +755,113 @@ describe(`interp1 stairs opt.xMin與opt.xMax之有效數字判定與轉型(ws492
     })
 
 })
+
+
+describe(`interp1 重複x與keyX之自有屬性(ws1208)`, function() {
+
+    //ps有重複x(排程第1009項①): 有效點中相鄰兩點x相同即回{ err: 'invalid ps[索引]: must have a distinct x' }(索引為濾除無效點後者), 單一物件(不逐點對齊); 非單調且無相鄰重複者仍回'must be monotonic in x'
+    describe(`duplicate x in ps (ws1208)`, function() {
+        let dup = (i) => ({ err: `invalid ps[${i}]: must have a distinct x` })
+
+        it(`should return the distinct-x error for ascending, descending and string x`, function() {
+            assert.strict.deepStrictEqual(interp1([[1, 1], [2, 2], [2, 3], [3, 4]], 2.5), dup(2))
+            assert.strict.deepStrictEqual(interp1([[3, 4], [2, 3], [2, 2], [1, 1]], 2.5), dup(2))
+            assert.strict.deepStrictEqual(interp1([[1, 1], ['1', 2]], 1), dup(1))
+            assert.strict.deepStrictEqual(interp1([[1, 1], [1, 1]], 1), dup(1))
+        })
+
+        it(`should return a single error object for an array px and for every mode`, function() {
+            let ps = [[1, 1], [2, 2], [2, 3], [3, 4]]
+            for (let mode of ['linear', 'stairs', 'blocks']) {
+                assert.strict.deepStrictEqual(interp1(ps, [1, 2, 3], { mode }), dup(2), mode)
+                assert.strict.deepStrictEqual(interp1(ps, 2, { mode }), dup(2), mode)
+            }
+        })
+
+        it(`should count the index after invalid points are removed`, function() {
+            assert.strict.deepStrictEqual(interp1([[1, 1], ['a', 2], [2, 2], [null, 0], [2, 3]], 1.5), dup(2))
+        })
+
+        it(`should keep the monotonic error when x is not monotonic and no adjacent points share x`, function() {
+            assert.strict.deepStrictEqual(interp1([[1, 1], [3, 2], [1, 3]], 2), { err: 'invalid ps: must be monotonic in x' })
+        })
+
+        it(`should keep results for distinct x`, function() {
+            assert.strict.deepStrictEqual(interp1([[1, 1], [2, 2], [3, 4]], [1.5, 2.5]), [1.5, 3])
+        })
+    })
+
+    //opt.keyX、keyY之元素欄位只讀物件之自有屬性(排程第1009項②): 字串元素無欄位, 陣列與函數之length不是資料欄位
+    describe(`keyX and keyY read own fields of object elements only (ws1208)`, function() {
+        let ps = [{ length: 1, y: 10 }, { length: 3, y: 30 }]
+        let opt = { keyX: 'length' }
+        let bad = (i) => ({ err: `invalid px[${i}]: must be a valid number` })
+
+        it(`should not take x from empty arrays, strings or functions in px when keyX is 'length'`, function() {
+            assert.strict.deepStrictEqual(interp1(ps, [[], 'abc', 'ab', (a, b) => 0, new String('ab')], opt), [bad(0), bad(1), bad(2), bad(3), bad(4)]) // eslint-disable-line no-new-wrappers
+        })
+
+        it(`should keep object elements with an own 'length' field and array elements [x]`, function() {
+            assert.strict.deepStrictEqual(interp1(ps, [{ length: 2 }, [2], 2], opt), [20, 20, 20])
+        })
+
+        it(`should drop ps elements that are strings or empty arrays when keyX or keyY is 'length'`, function() {
+            assert.strict.deepStrictEqual(interp1(['a', 'abc', []], 2, { keyX: 'length', keyY: 'length' }).err, 'invalid ps: must contain at least 1 point with a valid x and y')
+            assert.strict.deepStrictEqual(interp1([[7], [8]], 2, { keyX: 'length', keyY: 'length' }).err, 'invalid ps: must contain at least 1 point with a valid x and y')
+        })
+
+        it(`should not read inherited fields (prototype getter, Object.create)`, function() {
+            class P {
+                get x() {
+                    return 2
+                }
+            }
+            let ps2 = [{ x: 1, y: 10 }, { x: 3, y: 30 }]
+            assert.strict.deepStrictEqual(interp1(ps2, [new P(), Object.create({ x: 2 }), { x: 2 }]), [bad(0), bad(1), 20])
+            assert.strict.deepStrictEqual(interp1([Object.create({ x: 1, y: 10 }), { x: 3, y: 30 }, { x: 4, y: 40 }], 2).err, 'out of x-range')
+        })
+
+        it(`should keep lodash path keys through own fields`, function() {
+            let ps3 = [{ a: { b: 1 }, y: 10 }, { a: { b: 3 }, y: 30 }]
+            assert.strict.deepStrictEqual(interp1(ps3, [{ a: { b: 2 } }], { keyX: 'a.b' }), [20])
+        })
+
+        it(`should prefer an own key spelled like a path, and give no x when a path step is null or missing`, function() {
+            let ps4 = [{ 'a.b': 1, 'y': 10 }, { 'a.b': 3, 'y': 30 }]
+            assert.strict.deepStrictEqual(interp1(ps4, [{ 'a.b': 2 }], { keyX: 'a.b' }), [20])
+            let ps3 = [{ a: { b: 1 }, y: 10 }, { a: { b: 3 }, y: 30 }]
+            assert.strict.deepStrictEqual(interp1(ps3, [{ a: null }, { a: undefined }, {}], { keyX: 'a.b' }), [bad(0), bad(1), bad(2)])
+        })
+
+        it(`should exclude 'length' only of the element itself (a nested path reads the own length)`, function() {
+            let ps5 = [{ a: [0], y: 10 }, { a: [0, 0, 0], y: 30 }]
+            assert.strict.deepStrictEqual(interp1(ps5, [{ a: [0, 0] }], { keyX: 'a.length' }), [20])
+        })
+
+        it(`should drop ps elements that are functions when keyY is 'length'`, function() {
+            assert.strict.deepStrictEqual(interp1([(a) => 0, (a, b, c) => 0], 2, { keyX: 'length', keyY: 'length' }).err, 'invalid ps: must contain at least 1 point with a valid x and y')
+        })
+
+        it(`should judge String objects by their internal slot, and keep their own data fields`, function() {
+            let forged = Object.assign(new String('ab'), { [Symbol.toStringTag]: 'Object' }) // eslint-disable-line no-new-wrappers
+            assert.strict.deepStrictEqual(interp1(ps, [forged], opt), [bad(0)])
+            let ps2 = [{ x: 1, y: 10 }, { x: 3, y: 30 }]
+            assert.strict.deepStrictEqual(interp1(ps2, [Object.assign(new String('ab'), { x: 2 })]), [20]) // eslint-disable-line no-new-wrappers
+        })
+
+        it(`should not read Symbol.toStringTag a second time to find the field`, function() {
+            let n = 0
+            let p = {
+                x: 2,
+                get [Symbol.toStringTag]() {
+                    if (++n === 2) {
+                        this.x = 3
+                    }
+                    return 'Object'
+                },
+            }
+            assert.strict.deepStrictEqual(interp1([{ x: 1, y: 10 }, { x: 3, y: 30 }], [p]), [20])
+        })
+    })
+
+})

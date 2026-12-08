@@ -287,7 +287,7 @@ let cases = {
         }
         return { res }
     },
-    //MG07: 同一不可讀之opt(fs之getter拋出各值)分別給對外fsMergeFiles(展開即拋)與fsMergeFilesCore(get即拋)之拒絕值(fsopt ⑦-1); 路徑為本案夾具資料夾內不存在之路徑(不建夾具)
+    //MG07: 同一不可讀之opt(fs之getter拋出各值)分別給對外fsMergeFiles(展開即拋, fsopt ⑦-1)與fsMergeFilesCore(相依讀取拋錯同缺漏, R-FS-DEPS-01 規則7)之拒絕值; 路徑為本案夾具資料夾內不存在之路徑(不建夾具)
     MG07: async () => {
         let fo = await imp('fsMergeFiles')
         let fc = await imp('fsMergeFilesCore')
@@ -827,6 +827,13 @@ async function optUnreadableCase(name, prep, { key = 'fs', useSyncFalse = false 
     let forms = { getter: mkGetter({}), revoked: revoked() }
     if (useSyncFalse) {
         forms.getterAsync = mkGetter({ useSync: false })
+    }
+    if (name.endsWith('Core')) {
+        //缺相依之回報, 供Core之比對基準(R-FS-DEPS-01 規則7); 對外函數給{}會取內建相依實際執行, 故不呼叫
+        forms.none = {}
+        if (useSyncFalse) {
+            forms.noneAsync = { useSync: false }
+        }
     }
     let o = {}
     for (let [k, opt] of Object.entries(forms)) {

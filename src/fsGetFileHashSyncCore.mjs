@@ -3,6 +3,7 @@ import fsIsFileCore from './fsIsFileCore.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import chkHashType from './_chkHashType.mjs'
 
 
@@ -18,7 +19,7 @@ let CHUNK = 1024 * 1024
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFileHashSync.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入檔案路徑字串
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、openSync、readSync、closeSync；缺漏拋Error('invalid opt.fs: must be an object providing …')
  * @param {Object} opt.crypto 輸入crypto物件，須提供createHash；缺漏拋Error('invalid opt.crypto: must be an object providing createHash')
  * @param {String} [opt.type='sha512'] 輸入計算HASH方法字串，預設'sha512'；安全相關opt：未給(undefined、null)取預設，給了須為crypto.getHashes()之成員(原始字串)，否則拋Error('invalid opt.type: must be one of crypto.getHashes()')，不改用預設、先於讀檔
@@ -42,8 +43,10 @@ function fsGetFileHashSyncCore(fp, opt = {}) {
     let crypto = null
     let type = null
     try {
-        fs = get(opt, 'fs')
-        crypto = get(opt, 'crypto')
+        let dep = fsDepsOpt(opt, ['fs', 'crypto'])
+        fs = dep.fs
+        crypto = dep.crypto
+        opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
         type = get(opt, 'type')
     }
     catch (err) {

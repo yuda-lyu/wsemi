@@ -1,5 +1,6 @@
 // import fs from 'fs'
 import get from 'lodash-es/get.js'
+import { fsOptOrNone } from './_fsDepsOpt.mjs'
 import isfun from './isfun.mjs'
 import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
@@ -3341,7 +3342,7 @@ function setRejectText(e) {
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs Github}(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs)
  * @memberOf wsemi
  * @param {Object|String} manifest 輸入清單物件(schema 1), 或其JSON檔路徑(相對路徑以opt.pkgRoot為基準)
- * @param {Object} opt 輸入設定物件
+ * @param {Object} opt 輸入設定物件；opt非一般物件(陣列、函數、類別實例等)者視為未給任何鍵(同{}，R-FS-DEPS-01規則7)，不可讀(已撤銷之Proxy、鍵之存取器拋錯)者維持以固定訊息回報opt須可讀
  * @param {String} opt.pkgRoot 輸入套件根目錄, 必填
  * @param {String|Array} [opt.names=null] 輸入只取部分檔之名稱或其陣列, 預設null為全部; 安全相關opt(決定取哪些檔), 給了(非undefined與null)須為非空字串或由非空字串組成之陣列(逐一檢查元素, 稀疏陣列之洞無效), 否則E_ARG(不改用預設); 空陣列為合法之空資料(不取任何檔, 回傳空結果; 主幹模式亦不取主幹清單、不連網、不寫manifest-last.json)
  * @param {String} [opt.cacheDir] 輸入快取資料夾(其下為<sha256>/<name>), 優先於W_BIN_CACHE, 須為非空字串且不含NUL字元; 未給(undefined、null)時為W_BIN_CACHE之<W_BIN_CACHE>/<pkg>, 否則<opt.pkgRoot>/bin-cache; 決定寫入目標(下載快取之寫入與解壓位置)之鍵, 給了而無效即E_ARG, 不改用預設: 非原始字串(含包裝String)或空字串為'fsEnsureBins: invalid opt.cacheDir: must be a non-empty string', 含NUL字元為'fsEnsureBins: invalid opt.cacheDir: must not contain a NUL character'(不帶輸入值, 先於讀取清單、連網與建立資料夾)
@@ -3370,6 +3371,9 @@ function setRejectText(e) {
  *
  */
 async function fsEnsureBinsCore(manifest, opt = {}) {
+
+    //opt, 可讀而非一般物件(陣列、函數、類別實例等)者各鍵視為未給(R-FS-DEPS-01規則7); 不可讀者由buildCtx回報
+    opt = fsOptOrNone(opt)
 
     //觀察回調(opt.onTrace), 未給時為null; 取於buildCtx之前使E_ARG亦通知settle; opt不可讀(getter拋錯、已撤銷之Proxy)時視為未給, 其錯誤仍由buildCtx於讀取opt時照舊回報
     let trace = null
@@ -3675,6 +3679,7 @@ function viewEntry(e) {
 //參數與清單之檢核同fsEnsureBinsCore(同一組函數: checkManifestArg、buildCtx、loadBase、selectEntries), 無效時同步拋出同樣之E_ARG、E_MANIFEST(帶code之Error); 不連網、不建資料夾、不讀快取
 function fsEnsureBinsBudgetCore(manifest, opt = {}) {
     checkManifestArg(manifest)
+    opt = fsOptOrNone(opt) //同fsEnsureBinsCore(R-FS-DEPS-01規則7)
     let col = optVal.defer()
     let ctx = null
     let base = null

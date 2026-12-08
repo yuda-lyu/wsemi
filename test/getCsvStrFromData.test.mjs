@@ -126,4 +126,42 @@ describe(`getCsvStrFromData`, function() {
         })
     })
 
+    //非字串格(排程第1013項): 轉出之文字含','、'"'、CR、LF者與字串格同處理(移除換行、'"'加倍、加引號); 不含者維持不加引號
+    //  實際能轉出此類文字之非字串格: 包裝物件String、Symbol與其包裝物件(一般物件、自帶toString之物件等經cstr為''); 讀回端用hucre之parseCsv
+    describe(`quote non-string cells whose converted text needs quoting (ws1208)`, function() {
+        let SW = (s) => new String(s) // eslint-disable-line no-new-wrappers
+
+        it(`should quote a String wrapper cell like a string cell (comma, quote, line breaks)`, function() {
+            assert.strict.deepStrictEqual(getCsvStrFromData([[SW('x,"y\r\nz'), 'r']], false), '"x,""yz","r"\r\n')
+            assert.strict.deepStrictEqual(getCsvStrFromData([[SW('a,b'), SW('"'), SW('c\rd'), SW('e\nf')]], false), '"a,b","""","cd","ef"\r\n')
+        })
+
+        it(`should quote a Symbol cell and a Symbol wrapper cell whose text needs quoting`, function() {
+            assert.strict.deepStrictEqual(getCsvStrFromData([[Symbol('s,"t'), Object(Symbol('u,v'))]], false), '"Symbol(s,""t)","Symbol(u,v)"\r\n')
+            assert.strict.deepStrictEqual(getCsvStrFromData([[Symbol('a\nb')]], false), '"Symbol(ab)"\r\n')
+        })
+
+        it(`should keep non-string cells without those characters unquoted (unchanged)`, function() {
+            let o = { toString: () => 'a,b' } //一般物件經cstr為''
+            assert.strict.deepStrictEqual(getCsvStrFromData([[SW('abc'), SW(' x '), Symbol('plain'), 1.5, -0, 10n, true, null, undefined, o, {}, []]], false), 'abc, x ,Symbol(plain),1.5,0,10,true,,,,,\r\n')
+            //布林包裝物件不是布林格, cstr不收布林而為空字串(原行為)
+            assert.strict.deepStrictEqual(getCsvStrFromData([[new Boolean(true), new Boolean(false), new Number(2)]], false), ',,2\r\n') // eslint-disable-line no-new-wrappers
+        })
+
+        it(`should read back the converted texts with the same rows and columns`, function() {
+            let rows = [
+                [SW('5" pipe'), 'r1', 1],
+                [Symbol('a,b'), SW('c"d,e'), Object(Symbol('f"g'))],
+                [SW('line1\nline2'), SW('x\r\ny'), SW('"\r\n"')],
+                [SW(''), SW(' '), 'end'],
+            ]
+            let noEol = (s) => s.replace(/\r\n|\r|\n/g, '')
+            let text = (v) => String(v.valueOf()) //Symbol包裝物件不可直接String(), 先取原始值
+            let expected = rows.map((row) => row.map((v) => noEol(text(v))))
+            for (let bom of [false, true]) {
+                assert.strict.deepStrictEqual(parseCsv(getCsvStrFromData(rows, bom)), expected)
+            }
+        })
+    })
+
 })

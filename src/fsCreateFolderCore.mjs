@@ -1,9 +1,9 @@
-import get from 'lodash-es/get.js'
 import fsExistsCore from './fsExistsCore.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import getOptReader from './getOptReader.mjs'
 
 
@@ -13,7 +13,7 @@ import getOptReader from './getOptReader.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCreateFolderCore.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fd 輸入資料夾路徑字串
- * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入
+ * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync、mkdirSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, mkdirSync'(不帶輸入值)
  * @param {Boolean} [opt.followLink=false] 輸入既有之連結是否跟進判定布林值，true時路徑為指向資料夾之連結(符號連結、junction)者視為資料夾已存在(回傳success為'input folder is already exists: <fd>'，不建立)，判定同fsIsFolderCore之opt.followLink；須為原始布林，非預期之輸入(含'true'、1、包裝物件)視為未給(取預設false)，預設false(連結一律為error)
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.followLink為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，預設false
@@ -42,8 +42,8 @@ function createFolderWith(fd, opt, fsFixed) {
 
     try {
 
-        //fs, 讀取opt置於try內: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出, 於try外即成同步拋錯
-        let fs = fsFixed !== null ? fsFixed : get(opt, 'fs')
+        //fs, 非一般物件之opt與讀取拋錯皆視為未給(R-FS-DEPS-01規則7)
+        let fs = fsFixed !== null ? fsFixed : fsDepsOpt(opt, ['fs']).fs
 
         //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何判斷與建立
         let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'mkdirSync'] })

@@ -7,6 +7,7 @@ import fsGetFileBasicHashCore from './fsGetFileBasicHashCore.mjs'
 import fsErrMsg from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import chkHashType from './_chkHashType.mjs'
 
 
@@ -16,7 +17,7 @@ import chkHashType from './_chkHashType.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFolderBasicHashCore.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fd 輸入資料夾路徑字串
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、readdirSync(讀取串流之createReadStream於用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)
  * @param {Object} opt.path 輸入path物件，須提供resolve、basename；缺漏同opt.fs，reject說明字串'invalid opt.path: must be an object providing resolve, basename'
  * @param {Object} opt.crypto 輸入crypto物件，須提供createHash；缺漏同opt.fs，reject說明字串'invalid opt.crypto: must be an object providing createHash'
@@ -34,10 +35,10 @@ async function fsGetFolderBasicHashCore(fd, opt = {}) {
     let hashs = []
     try {
 
-        //path, fs, crypto, 讀取opt置於try內: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出, 於async函數內未捕捉即以Error物件reject
-        let path = get(opt, 'path')
-        let fs = get(opt, 'fs')
-        let crypto = get(opt, 'crypto')
+        //path, fs, crypto, 非一般物件之opt與讀取拋錯皆視為未給(R-FS-DEPS-01規則7)
+        let dep = fsDepsOpt(opt, ['path', 'fs', 'crypto'])
+        let { path, fs, crypto } = dep
+        opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
 
         //type, 未給(undefined、null)取預設, 給了須通過檢核(安全相關opt, 無效即拒絕不改用預設, 見下)
         let type = get(opt, 'type')

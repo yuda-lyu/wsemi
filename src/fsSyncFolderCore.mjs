@@ -17,6 +17,7 @@ import fsErrMsg from './_fsErrMsg.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import chkHashType from './_chkHashType.mjs'
 import isPathInside from './_isPathInside.mjs'
 import { MSG_SYNC_TAR_LINK, MSG_SYNC_SRC_LINK, MSG_COPY_TAR_LINK, MSG_COPY_SRC_LINK, statOrNull, kindByLstat, fileId, detachHardLink } from './_fsLink.mjs'
@@ -45,7 +46,7 @@ let MSG_FD = 'invalid fd: must be an existing folder'
  * @memberOf wsemi
  * @param {String} fdSrc 輸入來源資料夾字串
  * @param {String} fdTar 輸入目標資料夾字串
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、mkdirSync、readdirSync、createReadStream、createWriteStream、unlinkSync、rmSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)(刪除目標多出之項目先於複製，故須於第一個刪除或複製之前齊備)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，先於任何複製與刪除)
  * @param {Object} opt.path 輸入path物件，須提供resolve、dirname、join、basename、relative、isAbsolute與非空字串sep；缺漏同opt.fs，reject說明字串'invalid opt.path: must be an object providing …'
  * @param {Object} opt.crypto 輸入crypto物件，須提供createHash；缺漏同opt.fs，reject說明字串'invalid opt.crypto: must be an object providing createHash'
@@ -60,10 +61,10 @@ let MSG_FD = 'invalid fd: must be an existing folder'
 async function fsSyncFolderCore(fdSrc, fdTar, opt = {}) {
     try {
 
-        //path, fs, crypto, 讀取opt置於try內: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出, 於async函數內未捕捉即以Error物件reject
-        let path = get(opt, 'path')
-        let fs = get(opt, 'fs')
-        let crypto = get(opt, 'crypto')
+        //path, fs, crypto, 非一般物件之opt與讀取拋錯皆視為未給(R-FS-DEPS-01規則7)
+        let dep = fsDepsOpt(opt, ['path', 'fs', 'crypto'])
+        let { path, fs, crypto } = dep
+        opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
 
         //type, 未給(undefined、null)取預設, 給了須通過檢核(安全相關opt, 無效即拒絕不改用預設, 見core)
         let type = get(opt, 'type')

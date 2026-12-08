@@ -1,13 +1,13 @@
 // import fs from 'fs'
-import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import isestr from './isestr.mjs'
 import fsParentDir from './_fsParentDir.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsCreateFolderCore from './fsCreateFolderCore.mjs'
-import fsErrMsg, { fsErrMsgNet } from './_fsErrMsg.mjs'
+import { fsErrMsgNet } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
 import { tmpPathOf } from './_fsSafe.mjs'
 
@@ -21,7 +21,7 @@ import { tmpPathOf } from './_fsSafe.mjs'
  * @memberOf wsemi
  * @param {String} urlIn 輸入下載網址字串，須為非空字串、可解析之http或https網址且不帶帳密(user:password@)；不合者reject說明字串'invalid urlIn: must be a non-empty string'、'invalid urlIn: must be a valid http or https url'、'invalid urlIn: must not contain credentials'(不帶輸入值)，先於fetch與寫檔
  * @param {String} fpOut 輸入儲存檔案路徑字串，須為非空字串且不含NUL字元(非字串含包裝String物件皆無效)；不合者reject說明字串'invalid fpOut: must be a non-empty string'或'invalid fpOut: must not contain a NUL character'(不帶輸入值，與路徑不存在分開)，先於fetch與寫檔；須為檔案路徑：以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)不查狀態即reject說明字串'invalid fpOut: must be a file path'(不依存在與否)，先於讀取opt、建立資料夾與fetch
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs，Core不自行匯入須由呼叫端注入，須提供statSync、lstatSync、createWriteStream、renameSync(資料夾之mkdirSync於用到時才檢查；失敗時以unlinkSync清除本次建立之暫存檔，缺漏或失敗者留下暫存檔)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createWriteStream, renameSync'(不帶輸入值，先於建立資料夾、fetch與寫檔)
  * @param {Function} opt.Readable 輸入stream之Readable，須提供fromWeb；缺漏同opt.fs，reject說明字串'invalid opt.Readable: must be an object providing fromWeb'
  * @param {Function} opt.pipeline 輸入stream/promises之pipeline，須為函數；缺漏同opt.fs，reject說明字串'invalid opt.pipeline: must be a function'
@@ -63,26 +63,8 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
         return Promise.reject(msgFpOut)
     }
 
-    let fs = null
-    let Readable = null
-    let pipeline = null
-
-    //讀取opt置於try內: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出, 於async函數內未捕捉即以Error物件reject; 非下載失敗, 依通則轉字串; 必須參數(urlIn、fpOut)之檢查先於讀取opt(opt之getter拋錯不得蓋過之)
-    try {
-
-        //fs
-        fs = get(opt, 'fs')
-
-        //Readable
-        Readable = get(opt, 'Readable')
-
-        //pipeline
-        pipeline = get(opt, 'pipeline')
-
-    }
-    catch (err) {
-        return Promise.reject(fsErrMsg(err))
-    }
+    //fs, Readable, pipeline, 非一般物件之opt各鍵視為未給, 讀取拋錯同未給(R-FS-DEPS-01規則7); 必須參數(urlIn、fpOut)之檢查先於讀取opt
+    let { fs, Readable, pipeline } = fsDepsOpt(opt, ['fs', 'Readable', 'pipeline'])
 
     //check, 注入之fs、Readable、pipeline缺漏為相依無效(R-FS-DEPS-01), 先於建立資料夾、fetch與寫檔, 以說明字串reject(不帶輸入值)
     let msgDeps = chkFsDeps({ fs, Readable, pipeline }, {
@@ -98,7 +80,7 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
     try {
 
         //fdOut, 依平台推導上層資料夾(R-FS-PARENT-01)
-        let fdOut = fsParentDir(fpOut, opt)
+        let fdOut = fsParentDir(fpOut, fsDepsOpt(opt, ['path']))
 
         if (!fsIsFolderCore(fdOut, { fs })) {
             fsCreateFolderCore(fdOut, { fs })

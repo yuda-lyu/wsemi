@@ -218,8 +218,24 @@ function isSameFilePath(fpA, fpB, { fs }) {
 }
 
 
-//rePipe, Windows具名管道: 不是檔案, 取其狀態會連上管道並耗用一個連線
-let rePipe = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
+//reNsUnc, '\\?\'前綴之UNC路徑('\\?\UNC\伺服器\分享…'; fsRealPathCore與isPathInside之去前綴判準, 單一定義): path.resolve視'\\?\UNC'為根, '..'可消去至分享根之上, 故fsRealPathCore須於解析之前去除前綴為'\\伺服器\分享…'(其'..'止於分享根)
+//  伺服器與分享名皆須非空才改寫: 只有伺服器名之'\\srv'會被path.resolve當成目前磁碟之本機路徑(排程第1012項: isPathInside原亦改寫之); 伺服器名'.'、'?'為裝置命名空間, 亦不改寫
+let reNsUnc = /^[\\/]{2}\?[\\/]unc[\\/](?![.?](?:[\\/]|$))(?=[^\\/]+[\\/]+[^\\/])/i
+
+
+//rePipe, Windows具名管道: 不是檔案, 取其狀態會連上管道並耗用一個連線; 本機之\\.\pipe\、\\?\pipe\(reLocalPipe), 遠端之\\伺服器\pipe\…與\\?\UNC\伺服器\pipe\…(排程第1012項)
+//  以'/'起首之遠端寫法('//srv/pipe/x'、'//?/UNC/srv/pipe/x')只於Windows視為管道(posix之'//data/pipe/x'為一般路徑)
+let reLocalPipe = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
+let reNsUncPipe = /^[\\/]{2}[.?][\\/]unc[\\/](?![.?](?:[\\/]|$))[^\\/]+[\\/]+pipe[\\/]/i
+let reServerPipe = /^[\\/]{2}(?![.?][\\/])[^\\/]+[\\/]+pipe[\\/]/i
+let rePipe = {
+    test(fp) {
+        if (reLocalPipe.test(fp)) {
+            return true
+        }
+        return (reNsUncPipe.test(fp) || reServerPipe.test(fp)) && (fp[0] === '\\' || get(globalThis, 'process.platform') === 'win32')
+    },
+}
 
 
 //isProtectedPath, 不得被刪除、移開或取代之路徑(R-FS-PROTECTED-01; 只依字面判定, 不查狀態、不依opt.path: '/'與反斜線兩種分隔字元之解讀取聯集):
@@ -268,12 +284,12 @@ function isProtectedFilePath(fp) {
 }
 
 
-//isLocalPipeOut, 輸出為本機之Windows具名管道(R-FS-PROTECTED-01規則⑧之例外; 原即支援之輸出, 不取狀態而照常寫入; fsMergeFilesCore之輸出、fsWriteTextCore與fsWriteJson、fsBuildWriteStreamText、fsCopyFileCore之目標共用): rePipe(\\.\pipe\、\\?\pipe\)起首, 且其後之管道名稱非空、不以分隔字元結尾、各段不為'.'或'..'(\\.\起首之路徑經Windows正規化, '..'可跳出管道命名空間而指向其他裝置)
+//isLocalPipeOut, 輸出為本機之Windows具名管道(R-FS-PROTECTED-01規則⑧之例外; 原即支援之輸出, 不取狀態而照常寫入; fsMergeFilesCore之輸出、fsWriteTextCore與fsWriteJson、fsBuildWriteStreamText、fsCopyFileCore之目標共用): reLocalPipe(\\.\pipe\、\\?\pipe\)起首, 且其後之管道名稱非空、不以分隔字元結尾、各段不為'.'或'..'(\\.\起首之路徑經Windows正規化, '..'可跳出管道命名空間而指向其他裝置); 遠端具名管道不在此例外(維持受保護)
 function isLocalPipeOut(fp) {
-    if (!rePipe.test(fp) || /[\\/]$/.test(fp)) {
+    if (!reLocalPipe.test(fp) || /[\\/]$/.test(fp)) {
         return false
     }
-    let name = fp.replace(rePipe, '')
+    let name = fp.replace(reLocalPipe, '')
     return name !== '' && name.split(/[\\/]/).every((s) => s !== '.' && s !== '..')
 }
 
@@ -485,6 +501,7 @@ export {
     statOrNull,
     statFollowOrNull,
     rePipe,
+    reNsUnc,
     isProtectedPath,
     isProtectedFilePath,
     isLocalPipeOut,

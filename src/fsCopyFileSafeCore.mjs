@@ -1,10 +1,10 @@
-import get from 'lodash-es/get.js'
 import { readExpected, depsOfExpected, verifyExpected } from './_fsExpected.mjs'
 import fsParentDir from './_fsParentDir.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import { isSameFileFollow, isProtectedFilePath } from './_fsLink.mjs'
 import { codeOf, tmpPathOf, readCoreOpt, targetKind, commitTmp, finish, newState, ownedId } from './_fsSafe.mjs'
 
@@ -36,7 +36,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
     let expected = ex.expected
     let crypto = null
     if (expected !== null) {
-        crypto = fixed ? fixed.crypto : get(opt, 'crypto')
+        crypto = fixed ? fixed.crypto : fsDepsOpt(opt, ['crypto']).crypto
     }
 
     //check, 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收, 於全部路徑之有效性檢查之後、相依檢查與任何查詢、建立資料夾之前(原fpTar以分隔字元結尾者經targetKind判為不存在而先建上層資料夾才失敗; Windows之開檔把'a.txt/'當成a.txt)
@@ -144,7 +144,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  * @memberOf wsemi
  * @param {String} fpSrc 輸入來源檔案路徑非空字串，必須給定，須為既存之一般檔案(以lstatSync判定，連結不算檔案)
  * @param {String} fpTar 輸入目的檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可)；既存之一般檔案被取代
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、mkdirSync、copyFileSync(第3參數為COPYFILE_EXCL即1)、renameSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(同fsWriteTextAtomicCore)
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久

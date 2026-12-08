@@ -13,6 +13,7 @@ import errToStr from './_errToStr.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import { readLength } from './_arrayLength.mjs'
 import { statFollowOrNull, isSameFileFollow, detachTarget, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
@@ -44,7 +45,7 @@ function isPartAtOut(fpsIn, fpOut, { fs }, opt) {
  * @memberOf wsemi
  * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者視同非陣列(reject 'invalid fpsIn: must be a non-empty array'；Proxy另以ownKeys隱藏索引鍵者無從偵測)
  * @param {String} fpOut 輸入合併後檔案路徑字串
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
  * @param {String} [opt.fnOut=getFileName(fpOut)] 輸入合併後檔案名稱字串，僅回傳時會使用，預設getFileName(fpOut)
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
@@ -142,8 +143,8 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
     //攔截錯誤, 注意stream是非同步故try catch是無法攔截的, 須各自監聽read與write串流的error事件處理, 此處是攔截串流以外的錯誤
     try {
 
-        //fs, 讀取opt置於try內: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出, 於try外即以Error物件reject
-        let fs = get(opt, 'fs')
+        //fs, 非一般物件之opt與讀取拋錯皆視為未給(R-FS-DEPS-01規則7)
+        let { fs } = fsDepsOpt(opt, ['fs'])
 
         //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於建立資料夾、開啟(截斷)輸出檔與刪除任何切片, 以說明字串reject(不帶輸入值); 缺切片讀取串流或切片刪除方法者, 否則輸出檔已被截空或切片未被刪除仍回成功
         let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'createReadStream', 'createWriteStream', 'unlinkSync'] })
@@ -163,7 +164,8 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         }
 
         //fdOut, 依平台推導上層資料夾(R-FS-PARENT-01); 注入之path.dirname拋出者由下方catch轉字串
-        let fdOut = fsParentDir(fpOut, opt)
+        let optPath = fsDepsOpt(opt, ['path']) //選配之path只認自有屬性(R-FS-DEPS-01規則7), 下方同一目錄項之比對沿用
+        let fdOut = fsParentDir(fpOut, optPath)
 
         //check, 置於try內: 注入之fs之lstatSync可拋出任意值, 於try外即以原值reject
         if (!fsIsFolderCore(fdOut, { fs })) {
@@ -171,7 +173,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         }
 
         //check, 尚不存在之切片與輸出為同一目錄項者, 於開啟輸出與刪除任何切片之前拒收(上層此時已存在, 各種寫法皆可比對)
-        if (isPartAtOut(fpsIn, fpOut, { fs }, opt)) {
+        if (isPartAtOut(fpsIn, fpOut, { fs }, optPath)) {
             return Promise.reject(MSG_MERGE_SAME)
         }
 

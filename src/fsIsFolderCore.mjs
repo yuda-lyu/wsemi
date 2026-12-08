@@ -1,6 +1,6 @@
-import get from 'lodash-es/get.js'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import getOptReader from './getOptReader.mjs'
 import { rePipe, lstatOrFalse, statOrFalse, isRedirectDir } from './_fsLink.mjs'
 
@@ -17,7 +17,7 @@ import { rePipe, lstatOrFalse, statOrFalse, isRedirectDir } from './_fsLink.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsIsFolderCore.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fd 輸入路徑字串，須為非空字串且不含NUL字元；非字串(含Buffer、Uint8Array、URL、包裝String物件)、空字串、含NUL字元者皆為無效路徑，回傳false(不走到fs，與路徑不存在同為false)
- * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入
+ * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync，選配realpathSync(供第二道核對，未提供者不核對)與readdirSync(第二道之同層列舉，以{ withFileTypes: true }呼叫，未提供者不做列舉之核對)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'，不帶輸入值)，不回傳false
  * @param {Boolean} [opt.followLink=false] 輸入是否跟進連結判定布林值，true時以statSync判定(連結所指為資料夾者為true)，須為原始布林，非預期之輸入(含'true'、1、包裝物件)視為未給(取預設false)，預設false
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.followLink為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，預設false
@@ -43,7 +43,7 @@ function isFolderWith(fd, opt, fsFixed) {
     }
 
     //fs
-    let fs = fsFixed !== null ? fsFixed : get(opt, 'fs')
+    let fs = fsFixed !== null ? fsFixed : fsDepsOpt(opt, ['fs']).fs
 
     //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 同步拋出Error
     let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync'] })

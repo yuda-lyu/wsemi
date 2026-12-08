@@ -3,6 +3,7 @@ import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import map from 'lodash-es/map.js'
 import reverse from 'lodash-es/reverse.js'
+import toPath from 'lodash-es/toPath.js'
 import isenum from './isenum.mjs'
 import cdbl from './cdbl.mjs'
 import isarr from './isarr.mjs'
@@ -14,6 +15,40 @@ let inXRange = 'in x-range'
 let outOfXRange = 'out of x-range'
 let orderList = 'order list'
 let reverseOrderList = 'reverse order list'
+
+
+//isStrObj, 以內部槽判定字串包裝物件(不讀Symbol.toStringTag)
+let strValueOf = String.prototype.valueOf
+function isStrObj(v) {
+    try {
+        strValueOf.call(v)
+        return true
+    }
+    catch (err) {
+        return false
+    }
+}
+
+
+//ownField, ps與px之物件元素之欄位只讀自有屬性(排程第1009項②), 無者回null: 字串沒有資料欄位; 元素本身為陣列、函數或字串包裝物件者, 其length是型別本身之屬性, 不是資料欄位
+//  key之寫法同lodash之路徑(物件有同名之自有鍵者取該鍵, 否則依路徑逐段取), 各段皆須為自有屬性, 每段只讀一次
+let hasOwn = Object.prototype.hasOwnProperty
+function ownField(v, key) {
+    if (v === null || (typeof v !== 'object' && typeof v !== 'function')) {
+        return null
+    }
+    if (key === 'length' && (isarr(v) || typeof v === 'function' || isStrObj(v))) {
+        return null
+    }
+    let o = v
+    for (let k of (hasOwn.call(v, key) ? [key] : toPath(key))) {
+        if (o === null || o === undefined || !hasOwn.call(o, k)) {
+            return null
+        }
+        o = o[k]
+    }
+    return o
+}
 
 
 function toArrayX(ps, opt = {}) {
@@ -40,7 +75,7 @@ function toArrayX(ps, opt = {}) {
             x = get(v, 0)
         }
         else {
-            x = get(v, keyX, null)
+            x = ownField(v, keyX)
         }
         if (isenum(x)) {
             rs.push({
@@ -87,8 +122,8 @@ function toArrayXY(ps, opt = {}) {
             y = get(v, 1)
         }
         else {
-            x = get(v, keyX, null)
-            y = get(v, keyY, null)
+            x = ownField(v, keyX)
+            y = ownField(v, keyY)
         }
         if (isenum(x) && isenum(y)) { //資料點x或y非有效數字者濾除(資料集, 不需對齊)
             x = Number(x)
@@ -329,12 +364,12 @@ function interp1Blocks(ps, x, name) {
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/interp1.test.mjs Github}
  * @memberOf wsemi
- * @param {Array} ps 輸入一維數據(各點之x與y須為有效數字，非有效數字之點濾除，不計入內插)，格式可支援兩種，第一種各點為陣列[[x1,y1],[x2,y2],...]，例如[[0.1,5],[0.2,12],...]，第二種各點為物件，屬性至少要有x與y，格式為[{x:x1,y:y1},{x:x2,y:y2},...]，例如[{x:0.1,y:5},{x:0.2,y:12},...]，key值x與y可由opt更換
- * @param {Number|String|Array} px 輸入要內插點的數值或陣列，數值須為有效數字(有限數字或十進位數字字串，去頭尾空白後取值；Infinity、'Infinity'、'0x10'、包裝物件、null、非數字字串皆非有效數字)。px為陣列時各元素可為三種形式：數值、陣列[x](取其首元素為x，其餘元素不使用)、物件{[keyX]: x}(取其keyX欄位為x，keyX同ps之opt.keyX，預設'x')；空陣列[]與其他非數值之元素一律依物件之形式取其keyX欄位，預設keyX下為無效元素(keyX為'length'等陣列與字串本身具有之鍵時則可取得值，如[]得0、'abc'得3)；px為單一值時只收數值(陣列[x]與物件須包於陣列內，如[[x]]、[{ x }]，此時回傳陣列)。檢查順序：ps非陣列先回{ err: 'invalid ps: must be an array' }，其次px，其次ps之有效點與單調；ps無效時(非陣列、無有效點、僅1個有效點、x非單調)不論px為單一值或陣列皆回傳單一之{ err, … }物件(非陣列，不逐點對齊)。px為單一數值且非有效數字時回傳{ err: 'invalid px: must be a valid number or an array' }；px為陣列時，無效元素於原位輸出{ err: 'invalid px[索引]: must be a valid number' }(不帶值)，與超出範圍之原位{ err }一致，故回傳陣列長度恆等於px長度。px超出ps之x範圍時回傳{ err: 'out of x-range', msg, data }，msg為'invalid px: must be within the x range of ps'(單一px)或'invalid px[索引]: must be within the x range of ps'(陣列px，索引為px之實際索引)，msg不帶值，範圍與數值見data
+ * @param {Array} ps 輸入一維數據(各點之x與y須為有效數字，非有效數字之點濾除，不計入內插；x須單調且不重複)，格式可支援兩種，第一種各點為陣列[[x1,y1],[x2,y2],...]，例如[[0.1,5],[0.2,12],...]，第二種各點為物件，屬性至少要有x與y，格式為[{x:x1,y:y1},{x:x2,y:y2},...]，例如[{x:0.1,y:5},{x:0.2,y:12},...]，key值x與y可由opt更換
+ * @param {Number|String|Array} px 輸入要內插點的數值或陣列，數值須為有效數字(有限數字或十進位數字字串，去頭尾空白後取值；Infinity、'Infinity'、'0x10'、包裝物件、null、非數字字串皆非有效數字)。px為陣列時各元素可為三種形式：數值、陣列[x](取其首元素為x，其餘元素不使用)、物件{[keyX]: x}(取其keyX欄位為x，keyX同ps之opt.keyX，預設'x')；空陣列[]與其他非數值之元素一律依物件之形式取其keyX欄位，取不到者為無效元素(欄位之讀法見opt.keyX)；px為單一值時只收數值(陣列[x]與物件須包於陣列內，如[[x]]、[{ x }]，此時回傳陣列)。檢查順序：ps非陣列先回{ err: 'invalid ps: must be an array' }，其次px，其次ps之有效點、相異x與單調；ps無效時(非陣列、無有效點、僅1個有效點、有重複x、x非單調)不論px為單一值或陣列皆回傳單一之{ err, … }物件(非陣列，不逐點對齊)。有效點中相鄰兩點x相同時回傳{ err: 'invalid ps[索引]: must have a distinct x' }(索引為濾除無效點後者，不帶x值)。px為單一數值且非有效數字時回傳{ err: 'invalid px: must be a valid number or an array' }；px為陣列時，無效元素於原位輸出{ err: 'invalid px[索引]: must be a valid number' }(不帶值)，與超出範圍之原位{ err }一致，故回傳陣列長度恆等於px長度。px超出ps之x範圍時回傳{ err: 'out of x-range', msg, data }，msg為'invalid px: must be within the x range of ps'(單一px)或'invalid px[索引]: must be within the x range of ps'(陣列px，索引為px之實際索引)，msg不帶值，範圍與數值見data
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.mode=''] 輸入內插方法，可選'linear'、'stairs'、'blocks'，預設'linear'
- * @param {String} [opt.keyX='x'] 輸入若數據為物件陣列，取物件x值時的key字串，預設為'x'
- * @param {String} [opt.keyY='y'] 輸入若數據為物件陣列，取物件y值時的key字串，預設為'y'
+ * @param {String} [opt.keyX='x'] 輸入若數據為物件陣列，取物件x值時的key字串，預設為'x'。ps與px之物件元素只讀自有屬性(繼承之屬性與原型上之getter不讀；'a.b'之路徑各段皆須為自有屬性)，字串沒有欄位；元素本身為陣列、函數或字串包裝物件者其length不作資料欄位(只看元素本身，'a.length'之巢狀路徑仍讀a之自有length)
+ * @param {String} [opt.keyY='y'] 輸入若數據為物件陣列，取物件y值時的key字串，預設為'y'，讀法同opt.keyX
  * @param {Number|String} [opt.xMin=undefined] 輸入若mode='stairs'，更改x範圍下限值，須為有效數字(有限數字或十進位數字字串，去頭尾空白後取值，判定通過後以cdbl轉為數字再使用；NaN、Infinity、'0x10'、包裝物件、null、非數字字串皆非有效數字，視為未給)，預設為undefined。須小於等於ps之最小x，否則回傳{ err: 'invalid opt.xMin: must be <= the smallest x of ps' }(不帶值)
  * @param {Number|String} [opt.xMax=undefined] 輸入若mode='stairs'，更改x範圍上限值，規則同opt.xMin。須大於等於ps之最大x，否則回傳{ err: 'invalid opt.xMax: must be >= the largest x of ps' }(不帶值)
  * @returns {Number|Object|Array} 回傳內插結果數值，或是無法內插時之錯誤訊息物件；px為陣列且ps有效時回傳與px等長之陣列(各元素為數值或{ err, … }物件)
@@ -796,6 +831,11 @@ function interp1(ps, px, opt = {}) {
 
     //checkIncrea
     let trend = checkTrend(psEff)
+
+    //check, 有相鄰兩點x相同者checkTrend回傳{ err }, 直接回傳(排程第1009項①)
+    if (typeof trend !== 'string') {
+        return trend
+    }
 
     //check
     if (trend === 'no') {

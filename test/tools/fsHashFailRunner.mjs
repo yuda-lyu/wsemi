@@ -112,7 +112,8 @@ let RULE = {
     r2: 'R-FS-REJECT-01 規則2: 前置檢查(含opt.fs經{ fs, ...opt }覆蓋後之lstatSync拋錯)在try內, 不得同步拋出、不得以非字串reject',
     r2entry: 'R-FS-REJECT-01 規則2、R-FS-ENTRY-01 規則2(排程第917項第3項, 破壞性變更第114項①): 前置檢查之判定函數(fsIsFileCore、fsIsFolderCore)遇lstatSync拋錯(任何值)回false而不拋出, 以不存在之固定說明字串reject(不帶路徑), 不得同步拋出',
     r2tree: 'R-FS-REJECT-01 規則2: fsTreeFolderCore、fsGetFilesInFolderCore之同步拋錯經雜湊族傳上者依規則1轉字串(原生錯誤得\'operation failed (code <CODE>)\', R-FS-ERRMSG-01)',
-    r2opt: 'R-FS-REJECT-01 規則2: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)同, 對外函數之{ fs, ...opt }展開與Core之get(opt, …)皆在try內, 不得同步拋出、不得以非字串reject',
+    r2opt: 'R-FS-REJECT-01 規則2: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)同, 對外函數之{ fs, ...opt }展開在try內, 不得同步拋出、不得以非字串reject',
+    core7: 'R-FS-DEPS-01 規則7: Core之opt非一般物件或相依讀取拋錯同相依缺漏, 以缺漏之固定說明字串經原失敗通道回報, 不外拋原錯誤',
     r3: 'R-FS-REJECT-01 規則3: 串流事件監聽器本體包try, 呼叫注入物拋錯即以規則1之字串reject, 不得懸置、不得以出錯後之雜湊resolve',
     r4a: 'R-FS-REJECT-01 規則4a: fsGetFileXxHash之chunkSize非正整數(0、負數、非數字)時改用預設值',
     r4aMax: 'R-FS-REJECT-01 規則4a(增訂, 外審 opus F21): chunkSize超過上限2^30時改用預設值(64*1024*1024), 不得懸置、不得以空內容之雜湊resolve',
@@ -170,18 +171,29 @@ function itNoHandler(ids) {
 function itOptUnreadable(names, opt = {}) {
     let revokedMsg = opt.revokedMsg
     for (let nm of names) {
-        it(`OU-${nm} opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy) [${RULE.r2opt}]`, function() {
+        let isCore = nm.endsWith('Core')
+        it(`OU-${nm} opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy) [${isCore ? RULE.core7 : RULE.r2opt}]`, function() {
             let r = runFsHashFail('OU-' + nm)
-            //RULE.r2opt、RULE.r1err: getter拋Error('getter boom')者不同步拋出而以字串reject, 其值為String(err)
-            assert.strict.deepStrictEqual(r.out.got.getter, rejected('Error: getter boom'))
             let rv = r.out.got.revoked
-            if (typeof revokedMsg === 'string') {
-                //RULE.r2opt、R-LEVEL-LIMIT-02: 已撤銷之Proxy於遷移期檢查即判為非物件, 不同步拋出而以固定說明字串reject(不讀其鍵)
-                assert.strict.deepStrictEqual(rv, rejected(revokedMsg))
+            if (isCore) {
+                //RULE.core7: Core之相依讀取拋錯同相依缺漏, 與給{}之回報逐位相同(固定說明字串, 不帶拋出值)
+                let none = r.out.got.none
+                assert.strict.deepStrictEqual({ s: none.s, deps: /^invalid opt\.fs: must be an object providing /.test(String(none.v)) }, { s: 'reject', deps: true })
+                assert.strict.deepStrictEqual(r.out.got.getter, none)
+                //RULE.core7、R-LEVEL-LIMIT-02: 已撤銷之Proxy非一般物件, 同未給相依; 列舉家族於遷移期檢查即判為非物件
+                assert.strict.deepStrictEqual(rv, typeof revokedMsg === 'string' ? rejected(revokedMsg) : none)
             }
             else {
-                //RULE.r2opt、RULE.r1err: 已撤銷之Proxy(展開或讀取即拋TypeError)者不同步拋出而以字串reject, 其值為String(err)即'TypeError: 訊息'(訊息全文為引擎之陷阱描述, 不屬規格)
-                assert.strict.deepStrictEqual({ s: rv.s, t: rv.t, typeErrorStr: /^TypeError: /.test(String(rv.v)) }, { s: 'reject', t: 'string', typeErrorStr: true })
+                //RULE.r2opt、RULE.r1err: getter拋Error('getter boom')者不同步拋出而以字串reject, 其值為String(err)
+                assert.strict.deepStrictEqual(r.out.got.getter, rejected('Error: getter boom'))
+                if (typeof revokedMsg === 'string') {
+                    //RULE.r2opt、R-LEVEL-LIMIT-02: 已撤銷之Proxy於遷移期檢查即判為非物件, 不同步拋出而以固定說明字串reject(不讀其鍵)
+                    assert.strict.deepStrictEqual(rv, rejected(revokedMsg))
+                }
+                else {
+                    //RULE.r2opt、RULE.r1err: 已撤銷之Proxy(展開即拋TypeError)者不同步拋出而以字串reject, 其值為String(err)即'TypeError: 訊息'(訊息全文為引擎之陷阱描述, 不屬規格)
+                    assert.strict.deepStrictEqual({ s: rv.s, t: rv.t, typeErrorStr: /^TypeError: /.test(String(rv.v)) }, { s: 'reject', t: 'string', typeErrorStr: true })
+                }
             }
             //RULE.stray: 不得產生unhandledRejection或uncaughtException
             assert.strict.deepStrictEqual(r.stray, [])
@@ -915,7 +927,8 @@ async function main() {
                 let f = await imp(nm)
                 let getter = await run(() => f(...args(), Object.defineProperty({}, 'fs', { enumerable: true, get: thrower(new Error('getter boom')) })))
                 let rv = await run(() => f(...args(), revoked()))
-                return { got: { getter, revoked: rv } }
+                let none = nm.endsWith('Core') ? await run(() => f(...args(), {})) : null //缺相依之回報, 供Core之比對基準(R-FS-DEPS-01 規則7); 對外函數給{}會取內建相依實際執行, 故不呼叫
+                return { got: { getter, revoked: rv, none } }
             }
         }
     }

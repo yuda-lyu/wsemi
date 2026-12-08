@@ -1,7 +1,7 @@
-import get from 'lodash-es/get.js'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { rePipe, isMissing } from './_fsLink.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
+import { rePipe, reNsUnc, isMissing } from './_fsLink.mjs'
 import { realLocation } from './_fsRealLocation.mjs'
 
 
@@ -12,12 +12,7 @@ let N_HOP = 40
 //  path.resolve('\\?\C:\')回'\\?\C:'(去除尾端分隔字元), 故亦收無尾端分隔字元之磁碟根, 去除前綴後補回'\'(否則'C:'為磁碟相對路徑)
 let reNsDrive = /^\\\\\?\\[A-Za-z]:(?:\\|$)/
 
-//reNsUnc, '\\?\'前綴之UNC路徑('\\?\UNC\伺服器\分享…'): path.resolve視'\\?\UNC'為根, '..'可消去至分享根之上, 故須於解析之前去除前綴為'\\伺服器\分享…'(其'..'止於分享根)
-//  伺服器與分享名皆須非空才改寫: 只有伺服器名之'\\srv'會被path.resolve當成目前磁碟之本機路徑; 伺服器名'.'、'?'為裝置命名空間, 亦不改寫
-let reNsUnc = /^[\\/]{2}\?[\\/]unc[\\/](?![.?](?:[\\/]|$))(?=[^\\/]+[\\/]+[^\\/])/i
-
-
-//deUnc, 依reNsUnc去除前綴; 只於path為Windows語意時改寫(posix語意下該字串為一般之目錄名)
+//deUnc, 依reNsUnc(定義與判準見_fsLink)去除前綴; 只於path為Windows語意時改寫(posix語意下該字串為一般之目錄名)
 function deUnc(s, path) {
     if (!reNsUnc.test(s) || !path.resolve('//a/b').startsWith('\\\\')) {
         return s
@@ -44,7 +39,7 @@ function isAbsWith(s, path) {
  * 後端nodejs取得路徑之實際位置，含尚未存在之路徑
  *
  * 依序(R-FS-REALPATH-01)：
- * ①p非字串、空字串或含NUL字元者回傳null(R-FS-INVALID-PATH-01)；Windows具名管道(以\\.\pipe\或\\?\pipe\起首)回傳null，不取其狀態(取狀態即連上管道並耗用一個連線)
+ * ①p非字串、空字串或含NUL字元者回傳null(R-FS-INVALID-PATH-01)；Windows具名管道(本機以\\.\pipe\或\\?\pipe\起首；遠端之\\伺服器\pipe\…與\\?\UNC\伺服器\pipe\…，其以'/'起首之寫法只於Windows)回傳null，不取其狀態(取狀態即連上管道並耗用一個連線)
  * ②以opt.path.resolve正規化(相對路徑以呼叫當下之工作目錄解析，'.'與'..'依字面消去)；Windows之'\\?\C:\…'前綴去除(Node之fs本即以該形式存取，兩者指同一位置)；'\\?\UNC\伺服器\分享…'於解析之前改寫為'\\伺服器\分享…'(懸空連結之目標亦同)，其'..'止於分享根；缺伺服器名或分享名者不改寫(只有伺服器名之'\\srv'會被解析為本機路徑)，伺服器名為'.'、'?'(裝置命名空間)者亦不改寫
  * ③自本身往上找第一個可解析者(opt.fs.realpathSync.native，無native者realpathSync)：本身可解析者回傳其實際位置；否則回傳「最近之既存上層之實際位置」接上其餘段(其餘段依所給之寫法，大小寫不變)
  * ④懸空連結(連結本身存在而其目標不存在，含目標已刪除之junction)：依連結之目標續解(相對之目標以連結所在之實際資料夾為基準)，再接上其餘段，至多續解40次(讀取40個連結之目標)，其後又遇懸空連結者(循環或鏈過長)回傳null。理由：寫入經懸空連結之路徑會落在其目標處(fs.writeFileSync等跟進連結)，以連結本身之位置判定「是否位於某資料夾內」會放行實際落在他處之寫入；同GNU realpath -m之語意
@@ -55,7 +50,7 @@ function isAbsWith(s, path) {
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsRealPath.test.mjs Github}
  * @memberOf wsemi
  * @param {String} p 輸入路徑字串，須為非空字串且不含NUL字元，否則回傳null
- * @param {Object} opt 輸入設定物件，Core不自行匯入fs與path，須由呼叫端注入
+ * @param {Object} opt 輸入設定物件，Core不自行匯入fs與path，須由呼叫端注入；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，須提供realpathSync、lstatSync、readlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing realpathSync, lstatSync, readlinkSync'，不帶輸入值)
  * @param {Object} opt.path 輸入path物件，須提供resolve、dirname、basename、join；缺漏為相依無效，同步拋出Error(訊息為'invalid opt.path: must be an object providing resolve, dirname, basename, join')
  * @returns {String|null} 回傳實際位置之絕對路徑字串，無效路徑或無法取得回傳null
@@ -79,8 +74,7 @@ function realPathWith(p, opt, fixed) {
     }
 
     //fs, path
-    let fs = fixed !== null ? fixed.fs : get(opt, 'fs')
-    let path = fixed !== null ? fixed.path : get(opt, 'path')
+    let { fs, path } = fixed !== null ? fixed : fsDepsOpt(opt, ['fs', 'path'])
 
     //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 同步拋出Error
     let msgDeps = chkFsDeps({ fs, path }, { fs: ['realpathSync', 'lstatSync', 'readlinkSync'], path: ['resolve', 'dirname', 'basename', 'join'] })

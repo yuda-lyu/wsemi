@@ -1,6 +1,6 @@
-import get from 'lodash-es/get.js'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import getOptReader from './getOptReader.mjs'
 import { rePipe, sameFileOf } from './_fsLink.mjs'
 
@@ -11,7 +11,7 @@ import { rePipe, sameFileOf } from './_fsLink.mjs'
  * 判定(R-FS-SAMEFILE-01，與fsCopyFile、fsCopyFolder、fsSyncFolder、fsMergeFiles等之內部同一檔判定為同一份實作)，依序：
  * ①fpA、fpB非字串、空字串或含NUL字元者回傳false
  * ②兩路徑經opt.path.resolve後字串相同者回傳true(不論是否存在、不取狀態；比較為字面相同，大小寫或分隔字元寫法不同者交由③判定)
- * ③任一為Windows具名管道(以\\.\pipe\或\\?\pipe\起首)者回傳false，不取其狀態(取狀態即連上管道並耗用一個連線)
+ * ③任一為Windows具名管道(本機以\\.\pipe\或\\?\pipe\起首；遠端之\\伺服器\pipe\…與\\?\UNC\伺服器\pipe\…，其以'/'起首之寫法只於Windows)者回傳false，不取其狀態(取狀態即連上管道並耗用一個連線)
  * ④以{ bigint: true }取兩者之狀態(opt.followLink為true[預設]以statSync跟進連結，比對連結所指之檔，同Node之寫檔與Word皆跟進連結寫入；false以lstatSync，最末段為連結者比對連結本身)：任一不存在(ENOENT、ENOTDIR)回傳false(不存在者不可能被覆寫)；兩者皆存在且dev與ino皆相同回傳true，涵蓋大小寫不同、相對或絕對路徑、8.3短名、UNC管理分享(\\localhost\C$\…)、\\?\前綴、經junction之資料夾與硬連結；dev或ino不同回傳false
  * ⑤無法判定者回傳opt.whenUnknown(預設false)：檔案系統不提供ino(為0或缺)、取狀態拋出ENOENT與ENOTDIR以外之錯誤(如無權限)、opt.path.resolve拋錯或回傳非字串；不拋錯、不回顯路徑，需「判不出即拒」者給{ whenUnknown: true }
  * 只比dev與ino：磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時判為同一檔
@@ -21,7 +21,7 @@ import { rePipe, sameFileOf } from './_fsLink.mjs'
  * @memberOf wsemi
  * @param {String} fpA 輸入第一個路徑字串，須為非空字串且不含NUL字元，否則回傳false
  * @param {String} fpB 輸入第二個路徑字串，須為非空字串且不含NUL字元，否則回傳false
- * @param {Object} opt 輸入設定物件，Core不自行匯入fs與path，須由呼叫端注入；只讀一般物件之自有屬性(opt.fs、opt.path除外)，非一般物件或不可讀時followLink、whenUnknown取預設
+ * @param {Object} opt 輸入設定物件，Core不自行匯入fs與path，須由呼叫端注入；只讀一般物件之自有屬性，非一般物件或不可讀時followLink、whenUnknown取預設、fs與path同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'，不帶輸入值)
  * @param {Object} opt.path 輸入path物件，須提供resolve；缺漏為相依無效，同步拋出Error(訊息為'invalid opt.path: must be an object providing resolve')
  * @param {Boolean} [opt.followLink=true] 輸入是否跟進連結比對布林值，true比對連結所指之檔，false比對連結本身，須為原始布林，非預期之輸入(含'false'、0、包裝物件)視為未給(取預設true)，預設true
@@ -49,8 +49,7 @@ function sameFileWith(fpA, fpB, opt, fixed) {
     }
 
     //fs, path
-    let fs = fixed !== null ? fixed.fs : get(opt, 'fs')
-    let path = fixed !== null ? fixed.path : get(opt, 'path')
+    let { fs, path } = fixed !== null ? fixed : fsDepsOpt(opt, ['fs', 'path'])
 
     //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 同步拋出Error
     let msgDeps = chkFsDeps({ fs, path }, { fs: ['statSync', 'lstatSync'], path: ['resolve'] })

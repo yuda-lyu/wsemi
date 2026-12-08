@@ -44,3 +44,13 @@
    - **非破壞,新增**: `sanitizeFileName`、`isHttpUrl`、`encodeRfc5987`;`fsRealPath`／`fsRealPathCore`(第 117 項之新函數,未曾發布)之 `\\?\UNC\` 前綴去除;內部 `_winDevName`(`isFileName` 改用,判定不變,對拍 800044 組;長名稱由平方時間改為線性).
    - **相依**: `diff2html` `^3.4.66` → `^3.5.0`,`strDiffToHtml`、`domCompareText` 之輸出不變(對拍 1842 組).
    - **文件**: `haskey` 以 `in` 判定(含原型鏈),行為不變.
+
+119.(2026-12-08,ws1208,排程第 1014、1012、1013、1009、1010 項;規則見 `rulebook_diag_ext.md`(R-DIAG-01 之原型存取器)、`rulebook_fsentry.md` R-FS-ENTRY-01 規則 3 與 R-FS-INSIDE-01、`rulebook_helper.md` R-CSV-QUOTE-01 與 R-INTERP-XY-01、`rulebook_fsdeps.md` R-FS-DEPS-01 規則 7;1.9.108 之工作樹)舊 → 新:
+   - **①`maskDiagErr` 之副本(修正)**: 只在原型存取器上之 `code`、`cause`、`errors`(如 `DOMException.code`),副本上讀取拋 `TypeError` → 為遮罩後之自有資料屬性;不含秘密者仍回原物件.其餘輸入逐位不變(對拍 6035 組).
+   - **②`isPathInside` 之缺分享名 UNC(破壞性,Windows)**: `\\?\UNC\伺服器` 去前綴為 `\\伺服器`(解析為本機路徑,`isPathInside('\\?\UNC\srv', 'C:\srv\x')` 為 `true`)→ 原樣、為不同之根(`false`).其餘輸入逐位不變(對拍 163830 組).
+   - **③遠端具名管道(破壞性,邊角)**: `\\伺服器\pipe\…`、`\\?\UNC\伺服器\pipe\…`、`\\.\UNC\伺服器\pipe\…`(以 `/` 起首之寫法如 `//伺服器/pipe/…` 只於 win32)由取狀態(會連上對方之管道)→ 同本機管道不取狀態(`fsExists`、`fsIsFile`、`fsIsFolder` 為 `false`,`fsRealPath` 為 `null`);可寫入之路徑不變(`isLocalPipeOut`、`isProtectedPath` 對拍不變).
+   - **④`getCsvStrFromData` 非字串格(缺陷修正)**: `String` 包裝物件、`Symbol`(含包裝)之轉出文字含 `,`、`"`、CR、LF 者原樣寫出 → 照字串格加引號、`"` 寫兩個、去換行.其餘儲存格逐位不變(對拍 10184 組).
+   - **⑤`interp1` 之重複 x(破壞性)**: 濾除無效點後相鄰兩點 x 相同者照常內插(結果隨點序而定,或 `NaN`)→ `{ err: 'invalid ps[i]: must have a distinct x' }`;不相鄰之重複原即為 `invalid ps: must be monotonic in x`(不變).替代: 呼叫前去除或合併相同之 x.
+   - **⑥`interp1` 之欄位讀取(破壞性)**: `keyX`／`keyY` 含繼承之屬性、類別 getter、字串之屬性、元素本身為陣列或函數時之 `length` → 只讀自有屬性.替代: 給一般物件或 `[x, y]`.⑤⑥以外逐位不變(隨機對拍 40000 組,差異全部為重複 x).
+   - **⑦`fs*Core` 之 `opt`(破壞性)**: 陣列、函數、類別實例、繼承而來之相依照常採用,getter 拋錯與已撤銷之 Proxy 外拋原錯誤 → 視為相依缺漏,依各家族通道回缺漏之固定說明字串;非一般物件時其他鍵(`useSync` 等)亦不採用.對外函數不變.一般物件與非物件之 `opt` 逐位不變(33 個入口對拍,回傳、fs 呼叫與檔案樹 528 組全同).
+   - **下游影響**: ⑤影響以含重複 x 之資料呼叫 `interp1` 之使用端(本輪報告〈下游待辦〉列站點);①為改善;②③④⑥⑦盤點無實質受影響之站點(邊角見報告).

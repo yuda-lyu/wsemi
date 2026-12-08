@@ -8,6 +8,7 @@ import fsCreateFolderCore from './fsCreateFolderCore.mjs'
 import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
 
@@ -19,7 +20,7 @@ import { isProtectedFilePath } from './_fsLink.mjs'
  * @memberOf wsemi
  * @param {String} fp 輸入檔案路徑字串
  * @param {Buffer|TypedArray|DataView|String} [data=''] 輸入檔案內容資料，預設''；未給(undefined)或null視為未給而取預設''；其餘非字串、非Buffer、TypedArray、DataView者(數字、布林、物件、陣列、函數、包裝String等)為無效，回傳error為說明字串'invalid data: must be a string, Buffer, TypedArray or DataView'(不帶輸入值)，於建立上層資料夾與寫檔之前判定
- * @param {Object} [opt={}] 輸入寫入設定物件，只讀取其fs、path與encoding鍵；非物件(含編碼字串簡寫，如'utf8')不被採用，編碼為預設'utf8'，預設{}
+ * @param {Object} [opt={}] 輸入寫入設定物件，只讀取其fs、path與encoding鍵；非物件(含編碼字串簡寫，如'utf8')不被採用，編碼為預設'utf8'，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、writeFileSync(上層資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, writeFileSync'(不帶輸入值)
  * @param {String} [opt.encoding='utf8'] 輸入編碼字串，預設'utf8'
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
@@ -58,8 +59,10 @@ function fsCreateFileCore(fp, data = '', opt = {}) {
 
     try {
 
-        //fs, 讀取opt置於try內: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時get拋出, 於try外即成同步拋錯
-        let fs = get(opt, 'fs')
+        //fs, 非一般物件之opt與讀取拋錯皆視為未給(R-FS-DEPS-01規則7)
+        let dep = fsDepsOpt(opt, ['fs'])
+        let fs = dep.fs
+        opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
 
         //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何判斷與建立
         let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'writeFileSync'] })
@@ -90,7 +93,7 @@ function fsCreateFileCore(fp, data = '', opt = {}) {
         }
 
         //fd, 依平台推導上層資料夾(R-FS-PARENT-01)
-        let fd = fsParentDir(fp, opt)
+        let fd = fsParentDir(fp, fsDepsOpt(opt, ['path']))
 
         //check
         if (!fsIsFolderCore(fd, { fs })) {

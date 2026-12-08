@@ -371,6 +371,25 @@ describe(`isPathInside 長路徑前綴\\\\?\\(排程第917項第5項, dp916回�
         assert.strict.strictEqual(isPathInside('C:\\x', '\\\\?\\C:\\x\\a.txt', { path: path.posix }), false)
     })
 
+    //排程第1012項: '\\?\UNC\'之後缺分享名者(只有伺服器、尾端分隔字元、伺服器為空或'.'、'?')原樣(與本機路徑為不同之根), 判準同fsRealPath(_winNsUnc之reNsUnc)
+    //  原缺分享名者去前綴後成'\\srv', path.win32.resolve之為'C:\srv'(目前磁碟), 故isPathInside('\\?\UNC\srv', 'C:\srv\x')回true
+    it(`\\\\?\\UNC\\伺服器(缺分享名)不視為本機路徑(排程第1012項)`, function() {
+        assert.strict.strictEqual(isPathInside('\\\\?\\UNC\\srv', 'C:\\srv\\x', w), false)
+        assert.strict.strictEqual(isPathInside('\\\\?\\unc\\srv\\', 'C:\\srv\\x', w), false)
+        assert.strict.strictEqual(isPathInside('//?/UNC/srv', 'C:\\srv\\x', w), false)
+        assert.strict.strictEqual(isPathInside('C:\\', '\\\\?\\UNC\\srv\\', w), false)
+        assert.strict.strictEqual(isPathInside('C:\\srv', '\\\\?\\UNC\\srv', { ...w, includeSelf: true }), false)
+        assert.strict.strictEqual(isPathInside('C:\\', '\\\\?\\UNC\\\\share\\a', w), false)
+        assert.strict.strictEqual(isPathInside('C:\\', '\\\\?\\UNC\\.\\x', w), false)
+        assert.strict.strictEqual(isPathInside('C:\\', '\\\\?\\UNC\\?\\x', w), false)
+        //同一缺分享名之字串於includeSelf仍成立(原樣比對)
+        assert.strict.strictEqual(isPathInside('\\\\?\\UNC\\srv', '\\\\?\\UNC\\srv', { ...w, includeSelf: true }), true)
+        //有分享名者照舊(對照)
+        assert.strict.strictEqual(isPathInside('\\\\srv\\share', '\\\\?\\UNC\\srv\\share\\a.txt', w), true)
+        assert.strict.strictEqual(isPathInside('\\\\?\\UNC\\srv\\share', '\\\\srv\\share\\a.txt', w), true)
+        assert.strict.strictEqual(isPathInside('//srv/share', '//?/UNC/srv/share/a.txt', w), true)
+    })
+
 })
 
 
@@ -681,7 +700,14 @@ describe(`isPathInside opt.real(排程第917項第5項): 依實體位置判定`,
         for (let fp of ['\\\\.\\pipe\\x', '\\\\?\\pipe\\x', '//./pipe/x']) {
             assert.strict.strictEqual(isPathInside('C:\\b', fp, { path: path.win32, fs: rec, real: true }), false, fp)
         }
+        //遠端具名管道(排程第1012項): \\伺服器\pipe\…與\\?\UNC\伺服器\pipe\…
+        for (let fp of ['\\\\srv\\pipe\\x', '\\\\?\\UNC\\srv\\pipe\\x']) {
+            assert.strict.strictEqual(isPathInside('C:\\b', fp, { path: path.win32, fs: rec, real: true }), false, fp)
+        }
         assert.strict.deepStrictEqual(calls.filter((c) => /pipe/i.test(c)), [])
+        //'\\.\UNC\'形式: path.win32之上層'\\.\UNC\伺服器\pipe'不以分隔字元結尾(管道名稱空間之資料夾, 非管道), 只斷言不查管道本身
+        assert.strict.strictEqual(isPathInside('C:\\b', '\\\\.\\UNC\\srv\\pipe\\x', { path: path.win32, fs: rec, real: true }), false)
+        assert.strict.deepStrictEqual(calls.filter((c) => /pipe[\\/]+x/i.test(c)), [])
     })
 
     it(`real: true之posix語意: 相對路徑接於工作目錄(path.resolve('.'))之後再由實際位置解析; 工作目錄為根者不重複分隔字元`, function() {

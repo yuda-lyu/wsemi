@@ -6,18 +6,25 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1208(2026-12-08,排程第 1014、1012、1013、1009、1010 項;基於 1.9.108,未提交未發布):
+
+- **已做**: ①`maskDiagErr` 之遮罩副本以自有資料屬性帶原型存取器之 `code`、`cause`、`errors`(R-DIAG-01,`rulebook_diag_ext.md`);②`isPathInside` 對缺分享名之 `\\?\UNC\伺服器` 原樣視為不同之根,判準與 `fsRealPathCore` 共用 `_fsLink.reNsUnc`;`_fsLink.rePipe` 涵蓋遠端具名管道(R-FS-ENTRY-01 規則 3、R-FS-INSIDE-01);③`getCsvStrFromData` 非字串格含分隔字元者照字串格寫法(R-CSV-QUOTE-01);④`interp1` 重複 x 回錯誤、欄位只讀自有屬性(R-INTERP-XY-01);⑤`fs*Core` 讀相依經 `src/_fsDepsOpt.mjs`,`opt` 須一般物件、讀取拋錯同缺漏(R-FS-DEPS-01 規則 7).破壞性變更第 119 項.
+- **測試**: 新 `test/fsPipeRemote.test.mjs`;`test/maskDiagErrProtoAcc.test.mjs`、`test/isPathInside.test.mjs`、`test/getCsvStrFromData.test.mjs`、`test/interp1.test.mjs`、`test/fsDepsFailClosed.test.mjs`〈F〉增案;`test/fsMergeFiles.test.mjs` MG07 與 `test/tools/fsFailRun.mjs`、`fsFailRunner.mjs`、`fsHashFailRunner.mjs` 之 Core「opt 不可讀」期望改依規則 7.修前紅、與 1.9.108 之對拍(非預期差異 0)、兩份外審(屬實者已修)與 mutcheck(存活皆補案或附等價證據)之數字見 ws1208 報告.只跑受影響之測試檔(212 檔:15174 passing、7 pending、0 failing),全套由主控跑.
+- **已知缺口**: 對外函數(非 Core)於不可讀之 `opt` 仍回讀取之原錯誤(`{ …, ...opt }` 展開,R-FS-REJECT-01 規則 2 之通道),與 Core 之缺漏訊息不同(待裁示);使用端套件內有 `getCsvStrFromData` 之近似複本(字串格之雙引號未重複、非字串格不加引號),不在本套件、本輪未改.
+- **未做/待辦**: 以含重複 x 之資料呼叫 `interp1` 之使用端須於本版發布前後處理(站點見 ws1208 報告〈下游待辦〉).
+
 ### ws920c(2026-12-08,排程第 920 項 c 輪〔第 1005 項、第 998 項高 5、第 1004 項④〕;接 ws920b 之工作樹,未提交未發布):
 
 - **已做**: ①新增對外函數 `sanitizeFileName`、`isHttpUrl`、`encodeRfc5987`(規則 `sgud/rule/rulebook_helper.md` R-NAME-SANITIZE-01、R-URL-HTTP-01、R-ENC-RFC5987-01),三者永不拋錯;裝置名判定自 `isFileName` 抽為 `src/_winDevName.mjs`(線性時間,`isFileName` 判定逐位不變);②`getCsvStrFromData` 格內雙引號依 RFC 4180 重複(R-CSV-QUOTE-01;只影響含雙引號之格,屬缺陷修正);③`_maxminsLimits` 讀上下限拋錯改拋固定訊息;④`haskey` 只補 JSDoc(`in` 語意)與釘住行為之測試;⑤`fsRealPathCore` 對 `\\?\UNC\伺服器\分享…`(含懸空連結之目標)於解析前改寫為 `\\伺服器\分享…`(R-FS-REALPATH-01);⑥`diff2html` 升 `^3.5.0`(輸出比對相同).
 - **測試**: 新 `test/sanitizeFileName.test.mjs`、`test/isHttpUrl.test.mjs`、`test/encodeRfc5987.test.mjs`;`test/isFileName.test.mjs`、`test/fsRealPath.test.mjs`、`test/getCsvStrFromData.test.mjs`、`test/getDataFromExcelFileU8Arr.test.mjs`、`test/arrGroupByMaxmin.test.mjs`、`test/arrLookupByMaxmin.test.mjs`、`test/haskey.test.mjs` 增改案.只跑受影響之測試檔,全套由主控跑;修前紅、對拍、變異與外審之數字見 ws920c 報告.
-- **已知缺口**: `isPathInside('\\?\UNC\srv', 'C:\srv\x')` 回 `true`(其去前綴後得只有伺服器名之 `\\srv`,被解析為本機路徑;既有行為,本輪未改,待裁示);`sanitizeFileName` 不處理 DEL、C1 與 Unicode 格式字元、截斷以碼位為界(組合字元可能被拆);`getCsvStrFromData` 移除格內換行之既有行為不變,且非原始字串之儲存格(`String` 包裝物件、`Symbol`)不加引號、內含 `"` 或 `,` 時欄位界線錯(既有行為,待裁示);`arrGroupByMaxmin`／`arrLookupByMaxmin` 複製區間時會再讀一次各鍵,存取器於此時才拋錯者仍外拋原錯誤(既有行為,待裁示).
+- **已知缺口**: `sanitizeFileName` 不處理 DEL、C1 與 Unicode 格式字元、截斷以碼位為界(組合字元可能被拆);`getCsvStrFromData` 移除格內換行之既有行為不變;`arrGroupByMaxmin`／`arrLookupByMaxmin` 複製區間時會再讀一次各鍵,存取器於此時才拋錯者仍外拋原錯誤(既有行為,待裁示).
 - **未做/待辦**: 使用端自寫之同類函數改用(清單見 ws920c 報告〈下游待辦〉).
 
 ### ws920b(2026-12-08,排程第 920 項 b 輪〔isb64、genTmpFilePath、genErr、strOneline、fsRealPath、timeTZ2ms、第 923 項③、第 993 項〕;接 ws920a 之工作樹,未提交未發布):
 
 - **已做**: 新增對外函數 `isb64`、`genErr`、`genTmpFilePath`、`strOneline`、`fsRealPath`／`fsRealPathCore`、`timeTZ2ms`(規則 `sgud/rule/rulebook_helper.md` R-B64-01、R-GEN-ERR-01、R-TMP-PATH-01、R-STR-ONELINE-01、R-TIME-TZ2MS-01;`sgud/rule/rulebook_fspath.md` R-FS-REALPATH-01).內部單一實作: `src/_b64Fault.mjs`(`b642u8arr` 改用,訊息逐字不變)、`src/_tmpName.mjs` 之 `headBytes`(`tmpNameOf` 改用)、`src/_fsRealLocation.mjs`(自 `_fsOverlap` 抽出)、`src/_tmpPath.mjs`(`genTmpFilePath` 之相依注入實作).`execCliFailDetail` 之壓行改用 `strOneline`(大於 4294967295 之 `n` 不再拋錯,其餘逐位不變).`interp1`／`arrGroupByMaxmin`／`arrLookupByMaxmin`／`pm2resolve` 補 JSDoc 與釘住現行行為之測試(第 923 項③、第 993 項).外審(sol、deepseek 各 13 條)後修: `fsRealPathCore` 驗注入之回傳(realpath 結果須非空、無 NUL、絕對;readlink 目標須非空、無 NUL;絕對與否以層數多於該值長度之兩基準判定,同 Node 之 `isAbsolute`;dirname 不往上視同到根而回 `null`,以包裝之 dirname 交給 `_fsRealLocation`,後者不改)、續解 40 次後不再讀第 41 個目標;`genTmpFilePath` 之 prefix 另拒 `< > " | ? *`(不分平台);`genErr` 依當下自有描述子取值.
 - **測試**: 新 `test/isb64.test.mjs`、`test/genErr.test.mjs`、`test/genTmpFilePath.test.mjs`、`test/strOneline.test.mjs`、`test/fsRealPath.test.mjs`、`test/timeTZ2ms.test.mjs`;`test/execCliFailDetail.test.mjs`、`test/interp1.test.mjs`、`test/arrGroupByMaxmin.test.mjs`、`test/arrLookupByMaxmin.test.mjs`、`test/pm2resolve.test.mjs` 增改案;登記 `test/tools/fsPathSites.mjs`(新通道 `null`)、`test/fsInvalidPath.test.mjs`、`test/fsDepsFailClosed.test.mjs`(39 個 `fs*Core`)、`test/isThrowFree.test.mjs`(`optFns` 加 `isb64`).內部改用者以 a 輪末之副本對拍逐位相同(數字見 ws920b 報告).變異(mutcheck 依函數分組,存活補案或附等價證據;src 改動後之組全範圍重跑)與外審評分見 ws920b 報告.只跑受影響之測試檔(19 檔 1062 案 0 failing),全套由主控跑;本輪新增之 6 個測試檔已過 lint.
-- **已知缺口**: `_jsonType` 之 `reU8A` 未改用 `isb64`(語意不同,待裁示);`fsRealPath` 懸空連結採續解至目標(待裁示,R-FS-REALPATH-01);`interp1` 之 `ps` 有重複 x 時 `checkTrend` 回之錯誤未被採用而照常內插,`opt.keyX` 為 `'length'` 等鍵時空陣列與字串元素可取得 x(皆既有行為,JSDoc 已照實描述,範圍外未修,待裁示);全部 `fs*Core`(含 `fsRealPathCore`)以 `get(opt, 'fs')` 讀相依,已撤銷之 Proxy、getter 拋錯外拋原錯誤、陣列 opt 被接受(全套統一處置待裁示);`genErr` 保留呼叫端給之原生 `cause`(dspec V20 是否涵蓋,待裁示).
+- **已知缺口**: `_jsonType` 之 `reU8A` 未改用 `isb64`(語意不同,待裁示);`fsRealPath` 懸空連結採續解至目標(待裁示,R-FS-REALPATH-01);`genErr` 保留呼叫端給之原生 `cause`(dspec V20 是否涵蓋,待裁示).
 - **未做/待辦**: 使用端自寫之同類函數改用(清單見 ws920b 報告〈下游待辦〉).
 
 ### ws920a(2026-12-08,排程第 920 項 5 子項〔C-2 檢查函數、移除 verifyValue、j2o/o2j/cint 拆核心、maskDiagErr 原型存取器、第 982 項〕;接 ws917b 之工作樹,未提交未發布):

@@ -36,7 +36,7 @@
 
 - **依據**: 排程第 920 項 b 輪(ws920b,2026-12-08);使用端自寫之「實際位置」函數兩種(一種懸空連結當不存在、一種當存在而其後拋錯),收錄為單一實作;資料夾複製與同步之重疊判定(R-FS-OVERLAP-01)原有之 `realLocation` 抽為共用(`src/_fsRealLocation.mjs`),`_fsOverlap` 行為不變.
 - **規則**(依序):
-  1. `p` 無效(`chkFsPath`: 非字串、空字串、含 NUL)回 `null`,先於相依檢查;Windows 具名管道(`\\.\pipe\`、`\\?\pipe\` 起首,含續解之目標)回 `null`,不取狀態.
+  1. `p` 無效(`chkFsPath`: 非字串、空字串、含 NUL)回 `null`,先於相依檢查;Windows 具名管道(`_fsLink.mjs` 之 `rePipe`: 本機 `\\.\pipe\`、`\\?\pipe\` 起首,2026-12-08 ws1208 起含遠端 `\\伺服器\pipe\…` 等,R-FS-ENTRY-01 規則 3;含解析後之路徑與續解之目標,故分享名恰為 `pipe` 之 `\\?\UNC\srv\pipe` 亦屬之)回 `null`,不取狀態.
   2. Core 之相依(`opt.fs`: `realpathSync`、`lstatSync`、`readlinkSync`;`opt.path`: `resolve`、`dirname`、`basename`、`join`)缺漏同步拋 `chkFsDeps` 之固定訊息(R-FS-DEPS-01);對外函數固定內建 `fs`、`path`.
   3. 以 `path.resolve` 正規化(相對以呼叫當下之工作目錄;`.`、`..` 依字面);`\\?\X:\…` 前綴去除(`realpathSync.native` 對 `\\?\C:\` 拋 `EISDIR`;`path.resolve('\\?\C:\')` 回 `'\\?\C:'`,去除後補為 `'C:\'`);`\\?\UNC\伺服器\分享…`(分隔字元 `/`、`\` 皆認,`UNC` 不分大小寫)**於解析之前**改寫為 `\\伺服器\分享…`(懸空連結之目標同),使 `..` 止於分享根——`path.win32.resolve` 視 `\\?\UNC` 為根,事後再去前綴已來不及(2026-12-08 ws920c).只在**伺服器與分享名皆非空、伺服器名非 `.`／`?`** 且 `opt.path` 為 Windows 語意(`path.resolve('//a/b')` 以 `\\` 起首)時改寫:只有伺服器名之 `\\srv` 會被解析為目前磁碟之本機路徑(`C:\srv`);伺服器名與分享名之間之連續分隔字元依 `path.resolve` 之正規化折疊(分享名非缺漏),照樣改寫.`\\?\Volume{…}\…` 與上述不改寫之形式交由底層.
   4. 自本身往上找第一個可解析者(`realpathSync.native`,無則 `realpathSync`);本身可解析回其結果;否則回「最近既存上層之實際位置 + 其餘段(依所給之寫法)」.ENOENT、ENOTDIR 視為不存在,其他錯誤回 `null`.

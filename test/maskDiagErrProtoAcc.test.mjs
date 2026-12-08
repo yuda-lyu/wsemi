@@ -377,3 +377,231 @@ describe(`maskDiagErr: 原型存取器之name、message`, function() {
     })
 
 })
+
+
+//排程第1014項: 副本之標準欄位code、cause、errors只在原型存取器上者(DOMException之code等), 建副本時以原物件取值一次並定義為自有資料屬性(不可列舉), 讀取不拋錯
+describe(`maskDiagErr: 副本之標準欄位code、cause、errors(原型存取器)`, function() {
+
+    let mk = () => new DOMException('aborted pw1234', 'AbortError')
+
+    //readStd, 讀取下游常讀之欄位(讀取不得拋錯)
+    let readStd = (r) => [r.name, r.message, r.code, r.cause, r.errors]
+
+    it(`含秘密之DOMException: 讀code、name、message不拋錯, code同原物件(20)`, function() {
+        let e = mk()
+        let r = maskDiagErr(e, SS)
+        assert.notStrictEqual(r, e)
+        assert.deepStrictEqual(readStd(r), ['AbortError', 'aborted ***', 20, undefined, undefined])
+        let d = Object.getOwnPropertyDescriptor(r, 'code')
+        assert.deepStrictEqual([d.value, d.enumerable, 'get' in d], [20, false, false])
+        assert.ok(!allText(r).includes('pw1234'))
+        assert.strictEqual(Object.getPrototypeOf(r), DOMException.prototype)
+    })
+
+    it(`巢狀(物件、陣列、cause、AggregateError.errors)之DOMException副本亦可讀code`, function() {
+        let inObj = maskDiagErr({ d: mk() }, SS).d
+        let inArr = maskDiagErr([mk()], SS)[0]
+        let asCause = maskDiagErr(new Error('x', { cause: mk() }), SS).cause
+        let asErrors = maskDiagErr(new AggregateError([mk()], 'agg'), SS).errors[0]
+        for (let r of [inObj, inArr, asCause, asErrors]) {
+            assert.deepStrictEqual([r.code, r.name, r.message], [20, 'AbortError', 'aborted ***'])
+        }
+    })
+
+    it(`不含秘密之DOMException原樣回傳, 讀code等不受影響`, function() {
+        let e = new DOMException('timeout', 'TimeoutError')
+        let r = maskDiagErr(e, SS)
+        assert.strictEqual(r, e)
+        assert.deepStrictEqual([r.code, r.name, r.message], [23, 'TimeoutError', 'timeout'])
+        assert.deepStrictEqual(Reflect.ownKeys(r), Reflect.ownKeys(new DOMException('timeout', 'TimeoutError')))
+    })
+
+    it(`同一副本內同一錯誤物件出現兩次: 各副本皆可讀, getter至多執行一次`, function() {
+        let n = 0
+        class CE extends Error {
+            get code() {
+                n++
+                return 'E_pw1234'
+            }
+        }
+        let e = new CE('pw1234')
+        let r = maskDiagErr([e, e], SS)
+        assert.deepStrictEqual([r[0].code, r[1].code], ['E_***', 'E_***'])
+        assert.strictEqual(n, 1)
+    })
+
+    it(`原型getter之code、cause、errors取得之值照自有屬性之值遮罩(字串、物件、陣列、錯誤)`, function() {
+        class SE extends Error {
+            #secret = 'pw1234'
+            get code() {
+                return `E-${this.#secret}`
+            }
+
+            get cause() {
+                return new Error(`inner ${this.#secret}`)
+            }
+
+            get errors() {
+                return [this.#secret, 5, 'ok']
+            }
+        }
+        let e = new SE('auth pw1234')
+        let r = maskDiagErr(e, SS)
+        assert.notStrictEqual(r, e)
+        assert.strictEqual(r.code, 'E-***')
+        assert.strictEqual(r.cause.message, 'inner ***')
+        assert.ok(r.cause instanceof Error)
+        assert.deepStrictEqual(r.errors, ['***', 5, 'ok'])
+        assert.ok(!allText(r).includes('pw1234'))
+        for (let k of ['code', 'cause', 'errors']) {
+            assert.strictEqual(Object.getOwnPropertyDescriptor(r, k).enumerable, false, k)
+        }
+    })
+
+    it(`原型getter回自身(cause)者指向副本`, function() {
+        class LE extends Error {
+            get cause() {
+                return this
+            }
+        }
+        let r = maskDiagErr(new LE('pw1234'), SS)
+        assert.strictEqual(r.cause, r)
+    })
+
+    it(`code之getter拋錯者副本為'[Getter/Setter]'; getter回undefined者副本為undefined`, function() {
+        class TE extends Error {
+            get code() {
+                throw new Error('boom pw1234')
+            }
+
+            get cause() {
+                return undefined
+            }
+        }
+        let r = maskDiagErr(new TE('pw1234'), SS)
+        assert.strictEqual(r.code, '[Getter/Setter]')
+        assert.strictEqual(r.cause, undefined)
+        assert.ok(Object.prototype.hasOwnProperty.call(r, 'cause'))
+        assert.ok(!allText(r).includes('pw1234'))
+    })
+
+    it(`原型鏈上無該欄位或為資料屬性者不新增自有屬性`, function() {
+        let r = maskDiagErr(new Error('pw1234'), SS)
+        for (let k of ['code', 'cause', 'errors']) {
+            assert.strictEqual(Object.prototype.hasOwnProperty.call(r, k), false, k)
+        }
+        class DE extends Error {}
+        DE.prototype.code = 'E_PROTO'
+        let r2 = maskDiagErr(new DE('pw1234'), SS)
+        assert.strictEqual(Object.prototype.hasOwnProperty.call(r2, 'code'), false)
+        assert.strictEqual(r2.code, 'E_PROTO')
+    })
+
+    it(`自有之code照既有規則(可列舉性保留, 遮罩), 原型getter不執行`, function() {
+        let n = 0
+        class OE extends Error {
+            get code() {
+                n++
+                return 'proto'
+            }
+        }
+        let e = new OE('m')
+        Object.defineProperty(e, 'code', { value: 'own pw1234', enumerable: true, writable: true, configurable: true })
+        let r = maskDiagErr(e, SS)
+        let d = Object.getOwnPropertyDescriptor(r, 'code')
+        assert.deepStrictEqual([d.value, d.enumerable], ['own ***', true])
+        assert.strictEqual(n, 0)
+    })
+
+    it(`原型鏈超過32層(無從確認欄位)之DOMException子類: 副本讀code不拋錯(undefined)`, function() {
+        let C = DOMException
+        for (let i = 0; i < 33; i++) {
+            C = class extends C {}
+        }
+        let e = new C('pw1234', 'AbortError')
+        let r = maskDiagErr(e, SS)
+        assert.notStrictEqual(r, e)
+        assert.strictEqual(r.code, undefined)
+    })
+
+    it(`只依自有屬性與name、message判定需否處理: 判定不需處理者回原物件, 標準欄位之原型getter不執行(已知限制)`, function() {
+        let n = 0
+        class QE extends Error {
+            get code() {
+                n++
+                return 'pw1234'
+            }
+
+            get cause() {
+                n++
+                return 'pw1234'
+            }
+
+            get errors() {
+                n++
+                return ['pw1234']
+            }
+        }
+        let e = new QE('plain')
+        assert.strictEqual(maskDiagErr(e, SS), e)
+        assert.strictEqual(n, 0)
+    })
+
+    it(`errors之getter拋錯者副本為'[Getter/Setter]'`, function() {
+        class TE extends Error {
+            get errors() {
+                throw new Error('boom pw1234')
+            }
+        }
+        let r = maskDiagErr(new TE('pw1234'), SS)
+        assert.strictEqual(r.errors, '[Getter/Setter]')
+        assert.ok(!allText(r).includes('pw1234'))
+    })
+
+    it(`原型getter於取值時建立同名自有屬性者: 副本只有一個該鍵, 值為遮罩後之自有值`, function() {
+        class LZ extends Error {
+            get code() {
+                Object.defineProperty(this, 'code', { value: 'lazy pw1234', enumerable: true, configurable: true })
+                return 'lazy pw1234'
+            }
+        }
+        let r = maskDiagErr(new LZ('pw1234'), SS)
+        assert.deepStrictEqual(Reflect.ownKeys(r).filter((k) => String(k).startsWith('code')), ['code'])
+        assert.strictEqual(r.code, 'lazy ***')
+    })
+
+    it(`原型getter取得之值與自有屬性之值同一深度上限`, function() {
+        let deep = () => ({ a: { b: { c: { d: { e: { f: { g: 'pw1234' } } } } } } })
+        let val = null
+        class PE extends Error {
+            get cause() {
+                return val
+            }
+        }
+        let own = new Error('pw1234')
+        own.cause = deep()
+        val = deep()
+        assert.deepStrictEqual(maskDiagErr(new PE('pw1234'), SS).cause, maskDiagErr(own, SS).cause)
+
+        //超過深度上限而不含秘密之值: 無從檢查完即視為需處理, 與自有屬性同樣交出副本而非原參照
+        let clean = () => ({ a: { b: { c: { d: { e: { f: { g: 'ok' } } } } } } })
+        let own2 = new Error('pw1234')
+        own2.cause = clean()
+        val = clean()
+        let r = maskDiagErr(new PE('pw1234'), SS)
+        assert.notStrictEqual(r.cause, val)
+        assert.deepStrictEqual(r.cause, maskDiagErr(own2, SS).cause)
+    })
+
+    it(`原型getter取得之errors陣列: 其內之錯誤與自有屬性同樣保型`, function() {
+        class AE extends Error {
+            get errors() {
+                return [new RangeError('pw1234')]
+            }
+        }
+        let r = maskDiagErr(new AE('pw1234'), SS)
+        assert.ok(r.errors[0] instanceof RangeError)
+        assert.strictEqual(r.errors[0].message, '***')
+    })
+
+})

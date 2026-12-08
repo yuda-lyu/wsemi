@@ -45,8 +45,13 @@ let isCredVal = (k, x) => {
 }
 
 
-//protoAcc, 錯誤無自有k(name、message)而原型鏈上首個k為存取器時, 以原物件呼叫其getter一次取值(排程第920項子項4: DOMException等之name、message只在原型存取器上)
-//回傳null: 有自有k、原型鏈上無k或首個k為資料屬性(類別定義之一部分, 不在檢查範圍); { ok: true, val }: 取得之值(無getter者為undefined); { ok: false }: getter拋錯、原型鏈遇可偵測之Proxy、原型鏈超過上限(LIM.proto層)而未找到k或讀取拋錯(fail-closed)
+//STD_KEYS, name、message以外之標準欄位(排程第1014項): code(Web IDL之DOMException、Node之系統錯誤)、cause(ES2022)、errors(AggregateError), 亦即下游序列化錯誤時讀取者;
+//  只在原型存取器上者於建副本時取值並定義於副本(見fix), 不納入需處理之檢查(不含憑證者仍回原物件, 不多執行getter)
+let STD_KEYS = ['code', 'cause', 'errors']
+
+
+//protoAcc, 錯誤無自有k(name、message與STD_KEYS)而原型鏈上首個k為存取器時, 以原物件呼叫其getter一次取值(排程第920項子項4: DOMException等之name、message只在原型存取器上)
+//回傳null: 有自有k、原型鏈上無k或首個k為資料屬性(類別定義之一部分, 不在檢查範圍); { ok: true, val }: 取得之值(無getter者為undefined); { ok: false }: getter拋錯(另帶found: true)、原型鏈遇可偵測之Proxy、原型鏈超過上限(LIM.proto層)而未找到k或讀取拋錯(fail-closed)
 let protoAcc = (v, k) => {
     try {
         if (gd(v, k) !== undefined) {
@@ -67,7 +72,12 @@ let protoAcc = (v, k) => {
             if (typeof d.get !== 'function') {
                 return { ok: true, val: undefined }
             }
-            return { ok: true, val: Reflect.apply(d.get, v, []) }
+            try {
+                return { ok: true, val: Reflect.apply(d.get, v, []) }
+            }
+            catch (err) {
+                return { ok: false, found: true } //確有該存取器而getter拋錯
+            }
         }
         //原型鏈超過上限而未走到底者無從確認無k(其後可能有存取器), 視為需處理(外審sol #02b)
         let last = ch.length > 0 ? ch[ch.length - 1] : v
@@ -88,6 +98,17 @@ let accOf = (v, c) => {
     if (a === undefined) {
         a = { name: protoAcc(v, 'name'), message: protoAcc(v, 'message') }
         c.acc.set(v, a)
+    }
+    return a
+}
+
+
+//stdOf, 錯誤之原型存取器STD_KEYS(建副本時取值; 同一次呼叫內每個錯誤只取一次)
+let stdOf = (v, c) => {
+    let a = c.std.get(v)
+    if (a === undefined) {
+        a = STD_KEYS.map((k) => [k, protoAcc(v, k)])
+        c.std.set(v, a)
     }
     return a
 }
@@ -343,6 +364,7 @@ let fix = (v, c, depth) => {
     let msgVal
     let nameVal
     let acc = kind === 'error' ? accOf(v, c) : null
+    let std = kind === 'error' ? stdOf(v, c) : null //置於重取自有鍵之前(getter可新增自有屬性)
     if (isArr) {
         r = []
     }
@@ -431,6 +453,16 @@ let fix = (v, c, depth) => {
                 defKey(r, 'name', nameVal, false)
             }
         }
+        if (std !== null) {
+            //原型存取器之code、cause、errors同上定義於副本(不可列舉; 排程第1014項): 值依自有屬性之同一規則(fixVal, 數字code維持數字); getter拋錯為'[Getter/Setter]';
+            //原型鏈無從確認(遇可偵測之Proxy、超過上限層)者定義為undefined, 讀取不拋錯而不虛構值
+            for (let [k, a] of std) {
+                if (a === null || gd(v, k) !== undefined) {
+                    continue
+                }
+                defKey(r, k, a.ok ? fixVal(a.val, k, c, depth) : (a.found ? '[Getter/Setter]' : undefined), false)
+            }
+        }
     }
     finally {
         c.map.delete(v)
@@ -454,7 +486,9 @@ let fix = (v, c, depth) => {
  *
  * 原型存取器之name、message(排程第920項)：錯誤無自有name或message，而原型鏈上首個該鍵為存取器者(如DOMException、跨realm或以getter定義之錯誤類別)，以原物件呼叫該getter一次取值並檢查(會執行該getter；同一次呼叫內每個錯誤只呼叫一次)；含應遮罩者回副本，副本以自有資料屬性(不可列舉)定義遮罩後之值(遮蔽原型上之getter，讀取不拋錯)；getter拋錯、原型鏈遇可偵測之Proxy、或原型鏈超過32層而未走到底(無從確認其後無存取器)者視為需處理，副本之該鍵為'[Getter/Setter]'；取得非字串之值者副本為'[Object]'(undefined原樣)；getter執行後重取自有鍵(getter新增之自有屬性亦檢查)；以檢查時取得之值為準，getter其後回傳不同值者不在保證內
  *
- * 已知限制: 私有欄位(#x)、內部槽位與WeakMap之登記無法複製，name、message以外之原型getter(如DOMException之code)於副本拋TypeError或取不到(只在含憑證時才產生副本)；name、message以外之原型上存取器取得之文字、類別原型上之資料屬性(類別定義之一部分，副本沿用其原型)不在檢查範圍；二進位資料之額外自有屬性不檢查；
+ * 副本之標準欄位code、cause、errors(排程第1014項)：只在原型存取器上者(如DOMException之code)，建副本時以原物件呼叫該getter一次(會執行該getter)，以自有資料屬性(不可列舉)定義於副本，值依自有屬性之同一規則遮罩(數字原樣)；getter拋錯者為'[Getter/Setter]'；原型鏈遇可偵測之Proxy或超過32層而無從確認者為undefined(讀取不拋錯)；類別原型上之資料屬性不另定義(副本沿用原型即可讀)
+ *
+ * 已知限制: 私有欄位(#x)、內部槽位與WeakMap之登記無法複製，name、message、code、cause、errors以外之原型getter於副本拋TypeError或取不到(只在含憑證時才產生副本)；code、cause、errors之原型存取器不納入需處理之判定(只有該值含憑證者回原物件)，建副本時才取值遮罩；非錯誤物件之原型getter不處理；取值會執行使用端之getter，getter若改動原物件(如更換其原型、新增同名之自有屬性)，其後之欄位依改動後之物件處理；經getter轉換後之憑證(如編碼、截段)不會被辨識；name、message、code、cause、errors以外之原型上存取器取得之文字、類別原型上之資料屬性(類別定義之一部分，副本沿用其原型)不在檢查範圍；二進位資料之額外自有屬性不檢查；
  * 函數之閉包與回傳值(含自訂迭代器之next)不在檢查範圍(不含清單項之函數原樣交出)；捨棄之原生Promise只在then之species取得不執行使用端程式時標記已處理(本realm與跨realm者、原型為null者皆標記，無util.types時跨realm者不標記；子類別、constructor或Symbol.species被改寫為使用端程式者不標記)，
  * 未走訪而整體捨棄之子樹(憑證鍵名之值整體替換、超過上限之截斷)內之Promise不標記；以defineProperty之預設旗標定義Symbol.toStringTag之一般類別視為不透明(副本為[Object])；
  * 無util.types時Proxy不可偵測(檢查時其陷阱可能被執行)、原型被改為Object.prototype之Map等不可辨識(原型為null者以內建getter辨識)；reject清單之短密碼(少於4字元)不遮；Error.prepareStackTrace之使用端hook所產生之stack不在保證內；
@@ -507,6 +541,7 @@ function maskDiagErr(v, secrets, opt) {
             st: { n: 0, stack: [], ids: [], seq: 0, memo: new Map(), prov: new Map(), low: Infinity },
             map: new Map(),
             acc: new Map(), //錯誤之原型存取器name、message(每個錯誤只取一次)
+            std: new Map(), //錯誤之原型存取器code、cause、errors(建副本時取值, 每個錯誤只取一次)
             cn: 0,
             copyOpt: { patterns: ownData(opt, 'patterns'), [MODE_KEY]: 'reject', [BUDGET_KEY]: { n: 0 } },
         }

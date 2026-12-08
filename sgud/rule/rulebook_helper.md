@@ -97,10 +97,19 @@
 - **已知限制**: 編碼結果超過引擎字串長度上限者(每個非 attr-char 位元組佔 3 碼元)由引擎拋 `RangeError`,不另處理.
 - **測試**: `test/encodeRfc5987.test.mjs`(ASCII 128 字逐一、多位元組邊界、固定種子 2000 筆可由 `decodeURIComponent` 還原).
 
-## R-CSV-QUOTE-01 `getCsvStrFromData` 之字串儲存格雙引號寫兩個
+## R-CSV-QUOTE-01 `getCsvStrFromData` 之儲存格含分隔字元者一律照字串格之寫法
 
-- **依據**: RFC 4180 §2 第 7 點;排程第 998 項高 5(修前原樣寫出,儲存格含 `"` 時欄位界線錯亂).
-- **規則**: 字串儲存格: 先去換行(既有行為),`"` 換為 `""`,再以 `"` 包住;數字、布林不加引號;分隔 `,`、行界 `\r\n`.
+- **依據**: RFC 4180 §2 第 6、7 點;排程第 998 項高 5(修前原樣寫出,儲存格含 `"` 時欄位界線錯亂);排程第 1013 項(2026-12-08 ws1208: 非字串格同缺陷).
+- **規則**: 字串儲存格: 先去換行(既有行為),`"` 換為 `""`,再以 `"` 包住(`quoteCell`,單一寫法).布林寫 `true`／`false`、不加引號.其餘型別以 `cstr` 轉字串,轉出之文字含 `,`、`"`、CR、LF 任一者經同一 `quoteCell`,否則原樣不加引號(數字格輸出不變).分隔 `,`、行界 `\r\n`.
 - **刻意不變**: 儲存格內之換行仍移除(既有文件化行為,非 RFC 4180 之保留寫法).
-- **已知限制**: 本規則只及於原始字串儲存格;非字串者(`String` 包裝物件、`Symbol`)經 `cstr` 轉字串後不加引號,其內含 `"` 或 `,` 時欄位界線仍錯(既有行為,待裁示).
-- **測試**: `test/getCsvStrFromData.test.mjs`(以 `hucre/csv` 之 `parseCsv` 往返,含 500 筆固定種子隨機列)、`test/getDataFromExcelFileU8Arr.test.mjs`(`fmt: 'csv'` 往返).
+- **備註**: 經 `cstr` 轉出文字可含上述字元者只有 `String` 包裝物件、`Symbol` 與 `Symbol` 包裝物件;一般物件、類別實例(含自訂 `toString` 者)、陣列、函數、`Date`、`null`、`undefined`、`Boolean` 包裝物件經 `cstr` 為空字串.
+- **測試**: `test/getCsvStrFromData.test.mjs`(以 `hucre/csv` 之 `parseCsv` 往返,含 500 筆固定種子隨機列;非字串格之往返案)、`test/getDataFromExcelFileU8Arr.test.mjs`(`fmt: 'csv'` 往返).
+
+## R-INTERP-XY-01 `interp1` 之資料點: x 不得重複,欄位只讀自有屬性
+
+- **依據**: 排程第 1009 項(2026-12-08 ws1208);專案原則 14(收嚴,不保留舊行為).
+- **規則**:
+  1. 有效資料點(x、y 皆為有效數字)經單調檢查時,相鄰兩點 x 相同者回 `{ err: 'invalid ps[<i>]: must have a distinct x' }`(`i` 為濾除無效點後之索引,不帶 x 值),不內插(原 `checkTrend` 回之 `{ err }` 被入口忽略而照常內插,結果隨點序而定或為 `NaN`).
+  2. 物件元素之欄位(`opt.keyX`、`opt.keyY`,預設 `x`、`y`)只讀自有屬性(`interp1.mjs` 之 `ownField`): 字串沒有資料欄位;元素本身為陣列、函數或字串包裝物件者,其 `length` 不是資料欄位(只看元素本身: `keyX` 明給之巢狀路徑如 `a.length` 仍讀 `a` 之自有 `length`;字串包裝物件上另行指定之自有欄位照讀);物件有同名之自有鍵者取該鍵,否則依 lodash 路徑逐段取且各段皆須為自有屬性,每段只讀一次.字串包裝物件以內部槽判定(`String.prototype.valueOf`),不讀 `Symbol.toStringTag`.
+- **刻意不套**: 陣列元素以索引 `[0]`、`[1]` 取值(不經 `keyX`／`keyY`);`px` 與 `ps` 之純數值元素.
+- **測試**: `test/interp1.test.mjs`〈interp1 重複x與keyX之自有屬性(ws1208)〉.

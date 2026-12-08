@@ -1,4 +1,5 @@
 import { rootWin32 } from './_fsParentDir.mjs'
+import { reNsUnc } from './_fsLink.mjs'
 
 
 //本檔為內部使用, 不由index匯出: 判斷路徑是否嚴格位於資料夾內, 供fsSyncFolderCore之落點核對(R-FS-SYNC-PATH-01)與對外isPathInside(R-FS-INSIDE-01)
@@ -26,20 +27,16 @@ function isFullRoot(k, win32) {
 }
 
 
-//stripLongPrefix, Windows之長路徑前綴(排程第917項, dp916回饋#10): '\\?\C:\…'為'C:\…'、'\\?\UNC\srv\share\…'為'\\srv\share\…'(前綴之分隔字元'/'與反斜線皆認, UNC不分大小寫); 其他形式(\\?\Volume{…}\…、\\?\GLOBALROOT\…、\\.\起首之裝置命名空間)原樣
+//stripLongPrefix, Windows之長路徑前綴(排程第917項, dp916回饋#10): '\\?\C:\…'為'C:\…'、'\\?\UNC\srv\share\…'為'\\srv\share\…'(前綴之分隔字元'/'與反斜線皆認, UNC不分大小寫; 判準同fsRealPathCore之reNsUnc);
+//  其他形式(\\?\Volume{…}\…、\\?\GLOBALROOT\…、\\.\起首之裝置命名空間, 以及缺分享名之'\\?\UNC\srv'、伺服器名為空或'.'、'?'者, 排程第1012項)原樣
 //  只供對外isPathInside於Windows語意時用(fsSyncFolderCore之落點核對不經此, 其兩側同源); \\?\路徑內之'..'、'/'原為字面, 去前綴後依一般規則解析(含此類字面段之路徑於Windows不可建立)
 let reLongDrive = /^[\\/]{2}\?[\\/]([A-Za-z]:[\\/][\s\S]*)$/
-let reLongUnc = /^[\\/]{2}\?[\\/]unc[\\/]([\s\S]*)$/i
 function stripLongPrefix(fp) {
     let m = reLongDrive.exec(fp)
     if (m) {
         return m[1]
     }
-    m = reLongUnc.exec(fp)
-    if (m) {
-        return '\\\\' + m[1]
-    }
-    return fp
+    return fp.replace(reNsUnc, '\\\\')
 }
 
 

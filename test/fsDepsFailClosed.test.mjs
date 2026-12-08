@@ -22,7 +22,8 @@ import fsDeleteFolderCore from '../src/fsDeleteFolderCore.mjs'
 import fsDeleteFolderSafeCore from '../src/fsDeleteFolderSafeCore.mjs'
 import fsDownloadFileCore from '../src/fsDownloadFileCore.mjs'
 import fsDownloadFileVerifyCore from '../src/fsDownloadFileVerifyCore.mjs'
-import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
+import fsEnsureBinsCore, { fsEnsureBinsBudgetCore } from '../src/fsEnsureBinsCore.mjs'
+import { spawn } from 'child_process'
 import fsExistsCore from '../src/fsExistsCore.mjs'
 import fsGetFileBasicHashCore from '../src/fsGetFileBasicHashCore.mjs'
 import fsGetFileHashCore from '../src/fsGetFileHashCore.mjs'
@@ -1014,6 +1015,367 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             assert.strictEqual(fs.readFileSync(R('mg/merged.txt'), 'utf8'), '12')
             assert.strictEqual(await fsSyncFolderCore(R('d'), R('dst/s2'), real), true)
             assert.strictEqual(fs.readFileSync(R('dst/s2/sub/y.txt'), 'utf8'), 'yy')
+        })
+    })
+
+    //======== F. opt須為一般物件, 讀取相依拋錯同相依缺漏(排程第1010項; R-FS-DEPS-01規則7) ========
+    //原以get(opt, 'fs')讀相依: 陣列等非一般物件之opt被採用, getter拋錯與已撤銷之Proxy外拋原錯誤
+    describe(`opt須為一般物件, 讀取相依拋錯同相依缺漏`, function() {
+
+        //lvCores, 第2參數非物件即報'invalid opt: must be an object'(R-LEVEL-LIMIT-02遷移期, 維持)
+        let lvCores = new Set(['fsTreeFolderCore', 'fsGetFilesInFolderCore', 'fsGetFoldersInFolderCore', 'fsGetFilesWithHashInFolderCore', 'fsTreeFolderWithHashCore'])
+
+        let kindOfCh = (ch) => ({ env: 'return', envP: 'resolve', rej: 'reject', thr: 'throw', bool: 'throw' })[ch]
+
+        //exec, 呼叫並回{ kind, msg, success }; envP之kind依實際回傳是否為Promise
+        let exec = async (ch, f) => {
+            let r = null
+            try {
+                r = f()
+            }
+            catch (e) {
+                return { kind: 'throw', msg: msgOf(e), success: undefined }
+            }
+            if (r && typeof r.then === 'function') {
+                try {
+                    let v = await r
+                    return { kind: 'resolve', msg: msgOf(v), success: v && v.success }
+                }
+                catch (e) {
+                    return { kind: 'reject', msg: msgOf(e), success: undefined }
+                }
+            }
+            return { kind: 'return', msg: msgOf(r), success: r && r.success }
+        }
+
+        //bad, 非一般物件或不可讀之opt(帶齊相依者, 原被採用或外拋原錯誤)
+        let bad = [
+            ['陣列(帶齊相依)', (full) => Object.assign([], full)],
+            ['類別實例(帶齊相依)', (full) => Object.assign(new (class Deps {})(), full)],
+            ['繼承相依之物件', (full) => Object.create(full)],
+            ['函數(帶齊相依)', (full) => Object.assign(function() {}, full)],
+            ['已撤銷之Proxy', (full) => {
+                let p = Proxy.revocable({ ...full }, {})
+                p.revoke()
+                return p.proxy
+            }],
+        ]
+
+        for (let [name, f, args, ch, full] of cores) {
+            let nm = name.replace(/\(.*\)$/, '')
+            it(`${name}: 非一般物件之opt同未給相依(不動檔案)`, async function() {
+                this.timeout(60000)
+                for (let [lab, mk] of bad) {
+                    reset()
+                    let before = snap()
+                    let exp
+                    if (lvCores.has(nm) && (lab === '陣列(帶齊相依)' || lab === '函數(帶齊相依)' || lab === '已撤銷之Proxy')) {
+                        exp = { kind: kindOfCh(ch), msg: 'invalid opt: must be an object', success: undefined }
+                    }
+                    else {
+                        exp = await exec(ch, () => f(...args, {}))
+                        assert.ok(exp.msg.startsWith('invalid opt.fs: must be an object providing '), `${name}: base ${exp.msg}`)
+                    }
+                    let r = await exec(ch, () => f(...args, mk(full)))
+                    assert.deepStrictEqual(r, exp, `${name} ${lab}`)
+                    assert.strictEqual(snap(), before, `${name} ${lab}: fixture must not change`)
+                }
+            })
+        }
+
+        //deps, 各Core之必要相依鍵(由「該鍵給undefined」之訊息推得, 另以總數釘住)
+        let depKeys = ['fs', 'path', 'crypto', 'Readable', 'pipeline']
+        let pairs = 0
+
+        for (let [name, f, args, ch, full] of cores) {
+            it(`${name}: 相依鍵之getter拋錯同該鍵缺漏`, async function() {
+                this.timeout(60000)
+                for (let key of depKeys) {
+                    reset()
+                    let exp = await exec(ch, () => f(...args, { ...full, [key]: undefined }))
+                    if (!exp.msg.startsWith(`invalid opt.${key}: must be `)) {
+                        continue //非本Core之必要相依
+                    }
+                    pairs++
+                    reset()
+                    let before = snap()
+                    let opt = { ...full }
+                    Object.defineProperty(opt, key, {
+                        enumerable: true,
+                        get() {
+                            throw new Error('getter boom SECRET')
+                        },
+                    })
+                    let r = await exec(ch, () => f(...args, opt))
+                    assert.deepStrictEqual(r, exp, `${name} ${key}`)
+                    assert.strictEqual(snap(), before, `${name} ${key}: fixture must not change`)
+                }
+            })
+        }
+
+        it(`上列推得之(Core, 相依鍵)組數`, function() {
+            assert.strictEqual(pairs, 70)
+        })
+
+        it(`fsCopyFileSafeCore opt.expected時之crypto: getter拋錯同缺漏`, function() {
+            reset()
+            let before = snap()
+            let sha256 = crypto.createHash('sha256').update('hello').digest('hex')
+            let opt = { fs, expected: { sha256 } }
+            Object.defineProperty(opt, 'crypto', {
+                enumerable: true,
+                get() {
+                    throw new Error('getter boom SECRET')
+                },
+            })
+            let r = fsCopyFileSafeCore(R('a.txt'), R('dst/a.txt'), opt)
+            assert.deepStrictEqual(r, fsCopyFileSafeCore(R('a.txt'), R('dst/a.txt'), { fs, expected: { sha256 } }))
+            assert.strictEqual(r.error, 'invalid opt.crypto: must be an object providing createHash')
+            assert.strictEqual(snap(), before)
+        })
+
+        //fsDownloadFileVerifyCore、fsEnsureBinsCore、fsEnsureBinsBudgetCore: 非一般物件同未給相依(E_ARG); 不可讀(getter拋錯、已撤銷之Proxy)維持'invalid opt: must be a readable object'
+        let eb = () => {
+            let manifest = { schema: 1, pkg: 'w-t', mode: 'pinned', repo: 'yuda-lyu/w-t', commit: '1'.repeat(40), files: [{ name: 't.exe', path: 'bin/t.exe', sha256: 'a'.repeat(64), size: 1 }] }
+            let calls = []
+            let fetch = (u) => {
+                calls.push(String(u))
+                return Promise.reject(new Error('no network in test'))
+            }
+            let full = { fs, path, crypto, Readable, pipeline, spawn, env: {}, fetch, pkgRoot: R('eb'), names: [], maxAttempts: 1, retryDelayMs: 0 }
+            return { manifest, calls, full }
+        }
+        let errOf = async (f) => {
+            try {
+                await f()
+            }
+            catch (e) {
+                return [e.code, e.message]
+            }
+            return 'resolved'
+        }
+        let revokedOf = (o) => {
+            let p = Proxy.revocable({ ...o }, {})
+            p.revoke()
+            return p.proxy
+        }
+        let getterFs = (o) => Object.defineProperty({ ...o }, 'fs', {
+            enumerable: true,
+            get() {
+                throw new Error('getter boom')
+            },
+        })
+
+        it(`fsDownloadFileVerifyCore: 陣列等非一般物件之opt回E_ARG(缺fs之訊息), 不發請求; 不可讀者維持原訊息`, async function() {
+            reset()
+            let before = snap()
+            let { calls, full } = eb()
+            let exp = { sha256: 'a'.repeat(64), size: 1 }
+            let call = (opt) => errOf(() => fsDownloadFileVerifyCore('http://127.0.0.1:1/x', R('dl/v.bin'), exp, opt))
+            let base = await call({})
+            assert.strictEqual(base[0], 'E_ARG')
+            assert.ok(base[1].startsWith('invalid opt.fs: must be an object providing '), base[1])
+            for (let [lab, mk] of bad.slice(0, 4)) {
+                assert.deepStrictEqual(await call(mk(full)), base, lab)
+            }
+            for (let opt of [revokedOf(full), getterFs(full)]) {
+                assert.deepStrictEqual(await call(opt), ['E_ARG', 'invalid opt: must be a readable object'])
+            }
+            assert.deepStrictEqual(calls, [])
+            assert.strictEqual(snap(), before)
+        })
+
+        it(`fsEnsureBinsCore、fsEnsureBinsBudgetCore: 同上(不建立任何資料夾)`, async function() {
+            reset()
+            let before = snap()
+            let { manifest, calls, full } = eb()
+            for (let [fn, f] of [['async', (o) => fsEnsureBinsCore(manifest, o)], ['budget', (o) => fsEnsureBinsBudgetCore(manifest, o)]]) {
+                let call = (opt) => errOf(() => f(opt))
+                let base = await call({})
+                assert.strictEqual(base[0], 'E_ARG', fn)
+                assert.ok(base[1].startsWith('fsEnsureBins: invalid opt.fs: must be an object providing '), base[1])
+                for (let [lab, mk] of bad.slice(0, 4)) {
+                    assert.deepStrictEqual(await call(mk(full)), base, `${fn} ${lab}`)
+                }
+                for (let opt of [revokedOf(full), getterFs(full)]) {
+                    assert.deepStrictEqual(await call(opt), ['E_ARG', 'fsEnsureBins: invalid opt: must be a readable object'], fn)
+                }
+            }
+            assert.deepStrictEqual(calls, [])
+            assert.strictEqual(snap(), before)
+        })
+
+        //以下為外審(ws1208)所指: 讀取順序、只認自有屬性、選配path、取原型即拋錯之Proxy
+        it(`fsCopyFileCore、fsCopyFolderCore: useSync先於path、fs讀取(決定回傳形式), 各只讀一次`, async function() {
+            for (let [nm, f, args] of [['fsCopyFileCore', fsCopyFileCore, [R('a.txt'), R('dst/a9.txt')]], ['fsCopyFolderCore', fsCopyFolderCore, [R('d'), R('dst/d9')]]]) {
+                reset()
+                let sync = false
+                let log = []
+                let opt = {}
+                let put = (k, fun) => Object.defineProperty(opt, k, {
+                    enumerable: true,
+                    get() {
+                        log.push(k)
+                        return fun()
+                    },
+                })
+                put('useSync', () => sync)
+                put('path', () => {
+                    sync = true
+                    return path
+                })
+                put('fs', () => fs)
+                let r = f(...args, opt)
+                assert.ok(r && typeof r.then === 'function', `${nm}: useSync=false須回Promise`)
+                let v = await r
+                assert.ok(v.success, `${nm}: ${v.error}`)
+                assert.deepStrictEqual(log, ['useSync', 'path', 'fs'], nm)
+            }
+        })
+
+        it(`各Core: opt.fs之getter只呼叫一次`, async function() {
+            this.timeout(60000)
+            for (let [name, f, args, ch, full] of cores) {
+                reset()
+                let n = 0
+                let opt = { ...full }
+                Object.defineProperty(opt, 'fs', {
+                    enumerable: true,
+                    get() {
+                        n++
+                        return fs
+                    },
+                })
+                await exec(ch, () => f(...args, opt))
+                assert.strictEqual(n, 1, name)
+            }
+        })
+
+        it(`各Core: 原型為null之一般物件照常採用`, async function() {
+            this.timeout(60000)
+            for (let [name, f, args, ch, full] of cores) {
+                reset()
+                let a = await exec(ch, () => f(...args, full))
+                let sa = snap()
+                reset()
+                let b = await exec(ch, () => f(...args, Object.assign(Object.create(null), full)))
+                assert.strictEqual(b.kind, a.kind, name)
+                assert.ok(!String(b.msg).startsWith('invalid opt'), `${name}: ${b.msg}`)
+                assert.strictEqual(snap(), sa, name)
+            }
+        })
+
+        it(`相依只認自有屬性: Object.prototype上之同名屬性不採用`, function() {
+            reset()
+            let calls = 0
+            let st = () => {
+                calls++
+                return { isDirectory: () => false, isFile: () => true }
+            }
+            let run = () => [{}, Object.create(null), [], getterFs({})].map((o) => {
+                try {
+                    return fsExistsCore('x', o)
+                }
+                catch (e) {
+                    return e.message
+                }
+            })
+            let exp = run()
+            let got = null
+            Object.defineProperty(Object.prototype, 'fs', { value: { statSync: st, lstatSync: st }, configurable: true }) // eslint-disable-line no-extend-native -- 暫時加唯讀之原型屬性(finally移除)驗證相依只認自有屬性
+            try {
+                got = run()
+            }
+            finally {
+                delete Object.prototype.fs
+            }
+            assert.ok(exp.every((m) => String(m).startsWith('invalid opt.fs: ')), String(exp))
+            assert.deepStrictEqual(got, exp)
+            assert.strictEqual(calls, 0)
+        })
+
+        it(`選配之opt.path只認自有屬性, 讀取拋錯視為未給`, async function() {
+            this.timeout(60000)
+            let boom = {
+                sep: '/',
+                dirname() {
+                    throw new Error('non-own path used')
+                },
+            }
+            let viaTrap = (o) => new Proxy({ ...o }, { get: (t, k) => (k === 'path' ? boom : t[k]) })
+            let viaGetter = (o) => Object.defineProperty({ ...o }, 'path', {
+                enumerable: true,
+                get() {
+                    throw new Error('getter boom')
+                },
+            })
+            let list = [
+                ['fsCreateFileCore', fsCreateFileCore, [R('new1/new.txt'), 'abc'], 'env', { fs }],
+                ['fsWriteTextCore', fsWriteTextCore, [R('w2/w.txt'), 'abc'], 'env', { fs }],
+                ['fsRenameFileCore', fsRenameFileCore, [R('a.txt'), R('ren/a-r.txt')], 'env', { fs }],
+                ['fsRenameFolderCore', fsRenameFolderCore, [R('d'), R('ren2/d-r')], 'env', { fs }],
+                ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('mm/merged.txt')], 'rej', { fs }],
+                ['fsMergeFilesCore(缺切片)', fsMergeFilesCore, [[R('m.part1'), R('m.none')], R('mm/merged.txt')], 'rej', { fs }],
+                ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', { fs, Readable, pipeline }],
+            ]
+            for (let [name, f, args, ch, base] of list) {
+                reset()
+                let a = await exec(ch, () => f(...args, base))
+                let sa = snap()
+                for (let [lab, mk] of [['非自有', viaTrap], ['getter拋錯', viaGetter]]) {
+                    reset()
+                    let b = await exec(ch, () => f(...args, mk(base)))
+                    assert.deepStrictEqual(b, a, `${name} ${lab}`)
+                    assert.strictEqual(snap(), sa, `${name} ${lab}`)
+                }
+            }
+        })
+
+        it(`選配之opt.path為自有者照常採用(推導上層資料夾與同一目錄項比對)`, async function() {
+            this.timeout(60000)
+            let seen = []
+            let rec = {
+                sep: path.sep,
+                dirname(p) {
+                    seen.push(p)
+                    return path.dirname(p)
+                },
+            }
+            let list = [
+                ['fsCreateFileCore', fsCreateFileCore, [R('new1/new.txt'), 'abc'], 'env', { fs }, [R('new1/new.txt')]],
+                ['fsWriteTextCore', fsWriteTextCore, [R('w2/w.txt'), 'abc'], 'env', { fs }, [R('w2/w.txt')]],
+                ['fsRenameFileCore', fsRenameFileCore, [R('a.txt'), R('ren/a-r.txt')], 'env', { fs }, [R('ren/a-r.txt')]],
+                ['fsRenameFolderCore', fsRenameFolderCore, [R('d'), R('ren2/d-r')], 'env', { fs }, [R('ren2/d-r')]],
+                ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('mm/merged.txt')], 'rej', { fs }, [R('mm/merged.txt')]],
+                ['fsMergeFilesCore(缺切片)', fsMergeFilesCore, [[R('m.part1'), R('m.none')], R('mm/merged.txt')], 'rej', { fs }, [R('mm/merged.txt'), R('mm/merged.txt'), R('m.none')]],
+                ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', { fs, Readable, pipeline }, [R('dl/dl.bin')]],
+            ]
+            for (let [name, f, args, ch, base, exp] of list) {
+                reset()
+                seen = []
+                await exec(ch, () => f(...args, { ...base, path: rec }))
+                assert.deepStrictEqual(seen, exp, name)
+            }
+        })
+
+        it(`取原型即拋錯而get照常回值之Proxy: 例外Core視為不可讀, 其餘視為缺相依`, async function() {
+            reset()
+            let before = snap()
+            let odd = (o) => new Proxy({ ...o }, {
+                getPrototypeOf() {
+                    throw new Error('proto boom')
+                },
+            })
+            let { manifest, calls, full } = eb()
+            let exp = { sha256: 'a'.repeat(64), size: 1 }
+            let rv = await errOf(() => fsDownloadFileVerifyCore('http://127.0.0.1:1/x', R('dl/v.bin'), exp, odd(full)))
+            assert.deepStrictEqual(rv, ['E_ARG', 'invalid opt: must be a readable object'])
+            for (let f of [fsEnsureBinsCore, fsEnsureBinsBudgetCore]) {
+                assert.deepStrictEqual(await errOf(() => f(manifest, odd(full))), ['E_ARG', 'fsEnsureBins: invalid opt: must be a readable object'])
+            }
+            assert.throws(() => fsExistsCore(R('a.txt'), odd({ fs })), /invalid opt\.fs: /)
+            assert.deepStrictEqual(calls, [])
+            assert.strictEqual(snap(), before)
         })
     })
 })

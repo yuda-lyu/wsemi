@@ -1,5 +1,6 @@
 // import fs from 'fs'
 import get from 'lodash-es/get.js'
+import { fsOptOrNone } from './_fsDepsOpt.mjs'
 import isestr from './isestr.mjs'
 import isfun from './isfun.mjs'
 import optVal from './_optVal.mjs'
@@ -1206,7 +1207,7 @@ function joinJob(job, ctx) {
  * @param {String} urlIn 輸入下載網址字串
  * @param {String} fpOut 輸入儲存檔案路徑字串, 所在資料夾不存在時自動建立
  * @param {Object|Function} expected 輸入期望值物件{ sha256, size }, 或回傳該物件之函數(可為async, 每次嘗試前呼叫, 收到{ attempt, signal })
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；opt非一般物件(陣列、函數、類別實例等)者視為未給任何鍵(同{}，R-FS-DEPS-01規則7)，不可讀(已撤銷之Proxy、鍵之存取器拋錯)者維持以固定訊息回報opt須可讀
  * @param {Object} opt.fs 輸入fs，Core不自行匯入須由呼叫端注入(對外函數fsDownloadFileVerify預設傳入Node內建，給undefined視為未給而取預設)，須有mkdirSync、realpathSync、openSync、closeSync、createWriteStream、createReadStream、renameSync、unlinkSync、statSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject E_ARG(不下載)
  * @param {Object} opt.crypto 輸入crypto，須有createHash；缺漏同opt.fs，reject E_ARG
  * @param {Function} opt.Readable 輸入stream之Readable，須有fromWeb、from；缺漏同opt.fs，reject E_ARG
@@ -1231,6 +1232,9 @@ function joinJob(job, ctx) {
  *
  */
 async function fsDownloadFileVerifyCore(urlIn, fpOut, expected, opt = {}) {
+
+    //opt, 可讀而非一般物件(陣列、函數、類別實例等)者各鍵視為未給(R-FS-DEPS-01規則7); 不可讀者由buildCtx回報
+    opt = fsOptOrNone(opt)
 
     //ctx
     let ctx = null

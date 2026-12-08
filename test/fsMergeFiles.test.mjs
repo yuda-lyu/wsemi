@@ -452,13 +452,14 @@ describe(`fsMergeFiles 失敗回報(R-FS-REJECT-01)`, function() {
         assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { message42: want, messageNull: want }, ...ev0 })
     })
 
-    it(`MG07 should reject the same string from fsMergeFiles (spreading opt throws) and fsMergeFilesCore (reading opt throws) for the same unreadable opt`, function() {
+    it(`MG07 should reject the spread error from fsMergeFiles and the missing-dependency message from fsMergeFilesCore when the getter of opt.fs throws`, function() {
         let { r } = runFsFail('MG07')
         let res = r.out.res
-        //R-FS-REJECT-01 規則1之例外(fsMergeFilesCore為message)擴及對外fsMergeFiles之opt展開失敗(fsopt ⑦-1): 同一輸入兩函數之拒絕值相同
-        assert.strict.deepStrictEqual(Object.keys(res).filter((k) => JSON.stringify(res[k].outer) !== JSON.stringify(res[k].core)), [])
-        //R-FS-REJECT-01 規則1、R-CODEC-ERR-01 規則2(改訂): message為字串者取message(Error不帶'Error: '前綴), 否則_errToStr(null得'null'、字串原樣、一般物件得'[object Object]'、無原型物件讀字串message)
         let rj = (v) => ({ s: 'reject', k: 'string', v })
+        //R-FS-DEPS-01 規則7: Core之相依讀取拋錯(任何值)同相依缺漏, 固定說明字串
+        let miss = rj('invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync')
+        assert.strict.deepStrictEqual(Object.keys(res).filter((k) => JSON.stringify(res[k].core) !== JSON.stringify(miss)), [])
+        //R-FS-REJECT-01 規則1、R-CODEC-ERR-01 規則2(改訂): 對外之展開失敗, message為字串者取message(Error不帶'Error: '前綴), 否則_errToStr(null得'null'、字串原樣、一般物件得'[object Object]'、無原型物件讀字串message)
         assert.strict.deepStrictEqual(Object.fromEntries(Object.entries(res).map(([k, o]) => [k, o.outer])), {
             Error: rj('getter boom'),
             null: rj('null'),
@@ -472,7 +473,7 @@ describe(`fsMergeFiles 失敗回報(R-FS-REJECT-01)`, function() {
     })
 
     //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: R-FS-REJECT-01 規則2)
-    //  對外之展開失敗不經Core, 依裁定(fsopt ⑦-1)與Core同格式: message為字串者取message, 否則_errToStr
+    //  對外之展開失敗不經Core, 依裁定(fsopt ⑦-1): message為字串者取message, 否則_errToStr; Core之不可讀同相依缺漏(R-FS-DEPS-01 規則7)
     itOptUnreadable('fsMergeFiles', 'rejectMsg')
     itOptUnreadable('fsMergeFilesCore', 'rejectMsg')
 
