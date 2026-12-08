@@ -3,6 +3,7 @@ import isbol from './isbol.mjs'
 import isnbr from './isnbr.mjs'
 import isfun from './isfun.mjs'
 import evem from './evem.mjs'
+import evEmit from './evEmit.mjs'
 import domCancelEvent from './domCancelEvent.mjs'
 import isGenObj from './_isGenObj.mjs'
 import { callPolicy, rethrowLater } from './_callUser.mjs'
@@ -14,7 +15,7 @@ import { pmOnRejected } from './_pmMarkHandled.mjs'
  *
  * 以Pointer Events單一模型處理滑鼠、觸控與觸控筆，不另掛mouse與touch事件；本函數追蹤的是指標之按下→拖曳→放開，與HTML Drag and Drop無關。pointerdown掛於元素(可給多個元素，子孫冒泡亦算，同一事件經冒泡送達多個元素時只處理一次)，pointermove、pointerup與pointercancel掛於window之capture階段，故指標移出元素或瀏覽器視窗仍持續追蹤，內層元素stopPropagation亦不會漏掉放開。同時只服務一個指標，press與free恆成對，drag只出現於兩者之間；狀態一律先於emit異動，監聽器拋錯時不會留下半套狀態
  *
- * 滑鼠僅主鍵可起手，觸控筆之筆尖與橡皮擦端可起手、按住筆身側鍵接觸(相當於右鍵)不可，合成事件無button屬性者維持可起手。拖曳中以buttons判定接觸是否仍在：接觸位元(筆尖或主鍵為1、橡皮擦端為32)消失即解鎖，故拖出瀏覽器視窗外放開而收不到pointerup者，回到視窗內移動時自我解鎖；已按住主鍵再按下或放開其他鍵不影響拖曳(Pointer Events對和弦按鍵只發pointermove，故會多發座標相同之drag)；以物件模擬之事件未帶buttons者視為仍按住，以`new PointerEvent`合成時須自行給buttons，其預設值0會被視為已放開。已上鎖時滑鼠再按下主鍵視為接手，先替既有之鎖補發free再發press；滑鼠之鎖不被觸控或觸控筆接手，觸控與觸控筆亦不互相接手
+ * 滑鼠僅主鍵可起手，觸控筆之筆尖與橡皮擦端可起手、按住筆身側鍵接觸(相當於右鍵)不可，合成事件無button屬性者維持可起手。拖曳中以buttons判定接觸是否仍在：接觸位元(筆尖或主鍵為1、橡皮擦端為32)消失即解鎖，故拖出瀏覽器視窗外放開而收不到pointerup者，回到視窗內移動時自我解鎖；已按住主鍵再按下或放開其他鍵不影響拖曳(Pointer Events對和弦按鍵只發pointermove，故會多發座標相同之drag)；以物件模擬之事件未帶buttons者視為仍按住，以`new PointerEvent`合成時須自行給buttons，其預設值0會被視為已放開。已上鎖時滑鼠再按下主鍵視為接手，先替既有之鎖補發free再發press(接手或殘鎖時補發之此free以evEmit派發，其監聽器拋錯不中止本次起手，改以error事件通報，無error監聽者則console.error安全摘要)；滑鼠之鎖不被觸控或觸控筆接手，觸控與觸控筆亦不互相接手
  *
  * 觸控以起手指之pointerId與pointerType鎖定，其餘手指之落下、移動與放開皆不影響本次拖曳；手勢被系統中斷(pointercancel，如瀏覽器接手捲動、Android長按選單、拖曳中啟動原生拖放)時只解鎖不定值。起手元素於拖曳途中被移出DOM時，瀏覽器會把後續之pointer事件改派給指標下之元素，window仍收得到，故不會殘鎖(touch事件模型則會)。若仍遺失放開事件，下一次同型別之pointerdown其isPrimary為true(isPrimary依pointerType各自計算)即代表落下時無其他同型指標在場、原指標早已離開，視為殘鎖而先補發free再重新上鎖；isPrimary為false者為他指落下，不得重新定錨；未帶isPrimary之合成事件無從證明有效，一律視為殘鎖。Pointer Events無「當前全部觸點」清單可查，放開事件遺失後若他指先落於元素外、再有手指落於元素(isPrimary為false)，本函數無從判定殘鎖，須待滑鼠接手；此情形於window收取事件之模型下僅合成事件可達
  *
@@ -198,7 +199,8 @@ function domDragPointer(ele, opt = {}) {
         let prevType = pressType
         lock(getType(e), getId(e))
         if (taken) {
-            ev.emit('free', { pointerType: prevType, reason: 'takeover', event: e })
+            //以evEmit派發: 其後尚須發press, free之監聽器拋錯不得中止本次接手(拋錯交error事件或診斷出口)
+            evEmit(ev, 'free', [{ pointerType: prevType, reason: 'takeover', event: e }], { tag: 'domDragPointer' })
 
             //check, free之監聽器內呼叫clear時已解鎖, 不得再發press
             if (!isLocked()) {

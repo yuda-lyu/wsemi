@@ -518,6 +518,60 @@ describe(`domDragPointer`, function() {
         assert.strict.deepStrictEqual(t.seq, ['press:130', 'drag:200', 'free'])
     })
 
+    //接手(takeover)時之free經evEmit派發(排程第1024項): 監聽器拋錯不使已上鎖而press不發出, press與free恆成對
+    it(`should still emit press and call the remaining free listeners when a free listener throws on take over, reporting once instead of leaving an uncaught error`, function() {
+        let t = mk({})
+        let seq = []
+        let boom = false
+        t.dp.on('error', (m) => {
+            seq.push(`error:${m.fun}:${m.name}:${m.msg.message}`)
+        })
+        t.dp.on('free', () => {
+            if (boom) {
+                throw new Error('consumer boom')
+            }
+        })
+        t.dp.on('free', (m) => {
+            seq.push(`free2:${m.reason}`)
+        })
+        t.dp.on('press', (m) => {
+            seq.push(`press2:${m.clientX}`)
+        })
+        t.ele.dispatch('pointerdown', md(130))
+        boom = true
+        assert.doesNotThrow(() => t.ele.dispatch('pointerdown', md(140)))
+        assert.strict.deepStrictEqual(seq, ['press2:130', 'error:listener:free:consumer boom', 'free2:takeover', 'press2:140'])
+        assert.strict.deepStrictEqual(t.seq, ['press:130', 'free', 'press:140'])
+        boom = false
+        t.win.dispatch('pointermove', mm(200))
+        t.win.dispatch('pointerup', mu())
+        assert.strict.deepStrictEqual(t.seq, ['press:130', 'free', 'press:140', 'drag:200', 'free'])
+    })
+
+    it(`should report a throwing take over free listener through the diagnostic output tagged domDragPointer when there is no error listener`, function() {
+        let t = mk({})
+        let rec = []
+        let ce = console.error
+        let boom = false
+        t.dp.on('free', () => {
+            if (boom) {
+                throw new Error('token=SECRET-9f3a')
+            }
+        })
+        t.ele.dispatch('pointerdown', md(130))
+        boom = true
+        console.error = (...a) => rec.push(a)
+        try {
+            assert.doesNotThrow(() => t.ele.dispatch('pointerdown', md(140)))
+        }
+        finally {
+            console.error = ce
+            boom = false
+        }
+        assert.strict.deepStrictEqual(rec, [['[wsemi domDragPointer] listener threw', { errType: 'Error' }]])
+        assert.strict.deepStrictEqual(t.seq, ['press:130', 'free', 'press:140'])
+    })
+
     it(`should stay silent when clear is called inside a listener`, function() {
         for (let name of ['press', 'drag', 'free']) {
             let t = mk({})

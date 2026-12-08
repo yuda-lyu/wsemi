@@ -543,6 +543,48 @@ describe(`fsEvem 自身派發之監聽器拋錯通報經opt.logDetail、opt.funL
         return { calls, rec }
     }
 
+    //排程第1024項: 本地派發逐一隔離監聽器(首個拋錯第二個照收), 通報之error亦逐一派發且不寫成事件檔廣播
+    it(`should still call the second listener when the first one throws on local dispatch, and report to every error listener without writing any event file`, function() {
+        let fdI = './test/_tmp/fsEvemIso'
+        fs.rmSync(fdI, { recursive: true, force: true })
+        let seq = []
+        let ev = fsEvem({ fd: fdI, timeInterval: 3600000 })
+        let files = null
+        try {
+            ev.on('error', () => {
+                seq.push('E1')
+                throw new Error('error listener boom')
+            })
+            ev.on('error', (m) => {
+                seq.push(`E2:${m.fun}:${m.name}:${m.msg.message}`)
+            })
+            ev.on('ping', () => {
+                seq.push('L1')
+                throw new Error('first')
+            })
+            ev.on('ping', (p) => {
+                seq.push(`L2:${p.n}`)
+            })
+            let rec = []
+            let ce = console.error
+            console.error = (...a) => rec.push(a)
+            try {
+                ev.emit('ping', { [keySys]: { pkg: { n: 7 }, time: 't' } }) //本地派發(包裝鍵之訊息不寫檔)
+            }
+            finally {
+                console.error = ce
+            }
+            assert.strict.deepStrictEqual(seq, ['L1', 'E1', 'E2:listener:ping:first', 'L2:7'])
+            assert.strict.deepStrictEqual(rec.map((v) => v[0]), ['[wsemi fsEvem] listener threw, and reporting it also threw'])
+            files = fs.readdirSync(fdI)
+        }
+        finally {
+            ev.clear()
+            fs.rmSync(fdI, { recursive: true, force: true })
+        }
+        assert.strict.deepStrictEqual(files, [])
+    })
+
     it(`should print the masked details with opt.logDetail true, and only the fixed label and safe summary by default or for non-true logDetail or non-function funLog (K3)`, function() {
         let a = runLocal({ funLog: 'rec' })
         assert.strict.deepStrictEqual([a.calls.map((c) => [c[0], c[1]]), a.rec.length], [[[LB, { errType: 'Error' }]], 0])

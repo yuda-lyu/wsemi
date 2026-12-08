@@ -34,7 +34,7 @@
 | catch 不轉出原生錯誤文字(38 站＋`j2o` 改固定詞彙 `can not convert <種類>`、細節只經診斷出口)、5 函數(`arrMax`、`arrMin`、`arrGroupByMaxmin`、`arrLookupByMaxmin`、`treeObj`)之 opt 讀取不拋錯 | `sgud/rule/rulebook_catch_text.md` | R-CATCH-TEXT-01 | 約 9 |
 | XSS 偵測與清洗 | `sgud/rule/rulebook_xss.md` | R-XSS-01、R-XSS-WALK-01 | 19.7 |
 | 物件迭代與鍵表 | `sgud/rule/rulebook_obj.md` | R-KEYMAP-01、R-OBJ-ITER-01 | 24.1 |
-| 事件派發: `evem` 只回裸 eventemitter3、計時器／串流／監視器回呼內之派發經 `evEmit`／`evEmitDelay`(使用者原則 2026-09-13;2026-11-22 自自動記憶提取) | `sgud/rule/rulebook_evem.md` | R-EVEM-RAW-01(2026-11-27 wsr2: 規則 2 明文涵蓋 Promise 鏈與 microtask 回呼、21 站逐站處置已落實) | 約 7 |
+| 事件派發: `evem` 只回裸 eventemitter3、計時器／串流／監視器回呼內之派發經 `evEmit`／`evEmitDelay`(使用者原則 2026-09-13;2026-11-22 自自動記憶提取) | `sgud/rule/rulebook_evem.md` | R-EVEM-RAW-01(2026-11-27 wsr2: 規則 2 明文涵蓋 Promise 鏈與 microtask 回呼、21 站逐站處置已落實;2026-12-09: `evEmit` 逐一呼叫監聽器、`opt.funError`、回覆型須給 `funSettle`、行為表 14 列) | 約 11 |
 | 資料與型別判定、字串編碼、環境判斷(2026-11-27 wsr1 依類型拆檔,原約 35.6KB: R-EXCEL-READ-01 移至 `rulebook_excel.md`、R-FILETYPE-01 移至 `rulebook_filetype.md`) | `sgud/rule/rulebook_data.md` | R-UTF8-01、R-ENV-01、R-WRAPPER-01(ws492i 起: 判斷函數只收原始值、轉型函數照舊拆包)、R-NUM-INPUT-01(數值輸入支援字串型數字、isnum 照字面、排序非數字放最末;使用者 2026-09-27)、R-JUDGE-SOURCE-01(布林與函數之判斷單一出處 isbol／isfun;使用者 2026-09-22;後二者 2026-11-22 自自動記憶提取;2026-11-27 wsr1 補 AST 守門測試) | 約 16 |
 | 讀取 Excel 之值(提取原值轉字串、`keepEmptyHeader`) | `sgud/rule/rulebook_excel.md` | R-EXCEL-READ-01 | 約 7 |
 | `getFileType` 副檔名對照表 | `sgud/rule/rulebook_filetype.md` | R-FILETYPE-01 | 約 14 |

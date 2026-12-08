@@ -19,10 +19,9 @@ import fsEvem from '../src/fsEvem.mjs'
 //  (2) 以error事件回報{ fun: 'listener', name, msg, args }, 無error監聽者則console.error
 //  (3) 模組後續流程仍正常(含事件帶pm者之pm被reject而不懸置)
 //
-//  註: emitter本身為原生eventemitter3且不做包裝, 故依EventEmitter規範
-//      —— 同一次派發中先拋錯之監聽器會中止該次派發, 其後之監聽器不再被呼叫;
-//      故下方各測試將「正常監聽器」註冊於「拋錯監聽器」之前。
-//      async監聽器之reject不被攔截(emit不觀察回傳值), 須由監聽器自行處理。
+//  註: emitter本身為原生eventemitter3且不做包裝; 派發處以evEmit逐一呼叫監聽器(排程第1024項起):
+//      通知型事件之某監聽器拋錯不使其餘不被呼叫, 帶pm或回呼之回覆型事件則同步拋錯即中止其餘, 回傳之原生Promise被拒亦由evEmit攔截;
+//      下方各測試仍將「正常監聽器」註冊於「拋錯監聽器」之前(回覆型站點所需)。
 describe(`evem safe integration (src modules)`, function() {
 
     this.timeout(60000)

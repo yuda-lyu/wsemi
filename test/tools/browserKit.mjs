@@ -28,6 +28,7 @@ let INSTALL_TIMEOUT = 10 * 60 * 1000
 let IMPORT_MAP = {
     imports: {
         '@zumer/snapdom': '/node_modules/@zumer/snapdom/dist/snapdom.mjs',
+        'eventemitter3': '/node_modules/eventemitter3/dist/eventemitter3.esm.js',
         'lodash-es': '/node_modules/lodash-es/lodash.js',
         'lodash-es/': '/node_modules/lodash-es/',
     },

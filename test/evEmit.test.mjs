@@ -262,7 +262,8 @@ describe(`evEmit`, function() {
         assert.strict.deepStrictEqual(uncaught, [])
     })
 
-    it(`should not catch an async listener rejection, as emit does not observe return values`, async function() {
+    //排程第1024項: 原生Promise之拒絕改為通報(原為unhandledRejection)
+    it(`should report an async listener rejection through the error event instead of leaving it unhandled`, async function() {
         let unhandled = []
         let h = (r) => {
             unhandled.push((r && r.message) || String(r))
@@ -271,19 +272,20 @@ describe(`evEmit`, function() {
         let got = []
         let ev = evem()
         ev.on('error', (m) => {
-            got.push(m)
+            got.push([m.fun, m.name, m.msg.message])
         })
         ev.on('ev', async() => {
             throw new Error('async boom')
         })
-        evEmit(ev, 'ev', [{}])
-        await new Promise((resolve) => {
-            setTimeout(resolve, 40)
-        })
-        process.removeListener('unhandledRejection', h)
-        //次數屬mocha之unhandledRejection管線細節(獨立執行為1次), 規範陳述僅為「未被攔截而外露」
-        assert.strict.deepStrictEqual(unhandled.includes('async boom'), true)
-        assert.strict.deepStrictEqual(got, [])
+        try {
+            assert.strict.deepStrictEqual(evEmit(ev, 'ev', [{}]), true) //回傳依同步階段
+            await new Promise((resolve) => setImmediate(resolve))
+            await new Promise((resolve) => setImmediate(resolve))
+        }
+        finally {
+            process.removeListener('unhandledRejection', h)
+        }
+        assert.strict.deepStrictEqual([got, unhandled], [[['listener', 'ev', 'async boom']], []])
     })
 
 })

@@ -1,5 +1,5 @@
 /**
- * 以內部槽判定ArrayBuffer、型別陣列之種類與Blob、File(內部共用不對外)，不讀Symbol.toStringTag、不觸發Proxy之陷阱
+ * 以內部槽判定ArrayBuffer、型別陣列之種類與Blob、File、AbortSignal(內部共用不對外)，不讀Symbol.toStringTag、不觸發Proxy之陷阱(AbortSignal於Node以自有屬性判定，經Proxy之陷阱，見isAbortSignalSlot)
  *
  * Symbol.toStringTag可被偽造(一般物件冒充ArrayBuffer、Uint8Array)或被覆寫(真實例改標籤)，故不以Object.prototype.toString判型；
  * 模組載入時取得內建之存取器(ArrayBuffer.prototype.byteLength、%TypedArray%.prototype[Symbol.toStringTag])，其後被覆寫不影響結果；
@@ -90,6 +90,9 @@ let getBlobSize = slotGetter('Blob', 'size', (C) => new C([]), (x) => typeof x =
 let getFileName = slotGetter('File', 'name', (C) => new C([], 'f'), (x) => typeof x === 'string')
 
 
+//getAborted, AbortSignal.prototype.aborted之存取器: 真AbortSignal回傳布林, 其他拋錯(瀏覽器依內部槽; Node依內部屬性, 見isAbortSignalSlot)
+let getAborted = slotGetter('AbortSignal', 'aborted', () => new (readGlobal('AbortController'))().signal, (x) => typeof x === 'boolean')
+
 //isArrayBuffer, 是否為ArrayBuffer(不含SharedArrayBuffer)
 function isArrayBuffer(v) {
     try {
@@ -179,4 +182,32 @@ function isFileSlot(v) {
 }
 
 
-export { isArrayBuffer, typedArrayName, isBlobSlot, isFileSlot }
+//isAbortSignalSlot, 是否為AbortSignal: 以內建之AbortSignal.prototype.aborted存取器判定, 不讀Symbol.toStringTag; 執行環境無AbortSignal者一律為false
+//  Node之AbortSignal以實例之自有Symbol屬性判定品牌(非內部槽): 另排除原型為Object.prototype或null者(自有屬性複製到一般物件)與原型本身即通過存取器者(Object.create(真signal), 其監聽收不到中止通知)
+function isAbortSignalSlot(v) {
+    if (typeof v !== 'object' || v === null) {
+        return false
+    }
+    let g = getAborted()
+    if (g === null) {
+        return false
+    }
+    try {
+        if (typeof g.call(v) !== 'boolean' || isPlainProto(v)) {
+            return false
+        }
+    }
+    catch (err) {
+        return false
+    }
+    try {
+        g.call(Object.getPrototypeOf(v))
+        return false //原型本身即為signal
+    }
+    catch (err) {
+        return true
+    }
+}
+
+
+export { isArrayBuffer, typedArrayName, isBlobSlot, isFileSlot, isAbortSignalSlot }

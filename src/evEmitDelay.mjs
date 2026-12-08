@@ -9,7 +9,7 @@ let RULE_MS = { fn: 'evEmitDelay', name: 'opt.ms', kind: 'eint', chk: { use: 'ti
 /**
  * 以timer脫勾後於呼叫端安全派發事件，攔截監聽器之同步拋錯
  *
- * 內部以setTimeout延後，再交由evEmit派發，故監聽器之同步拋錯仍被攔截。
+ * 內部以setTimeout延後，再交由evEmit派發，故監聽器之同步拋錯與回傳之原生Promise之拒絕仍被攔截(逐一呼叫、通知型與回覆型之別、通報方式皆同evEmit)。
  *
  * 【何時需要脫勾】
  *
@@ -24,7 +24,7 @@ let RULE_MS = { fn: 'evEmitDelay', name: 'opt.ms', kind: 'eint', chk: { use: 'ti
  *
  * 【與evEmit之差異】
  *
- * 因已脫勾，本函數無法同步取得emit之結果，故不回傳值；需要回傳值者請用evEmit。
+ * 因已脫勾，本函數無法同步取得emit之結果，回傳者為timer物件而非派發結果；需要派發結果者請用evEmit。
  *
  * 【通報之輸出】
  *
@@ -40,6 +40,7 @@ let RULE_MS = { fn: 'evEmitDelay', name: 'opt.ms', kind: 'eint', chk: { use: 'ti
  * @param {Integer} [opt.ms=1] 輸入延後派發之毫秒正整數(1至2147483647計時器上限，數字字串亦可)，預設1；非預期(0、負數、小數、Infinity、超過2147483647、'0x10'等)視為未給而改用預設1，不報錯、不夾至上限
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.ms為非預期之輸入時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程只警告一次，預設false；警告出口為opt.funLog，以(msg, { fn, reason, key })呼叫，其形狀同診斷輸出之(label, safe, detail)(msg為固定詞彙之label，{ fn, reason, key }為安全摘要，無detail)
  * @param {Function} [opt.funSettle=null] 輸入監聽器出錯時之收尾函數，同evEmit
+ * @param {Function} [opt.funError=null] 輸入通報函數，傳入(err)，給予時取代預設通報，同evEmit，預設null
  * @param {Function} [opt.funEmit=null] 輸入實際派發函數，同evEmit
  * @param {String} [opt.tag='evem'] 輸入模組名稱字串，同evEmit
  * @param {Boolean} [opt.logDetail=false] 輸入是否於console輸出遮罩後之細節(事件名與拋出值)，同evEmit(opt整包傳入evEmit，監聽器拋錯之通報經getDiag出口，預設只輸出安全摘要)，預設false

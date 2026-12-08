@@ -363,30 +363,37 @@ describe(`evEmitDelay`, function() {
         assert.strict.deepStrictEqual(msg.includes('[wsemi myMod]'), true)
     })
 
-    it(`should not catch an async listener rejection, as emit does not observe return values`, async function() {
+    //排程第1024項: 原生Promise之拒絕改為通報(原為unhandledRejection)
+    it(`should report an async listener rejection through the error event instead of leaving it unhandled`, async function() {
         let unhandled = []
         let h = (r) => {
             unhandled.push((r && r.message) || String(r))
         }
         process.on('unhandledRejection', h)
-        let got = []
+        let got = mkRec() //同步點: error事件抵達
         let ev = evem()
         ev.on('error', (m) => {
-            got.push(m)
+            got.add([m.fun, m.name, m.msg.message])
         })
         ev.on('ev', async() => {
             throw new Error('async boom')
         })
-        evEmitDelay(ev, 'ev', [{}])
-        await delay(80)
-        process.removeListener('unhandledRejection', h)
-        //次數屬mocha之unhandledRejection管線細節(獨立執行為1次), 規範陳述僅為「未被攔截而外露」
-        assert.strict.deepStrictEqual(unhandled.includes('async boom'), true)
-        assert.strict.deepStrictEqual(got, [])
+        try {
+            evEmitDelay(ev, 'ev', [{}])
+            await got.wait(1)
+            await new Promise((resolve) => setImmediate(resolve))
+            await new Promise((resolve) => setImmediate(resolve))
+        }
+        finally {
+            process.removeListener('unhandledRejection', h)
+        }
+        assert.strict.deepStrictEqual([got.calls, unhandled], [[['listener', 'ev', 'async boom']], []])
     })
 
-    it(`should not call remaining listeners after one throws, per EventEmitter semantics`, async function() {
+    //排程第1024項: 通知型之監聽器同步拋錯後, 其餘監聽器照呼叫(原依EventEmitter語意中止)
+    it(`should call the remaining listeners after one throws, when there is no funSettle`, async function() {
         let seq = []
+        let done = mkRec()
         let ev = evem()
         ev.on('error', () => {})
         ev.on('ev', () => {
@@ -397,10 +404,27 @@ describe(`evEmitDelay`, function() {
         })
         ev.on('ev', () => {
             seq.push('L3')
+            done.add(1)
         })
         evEmitDelay(ev, 'ev', [{}])
-        await delay(60)
-        assert.strict.deepStrictEqual(seq, ['L1'])
+        await done.wait(1)
+        assert.strict.deepStrictEqual(seq, ['L1', 'L3'])
+    })
+
+    //排程第1024項: opt.funError原樣交evEmit
+    it(`should pass opt.funError through to evEmit, replacing the error event`, async function() {
+        let got = mkRec()
+        let seq = []
+        let ev = evem()
+        ev.on('error', () => {
+            seq.push('error event')
+        })
+        ev.on('ev', () => {
+            throw new Error('boom')
+        })
+        evEmitDelay(ev, 'ev', [{}], { funError: (e) => got.add(e.message) })
+        await got.wait(1)
+        assert.strict.deepStrictEqual([got.calls, seq], [['boom'], []])
     })
 
 })

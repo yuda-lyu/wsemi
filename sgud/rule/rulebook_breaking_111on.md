@@ -54,3 +54,12 @@
    - **⑥`interp1` 之欄位讀取(破壞性)**: `keyX`／`keyY` 含繼承之屬性、類別 getter、字串之屬性、元素本身為陣列或函數時之 `length` → 只讀自有屬性.替代: 給一般物件或 `[x, y]`.⑤⑥以外逐位不變(隨機對拍 40000 組,差異全部為重複 x).
    - **⑦`fs*Core` 之 `opt`(破壞性)**: 陣列、函數、類別實例、繼承而來之相依照常採用,getter 拋錯與已撤銷之 Proxy 外拋原錯誤 → 視為相依缺漏,依各家族通道回缺漏之固定說明字串;非一般物件時其他鍵(`useSync` 等)亦不採用.對外函數不變.一般物件與非物件之 `opt` 逐位不變(33 個入口對拍,回傳、fs 呼叫與檔案樹 528 組全同).
    - **下游影響**: ⑤影響以含重複 x 之資料呼叫 `interp1` 之使用端(本輪報告〈下游待辦〉列站點);①為改善;②③④⑥⑦盤點無實質受影響之站點(邊角見報告).
+
+120.(2026-12-09,ws1209,排程第 1024 項第 0 批、第 1025 項;規則見 `rulebook_evem.md` R-EVEM-RAW-01 規則 3、5 與其行為表;1.9.109 之工作樹)舊 → 新(`evEmit` 對 eventemitter3 形狀之事件物件;`evEmitDelay`、`queue`、`fsEvem`、`cache` 等經它派發者隨之):
+   - **①通知型監聽器同步拋錯(破壞性)**: 首個拋錯即中止該次派發,其後之監聽器不被呼叫 → 其餘照呼叫.依賴「拋錯即擋下其後者」之使用端改給 `opt.funSettle`(回覆型,仍中止)或把把關併入單一監聽器.給 `funSettle` 者不變.
+   - **②原生 Promise 之拒絕(破壞性)**: 不觀察,成 `unhandledRejection` → 由 `evEmit` 通報(`opt.funError`、`error` 事件或 `console.error` 安全摘要),回覆型並呼叫 `funSettle`.預設通報不含堆疊,只靠全域 `unhandledRejection` 監控者收不到;替代: `opt.logDetail`／`opt.funLog` 取細節,或以 `opt.funError` 自行上報.監聽器回傳回覆用或共用之 Promise 者,其業務上之拒絕會被當成監聽器失敗(監聽器改為不回傳它).
+   - **③通報次數(破壞性,邊角)**: 每次派發至多一次 → 每個拋出值一次(多個監聽器拋錯即多則).`funSettle` 仍整次至多一次.
+   - **④`fsEvem` 本地派發**: 首個監聽器拋錯即中止其餘、async 拒絕成 unhandled → 同①②(皆通知型);收取端 `readEvent` 之 `error` 監聽器亦逐一呼叫.
+   - **⑤`domDragPointer` 接手路徑**: 補發之 `free` 之監聽器拋錯成瀏覽器 uncaught、本次 `press` 不發 → 經 `evEmit` 通報(`error` 事件或 `console.error '[wsemi domDragPointer] listener threw'`),照發 `press`.
+   - **非破壞,新增**: `evEmit`／`evEmitDelay` 之 `opt.funError`;`isCallbackFun`、`isAbortSignal`.全部監聽器正常時之派發與原生 `emit` 逐位相同(對拍 20000 組).覆寫 `emit`、Node EventEmitter、只有 `emit` 之物件與給 `funEmit` 者行為不變.
+   - **下游影響**: 以本輪工作樹疊上使用端之複本實跑,僅 1 案轉紅:某排程類使用端斷言「async 監聽函數之 reject 不攔截、行程以非 0 離開」(② 之舊行為),升版時須翻轉該案並改其說明文件;同類說明(「拋錯者之後之監聽函數不再被呼叫」「reject 不攔截」)另見於相依之使用端.自帶 `funEmit` 派發者與只發 `error` 事件而單一監聽者之使用端不受影響.回覆型而仍直接 `emit` 之站點不因升版改變,須各自改用 `evEmit` 並給 `funSettle`.站點清單見本輪報告.

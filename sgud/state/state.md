@@ -6,6 +6,13 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1209(2026-12-09,排程第 1024 項第 0 批、第 1025 項;基於 1.9.109,未提交未發布):
+
+- **已做**: ①`evEmit` 對 eventemitter3 形狀之事件物件逐一呼叫監聽器,新增 `opt.funError`(`src/_evDispatch.mjs`);`fsEvem` 本地派發隨之;`domDragPointer` 接手路徑之 `free` 改經 `evEmit`(R-EVEM-RAW-01;詳 `state_事件派發.md`);②新增對外函數 `isCallbackFun`、`isAbortSignal`(內部槽判定在 `src/_slotKind.mjs`).破壞性變更第 120 項.
+- **測試**: 新 `test/evEmitDispatch.test.mjs`、`evEmitParity.test.mjs`、`isCallbackFun.test.mjs`、`isAbortSignal.test.mjs`、`isAbortSignalBrowser.test.mjs`;`evEmit`、`evEmitDelay`、`fsEvem`、`domDragPointer` 之案增改;`test/tools/browserKit.mjs` 之 import map 加 `eventemitter3`.受影響測試檔 7395 passing、0 failing;修前紅、mutcheck 與外審見 ws1209 報告.只跑受影響之測試檔,全套由主控跑.
+- **已知缺口**: Node 之 AbortSignal 以自有 Symbol 屬性判定,Proxy 包裝之真 signal 為 `true`、把其自有屬性複製到自訂原型者亦可能為 `true`(見 `isAbortSignal` JSDoc).
+- **未做/待辦**: 使用端站點之連動(清單見 ws1209 報告〈下游〉);`fsTask`／`fsTaskCp` 之 `change` 無監聽器時該任務之鎖不解(既有行為,待裁示,詳 `state_事件派發.md`).
+
 ### ws1208(2026-12-08,排程第 1014、1012、1013、1009、1010 項;基於 1.9.108,未提交未發布):
 
 - **已做**: ①`maskDiagErr` 之遮罩副本以自有資料屬性帶原型存取器之 `code`、`cause`、`errors`(R-DIAG-01,`rulebook_diag_ext.md`);②`isPathInside` 對缺分享名之 `\\?\UNC\伺服器` 原樣視為不同之根,判準與 `fsRealPathCore` 共用 `_fsLink.reNsUnc`;`_fsLink.rePipe` 涵蓋遠端具名管道(R-FS-ENTRY-01 規則 3、R-FS-INSIDE-01);③`getCsvStrFromData` 非字串格含分隔字元者照字串格寫法(R-CSV-QUOTE-01);④`interp1` 重複 x 回錯誤、欄位只讀自有屬性(R-INTERP-XY-01);⑤`fs*Core` 讀相依經 `src/_fsDepsOpt.mjs`,`opt` 須一般物件、讀取拋錯同缺漏(R-FS-DEPS-01 規則 7).破壞性變更第 119 項.
