@@ -1,6 +1,6 @@
 import getOptReader from './getOptReader.mjs'
 import getTrace from './getTrace.mjs'
-import toResultError from './_toResultError.mjs'
+import { fsDiagCtxRd, fsDiagFlush, toResultErrorStep } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { rePipe, statOrNull, isRedirectDir, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
@@ -43,6 +43,29 @@ let MSG_DIR_NOT_RESTORED = 'not restored: the folder was replaced by another ent
 
 //固定訊息(不帶路徑; 非輸入錯誤): 移回(restore)前重判目標之種類(第805項②)——目標已被他方放入項目(檔案、資料夾、連結等)者不移回(Windows之rename可把資料夾改名蓋掉既存之檔案), 移開之舊目標留在其暫存名而記入leftovers
 let MSG_DIR_RESTORE_TAKEN = 'not restored: the target already exists'
+
+
+//ACT, 診斷之label之動作詞彙(R-FS-DIAG-01規則3): 鍵為readCoreOpt之fn(對外函數名), label為'[wsemi <fn>] can not <動作>'
+let ACT = {
+    fsCopyFolderSafe: 'copy folder',
+    fsCopyFileSafe: 'copy file',
+    fsDeleteFileSafe: 'delete file',
+    fsDeleteFolderSafe: 'delete folder',
+    fsRenameFileSafe: 'rename file',
+    fsRenameFolderSafe: 'rename folder',
+    fsWriteTextAtomic: 'write file',
+    fsWriteBufferAtomic: 'write file',
+}
+
+
+//DIAG_NONE, 取得快照之前之診斷情境(不出診斷; newState之初值): readCoreOpt為work之第一步且不拋錯, 其後即換為入口之快照
+let DIAG_NONE = Object.freeze({ diag: Object.freeze({ logDetail: false, funLog: null }), label: '' })
+
+
+//stepOf, 主錯誤之步驟(R-FS-DIAG-01規則5): st.why → detail.step; 'rename'(就位中)與'restore'(就位失敗而移回亦失敗: 主錯誤仍為就位之錯誤)皆為'commit', 其餘('prepare'、'copy'、'verify'、'write'、'backup'、'delete')同名
+function stepOf(why) {
+    return why === 'rename' || why === 'restore' ? 'commit' : why
+}
 
 
 //codeOf, 取錯誤碼字串, 讀取不可靠之錯誤值(null、無原型物件、已撤銷之Proxy)不拋錯, 無碼為''
@@ -152,11 +175,12 @@ function readBool(rd, key) {
 }
 
 
-//readCoreOpt, Safe系6個Core與原子寫入家族之opt讀取之單一實作(K3、V4丙、V5、V11、K9): 經同一份getOptReader(只讀一般物件之自有屬性、每鍵只取一次描述子、不拋錯; opt非一般物件或不可讀時各鍵視為未給)於入口依序預讀fs、path、onTrace、retries(與overwrite)
+//readCoreOpt, Safe系6個Core與原子寫入家族之opt讀取之單一實作(K3、V4丙、V5、V11、K9): 經同一份getOptReader(只讀一般物件之自有屬性、每鍵只取一次描述子、不拋錯; opt非一般物件或不可讀時各鍵視為未給)於入口依序預讀fs、path、onTrace、retries(與overwrite、createParent)、funLog、logDetail, 其後debug(funLog已讀而不重讀)
 //  fixed為對外函數固定之{ fs, path }(Node內建): 給定時不讀opt.fs、opt.path(存取器亦不被呼叫), Core為null(fs、path取自opt; withPath為false者不讀path而為null)
 //  retries: 見readRetries; overwrite: withOverwrite為true者才讀, 只有原始布林true才為true(會取代既有目標); onTrace經getTrace之規則(非函數為null)
 //  createParent: withCreate為true者(原子寫入家族, 排程第917項)才讀, 只有原始布林false才為false(不建立上層資料夾), 未給或非預期者為true(預設自動建立, 同前版)
-//  回傳{ fs, path, trace, retries, overwrite, createParent }; 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
+//  dctx: 診斷出口之快照(R-FS-DIAG-01規則7, 主控裁示2): funLog、logDetail與opt.debug之警告共用同一次讀取(funLog兼收警告與診斷), label為'[wsemi <fn>] can not <ACT[fn]>'
+//  回傳{ fs, path, trace, retries, overwrite, createParent, dctx }; 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
 function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate = false) {
     let keys = fixed ? [] : (withPath ? ['fs', 'path'] : ['fs'])
     keys.push('onTrace', 'retries')
@@ -166,6 +190,7 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
     if (withCreate) {
         keys.push('createParent')
     }
+    keys.push('funLog', 'logDetail')
     let rd = getOptReader(`wsemi ${fn}`, opt, { keys })
     let fs = fixed ? fixed.fs : rd.read('fs')
     let path = fixed ? fixed.path : (withPath ? rd.read('path') : null)
@@ -173,7 +198,8 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
     let retries = readRetries(rd)
     let overwrite = withOverwrite ? readBool(rd, 'overwrite') : false
     let createParent = withCreate ? rd('createParent', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false : true
-    return { fs, path, trace, retries, overwrite, createParent }
+    let dctx = fsDiagCtxRd(rd, fn, ACT[fn], true) //延後送出: 收尾(finish、deleteSafe)於結果物件定稿後依序送出(R-FS-DIAG-01規則8, 外審B F05)
+    return { fs, path, trace, retries, overwrite, createParent, dctx }
 }
 
 
@@ -261,6 +287,7 @@ function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null, req
 function deleteSafe(p, opt, isDir, fixed) {
     let msgKind = isDir ? MSG_DEL_DIR : MSG_DEL_FILE
     let trace = null
+    let dctx = DIAG_NONE
     let why = 'prepare'
     let res = null
     try {
@@ -269,6 +296,7 @@ function deleteSafe(p, opt, isDir, fixed) {
         let o = readCoreOpt(isDir ? 'fsDeleteFolderSafe' : 'fsDeleteFileSafe', opt, fixed, false, isDir)
         let fs = o.fs
         trace = o.trace
+        dctx = o.dctx
         let retries = o.retries
         let path = isDir ? o.path : null
 
@@ -307,9 +335,10 @@ function deleteSafe(p, opt, isDir, fixed) {
     }
     catch (err) {
         res = {
-            error: toResultError(err), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+            error: toResultErrorStep(err, dctx, stepOf(why)), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤經診斷出口(R-FS-DIAG-01, step為'delete'或'prepare')
         }
     }
+    fsDiagFlush(dctx) //延後之診斷於結果物件定稿後送出(R-FS-DIAG-01規則8)
     if (trace) {
         trace('done', { ok: res.error === undefined, reason: why })
     }
@@ -317,9 +346,9 @@ function deleteSafe(p, opt, isDir, fixed) {
 }
 
 
-//addLeftover, 記錄無法清除之暫存或移開之舊目標: 結果物件之leftovers({ fp, error }; error不帶路徑, R-FS-ERRMSG-01)與trace('leftover'{ step, code })
+//addLeftover, 記錄無法清除之暫存或移開之舊目標: 結果物件之leftovers({ fp, error }; error不帶路徑, R-FS-ERRMSG-01)與trace('leftover'{ step, code }); 原生錯誤經診斷出口, 每項一則(R-FS-DIAG-01規則5, detail為{ step, err }, 不含fp)
 function addLeftover(st, fp, err, step) {
-    st.leftovers.push({ fp, error: toResultError(err) })
+    st.leftovers.push({ fp, error: toResultErrorStep(err, st.dctx, step) })
     if (st.trace) {
         st.trace('leftover', { step, code: codeOnce(err) })
     }
@@ -459,6 +488,7 @@ function finish(res, st) {
     if (st.leftovers.length > 0) {
         res = { ...res, leftovers: st.leftovers }
     }
+    fsDiagFlush(st.dctx) //主錯誤與leftovers之診斷於清除與結果物件定稿後依序送出(R-FS-DIAG-01規則8, 外審B F05: 出口不得改變同次操作之結果)
     if (st.trace) {
         st.trace('done', { ok: res.error === undefined, reason: st.why })
     }
@@ -467,8 +497,16 @@ function finish(res, st) {
 
 
 //newState, Core之共享狀態: fs、trace、retries、join(資料夾之清除組其內之路徑)供收尾使用; tmp為已建立而尚未取代目標之暫存檔(tmpId為其建立後〔或建立中途失敗時〕之識別鍵, null為取不到: 就位時不比對, 清除時不刪除〔第802項③〕), stage為已建立之暫存資料夾(stageId為其建立後之識別鍵, null為取不到而清除時不刪除; moved為true代表已就位), 空字串代表無須清除; why為trace('done')之reason; leftovers為無法清除者
+//  dctx為診斷出口之快照(readCoreOpt之dctx, 其前為DIAG_NONE), at為複製資料夾出錯處之相對路徑({ rel }; fsCopyFolderSafeCore之copy步設定, 其餘為null)
 function newState() {
-    return { fs: null, trace: null, retries: 3, join: null, tmp: '', tmpId: null, stage: '', stageId: null, moved: false, why: 'prepare', leftovers: [] }
+    return { fs: null, trace: null, retries: 3, join: null, tmp: '', tmpId: null, stage: '', stageId: null, moved: false, why: 'prepare', leftovers: [], dctx: DIAG_NONE, at: null }
+}
+
+
+//resultErrorOf, Safe系(runCore)與原子寫入家族(fsWriteAtomic)之主錯誤之單一淨化點(R-FS-DIAG-01規則6, 主控裁示3、4): 回傳同toResultError; 原生錯誤經診斷出口一次, label依對外函數名, detail為{ step, err }(step由st.why對應), copy步而有st.at者另帶rel
+function resultErrorOf(err, st) {
+    let step = stepOf(st.why)
+    return toResultErrorStep(err, st.dctx, step, step === 'copy' && st.at !== null ? st.at.rel : undefined)
 }
 
 
@@ -501,5 +539,6 @@ export {
     commitTmp,
     finish,
     newState,
+    resultErrorOf,
     ownedId
 }

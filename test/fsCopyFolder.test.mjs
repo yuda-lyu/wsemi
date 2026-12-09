@@ -223,14 +223,24 @@ describe(`fsCopyFolder 失敗回報(R-FS-REJECT-01)`, function() {
 
     let closed = { destroyed: true, fdClosed: true }
 
-    it(`CD02 should destroy the read stream too (release its fd) when writing a file fails (parent of the target is a file)`, function() {
+    it(`CD02 should destroy the read stream too (release its fd) when writing a file fails (the target file name is an existing folder)`, function() {
         let { r } = runFsFail('CD02')
         let res = r.out.res
         //R-FS-REJECT-01 規則6: 以pipe複製時讀取流或寫入流任一端出錯即destroy兩端(釋放檔案控制代碼)
         //R-FS-RESULT-01 規則1: 失敗回{ error }(Error物件)
         //R-PM-SETTLE-01 規則2: 不得產生unhandledRejection或uncaughtException(以下各案同)
-        assert.strict.deepStrictEqual({ s: res.s, keys: res.keys, ek: res.error && res.error.k, streams: r.out.streams, active: r.out.active, ...ev(r) },
-            { s: 'resolve', keys: ['error'], ek: 'Error', streams: [{ t: 'read', ...closed }, { t: 'write', ...closed }], active: [], ...ev0 })
+        //ws1043b: 原以「目標之上層為檔案」使寫入流失敗; R-FS-MKDIR-CHK-01 起該情境於建立目標資料夾即失敗而不開串流(CD02P), 改以目標檔名為既有資料夾(EISDIR)使寫入流於兩端皆建立後失敗
+        assert.strict.deepStrictEqual({ s: res.s, keys: res.keys, ek: res.error && res.error.k, ev: res.error && res.error.v, streams: r.out.streams, active: r.out.active, ...ev(r) },
+            { s: 'resolve', keys: ['error'], ek: 'Error', ev: 'Error: operation failed (code EISDIR)', streams: [{ t: 'read', ...closed }, { t: 'write', ...closed }], active: [], ...ev0 })
+    })
+
+    it(`CD02P should return { error } with the code of creating the target folder (ENOTDIR) and open no stream when the parent of the target is a file`, function() {
+        let { r } = runFsFail('CD02P')
+        let res = r.out.res
+        //R-FS-MKDIR-CHK-01: 目標資料夾建立失敗即回其原生錯誤之碼(原: 建立失敗被吞, 開串流後由寫入流報ENOENT), 不開任何串流
+        //R-FS-ERRMSG-01: 原生錯誤改固定詞彙加錯誤碼
+        assert.strict.deepStrictEqual({ s: res.s, keys: res.keys, ek: res.error && res.error.k, ev: res.error && res.error.v, streams: r.out.streams, active: r.out.active, ...ev(r) },
+            { s: 'resolve', keys: ['error'], ek: 'Error', ev: 'Error: operation failed (code ENOTDIR)', streams: [], active: [], ...ev0 })
     })
 
     it(`CD10 should destroy the read stream (release its fd) when creating the write stream throws synchronously (the injected createWriteStream throws)`, function() {
@@ -554,6 +564,40 @@ describe(`fsCopyFolder opt.funSkip目標在來源之內之防線 (排程第895�
             let r = await fsCopyFolderCore(src, `${src}/work`, { fs: cfs, path, useSync, funSkip: (rel) => rel === 'work' || rel === 'out' })
             assert.strict.deepStrictEqual([swapped, r], [true, MSG])
             assert.strict.deepStrictEqual(fs.existsSync(`${src}/keep/keep`), false)
+        })
+
+        //補案(ws1043b mutcheck M060): 換成連結發生於寫某檔之前、而其前一步不是建資料夾者, 檔案之步驟亦須核對目標根仍為同一資料夾(上一案於建資料夾之步驟即被擋)
+        it(`should stop before writing a file when the target root is swapped for a link right before it (useSync=${useSync})`, async function() {
+            let armed = false
+            let swapped = false
+            let made = 0
+            let cfs = {
+                ...fs,
+                statSync: fs.statSync,
+                realpathSync: fs.realpathSync,
+                mkdirSync: (p, ...a) => {
+                    if (++made > 20) {
+                        throw new Error('recursion into the source') //防線失效時以此中止
+                    }
+                    let r = fs.mkdirSync(p, ...a)
+                    if (path.resolve(String(p)) === path.resolve(`${src}/work/keep`)) {
+                        armed = true //目標之keep已建立(走訪中): 其後走訪之來源項目為keep/b.txt、out
+                    }
+                    return r
+                },
+                lstatSync: (p, ...a) => {
+                    if (armed && !swapped && path.resolve(String(p)) === path.resolve(`${src}/out`)) {
+                        //他行程之改動(真實檔案操作): 走訪到來源之out(檔案)時, 目標根換成指向keep之連結
+                        swapped = true
+                        fs.renameSync(`${src}/work`, `${fd}/moved`)
+                        fs.symlinkSync(path.resolve(`${src}/keep`), path.resolve(`${src}/work`), 'junction')
+                    }
+                    return fs.lstatSync(p, ...a)
+                },
+            }
+            let r = await fsCopyFolderCore(src, `${src}/work`, { fs: cfs, path, useSync, funSkip: (rel) => rel === 'work' })
+            assert.strict.deepStrictEqual([swapped, r], [true, MSG])
+            assert.strict.deepStrictEqual(fs.existsSync(`${src}/keep/out`), false)
         })
 
         it(`should create the target with the same normalised path the overlap check used (useSync=${useSync})`, async function() {

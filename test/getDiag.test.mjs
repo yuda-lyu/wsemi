@@ -49,16 +49,16 @@ describe(`getDiag`, function() {
         assert.strict.deepStrictEqual(seen.has('_diagKit.mjs') && seen.has('_diagCodes.mjs') && seen.has('_pmMarkHandled.mjs'), true)
     })
 
-    it(`should contain 199 corpus cases with unique ids in 13 groups`, function() {
-        //R-DIAG-01 規則6(dspec D5): 共用語料195案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape; 排程第1030項新增3案: R25、R26、O26; 其續新增1案: R27)
+    it(`should contain 200 corpus cases with unique ids in 13 groups`, function() {
+        //R-DIAG-01 規則6(dspec D5): 共用語料195案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape; 排程第1030項新增3案: R25、R26、O26; 其續新增1案: R27; 第1043項第2批新增1案: O27)
         let ids = corpus.cases.map((c) => c.id)
-        assert.strict.deepStrictEqual(ids.length, 199)
-        assert.strict.deepStrictEqual(new Set(ids).size, 199)
+        assert.strict.deepStrictEqual(ids.length, 200)
+        assert.strict.deepStrictEqual(new Set(ids).size, 200)
         let g = {}
         for (let c of corpus.cases) {
             g[c.group] = (g[c.group] || 0) + 1
         }
-        assert.strict.deepStrictEqual(g, { T: 24, K: 10, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 22, R: 27, O: 26, A: 13, H: 16 })
+        assert.strict.deepStrictEqual(g, { T: 24, K: 10, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 22, R: 27, O: 27, A: 13, H: 16 })
     })
 
     it(`should flag 5-character fragments of case-registered secrets and read cross-realm Maps in the corpus checker (diag-run03 terra #30, #31)`, async function() {
@@ -409,10 +409,53 @@ describe(`getDiag console出口之回傳值(排程第1030項)`, function() {
         assert.strict.deepStrictEqual(r, [0, '{"log":1,"warn":0,"error":0}', false])
     })
 
-    it(`退回出口(首次console拋錯後以(label, '(unprintable)')再寫): 其回傳之被reject之Promise不使行程結束`, function() {
+    it(`console拋錯即放棄(ws1043c B07: 不再以(label, '(unprintable)')再寫第二次), 行程不結束`, function() {
+        //JSDoc: 先組好引數再呼叫console恰一次，console拋錯即放棄(不再寫第二次)
         let impl = `console.error = (...a) => { n.error++; if (n.error === 1) { throw new Error('sync') } n.args = a; return Promise.reject(new Error('logger down')) }`
         let r = run(`getDiag()('lb', { errType: 'Error' }, undefined, 'error')`, impl)
-        assert.strict.deepStrictEqual(r, [0, '{"log":0,"warn":0,"error":2,"args":["lb","(unprintable)"]}', false])
+        assert.strict.deepStrictEqual(r, [0, '{"log":0,"warn":0,"error":1}', false])
+    })
+
+    it(`funLog回傳之原生Promise其constructor之getter拋錯者仍標記已處理(ws1043c B06): 繼承之getter、自有可設定之getter、constructor非物件, 行程不結束且自有屬性還原`, function() {
+        //JSDoc(pmMarkHandled): then因讀constructor或其Symbol.species失敗而拋錯者, 暫設自有constructor為undefined後掛上處理即還原
+        let body = [
+            //繼承之getter拋錯(子類別之原型)
+            `class P2 extends Promise {}`,
+            `Object.defineProperty(P2.prototype, 'constructor', { get() { throw new Error('ctor getter') }, configurable: true })`,
+            `let p1 = Promise.reject(new Error('logger down'))`,
+            `Object.setPrototypeOf(p1, P2.prototype)`,
+            `getDiag({ funLog: () => p1 })('lb', { errType: 'Error' }, () => 'd')`,
+            //自有可設定之getter拋錯
+            `let g = function() { throw new Error('own getter') }`,
+            `let p2 = Promise.reject(new Error('logger down'))`,
+            `Object.defineProperty(p2, 'constructor', { get: g, configurable: true })`,
+            `getDiag({ funLog: () => p2 })('lb', { errType: 'Error' })`,
+            //constructor為字串(species取得時拋TypeError)
+            `let p3 = Promise.reject(new Error('logger down'))`,
+            `Object.defineProperty(p3, 'constructor', { value: 'x', writable: true, configurable: true })`,
+            `getDiag({ funLog: () => p3 })('lb', { errType: 'Error' })`,
+            //還原: p1無自有constructor, p2之getter與p3之值原樣
+            `n.own1 = Object.getOwnPropertyNames(p1).includes('constructor')`,
+            `let d2 = Object.getOwnPropertyDescriptor(p2, 'constructor')`,
+            `n.own2 = d2.get === g && d2.configurable === true && d2.enumerable === false`,
+            `let d3 = Object.getOwnPropertyDescriptor(p3, 'constructor')`,
+            `n.own3 = d3.value === 'x' && d3.writable === true && d3.configurable === true`,
+        ].join('\n')
+        let r = run(body)
+        assert.strict.deepStrictEqual(r, [0, '{"log":0,"warn":0,"error":0,"own1":false,"own2":true,"own3":true}', false])
+    })
+
+    it(`funLog回傳之原生Promise其自有constructor為不可設定而可寫之非物件值者仍標記已處理(ws1043c外審B F09), 值與屬性特徵還原`, function() {
+        //JSDoc(pmMarkHandled): 自有constructor不可設定而可寫者只暫改其值(暫設undefined), 掛上處理即還原
+        let body = [
+            `let p4 = Promise.reject(new Error('logger down'))`,
+            `Object.defineProperty(p4, 'constructor', { value: 5, writable: true, configurable: false })`,
+            `getDiag({ funLog: () => p4 })('lb', { errType: 'Error' })`,
+            `let d4 = Object.getOwnPropertyDescriptor(p4, 'constructor')`,
+            `n.own4 = d4.value === 5 && d4.writable === true && d4.configurable === false && d4.enumerable === false`,
+        ].join('\n')
+        let r = run(body)
+        assert.strict.deepStrictEqual(r, [0, '{"log":0,"warn":0,"error":0,"own4":true}', false])
     })
 
     it(`evEmit之預設通報(無error監聽者)經console出口: 回傳被reject之Promise不使行程結束`, function() {
@@ -450,6 +493,44 @@ describe(`getDiag console出口之回傳值(排程第1030項)`, function() {
             console.log = ol
         }
         assert.strict.deepStrictEqual(called, 0)
+    })
+
+})
+
+
+describe(`getDiag console出口寫出後才拋錯者只輸出一次(ws1043c B07)`, function() {
+
+    //rec, 期間把console[m]換成「記錄後拋錯」, 回傳記錄; 結束一律還原
+    let rec = (m, fn) => {
+        let got = []
+        let keep = console[m]
+        console[m] = (...a) => {
+            got.push(a)
+            throw new Error('after write')
+        }
+        try {
+            fn()
+        }
+        finally {
+            console[m] = keep
+        }
+        return got
+    }
+
+    it(`logDetail之細節出口: console.log記錄後拋錯, 同一次失敗只記錄一次(label, detail)`, function() {
+        //JSDoc: 先組好引數再呼叫console恰一次(寫出後才拋錯者亦只輸出一次)
+        let got = rec('log', () => getDiag({ logDetail: true })('lb', { errType: 'Error' }, () => 'd'))
+        assert.strict.deepStrictEqual(got, [['lb', 'd']])
+    })
+
+    it(`摘要出口: console.error記錄後拋錯, 同一次失敗只記錄一次(label, safe)`, function() {
+        let got = rec('error', () => getDiag()('lb', { errType: 'Error' }, undefined, 'error'))
+        assert.strict.deepStrictEqual(got, [['lb', { errType: 'Error' }]])
+    })
+
+    it(`只有label之出口: console.warn記錄後拋錯, 只記錄一次(label)`, function() {
+        let got = rec('warn', () => getDiag()('lb', undefined, undefined, 'warn'))
+        assert.strict.deepStrictEqual(got, [['lb']])
     })
 
 })

@@ -1,11 +1,10 @@
 import fsParentDir from './_fsParentDir.mjs'
-import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import isu8arr from './isu8arr.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
-import { codeOf, tmpPathOf, readCoreOpt, targetKind, commitTmp, finish, newState, ownedId } from './_fsSafe.mjs'
+import { codeOf, tmpPathOf, readCoreOpt, targetKind, commitTmp, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
 //原子寫入(暫存檔加rename)之單一實作, 內部共用不對外(R-FS-ATOMIC-01、R-FS-ATOMIC-02): fsWriteTextAtomic(Core)(utf-8文字)與fsWriteBufferAtomic(Core)(二進位)皆經此, 不各寫一份
@@ -77,6 +76,7 @@ function work(fp, c, opt, st, kind, fixed) {
     st.fs = fs
     st.trace = o.trace
     st.retries = o.retries
+    st.dctx = o.dctx //診斷出口之快照(R-FS-DIAG-01, 與警告同一次讀取; label依kind.fn)
 
     //check, fp為必須參數(非字串、空字串、含NUL; R-FS-INVALID-PATH-01), 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收; 不回顯輸入值
     let msgFp = chkFsPath(fp, 'fp')
@@ -162,7 +162,7 @@ function fsWriteAtomic(fp, c, opt, kind, fixed) {
     }
     catch (err) {
         res = {
-            error: toResultError(err), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+            error: resultErrorOf(err, st), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤於此單一淨化點經診斷出口一次(R-FS-DIAG-01, 主控裁示4: label依對外函數名, detail.step依st.why)
         }
     }
 

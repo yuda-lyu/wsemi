@@ -1,5 +1,6 @@
 import fs from 'fs'
 import fsWriteTextCore from './fsWriteTextCore.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 /**
@@ -11,6 +12,9 @@ import fsWriteTextCore from './fsWriteTextCore.mjs'
  * @memberOf wsemi
  * @param {String} fp 輸入檔案名稱
  * @param {String} c 輸入utf-8文字數據，必須為字串(空字串為有效內容)；非字串(含Buffer、TypedArray、undefined、null、數字、物件等)為無效，回傳error為說明字串'invalid c: must be a string'(不帶輸入值)，不建立上層資料夾亦不寫檔
+ * @param {Object} [opt={}] 輸入設定物件，只讀取其logDetail與funLog鍵(fs固定為Node內建)，讀取拋錯或非物件者視為未給，預設{}
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsWriteTextCore
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsWriteText] can not write file'，detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsWriteTextCore
  * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(寫檔之Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fp: must be a file path'，不建立上層資料夾亦不寫檔(本機之Windows具名管道照常寫入，細節見fsWriteTextCore)
  * @example
  * need test in nodejs.
@@ -59,8 +63,8 @@ import fsWriteTextCore from './fsWriteTextCore.mjs'
  * // ]
  *
  */
-function fsWriteText(fp, c) {
-    return fsWriteTextCore(fp, c, { fs })
+function fsWriteText(fp, c, opt = {}) {
+    return fsWriteTextCore(fp, c, { fs, ...pickDiagOpt(opt) }) //只取診斷出口之快照(R-FS-DIAG-01規則7), fs固定
 }
 
 

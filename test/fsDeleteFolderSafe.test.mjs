@@ -288,9 +288,15 @@ describe(`fsDeleteFolderSafe`, function() {
             }
             getOptReader.resetWarned()
             let logs = []
-            let got = [tries(0), tries('2'), tries(-1, { debug: true, funLog: (m) => logs.push(m) }), tries(Infinity)]
+            let got = [tries(0), tries('2'), tries(-1, { debug: true, funLog: (...a) => logs.push(a) }), tries(Infinity)]
             assert.deepStrictEqual(got, [1, 3, 4, 4])
-            assert.deepStrictEqual(logs, ['[wsemi fsDeleteFolderSafe] invalid opt.retries: must be a non-negative integer, using default 3'])
+            //主控裁示6: 只比對警告(第2引數帶reason者), 診斷另斷言
+            let warns = logs.filter((a) => a[1] !== null && typeof a[1] === 'object' && 'reason' in a[1]).map((a) => a[0])
+            assert.deepStrictEqual(warns, ['[wsemi fsDeleteFolderSafe] invalid opt.retries: must be a non-negative integer, using default 3'])
+            //R-FS-DIAG-01: 重試用盡之EBUSY於同一funLog出診斷恰1次(step為'delete')
+            let diags = logs.filter((a) => a[1] !== null && typeof a[1] === 'object' && 'errType' in a[1])
+            assert.deepStrictEqual(diags.map((a) => [a[0], a[1], a[2].step, a[2].err.code]), [['[wsemi fsDeleteFolderSafe] can not delete folder', { errType: 'Error', errCode: 'EBUSY' }, 'delete', 'EBUSY']])
+            assert.deepStrictEqual(logs.length, 2)
             getOptReader.resetWarned()
         })
 

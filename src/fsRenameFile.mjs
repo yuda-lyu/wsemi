@@ -1,5 +1,6 @@
 import fs from 'fs'
 import fsRenameFileCore from './fsRenameFileCore.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 /**
@@ -9,6 +10,9 @@ import fsRenameFileCore from './fsRenameFileCore.mjs'
  * @memberOf wsemi
  * @param {String} fpOld 輸入檔案原本路徑字串
  * @param {String} fpNew 輸入檔案更名路徑字串
+ * @param {Object} [opt={}] 輸入設定物件，只讀取其logDetail與funLog鍵(fs固定為Node內建)，讀取拋錯或非物件者視為未給，預設{}
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsRenameFileCore
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsRenameFile] can not rename file'，detail為原錯誤，其path、dest遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsRenameFileCore
  * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fpOld: must be a file path'或'invalid fpNew: must be a file path'，不建立資料夾亦不改名(細節見fsRenameFileCore)
  * @example
  * need test in nodejs.
@@ -68,8 +72,8 @@ import fsRenameFileCore from './fsRenameFileCore.mjs'
  * // ]
  *
  */
-function fsRenameFile(fpOld, fpNew) {
-    return fsRenameFileCore(fpOld, fpNew, { fs })
+function fsRenameFile(fpOld, fpNew, opt = {}) {
+    return fsRenameFileCore(fpOld, fpNew, { fs, ...pickDiagOpt(opt) }) //只取診斷出口之快照(R-FS-DIAG-01規則7), fs固定
 }
 
 

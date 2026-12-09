@@ -10,6 +10,10 @@ let FIXED = 'operation failed'
 let PLAIN = new WeakSet()
 
 
+//SAN_ORIG, fsErrSan淨化所得之Error → 最內層之原錯誤(WeakMap: 不影響回收, 不改動錯誤物件; ws1043c外審B F03: 內層之淨化點〔如fsGetFileHashSyncCore〕所得之錯誤經外層之診斷出口時改交原錯誤)
+let SAN_ORIG = new WeakMap()
+
+
 /**
  * 取錯誤值之錯誤碼，內部共用不對外(R-FS-ERRMSG-01)
  *
@@ -81,9 +85,23 @@ function fsErrSan(err) {
     if (c !== null) {
         let e = new Error(`${FIXED} (code ${c})`)
         e.code = c
+        SAN_ORIG.set(e, SAN_ORIG.has(err) ? SAN_ORIG.get(err) : err) //淨化所得 → 最內層之原錯誤(內層已淨化而再淨化者接回原錯誤), 供診斷出口取原錯誤(R-FS-DIAG-01規則5)
         return e
     }
     return err
+}
+
+
+/**
+ * fsErrSan淨化所得之Error之原錯誤，內部共用不對外(R-FS-DIAG-01規則5)
+ *
+ * e為fsErrSan所建者回傳其最內層之原錯誤，其餘原樣回傳；WeakMap.has對原始值回false，不拋錯、不觸發Proxy之陷阱
+ *
+ * @param {*} e 輸入錯誤值
+ * @returns {*} 回傳原錯誤或e
+ */
+function fsErrOrig(e) {
+    return SAN_ORIG.has(e) ? SAN_ORIG.get(e) : e
 }
 
 
@@ -135,5 +153,5 @@ function fsErrCause(err) {
 }
 
 
-export { fsErrCode, fsErrSan, fsErrMsgNet, fsErrCause, fsPlainErr }
+export { fsErrCode, fsErrSan, fsErrOrig, fsErrMsgNet, fsErrCause, fsPlainErr }
 export default fsErrMsg

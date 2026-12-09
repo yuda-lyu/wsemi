@@ -1,5 +1,6 @@
 import fs from 'fs'
 import fsDeleteFileCore from './fsDeleteFileCore.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 /**
@@ -8,6 +9,9 @@ import fsDeleteFileCore from './fsDeleteFileCore.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFile.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入路徑字串
+ * @param {Object} [opt={}] 輸入設定物件，只讀取其logDetail與funLog鍵(fs固定為Node內建)，讀取拋錯或非物件者視為未給，預設{}
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsDeleteFileCore
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsDeleteFile] can not delete file'，detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsDeleteFileCore
  * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等，見fsDeleteFileCore)與以分隔字元('/'或'\')結尾之路徑不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否)，不刪除
  * @example
  * need test in nodejs.
@@ -46,8 +50,8 @@ import fsDeleteFileCore from './fsDeleteFileCore.mjs'
  * // ms [ { 'fsDeleteFile(before)': true }, { 'fsDeleteFile(after)': false } ]
  *
  */
-function fsDeleteFile(fp) {
-    return fsDeleteFileCore(fp, { fs })
+function fsDeleteFile(fp, opt = {}) {
+    return fsDeleteFileCore(fp, { fs, ...pickDiagOpt(opt) }) //只取診斷出口之快照(R-FS-DIAG-01規則7), fs固定
 }
 
 

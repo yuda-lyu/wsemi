@@ -1,15 +1,15 @@
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
-import fsCreateFolderCore from './fsCreateFolderCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { createFolderRaw } from './fsCreateFolderCore.mjs'
+import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { isSameFileFollow, detachHardLink, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
 
-function fsCopyFileCoreSync(fpSrc, fpTar, opt = {}) {
+function fsCopyFileCoreSync(fpSrc, fpTar, opt, dctx) {
 
     //path, fs
     let path = get(opt, 'path')
@@ -28,8 +28,8 @@ function fsCopyFileCoreSync(fpSrc, fpTar, opt = {}) {
         //目標即來源本身者不寫(R-FS-SAMEFILE-01); 目標為他檔之硬連結(連結數大於1)者先移除該名稱再寫(R-FS-HARDLINK-01), 其他名稱之內容不變
         if (!isSameFileFollow(fpSrc, fpTar, { fs }) && !detachHardLink(fpSrc, fpTar, { fs })) {
 
-            //fsCreateFolderCore
-            fsCreateFolderCore(path.dirname(fpTar), { fs })
+            //createFolderRaw, 目的資料夾建立失敗即拋原錯誤(R-FS-MKDIR-CHK-01)
+            createFolderRaw(path.dirname(fpTar), fs)
 
             //copyFileSync
             fs.copyFileSync(fpSrc, fpTar)
@@ -39,7 +39,7 @@ function fsCopyFileCoreSync(fpSrc, fpTar, opt = {}) {
     }
     catch (err) {
         return {
-            error: toResultError(err) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+            error: toResultErrorDiag(err, dctx) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
         }
     }
 
@@ -49,7 +49,7 @@ function fsCopyFileCoreSync(fpSrc, fpTar, opt = {}) {
 }
 
 
-async function fsCopyFileCoreAsync(fpSrc, fpTar, opt = {}) {
+async function fsCopyFileCoreAsync(fpSrc, fpTar, opt, dctx) {
 
     //path, fs
     let path = get(opt, 'path')
@@ -68,8 +68,8 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt = {}) {
             return ''
         }
 
-        //fsCreateFolderCore
-        fsCreateFolderCore(path.dirname(fpTar), { fs })
+        //createFolderRaw, 目的資料夾建立失敗即拋原錯誤(R-FS-MKDIR-CHK-01)
+        createFolderRaw(path.dirname(fpTar), fs)
 
         //使用串流方式複製檔案
         await new Promise((resolve, reject) => {
@@ -133,7 +133,7 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt = {}) {
         })
         .catch((err) => {
             r = {
-                error: toResultError(err) //Error或非空字串原樣, 其餘(如串流以null出錯)轉字串, 恆為truthy
+                error: toResultErrorDiag(err, dctx) //Error或非空字串原樣, 其餘(如串流以null出錯)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01), 於resolve之前
             }
         })
 
@@ -156,7 +156,9 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt = {}) {
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync，useSync為true另需copyFileSync，為false另需createReadStream、createWriteStream(目的資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，useSync=false時以Promise resolve，不reject)
  * @param {Object} opt.path 輸入path物件，須提供dirname；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing dirname'
  * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，預設true
- * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpSrc、fpTar須為檔案路徑：以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含遠端具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'(依fpSrc、fpTar序；不依存在與否)，於路徑之有效性檢查之後、相依檢查與任何讀寫之前判定，失敗通道同上；fpTar為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者照常寫入；來源不是檔案時error為說明字串'invalid fpSrc: must be an existing file'；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path等屬性)；成功訊息'done: <fpTar>'維持
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsCopyFile] can not copy file'，detail為原錯誤，其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次，useSync為false者於Promise resolve之前呼叫；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
+ * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpSrc、fpTar須為檔案路徑：以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含遠端具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'(依fpSrc、fpTar序；不依存在與否)，於路徑之有效性檢查之後、相依檢查與任何讀寫之前判定，失敗通道同上；fpTar為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者照常寫入；來源不是檔案時error為說明字串'invalid fpSrc: must be an existing file'；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；目的資料夾建立失敗即回傳該錯誤(如EPERM；上層為檔案者EEXIST)；成功訊息'done: <fpTar>'維持
  * @example
  * need test in nodejs.
  *
@@ -167,6 +169,9 @@ function fsCopyFileCore(fpSrc, fpTar, opt = {}) {
 
     //o, 非一般物件之opt各鍵視為未給(含useSync)(R-FS-DEPS-01規則7)
     let o = fsDepsOpt(opt, []).opt
+
+    //dctx, 診斷出口之快照(R-FS-DIAG-01), 入口取一次
+    let dctx = fsDiagCtx(o, 'fsCopyFile', 'copy file')
 
     //useSync, 先讀以決定失敗時之回傳形式; 不可讀時視為預設true
     let useSync = null
@@ -213,10 +218,10 @@ function fsCopyFileCore(fpSrc, fpTar, opt = {}) {
 
     let r = ''
     if (useSync) {
-        r = fsCopyFileCoreSync(fpSrc, fpTar, { path, fs })
+        r = fsCopyFileCoreSync(fpSrc, fpTar, { path, fs }, dctx)
     }
     else {
-        r = fsCopyFileCoreAsync(fpSrc, fpTar, { path, fs })
+        r = fsCopyFileCoreAsync(fpSrc, fpTar, { path, fs }, dctx)
     }
 
     return r

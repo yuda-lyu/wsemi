@@ -78,7 +78,7 @@
 - **單一擁有者**: `src/_fsOverlap.mjs`(`isOverlap`);複製端於 `chkBeforeCopy` 呼叫,同步端於 `fsSyncFolderCore` 判定來源之後呼叫.實際位置(含尚不存在者取最近之既存上層)之計算 `realLocation` 於 2026-12-08(ws920b,排程第 920 項 b 輪)自本檔抽至 `src/_fsRealLocation.mjs`,與 `fsRealPathCore` 共用(R-FS-REALPATH-01);`_fsOverlap` 之行為不變(對拍 576 組路徑 × `isOverlap`／`relNamesInside` × 兩種 `path` 注入皆逐位相同).
 - **盤點指令**(Grep,範圍 `src/`): `isOverlap`.
 - **站點全集**(2026-11-29): `fsCopyFolderCore`(同步、非同步)、`fsSyncFolderCore`(兩分支)、`fsCopyFolder`、`fsSyncFolder`(經 Core)已套;第 741 項之 `fsCopyFolderSafeCore`(同訊息)與 `fsRenameFolderSafeCore`(新舊路徑互相包含即拒收,訊息 `invalid fdNew: must not be the same as, inside, or contain fdOld`;取代既存目標時移開與刪除會牽動原資料夾,故與 `fsRenameFolder` 系不同而套用)已套,見 `rulebook_fssafe.md` R-FS-SAFE-01.
-- **測試**: `test/fsOverlap.test.mjs`(實體檔案系統帶寫入上限之 fs `test/tools/capFs.mjs` 與記憶體 fs)、`test/fsDepsFailClosed.test.mjs`.指令: `npx mocha --no-parallel test/fsOverlap.test.mjs test/fsDepsFailClosed.test.mjs --timeout 180000`.改此邏輯時,新舊版皆可能寫入自身之情境只用記憶體 fs 或帶上限之 fs 實跑.
+- **測試**: `test/fsOverlap.test.mjs`(實體檔案系統帶寫入上限之 fs `test/tools/capFs.mjs` 與記憶體 fs)、`test/fsDepsFailClosed.test.mjs`.指令: `npx mocha --no-parallel test/fsOverlap.test.mjs test/fsDepsFailClosed.test.mjs --timeout 180000`.改此邏輯時,新舊版皆可能寫入自身之情境只用記憶體 fs 或帶上限之 fs 實跑.目標位於來源之內(`opt.funSkip` 排除目標)之防線另見 `test/fsCopyFolder.test.mjs`〈opt.funSkip目標在來源之內之防線〉:複製期間目標根被換成連結者,於建資料夾之步驟、寫檔之步驟各一案(後者 2026-12-10 ws1043b 補:`guardTar` 之檔案步驟亦核對目標根,mutcheck M060).
 - **行為改變**: 見破壞性變更紀錄第 89 項.
 
 ## R-FS-SAMEFILE-01 不覆寫、不刪除與來源為同一檔之寫入目標

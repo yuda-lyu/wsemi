@@ -266,10 +266,15 @@ describe(`fsDeleteFileSafe`, function() {
             }
             getOptReader.resetWarned()
             let logs = []
-            let got = [tries(0), tries('2'), tries(-1, { debug: true, funLog: (m) => logs.push(m) }), tries(1.5), tries(Infinity), tries('SECRET')]
+            let got = [tries(0), tries('2'), tries(-1, { debug: true, funLog: (...a) => logs.push(a) }), tries(1.5), tries(Infinity), tries('SECRET')]
             assert.deepStrictEqual(got, [1, 3, 4, 4, 4, 4])
-            //K3、K9: 固定詞彙之警告, 不含輸入值
-            assert.deepStrictEqual(logs, ['[wsemi fsDeleteFileSafe] invalid opt.retries: must be a non-negative integer, using default 3'])
+            //K3、K9: 固定詞彙之警告, 不含輸入值(主控裁示6: 只比對第2引數帶reason者)
+            let warns = logs.filter((a) => a[1] !== null && typeof a[1] === 'object' && 'reason' in a[1]).map((a) => a[0])
+            assert.deepStrictEqual(warns, ['[wsemi fsDeleteFileSafe] invalid opt.retries: must be a non-negative integer, using default 3'])
+            //R-FS-DIAG-01: 重試用盡之EBUSY於同一funLog出診斷恰1次(step為'delete')
+            let diags = logs.filter((a) => a[1] !== null && typeof a[1] === 'object' && 'errType' in a[1])
+            assert.deepStrictEqual(diags.map((a) => [a[0], a[1], a[2].step, a[2].err.code]), [['[wsemi fsDeleteFileSafe] can not delete file', { errType: 'Error', errCode: 'EBUSY' }, 'delete', 'EBUSY']])
+            assert.deepStrictEqual(logs.length, 2)
             getOptReader.resetWarned()
         })
 

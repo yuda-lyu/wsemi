@@ -315,11 +315,12 @@ describe(`fsDownloadFile 失敗回報(R-FS-REJECT-01)`, function() {
         assert.strict.deepStrictEqual({ s: res.s, k: res.k, v: res.v, noLeak: noLeak(res.v, 'http://127.0.0.1:1/x', r.out.p), ...ev(r) }, { s: 'reject', k: 'string', v: fail + 'TypeError: fetch failed', noLeak: true, ...ev0 })
     })
 
-    it(`DL06 (守門) should reject 'failed to download: operation failed (code ENOENT|ENOTDIR)' (without the url and the path) when the parent of fpOut is a file`, function() {
+    it(`DL06 (守門) should reject with the code of creating the output folder (EEXIST) as a fixed string (without the url and the path) when the parent of fpOut is a file`, function() {
         let { r } = runFsFail('DL06')
         let res = r.out.res
-        //R-FS-REJECT-01 規則1之例外: 下載失敗(寫檔錯誤)為'failed to download: <原因>', 原因為Node原生錯誤(ENOENT, 依平台亦可為ENOTDIR)之固定詞彙加錯誤碼(R-FS-ERRMSG-01)
-        assert.strict.deepStrictEqual({ s: res.s, k: res.k, code: /^failed to download: operation failed \(code (ENOENT|ENOTDIR)\)$/.test(res.v), noLeak: noLeak(res.v, 'http://fake.invalid/x', r.out.p), ...ev(r) }, { s: 'reject', k: 'string', code: true, noLeak: true, ...ev0 })
+        //R-FS-REJECT-01 規則1之例外: 下載失敗為'failed to download: <原因>'(字串); R-FS-ERRMSG-01: 原因為Node原生錯誤之固定詞彙加錯誤碼
+        //R-FS-MKDIR-CHK-01(ws1043b, 破壞性變更第124項): 輸出資料夾(fpOut之上層, 此為檔案)建立失敗即以其原生錯誤之碼(EEXIST)拒絕; 原: 建立失敗被吞, 寫檔時才以ENOENT(依平台亦可為ENOTDIR)拒絕
+        assert.strict.deepStrictEqual({ s: res.s, k: res.k, code: res.v === 'failed to download: operation failed (code EEXIST)', noLeak: noLeak(res.v, 'http://fake.invalid/x', r.out.p), ...ev(r) }, { s: 'reject', k: 'string', code: true, noLeak: true, ...ev0 })
     })
 
     it(`DL07 (守門) should reject the description string 'invalid opt.Readable: …' (before fetch) and leave no file when opt.Readable is not given to fsDownloadFileCore`, function() {

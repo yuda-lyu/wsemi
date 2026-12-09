@@ -3,8 +3,8 @@
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
-import fsCreateFolderCore from './fsCreateFolderCore.mjs'
-import toResultError from './_toResultError.mjs'
+import fsCreateFolderCore, { createFolderRaw } from './fsCreateFolderCore.mjs'
+import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -16,6 +16,10 @@ import pmMarkHandled from './_pmMarkHandled.mjs'
 //opt.funSkip之訊息(不帶輸入值)
 let MSG_SKIP_TYPE = 'invalid opt.funSkip: must be a function'
 let MSG_SKIP_RETURN = 'invalid opt.funSkip: must return a boolean'
+
+
+//來源不是資料夾之訊息(不帶輸入值)
+let MSG_SRC_FOLDER = 'invalid fpSrc: must be an existing folder'
 
 
 //genSkipper, opt.funSkip之單一解讀(排程第895項B8): 同一相對路徑只呼叫一次(事前走訪之結果沿用到複製階段); 回傳須為true、false、undefined或null(恰為true才排除), 其他值(含Promise、產生器)即拋MSG_SKIP_RETURN(不靜默照常複製)
@@ -120,99 +124,144 @@ function isSrcLink(current, fp, { fs }) {
 }
 
 
-//fsCopyFolderCoreSync, ctx未給(最外層)時先做事前核對; 遞迴時ctx為{ chain: fpTar以下至本層之目標資料夾, rel: 自來源起之相對路徑, skipper, guard }
-function fsCopyFolderCoreSync(fpSrc, fpTar, opt = {}, ctx = null) {
+//walkSync, 同步走訪複製(遞迴); chain為fpTar以下至本層之目標資料夾, rel為自來源起之相對路徑; at.rel記錄目前處理之項目(出錯時即出錯處, R-FS-DIAG-01規則5)
+//  任何錯誤原樣拋出(子資料夾之失敗亦然, 不於各層轉結果物件), 由最外層之單一淨化點處理(R-FS-DIAG-01規則6)
+function walkSync(fpSrc, fpTar, { path, fs }, { chain, rel, skipper, guard, at }) {
+
+    //at, 列舉本層之錯誤屬本層
+    at.rel = rel
+
+    fs.readdirSync(fpSrc).forEach(function(file) {
+
+        //relName, at, 先於組路徑(注入之path拋錯亦屬本項); 非字串之項目(注入之readdirSync)不先轉字串, 由path之型別檢查先拋錯, 同修前; 其組路徑之錯誤以本層為出錯處(不指向前一項目, 外審B F04)
+        let relName = typeof file === 'string' ? (rel === '' ? file : `${rel}/${file}`) : null
+        at.rel = relName !== null ? relName : rel
+
+        //fpSrcTemp, fpTarTemp
+        let fpSrcTemp = path.resolve(fpSrc, file)
+        let fpTarTemp = path.resolve(fpTar, file)
+        if (relName === null) {
+            relName = rel === '' ? file : `${rel}/${file}`
+            at.rel = relName
+        }
+
+        //current
+        let current = fs.lstatSync(fpSrcTemp)
+
+        //skip, opt.funSkip排除者不複製亦不走入; 目標在來源之內時不進入目標本身
+        if (skipper && skipper(relName, fpSrcTemp, current.isDirectory())) {
+            return
+        }
+        if (current.isDirectory() && isGuarded(fpSrcTemp, guard, { fs })) {
+            return
+        }
+
+        //proc
+        if (isSrcLink(current, fpSrcTemp, { fs })) {
+
+            //事前核對之後才出現之來源連結: 不把連結建到目標
+            throw MSG_COPY_SRC_LINK
+
+        }
+        else if (current.isDirectory()) {
+
+            guardTar(chain, fpTarTemp, { fs }, guard)
+
+            //createFolderRaw, 目標子資料夾建立失敗即拋原錯誤(R-FS-MKDIR-CHK-01; 原丟棄其{ error }, 空資料夾靜默略過而回成功)
+            try {
+                createFolderRaw(fpTarTemp, fs)
+            }
+            catch (err) {
+                //check, 建立失敗時下方之來源判定仍先於建立之錯誤(修前丟棄建立之結果後照常判定, 說明字串不變)
+                if (!fsIsFolderCore(fpSrcTemp, { fs })) {
+                    throw MSG_SRC_FOLDER
+                }
+                throw err
+            }
+
+            //check, 子資料夾於事前核對之後不再是資料夾者(他行程改動), 同最外層之訊息
+            if (!fsIsFolderCore(fpSrcTemp, { fs })) {
+                throw MSG_SRC_FOLDER
+            }
+
+            //walkSync, 子資料夾之複製失敗向上傳遞
+            walkSync(fpSrcTemp, fpTarTemp, { path, fs }, { chain: [...chain, fpTarTemp], rel: relName, skipper, guard, at })
+
+        }
+        else {
+
+            guardTar(chain, fpTarTemp, { fs }, guard)
+
+            //createFolderRaw, 檔案之上層資料夾
+            createFolderRaw(path.dirname(fpTarTemp), fs)
+
+            //目標即來源本身者不寫; 硬連結之目標檔先移除再寫
+            if (!detachHardLink(fpSrcTemp, fpTarTemp, { fs })) {
+
+                //copyFileSync
+                fs.copyFileSync(fpSrcTemp, fpTarTemp)
+
+            }
+
+        }
+
+    })
+
+}
+
+
+//copyFolderSyncRaw, 同步複製之拋原錯誤模式(內部具名匯出, R-FS-DIAG-01規則6; fsCopyFolderCoreSync與fsCopyFolderSafeCore共用): 先做事前核對再走訪
+//  固定訊息(來源非資料夾、重疊、連結、相依)回傳{ error }, 成功回傳null; 其餘錯誤(原生錯誤、走訪中之固定訊息、funSkip之錯誤)原樣拋出, 不淨化、不出診斷, 由呼叫端之單一淨化點處理; at.rel記錄出錯處(事前核對為'')
+//  fs、path須已經相依檢查(statSync、lstatSync、readdirSync、copyFileSync、realpathSync; dirname、resolve), funSkip為函數或null
+function copyFolderSyncRaw(fpSrc, fpTar, { path, fs, funSkip }, at) {
+
+    //check, 注入之fs之lstatSync可拋錯, 原樣拋出
+    if (!fsIsFolderCore(fpSrc, { fs })) {
+        return {
+            error: MSG_SRC_FOLDER
+        }
+    }
+
+    //事前核對, 先於任何寫入
+    let skipper = typeof funSkip === 'function' ? genSkipper(funSkip) : null
+    let { msg, inside } = chkBeforeCopy(fpSrc, fpTar, { fs, path, join: (...a) => path.resolve(...a), skipper })
+    if (msg) {
+        return {
+            error: msg
+        }
+    }
+    let guard = inside ? prepareGuard(fpTar, { fs, path }) : null
+
+    //walkSync
+    walkSync(fpSrc, fpTar, { path, fs }, { chain: [], rel: '', skipper, guard, at })
+
+    return null
+}
+
+
+//fsCopyFolderCoreSync, 經copyFolderSyncRaw複製, 錯誤於此單一淨化點轉結果物件; dctx為入口取得之診斷快照
+function fsCopyFolderCoreSync(fpSrc, fpTar, opt, dctx) {
 
     //path, fs
     let path = get(opt, 'path')
     let fs = get(opt, 'fs')
 
+    //at, 出錯處之相對路徑(事前核對為'')
+    let at = { rel: '' }
+
     //複製資料夾
     try {
 
-        //check, 置於try內: 注入之fs之lstatSync可拋錯, 於try外即成同步拋錯
-        if (!fsIsFolderCore(fpSrc, { fs })) {
-            return {
-                error: 'invalid fpSrc: must be an existing folder'
-            }
+        //copyFolderSyncRaw, 置於try內: 注入之fs可拋錯, 於try外即成同步拋錯
+        let r = copyFolderSyncRaw(fpSrc, fpTar, { path, fs, funSkip: get(opt, 'funSkip') }, at)
+        if (r !== null) {
+            return r
         }
-
-        //事前核對, 先於任何寫入
-        if (ctx === null) {
-            let funSkip = get(opt, 'funSkip')
-            let skipper = typeof funSkip === 'function' ? genSkipper(funSkip) : null
-            let { msg, inside } = chkBeforeCopy(fpSrc, fpTar, { fs, path, join: (...a) => path.resolve(...a), skipper })
-            if (msg) {
-                return {
-                    error: msg
-                }
-            }
-            ctx = { chain: [], rel: '', skipper, guard: inside ? prepareGuard(fpTar, { fs, path }) : null }
-        }
-        let { chain, rel, skipper, guard } = ctx
-
-        fs.readdirSync(fpSrc).forEach(function(file) {
-
-            //fpSrcTemp, fpTarTemp
-            let fpSrcTemp = path.resolve(fpSrc, file)
-            let fpTarTemp = path.resolve(fpTar, file)
-
-            //current
-            let current = fs.lstatSync(fpSrcTemp)
-
-            //skip, opt.funSkip排除者不複製亦不走入; 目標在來源之內時不進入目標本身
-            let relName = rel === '' ? file : `${rel}/${file}`
-            if (skipper && skipper(relName, fpSrcTemp, current.isDirectory())) {
-                return
-            }
-            if (current.isDirectory() && isGuarded(fpSrcTemp, guard, { fs })) {
-                return
-            }
-
-            //proc
-            if (isSrcLink(current, fpSrcTemp, { fs })) {
-
-                //事前核對之後才出現之來源連結: 不把連結建到目標
-                throw MSG_COPY_SRC_LINK
-
-            }
-            else if (current.isDirectory()) {
-
-                guardTar(chain, fpTarTemp, { fs }, guard)
-
-                //fsCreateFolderCore
-                fsCreateFolderCore(fpTarTemp, { fs })
-
-                //fsCopyFolderCoreSync, 子資料夾之複製失敗須向上傳遞(原丟棄其{ error }, 深層檔案複製失敗仍回成功)
-                let rSub = fsCopyFolderCoreSync(fpSrcTemp, fpTarTemp, { path, fs }, { chain: [...chain, fpTarTemp], rel: relName, skipper, guard })
-                if (rSub.error) {
-                    throw rSub.error
-                }
-
-            }
-            else {
-
-                guardTar(chain, fpTarTemp, { fs }, guard)
-
-                //fsCreateFolderCore
-                fsCreateFolderCore(path.dirname(fpTarTemp), { fs })
-
-                //目標即來源本身者不寫; 硬連結之目標檔先移除再寫
-                if (!detachHardLink(fpSrcTemp, fpTarTemp, { fs })) {
-
-                    //copyFileSync
-                    fs.copyFileSync(fpSrcTemp, fpTarTemp)
-
-                }
-
-            }
-
-        })
 
     }
     catch (err) {
         return {
-            error: toResultError(err) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+            error: toResultErrorDiag(err, dctx, at.rel) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
         }
     }
 
@@ -222,7 +271,7 @@ function fsCopyFolderCoreSync(fpSrc, fpTar, opt = {}, ctx = null) {
 }
 
 
-async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
+async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt, dctx) {
 
     //path, fs
     let path = get(opt, 'path')
@@ -230,11 +279,14 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
     let skipper = null
     let guard = null
 
+    //at, 出錯處之相對路徑(事前核對為'', R-FS-DIAG-01規則5)
+    let at = { rel: '' }
+
     //check, 注入之fs之lstatSync拋錯時轉為結果物件, 不觸發reject
     try {
         if (!fsIsFolderCore(fpSrc, { fs })) {
             return {
-                error: 'invalid fpSrc: must be an existing folder'
+                error: MSG_SRC_FOLDER
             }
         }
 
@@ -253,12 +305,15 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
     }
     catch (err) {
         return {
-            error: toResultError(err)
+            error: toResultErrorDiag(err, dctx, at.rel) //原生錯誤先經診斷出口(R-FS-DIAG-01), 於resolve之前
         }
     }
 
-    //fsCopyFolderCoreAsyncCore, chain為fpTar以下至本層之目標資料夾, rel為自來源起之相對路徑
+    //fsCopyFolderCoreAsyncCore, chain為fpTar以下至本層之目標資料夾, rel為自來源起之相對路徑; at.rel記錄目前處理之項目; 任何錯誤原樣拋出, 由下方之單一淨化點處理
     let fsCopyFolderCoreAsyncCore = async (fpSrc, fpTar, chain, rel) => {
+
+        //at, 列舉本層之錯誤屬本層
+        at.rel = rel
 
         //讀取來源資料夾內容
         let entries = fs.readdirSync(fpSrc)
@@ -267,6 +322,10 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
         for (let entry of entries) {
             // console.log('entry', entry)
 
+            //relName, at, 同同步版(非字串之項目不先轉字串)
+            let relName = typeof entry === 'string' ? (rel === '' ? entry : `${rel}/${entry}`) : null
+            at.rel = relName !== null ? relName : rel //非字串之項目於組路徑前以本層為出錯處(外審B F04)
+
             //fpSrcTemp
             let fpSrcTemp = path.join(fpSrc, entry)
             // console.log('fpSrcTemp', fpSrcTemp)
@@ -274,13 +333,16 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
             //fpTarTemp
             let fpTarTemp = path.join(fpTar, entry)
             // console.log('fpTarTemp', fpTarTemp)
+            if (relName === null) {
+                relName = rel === '' ? entry : `${rel}/${entry}`
+                at.rel = relName
+            }
 
             //current
             let current = fs.lstatSync(fpSrcTemp)
             // console.log('current', current)
 
             //skip, 同同步版
-            let relName = rel === '' ? entry : `${rel}/${entry}`
             if (skipper && skipper(relName, fpSrcTemp, current.isDirectory())) {
                 continue
             }
@@ -299,8 +361,8 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
 
                 guardTar(chain, fpTarTemp, { fs }, guard)
 
-                //fsCreateFolderCore
-                fsCreateFolderCore(fpTarTemp, { fs })
+                //createFolderRaw, 目標子資料夾建立失敗即拋原錯誤(R-FS-MKDIR-CHK-01)
+                createFolderRaw(fpTarTemp, fs)
 
                 //fsCopyFolderCoreAsyncCore, 遞迴複製子資料夾
                 await fsCopyFolderCoreAsyncCore(fpSrcTemp, fpTarTemp, [...chain, fpTarTemp], relName)
@@ -310,8 +372,8 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
 
                 guardTar(chain, fpTarTemp, { fs }, guard)
 
-                //fsCreateFolderCore
-                fsCreateFolderCore(path.dirname(fpTarTemp), { fs })
+                //createFolderRaw, 檔案之上層資料夾
+                createFolderRaw(path.dirname(fpTarTemp), fs)
 
                 //目標即來源本身者不寫; 硬連結之目標檔先移除再寫
                 if (detachHardLink(fpSrcTemp, fpTarTemp, { fs })) {
@@ -378,7 +440,7 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
         })
         .catch((err) => {
             r = {
-                error: toResultError(err) //Error或非空字串原樣, 其餘(如串流以null出錯)轉字串, 恆為truthy
+                error: toResultErrorDiag(err, dctx, at.rel) //Error或非空字串原樣, 其餘(如串流以null出錯)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01), 於resolve之前
             }
         })
 
@@ -403,7 +465,9 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt = {}) {
  * @param {Object} opt.path 輸入path物件，須提供dirname，useSync為true另需resolve，為false另需join；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing …'
  * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，預設true
  * @param {Function} [opt.funSkip=null] 輸入排除回呼，格式為(rel, fpSrcItem, { isFolder })=>Boolean：rel為自fpSrc起以'/'串接之相對路徑，fpSrcItem為該來源項目之路徑，isFolder為是否為實體資料夾(連結為false)；回傳恰為true者不複製，資料夾不走入(其下之連結亦不查、不使複製被拒)；回傳須為true、false、undefined或null，其他值(含Promise)即回傳error'invalid opt.funSkip: must return a boolean'，拋錯即以該錯誤回報，不照常複製；同一相對路徑只呼叫一次(事前走訪之結果沿用至複製)，須為只依引數判定之同步函數。給了而非函數回傳error'invalid opt.funSkip: must be a function'。目標位於來源之內而目標路徑之某一段(自來源起之前綴資料夾)被排除時允許複製(走訪不進入該子樹，另以檔案識別碼不進入目標本身；取不到識別碼者仍拒收；目標路徑以與複製相同之組法正規化後建立，建不成資料夾者回重疊訊息；複製期間目標根目錄不再是同一資料夾者即停並回重疊訊息)，目標與來源相同或目標包含來源仍拒收。前綴判定時尚不存在之段以isFolder為true呼叫。預設null
- * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是資料夾時error為說明字串'invalid fpSrc: must be an existing folder'；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path等屬性)；成功訊息'done: <fpTar>'維持
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之細節布林值(經getDiag之出口)，須為true才生效，入口取快照，預設false(靜默)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag)：label為'[wsemi fsCopyFolder] can not copy folder'，detail為{ rel, err }，rel為出錯處自fpSrc起以'/'串接之相對路徑(同opt.funSkip之rel；fpSrc本身之列舉、寫入前之事前核對為'')，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；給予時只交給它而不寫console；每次失敗只呼叫一次，useSync為false者於Promise resolve之前呼叫；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
+ * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是資料夾時error為說明字串'invalid fpSrc: must be an existing folder'；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；目標子資料夾或檔案之上層資料夾建立失敗即停並回傳該錯誤(如EPERM；路徑為檔案者EEXIST)；成功訊息'done: <fpTar>'維持
  * @example
  * need test in nodejs.
  *
@@ -414,6 +478,9 @@ function fsCopyFolderCore(fpSrc, fpTar, opt = {}) {
 
     //o, 非一般物件之opt各鍵視為未給(含useSync、funSkip)(R-FS-DEPS-01規則7)
     let o = fsDepsOpt(opt, []).opt
+
+    //dctx, 診斷出口之快照(R-FS-DIAG-01), 入口取一次
+    let dctx = fsDiagCtx(o, 'fsCopyFolder', 'copy folder')
 
     //useSync, 先讀以決定失敗時之回傳形式; 不可讀時視為預設true
     let useSync = null
@@ -435,7 +502,7 @@ function fsCopyFolderCore(fpSrc, fpTar, opt = {}) {
     }
     catch (err) {
         let rErr = {
-            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
+            error: toResultErrorDiag(err, dctx, ''), //Error原樣, 其餘轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
         }
         return useSync ? rErr : Promise.resolve(rErr)
     }
@@ -471,14 +538,15 @@ function fsCopyFolderCore(fpSrc, fpTar, opt = {}) {
 
     let r = ''
     if (useSync) {
-        r = fsCopyFolderCoreSync(fpSrc, fpTar, { path, fs, funSkip })
+        r = fsCopyFolderCoreSync(fpSrc, fpTar, { path, fs, funSkip }, dctx)
     }
     else {
-        r = fsCopyFolderCoreAsync(fpSrc, fpTar, { path, fs, funSkip })
+        r = fsCopyFolderCoreAsync(fpSrc, fpTar, { path, fs, funSkip }, dctx)
     }
 
     return r
 }
 
 
+export { copyFolderSyncRaw }
 export default fsCopyFolderCore

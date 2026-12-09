@@ -2,8 +2,7 @@
 import genPm from './genPm.mjs'
 import isestr from './isestr.mjs'
 import fsParentDir from './_fsParentDir.mjs'
-import fsIsFolderCore from './fsIsFolderCore.mjs'
-import fsCreateFolderCore from './fsCreateFolderCore.mjs'
+import { createFolderRaw } from './fsCreateFolderCore.mjs'
 import { fsErrMsgNet } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
@@ -82,9 +81,8 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
         //fdOut, 依平台推導上層資料夾(R-FS-PARENT-01)
         let fdOut = fsParentDir(fpOut, fsDepsOpt(opt, ['path']))
 
-        if (!fsIsFolderCore(fdOut, { fs })) {
-            fsCreateFolderCore(fdOut, { fs })
-        }
+        //createFolderRaw, 上層資料夾建立失敗即拋原錯誤, 經下方之catch回報其碼(R-FS-MKDIR-CHK-01; 原丟棄建立之結果, 誤報為其後開檔之ENOENT)
+        createFolderRaw(fdOut, fs)
     }
     catch (err) {
         return Promise.reject(`failed to download: ${fsErrMsgNet(err)}`)

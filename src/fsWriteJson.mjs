@@ -3,8 +3,8 @@ import get from 'lodash-es/get.js'
 import isobj from './isobj.mjs'
 import isarr from './isarr.mjs'
 import isbol from './isbol.mjs'
-import fsWriteTextCore from './fsWriteTextCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { writeTextWith } from './fsWriteTextCore.mjs'
+import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import { isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
@@ -20,7 +20,9 @@ import { isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
  * @param {Object|Array} inp 輸入物件或陣列數據
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.useFormat=false] 輸入是否格式化(縮排2空白)布林值，預設false
- * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(inp非物件或陣列時為說明字串'invalid inp: must be an object or array'，序列化或寫檔失敗時為Error物件，寫檔之Node原生錯誤其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'，toJSON拋出非Error之值時為其字串)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fp: must be a file path'(本機之Windows具名管道照常寫入，同fsWriteTextCore)；路徑之檢查於inp之型別檢查之後、序列化(執行toJSON)之前
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsWriteJson] can not write json'，detail為原錯誤，其path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
+ * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(inp非物件或陣列時為說明字串'invalid inp: must be an object or array'，序列化或寫檔失敗時為Error物件，寫檔之Node原生錯誤其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(原錯誤經opt.funLog、opt.logDetail之診斷出口取得；上層資料夾建立失敗即回傳該錯誤)，toJSON拋出非Error之值時為其字串)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fp: must be a file path'(本機之Windows具名管道照常寫入，同fsWriteTextCore)；路徑之檢查於inp之型別檢查之後、序列化(執行toJSON)之前
  * @example
  * need test in nodejs.
  *
@@ -103,6 +105,9 @@ function fsWriteJson(fp, inp, opt = {}) {
         }
     }
 
+    //dctx, 診斷出口之快照(R-FS-DIAG-01), 入口取一次(讀取拋錯同未給)
+    let dctx = fsDiagCtx(opt, 'fsWriteJson', 'write json')
+
     let j = ''
     try {
 
@@ -127,12 +132,12 @@ function fsWriteJson(fp, inp, opt = {}) {
 
     if (bErr) {
         return {
-            error: toResultError(errTemp), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+            error: toResultErrorDiag(errTemp, dctx), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
         }
     }
 
-    //r
-    let r = fsWriteTextCore(fp, j, { fs })
+    //r, 寫檔失敗之診斷以本函數之label出一次(R-FS-DIAG-01規則6)
+    let r = writeTextWith(fp, j, { fs }, dctx)
 
     return r
 }

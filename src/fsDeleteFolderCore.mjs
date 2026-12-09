@@ -1,6 +1,6 @@
 import fsExistsCore from './fsExistsCore.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -16,7 +16,9 @@ import { isProtectedPath, rmTree } from './_fsLink.mjs'
  * @param {Object} opt 輸入設定物件，Core不自行匯入fs、path，須由呼叫端注入；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync、readdirSync、rmSync(資料夾內之項目先走訪：選配realpathSync(有native者用之)供核對各資料夾項目之實際位置，lstat為資料夾而實際位於他處者(Windows之掛載點型目錄連結；含其內各層之子資料夾內者)以rmdirSync只移除該項目本身、不進入，用到時才檢查rmdirSync，再以rmSync遞迴刪除；有realpathSync而取不到某資料夾項目之實際路徑者亦視為此類連結(fail-closed)，其為非空之實體資料夾時rmdirSync失敗而回傳error，不刪除；與fsDeleteFolderSafeCore、fsCleanFolderCore同一實作)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, rmSync'(不帶輸入值)，不回傳success
  * @param {Object} opt.path 輸入path物件，須提供join(組資料夾內各項目之路徑)；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing join'
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是資料夾時error為說明字串'invalid fd: must be a folder or not exist'；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首之非磁碟非UNC形式、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與'\'兩種分隔字元之解讀取聯集)不查狀態即回傳同一說明字串，不刪除；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)；成功訊息('done: <fd>'、目標不存在之'folder does not exist: <fd>')維持；不重試(占用類之重試見fsDeleteFolderSafeCore)
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsDeleteFolder] can not delete folder'，detail為原錯誤，其path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是資料夾時error為說明字串'invalid fd: must be a folder or not exist'；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首之非磁碟非UNC形式、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與'\'兩種分隔字元之解讀取聯集)不查狀態即回傳同一說明字串，不刪除；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；成功訊息('done: <fd>'、目標不存在之'folder does not exist: <fd>')維持；不重試(占用類之重試見fsDeleteFolderSafeCore)
  * @example
  * need test in nodejs.
  *
@@ -39,10 +41,14 @@ function fsDeleteFolderCore(fd, opt = {}) {
         }
     }
 
+    //dep, dctx, opt只判定一次(非一般物件之opt與讀取拋錯皆視為未給, R-FS-DEPS-01規則7), 診斷出口之快照取自同一判定(R-FS-DIAG-01規則7)
+    let dep = fsDepsOpt(opt, ['path', 'fs'])
+    let dctx = fsDiagCtx(dep.opt, 'fsDeleteFolder', 'delete folder')
+
     try {
 
-        //path, fs, 非一般物件之opt與讀取拋錯皆視為未給(R-FS-DEPS-01規則7)
-        let { path, fs } = fsDepsOpt(opt, ['path', 'fs'])
+        //path, fs
+        let { path, fs } = dep
 
         //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 先於任何判斷: 否則fsExistsCore無法呼叫statSync而誤判不存在, 對存在之資料夾回傳「不存在」之假成功; readdirSync與path.join供rmTree走訪資料夾內之項目
         let msgDeps = chkFsDeps({ fs, path }, { fs: ['statSync', 'lstatSync', 'readdirSync', 'rmSync'], path: ['join'] })
@@ -74,7 +80,7 @@ function fsDeleteFolderCore(fd, opt = {}) {
     }
     catch (err) {
         return {
-            error: toResultError(err) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+            error: toResultErrorDiag(err, dctx) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
         }
     }
 

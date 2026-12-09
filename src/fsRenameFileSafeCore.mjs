@@ -1,20 +1,20 @@
 import fsParentDir from './_fsParentDir.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
-import toResultError from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { statOrNull, fileId, isProtectedFilePath } from './_fsLink.mjs'
-import { retryBusy, readCoreOpt, targetKind, finish, newState } from './_fsSafe.mjs'
+import { retryBusy, readCoreOpt, targetKind, finish, newState, resultErrorOf } from './_fsSafe.mjs'
 
 
 //work, 改名主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsRenameFileSafeCore統一轉為結果物件與收尾
 function work(fpOld, fpNew, opt, st, fixed) {
 
     //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙; fixed為對外函數固定之{ fs, path }, Core為null)
-    let { fs, path, trace, retries, overwrite } = readCoreOpt('fsRenameFileSafe', opt, fixed, true)
+    let { fs, path, trace, retries, overwrite, dctx } = readCoreOpt('fsRenameFileSafe', opt, fixed, true)
     st.fs = fs
     st.trace = trace
     st.retries = retries
+    st.dctx = dctx //診斷出口之快照(R-FS-DIAG-01, 與警告同一次讀取)
 
     //check, fpOld與fpNew為必須參數, 無效以說明字串回報(不回顯輸入值, R-FS-INVALID-PATH-01)
     let msgPath = chkFsPath(fpOld, 'fpOld') || chkFsPath(fpNew, 'fpNew')
@@ -92,7 +92,8 @@ function work(fpOld, fpNew, opt, st, fixed) {
  * @param {Boolean} [opt.overwrite=false] 輸入fpNew已存在時是否取代布林值，只有原始布林true才啟用('true'、1、new Boolean(true)等皆視為未給)，預設false
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
- * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsRenameFileSafe] can not rename file'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定、上層資料夾之建立)、'commit'(改名))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之診斷細節布林值(經getDiag之出口，label與detail同opt.funLog之診斷)，須為true才生效(給了opt.funLog者只交給opt.funLog)，入口取快照，預設false(未給opt.funLog時靜默)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次rename嘗試(含step為'commit'、n由1起算)，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'，失敗為'prepare'(輸入無效、相依缺漏、原檔非檔案、目標已存在或種類不合、上層資料夾無法建立)、'rename'(非占用類錯誤，或占用類用盡))
  * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpNew>'(同fsRenameFile)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，如'invalid <參數名>: must be a non-empty string'、'invalid fpOld: must be an existing file'，不帶輸入值；fpOld、fpNew以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即為'invalid fpOld: must be a file path'或'invalid fpNew: must be a file path'(依fpOld、fpNew序；不依存在與否、不依opt.overwrite；於路徑之有效性檢查之後、相依檢查與建立資料夾之前)；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)
  * @example
@@ -117,7 +118,7 @@ function runCore(fpOld, fpNew, opt, fixed) {
     }
     catch (err) {
         res = {
-            error: toResultError(err), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+            error: resultErrorOf(err, st), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤經診斷出口一次(R-FS-DIAG-01, label依fsRenameFileSafe, detail.step依st.why)
         }
     }
 

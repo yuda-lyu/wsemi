@@ -1,12 +1,11 @@
 import fsParentDir from './_fsParentDir.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
-import fsCopyFolderCore from './fsCopyFolderCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { copyFolderSyncRaw } from './fsCopyFolderCore.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, chkCopyTree } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
-import { trimSep, tmpPathOf, readCoreOpt, targetKind, commitFolder, finish, newState, ownedId } from './_fsSafe.mjs'
+import { trimSep, tmpPathOf, readCoreOpt, targetKind, commitFolder, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
 //固定訊息(不帶路徑): 目標已存在而未同意取代(或就位前其間出現實體資料夾, 第805項②)、目標之種類不合(同意取代而為檔案、連結、特殊項目; 入口與就位前之重判共用)
@@ -18,11 +17,12 @@ let MSG_TAR_KIND = 'invalid fpTar: must be a folder or not exist'
 function work(fpSrc, fpTar, opt, st, fixed) {
 
     //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙; fixed為對外函數固定之{ fs, path }, Core為null)
-    let { fs, path, trace, retries, overwrite } = readCoreOpt('fsCopyFolderSafe', opt, fixed, true)
+    let { fs, path, trace, retries, overwrite, dctx } = readCoreOpt('fsCopyFolderSafe', opt, fixed, true)
     st.fs = fs
     st.join = (a, b) => path.resolve(a, b) //清除暫存資料夾與移開之舊目標時組其內之路徑(path之resolve已列為相依)
     st.trace = trace
     st.retries = retries
+    st.dctx = dctx //診斷出口之快照(R-FS-DIAG-01, 與警告同一次讀取)
 
     //check, fpSrc與fpTar為必須參數, 無效以說明字串回報(不回顯輸入值, R-FS-INVALID-PATH-01)
     let msgPath = chkFsPath(fpSrc, 'fpSrc') || chkFsPath(fpTar, 'fpTar')
@@ -30,7 +30,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         return { error: msgPath }
     }
 
-    //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; 複製至暫存資料夾經fsCopyFolderCore(同步), rmSync供清除暫存資料夾與移開之舊目標
+    //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; 複製至暫存資料夾經copyFolderSyncRaw(fsCopyFolderCore之同步複製, 所需相依同其同步模式), rmSync供清除暫存資料夾與移開之舊目標
     let msgDeps = chkFsDeps({ fs, path }, {
         fs: ['statSync', 'lstatSync', 'readdirSync', 'copyFileSync', 'realpathSync', 'mkdirSync', 'renameSync', 'rmSync'],
         path: ['dirname', 'resolve'],
@@ -76,13 +76,25 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         fs.mkdirSync(fd, { recursive: true })
     }
 
-    //stage, 以排他方式建立暫存資料夾(已存在者即失敗, 非本次建立者不清除), 建立後即記其識別(dev與ino; 第793項: 清除前比對, 被換成他項或取不到者不刪), 再整份複製至其內(經fsCopyFolderCore: 不建立連結、不經連結寫入); 失敗時暫存資料夾由收尾清除
+    //stage, 以排他方式建立暫存資料夾(已存在者即失敗, 非本次建立者不清除), 建立後即記其識別(dev與ino; 第793項: 清除前比對, 被換成他項或取不到者不刪), 再整份複製至其內(經copyFolderSyncRaw: 不建立連結、不經連結寫入); 失敗時暫存資料夾由收尾清除
+    //  copyFolderSyncRaw為拋原錯誤之內部入口(主控裁示3): 原生錯誤原樣拋到runCore之catch, 只在該處淨化並出一次診斷(step為'copy', rel為st.at.rel; 暫存資料夾之建立失敗為''); 固定訊息回{ error }照拋
     st.why = 'copy'
+    st.at = { rel: '' }
     fs.mkdirSync(stage)
     st.stage = stage
     st.stageId = ownedId(stage, fs)
-    let r = fsCopyFolderCore(fpSrc, stage, { fs, path, useSync: true })
-    if (r.error) {
+
+    //check, 複製前再核對同步複製之相依(同修前經fsCopyFolderCore之入口檢查, 外審B F02): 注入之fs、path於入口檢查之後缺漏(如建立暫存資料夾時被改)者回相依無效之說明字串, 不寫入暫存資料夾
+    let msgDepsCopy = chkFsDeps({ fs, path }, {
+        fs: ['statSync', 'lstatSync', 'readdirSync', 'copyFileSync', 'realpathSync'],
+        path: ['dirname', 'resolve'],
+    })
+    if (msgDepsCopy) {
+        throw msgDepsCopy
+    }
+
+    let r = copyFolderSyncRaw(fpSrc, stage, { fs, path, funSkip: null }, st.at)
+    if (r !== null) {
         throw r.error
     }
 
@@ -120,7 +132,8 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  * @param {Boolean} [opt.overwrite=false] 輸入目標已存在時是否整份取代布林值，只有原始布林true才啟用('true'、1、new Boolean(true)等皆視為未給)，預設false
  * @param {Number} [opt.retries=3] 輸入各步rename與刪除遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
- * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsCopyFolderSafe] can not copy folder'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定、上層資料夾之建立)、'copy'(建立暫存資料夾或複製至其內；detail另帶rel為出錯處自fpSrc起以'/'串接之相對路徑，即{ step, rel, err }，暫存資料夾之建立失敗為'')、'backup'(移開舊目標)、'commit'(就位))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；結果物件之leftovers每一項(其error為Node原生錯誤被改為固定詞彙者)另各呼叫一次，detail為{ step, err }(step為'restore'或'cleanup'，不含殘留之路徑；順序同leftovers，就位失敗而移回亦失敗者，移回之一則先於主錯誤)；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之診斷細節布林值(經getDiag之出口，label與detail同opt.funLog之診斷)，須為true才生效(給了opt.funLog者只交給opt.funLog)，入口取快照，預設false(未給opt.funLog時靜默)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(暫存資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標或暫存資料夾))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、來源非資料夾、重疊、目標已存在或種類不合、來源含連結、上層資料夾無法建立)、'copy'(建立暫存資料夾或複製失敗)、'backup'(舊目標無法移開)、'rename'(就位失敗〔含暫存資料夾已被他方換掉、目標於其間被他方放入項目〕而舊目標已移回或原不存在)、'restore'(就位失敗而舊目標無法移回、已被他方換掉或目標已被他方放入項目而不移回))
  * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFolder)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；有殘留時另帶leftovers為[{ fp, error }]
  * @example
@@ -145,7 +158,7 @@ function runCore(fpSrc, fpTar, opt, fixed) {
     }
     catch (err) {
         res = {
-            error: toResultError(err), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+            error: resultErrorOf(err, st), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤經診斷出口一次(R-FS-DIAG-01, label依fsCopyFolderSafe, detail.step依st.why)
         }
     }
 

@@ -50,6 +50,7 @@
 - **盤點指令**: `Grep "errToStr\(" src/fs*.mjs` 預期只剩 `fsMergeFiles`／`fsMergeFilesCore` 之無 code 錯誤取 `message` 之分支(其帶 code 之原生錯誤已先經 `fsErrMsg`／`fsErrCode`)與 `fsSrlog` 之 `console.log`(未列入本批);對外包裝展開 `opt` 之 `catch`(`fsGetFileHash`、`fsGetFileBasicHash`、`fsGetFileXxHash`、`fsGetFolderBasicHash`、`fsGetFilesWithHashInFolder`、`fsTreeFolderWithHash`、`fsSyncFolder`、`fsDeleteFileSafe`、`fsDeleteFolderSafe`)皆為 `fsErrMsg`;`Grep "toResultError\(" src/` 皆經 `fsErrSan`.
 - **測試**: `test/fsMsgNoValue.test.mjs`〈原生錯誤改固定詞彙加錯誤碼(W-23)〉(`fsReadText`／`fsReadJson`／`fsWriteText`／`fsCleanFolder` 真實 ENOENT、注入之 fs 拋帶 `path`／`dest`／`syscall` 之 EPERM → 新建 Error 無此等屬性、無 code 者原樣、`fsTreeFolderCore` 同步拋、`_fsErrMsg` 各函數);既有失敗回報案(`test/tools/fsFailRunner.mjs`、`fsHashFailRunner.mjs`、`fsErrExpect.mjs`〔期望值之單一定義,刻意不匯入 src〕)依新契約更新.
 - **已知限制**: ①`fsReadText`、`fsReadJson`、`fsWriteText` 之 `JSON.parse` 錯誤(`SyntaxError`,無 code,訊息帶 JSON 文字片段)未納入(`fsReadJson` 不在本批清單);②`fsSrlog` 之 `console.log('fsSrlog: can not save log:', …)` 與 `fsWatchFolder`／`fsWatchFile` 之錯誤事件未納入;③原生錯誤之 `stack` 仍含呼叫位置(程式碼路徑,非輸入值).
+- **相關(2026-12-09 ws1043b)**: 淨化後原錯誤之細節經診斷出口交出見 `rulebook_fsdiag.md` R-FS-DIAG-01(結果物件通道之批 1 已套:於同一處以 `toResultErrorDiag` 淨化並出診斷,回傳值與 `toResultError` 逐字相同;批 2〔Safe 6 對與原子寫入 2 對〕2026-12-10 ws1043c 已套;字串 reject、同步拋出、cause 通道未套);建立上層資料夾失敗之碼見同檔 R-FS-MKDIR-CHK-01.
 
 ## R-FS-MSG-V20-01 fs 系錯誤訊息、`console` 輸出、`{ error }`／reject 不回顯路徑、網址、輸入值,依參數位置與期望寫(V19、V20)
 

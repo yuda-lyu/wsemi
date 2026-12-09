@@ -1,6 +1,6 @@
 import fs from 'fs'
 import fsCreateFileCore from './fsCreateFileCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { fsDiagCtx, toResultErrorDiag, fsDiagSnapInto } from './_fsDiag.mjs'
 import mergeInject from './_mergeInject.mjs'
 
 
@@ -11,8 +11,10 @@ import mergeInject from './_mergeInject.mjs'
  * @memberOf wsemi
  * @param {String} fp 輸入檔案路徑字串
  * @param {Buffer|TypedArray|DataView|String} [data=''] 輸入檔案內容資料，預設''；未給(undefined)或null視為未給而取預設''；其餘非字串、非Buffer、TypedArray、DataView者(數字、布林、物件、陣列、函數、包裝String等)為無效，回傳error為說明字串'invalid data: must be a string, Buffer, TypedArray or DataView'(不帶輸入值)，於建立上層資料夾與寫檔之前判定
- * @param {Object} [opt={}] 輸入寫入設定物件，只讀取其encoding鍵；非物件(含編碼字串簡寫，如'utf8')不被採用，編碼為預設'utf8'，預設{}
+ * @param {Object} [opt={}] 輸入寫入設定物件，只讀取其encoding、logDetail與funLog鍵；非物件(含編碼字串簡寫，如'utf8')不被採用，編碼為預設'utf8'，預設{}
  * @param {String} [opt.encoding='utf8'] 輸入編碼字串，預設'utf8'
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsCreateFileCore
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsCreateFile] can not create file'，detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsCreateFileCore
  * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fp: must be a file path'；路徑已存在時(含判定之後、建立之前被他方建立者，以排他方式建立)回傳error說明字串'invalid fp: must not already exist'，不寫入(細節見fsCreateFileCore)
  * @example
  * need test in nodejs.
@@ -62,12 +64,13 @@ import mergeInject from './_mergeInject.mjs'
  *
  */
 function fsCreateFile(fp, data, opt = {}) {
+    let dctx = fsDiagCtx(opt, 'fsCreateFile', 'create file') //診斷出口之快照, 入口取一次, Core與catch共用(R-FS-DIAG-01規則7)
     try {
-        return fsCreateFileCore(fp, data, mergeInject({ fs }, opt)) //opt.fs給undefined視為未給取Node內建fs(V5)
+        return fsCreateFileCore(fp, data, fsDiagSnapInto(mergeInject({ fs }, opt), dctx)) //opt.fs給undefined視為未給取Node內建fs(V5)
     }
     catch (err) {
         return {
-            error: toResultError(err) //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出; Error原樣, 其餘轉字串, 恆為truthy
+            error: toResultErrorDiag(err, dctx) //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出; Error原樣, 其餘轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
         }
     }
 }

@@ -14,14 +14,15 @@ import pickDiagOpt from './pickDiagOpt.mjs'
  * @param {String} label 輸入診斷之固定詞彙標籤字串
  * @param {*} err 輸入捕捉到之錯誤(任意值)
  * @param {Boolean} [bAlways=false] 輸入是否預設即輸出診斷布林值，預設false
+ * @param {*} [detail=err] 輸入診斷之細節，預設為err本身；安全摘要恆取自err(如結果物件型fs函數之走訪樹者給{ rel, err }，R-FS-DIAG-01)
  * @returns {undefined} 無回傳值
  */
-function diagIfAsked(opt, label, err, bAlways = false) {
+function diagIfAsked(opt, label, err, bAlways = false, detail = err) {
     try {
         let o = pickDiagOpt(opt)
         if (bAlways || o.funLog !== null || o.logDetail) {
             let diag = getDiag(o)
-            diag(label, diag.brief(err), () => err)
+            diag(label, diag.brief(err), () => detail)
         }
     }
     catch (e) {

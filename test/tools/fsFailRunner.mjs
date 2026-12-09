@@ -532,6 +532,19 @@ let cases = {
         return { p, res: await run(() => f(p, fxp('tar'), { useSync: false })) }
     },
     CD02: async () => {
+        //寫入流開啟失敗: 目標檔名已是資料夾(EISDIR, 於讀取流與寫入流皆已建立之後); 原以「目標之上層為檔案」觸發, 該情境改於建立目標資料夾即失敗而不開串流(R-FS-MKDIR-CHK-01, 見CD02P)
+        mkFx()
+        fs.mkdirSync(fxp('src'))
+        fs.writeFileSync(fxp('src', 'a.txt'), 'abc'.repeat(1000))
+        fs.mkdirSync(fxp('tar', 'a.txt'), { recursive: true })
+        let { fsP, streams } = captureFs()
+        let f = await imp('fsCopyFolderCore')
+        let res = await run(() => f(fxp('src'), fxp('tar'), { path, fs: fsP, useSync: false }))
+        let sts = await closedState(streams)
+        return { res, streams: sts, active: activeFs() }
+    },
+    CD02P: async () => {
+        //目標之上層為檔案: 建立目標資料夾即失敗(原生錯誤), 不開任何串流(R-FS-MKDIR-CHK-01)
         mkFx()
         fs.mkdirSync(fxp('src'))
         fs.writeFileSync(fxp('src', 'a.txt'), 'abc'.repeat(1000))

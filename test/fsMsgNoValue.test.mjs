@@ -261,10 +261,10 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
 
         it(`fsReadJson, fsWriteText, fsCleanFolder should also return the sanitized Error for a native error`, function() {
             let r1 = fsReadJson(fpNope)
-            let r2 = fsWriteText(path.join(fpFile, 'child.txt'), 'x') //父為檔案: ENOTDIR(或平台之ENOENT)
+            let r2 = fsWriteText(path.join(fpFile, 'child.txt'), 'x') //父為檔案: 建立上層資料夾即失敗而回其原生錯誤EEXIST(R-FS-MKDIR-CHK-01, 破壞性變更第124項; 原: 建立失敗被吞, 由寫檔報ENOTDIR或平台之ENOENT)
             let r3 = fsCleanFolder(fpFile) //一般檔案: 走「不是資料夾」之固定字串分支(未經原生錯誤), 僅確認不帶路徑
             assert.strict.deepStrictEqual(r1.error.message, 'operation failed (code ENOENT)')
-            assert.strict.deepStrictEqual(/^operation failed \(code (ENOTDIR|ENOENT)\)$/.test(r2.error.message), true, r2.error.message)
+            assert.strict.deepStrictEqual(r2.error.message, 'operation failed (code EEXIST)')
             assert.strict.deepStrictEqual(r3.error, 'invalid fd: must be a folder or not exist')
             for (let r of [r1, r2, r3]) {
                 noLeak(r.error, 'result')

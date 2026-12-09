@@ -3,7 +3,7 @@ import fs from 'fs'
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import fsCopyFileCore from './fsCopyFileCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { fsDiagCtx, toResultErrorDiag, fsDiagSnapInto } from './_fsDiag.mjs'
 import mergeInject from './_mergeInject.mjs'
 
 
@@ -20,6 +20,8 @@ import mergeInject from './_mergeInject.mjs'
  * @param {String} fpTar 輸入目的檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，預設true
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsCopyFileCore
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsCopyFile] can not copy file'，detail為原錯誤，其path、dest遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsCopyFileCore
  * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'，不讀不寫(目標為本機之Windows具名管道者照常寫入，細節見fsCopyFileCore)
  * @example
  * need test in nodejs.
@@ -102,8 +104,9 @@ import mergeInject from './_mergeInject.mjs'
  *
  */
 function fsCopyFile(fpSrc, fpTar, opt = {}) {
+    let dctx = fsDiagCtx(opt, 'fsCopyFile', 'copy file') //診斷出口之快照, 入口取一次, Core與catch共用(R-FS-DIAG-01規則7)
     try {
-        return fsCopyFileCore(fpSrc, fpTar, mergeInject({ path, fs }, opt)) //opt.fs、opt.path給undefined視為未給取Node內建(V5)
+        return fsCopyFileCore(fpSrc, fpTar, fsDiagSnapInto(mergeInject({ path, fs }, opt), dctx)) //opt.fs、opt.path給undefined視為未給取Node內建(V5)
     }
     catch (err) {
 
@@ -117,7 +120,7 @@ function fsCopyFile(fpSrc, fpTar, opt = {}) {
             useSync = true
         }
         let r = {
-            error: toResultError(err), //Error原樣, 其餘轉字串, 恆為truthy
+            error: toResultErrorDiag(err, dctx), //Error原樣, 其餘轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
         }
         return useSync ? r : Promise.resolve(r)
 

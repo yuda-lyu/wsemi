@@ -6,10 +6,22 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1043c(2026-12-10,排程第 1043 項批 2;接 ws1043b 之工作樹,未提交未發布):
+
+- **已做**: ①批 2 之 16 站(`fsCopyFolderSafe`、`fsCopyFileSafe`、`fsDeleteFileSafe`、`fsDeleteFolderSafe`、`fsRenameFileSafe`、`fsRenameFolderSafe`、`fsWriteTextAtomic`、`fsWriteBufferAtomic` 各含 Core)之診斷出口(R-FS-DIAG-01 批 2,`sgud/rule/rulebook_fsdiag.md`): 淨化點在 `src/_fsSafe.mjs`(`resultErrorOf`、`deleteSafe` 之 catch、`addLeftover`)與 `src/_fsWriteAtomic.mjs`;label 依對外函數名;`detail` 為 `{ step, err }`(`fsCopyFolderSafe` 之 copy 步另帶 `rel`);`leftovers` 每項各一則;`opt.funLog`、`opt.logDetail` 經 `readCoreOpt` 之同一 `getOptReader` 讀一次(`fsDiagCtxRd`),診斷不需 `opt.debug`;`fsCopyFolderSafeCore` 之複製改經內部之拋原錯誤入口 `copyFolderSyncRaw`(破壞性變更第 125 項).②`fsCreateFolder(Core)` 之 funLog 與 debug 改為入口之同一次讀取.③`getDiag` 之 console 至多呼叫一次(B07).④`_pmMarkHandled` 對 `constructor` getter 拋錯之原生 Promise 之退路(B06).⑤README〈Next release〉批 2、B07、B06 各 1 項,並更新批 1 項與 Safe／原子寫入之讀 opt 順序.⑥外審 B(15 條)、C(4 條,皆與 B 重疊)之修正: 出口於結果物件定稿後才送(延後佇列 `fsDiagFlush`,出口改動注入之 fs 不改變同次之結果);`fsCopyFolderSafeCore` 複製前重判相依;內層淨化點之原錯誤改由 `src/_fsErrMsg.mjs` 之 `fsErrOrig`(`fsErrSan` 登記;含雜湊驗證之讀檔失敗);`fsCopyFolderCore` 非字串目錄項之 rel 為所在資料夾;`fsCreateFolderCore` 只判定一次 opt;`_pmMarkHandled` 對自有 `constructor` 不可設定而可寫者只暫改其值;文件補 leftovers 只對淨化之錯誤、noDetail、出口時點、讀取順序、回傳值之例外(F01)、同步 Promise hook 之限制(F08).
+- **測試**: `test/fsDiagOut.test.mjs`(批 2 表驅動 T12 擴充〔占用列標 `winOnly`、`codes` 為獨立預期〕、T10 之 opt 讀取次數與逐字預期、站點盤點之精確數、外審 B 補案、規則 7 之 16 站讀取順序、F02 之 path 再核對〔mutcheck M096 補案〕)、`test/getDiag.test.mjs`(B06、B07、F09 之先紅後綠;語料 200 案,增 O27)、改寫 `test/fsSafeSharedRule.test.mjs`(原 312-333)、`test/fsDeleteFileSafe.test.mjs`、`test/fsDeleteFolderSafe.test.mjs`.全套、修前紅、mutcheck、外審之數字見 ws1043c 報告.
+- **未做/待辦**: 字串 reject、同步拋出、`cause` 通道之診斷(審計 S4);自有套件下游以 `opt.funLog` 只收警告者之盤查;診斷細節之 `path`、`dest` 改整欄遮罩(待裁示);`_pmMarkHandled` 之殘餘限制(自有 `constructor` 不可設定且不可寫、不可擴充、無 `util.types.isPromise` 之環境、同步之 Promise hook).
+
+### ws1043b(2026-12-09～10,排程第 1043 項批 1;接 ft1209c 之工作樹,未提交未發布):
+
+- **已做**: ①結果物件型 fs 函數之診斷出口(R-FS-DIAG-01,`sgud/rule/rulebook_fsdiag.md`): 批 1 之 Core 12、包裝 12 與 `fsReadJson` 之讀檔失敗,於淨化原生錯誤之同一處經 `src/_fsDiag.mjs` 之 `toResultErrorDiag` 交 `opt.funLog(label, safe, detail)` 或 `opt.logDetail` 之 console.log;預設靜默、回傳值逐字不變;`fsCopyFolder(Core)` 之 detail 為 `{ rel, err }`(走訪改為 `walkSync` 帶 rel);原只收 `fs` 之包裝 7 個新增末參數 `opt`.②建立資料夾之回傳檢查(R-FS-MKDIR-CHK-01): 9 檔 12 處丟棄 `fsCreateFolderCore` 回傳者改經 `createFolderRaw`(拋原錯誤),另 `fsDownloadFileCore`、`fsMergeFilesCore` 同改;碼改為建立資料夾之真因(破壞性變更第 124 項);建立失敗時修前其後之固定訊息判定仍優先(`fsMergeFilesCore`、`fsCopyFolderCore` 同步走訪);`fsCleanFolderCore` 維持修前之 `fsCreateFolderCore` 呼叫.③README〈Next release〉2 項.④外審 B(13 條)、C(5 條)之修正(2026-12-10):先組回傳值再出診斷、`ORIG` 取內層原錯誤、`fsDiagSnapInto`、Core 只判定一次 opt、`at.rel` 先設、站點盤點逐檔釘住、掃描器越過包裝;未改而列已知限制者見 R-FS-DIAG-01〈已知限制〉④～⑥.
+- **測試**: 新 `test/fsDiagOut.test.mjs`(T1～T9、T11、T12 批 1 表驅動 31 列、外審修正 B1～B6/C1/C3、mutcheck 補案 C3b 與非字串目錄項之 rel、站點全集之 AST 盤點〔逐檔呼叫數〕)、`test/fsMkdirChk.test.mjs`(掃描器自測 21 案、允許清單逐檔計數、`createFolderRaw` 6 案、經 Core 之相依缺漏 1 案、各站接線 11 列)、`test/tools/fsMkdirChkScan.mjs`;改 `test/fsMsgNoValue.test.mjs`、`test/fsDownloadFile.test.mjs` DL06、`test/fsCopyFolder.test.mjs` CD02 與新 CD02P(夾具在 `test/tools/fsFailRunner.mjs`)及目標根於寫檔前被換成連結之案(兩模式).修前紅、全套、mutcheck(抽樣 150:存活 14、逾時 1 皆已補案或重跑判殺;12 站逐站吞錯變異 12/12)、外審之數字見 ws1043b 報告.
+- **未做/待辦**: `fsSrlog` 之紀錄資料夾建立失敗(刻意不改,R-FS-MKDIR-CHK-01);自有套件下游依賴舊碼(`ENOENT`)之盤查;其餘見上節 ws1043c(批 2、`getDiag` 共用出口之兩項與 `fsCreateFolder(Core)` 之同一次讀取已於 ws1043c 做).
+
 ### ft1209c(2026-12-09,排程第 1030 項續、第 1038 項 C1、第 1024 項 D2;接 ft1209、ft1209b 之工作樹,三輪同一次發布;未提交未發布):
 
 - **已做**: ①新增對外函數 `isArrOrTypedArr`(陣列依 `isarr`,TypedArray 依內部槽 `_slotKind.typedArrayName`);②`execCliJsonFile` 讀結果檔移除檔首恰一個 U+FEFF;③`_numOpt` 之 `console.warn` 回傳值標記已處理;④`_diagKit` 對查得 `constructor` 資料值 `undefined` 之原生 Promise 標記(R-DIAG-01,語料 R27);⑤`evEmit` 本體移至 `src/_evEmitCore.mjs`(行為不變);⑥供低層級套件之打包產物: `wsemip` 增匯出 `getOptReader`、`isPlainObj`,新增 `toolparfor/dist/wpf_evEmit.umd.js`,四個產物同批重建(R-BUNDLE-LOWER-01,`rulebook_umd.md`);⑦路徑函數 JSDoc 註明 `/` 與 `\` 皆為分隔字元.破壞性變更第 123 項,README〈Next release〉6 項.
-- **測試**: 新 `test/isArrOrTypedArr.test.mjs`、`test/evEmitUmd.test.mjs`;`test/execCliJsonFile.test.mjs`、`test/optValHardening.test.mjs` 增案;語料 199 案;只跑受影響之測試檔,全套由主控跑(數字見 ft1209c 報告).
+- **測試**: 新 `test/isArrOrTypedArr.test.mjs`、`test/evEmitUmd.test.mjs`;`test/execCliJsonFile.test.mjs`、`test/optValHardening.test.mjs` 增案;語料 199 案(ws1043c 起 200 案);只跑受影響之測試檔,全套由主控跑(數字見 ft1209c 報告).
 - **未做/待辦**: `wpf_evEmit` 與新 `wsemip` 換入 w-package-tools(主控於發布後處理);判斷「陣列或 TypedArray」之下游站點改用 `isArrOrTypedArr` 由各套件改.
 
 ### ft1209b(2026-12-09,排程第 1030 項續、第 1037 項;接 ft1209 之工作樹,兩輪同一次發布;未提交未發布):

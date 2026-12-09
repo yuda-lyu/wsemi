@@ -2035,17 +2035,13 @@ add('O07', 'getDiag', 'funLog回傳自回傳thenable, 不遞迴', {
     },
     expect: { userCode: 0 },
 })
-add('O08', 'getDiag', 'console拋錯時退一次', {
+add('O08', 'getDiag', 'console拋錯即放棄而不再寫第二次: 寫出後才拋錯者亦只輸出一次(ws1043c B07)', {
     call: async (api) => {
         let rs = []
         let ol = console.log
-        let n = 0
         console.log = (...args) => {
-            n++
-            if (n === 1) {
-                throw new Error('x')
-            }
             rs.push(args)
+            throw new Error('x')
         }
         try {
             api.getDiag({}, {})('lb', { a: 1 })
@@ -2055,7 +2051,7 @@ add('O08', 'getDiag', 'console拋錯時退一次', {
         }
         return rs
     },
-    expect: { check: (rs) => jeq(rs, [['lb', '(unprintable)']]) || JSON.stringify(rs) },
+    expect: { check: (rs) => jeq(rs, [['lb', {}]]) || JSON.stringify(rs) },
 })
 add('O09', 'getDiag', 'getDetail拋錯為(unprintable)', {
     call: (api) => {
@@ -2295,7 +2291,7 @@ add('O23', 'getDiag', '宣告類參數(patterns、codes、types、nested、safeK
     },
     expect: { noSecret: 'reject', check: (out) => (out.slice(0, 5).every((x) => jeq(x, ['HELLO ***', 'HELLO'])) && jeq(out[5], ['HELLO ***'])) || JSON.stringify(out) },
 })
-add('O26', 'getDiag', 'console出口回傳之rejected原生Promise標記已處理(摘要、只有label、logDetail、拋錯後退回之出口): 無unhandledRejection', {
+add('O26', 'getDiag', 'console出口回傳之rejected原生Promise標記已處理(摘要、只有label、logDetail; console拋錯者放棄而不再寫, ws1043c B07): 無unhandledRejection', {
     call: async (api, ctx) => {
         let base = ctx.unhandled === null ? 0 : ctx.unhandled()
         let keep = [console.error, console.warn, console.log]
@@ -2329,7 +2325,32 @@ add('O26', 'getDiag', 'console出口回傳之rejected原生Promise標記已處�
         await ctx.tick()
         return { n, unhandled: ctx.unhandled === null ? 0 : ctx.unhandled() - base }
     },
-    expect: { check: (o) => (o.n === 4 && o.unhandled === 0) || JSON.stringify(o) },
+    expect: { check: (o) => (o.n === 3 && o.unhandled === 0) || JSON.stringify(o) }, //第4次之console.log拋錯即放棄, 不再以(label, '(unprintable)')再寫(n不增)
+})
+add('O27', 'getDiag', 'funLog回傳之rejected原生Promise其自有constructor為拋錯之getter、物件以外之值、或不可設定而可寫者仍標記已處理(ws1043c B06、外審B F09): 無unhandledRejection、自有constructor之描述子還原', {
+    call: async (api, ctx) => {
+        let base = ctx.unhandled === null ? 0 : ctx.unhandled()
+        let g = function() {
+            throw new Error('own getter')
+        }
+        let p1 = Promise.reject(new Error('logger down'))
+        Object.defineProperty(p1, 'constructor', { get: g, configurable: true })
+        let p2 = Promise.reject(new Error('logger down'))
+        Object.defineProperty(p2, 'constructor', { value: 'x', writable: true, configurable: true })
+        let p3 = Promise.reject(new Error('logger down'))
+        Object.defineProperty(p3, 'constructor', { value: 5, writable: true, configurable: false })
+        for (let p of [p1, p2, p3]) {
+            api.getDiag({ funLog: () => p }, {})('lb', { errType: 'Error' })
+        }
+        await ctx.tick()
+        let d1 = Object.getOwnPropertyDescriptor(p1, 'constructor')
+        let d2 = Object.getOwnPropertyDescriptor(p2, 'constructor')
+        let d3 = Object.getOwnPropertyDescriptor(p3, 'constructor')
+        let restored = d1.get === g && d1.configurable === true && d2.value === 'x' && d2.writable === true && d2.configurable === true && d3.value === 5 && d3.writable === true && d3.configurable === false
+        return { restored, unhandled: ctx.unhandled === null ? 0 : ctx.unhandled() - base }
+    },
+    //無util時之已知限制(rulebook_diag 規則8): 退路只對util.types.isPromise確認為原生Promise者, 故三者皆不標記
+    expect: { check: (o, ctx) => (o.restored && o.unhandled === (ctx.util ? 0 : 3)) || JSON.stringify(o) },
 })
 
 

@@ -4,6 +4,11 @@ let noop = () => {}
 //PM_THEN, 載入時之內建then(其後Promise.prototype.then被改寫亦不呼叫使用端程式)
 const PM_THEN = Promise.prototype.then
 
+//載入時取得之內建(B06退路所用: 其後被改寫亦不呼叫使用端程式)
+const GET_OWN_DESC = Object.getOwnPropertyDescriptor
+const DEF_PROP = Reflect.defineProperty
+const DEL_PROP = Reflect.deleteProperty
+
 //IS_PROMISE, util.types.isPromise(Node 20.16、22.3起經process.getBuiltinModule取得; 以內部槽位判定, 含跨realm, 對Proxy為false且不觸發陷阱); 取不到(瀏覽器、Node<20.16)為null
 //只作預檢以省去非Promise之物件於then之品牌檢查所建之例外(成本約數微秒); 取不到時全由then之品牌檢查判定, 結果相同
 const IS_PROMISE = (() => {
@@ -35,12 +40,58 @@ const IS_PROMISE = (() => {
  *
  * then取得衍生Promise之建構子(species)時會讀原生Promise之constructor與其Symbol.species，子類別或被改寫者其建構子或getter為使用端程式(同instanceof時之既有行為)；任何拋錯皆忽略
  *
- * constructor查得undefined與物件以外之值(null、數字、字串等)者，then依語言規格拋TypeError，無從以then掛上處理，不標記
+ * then因讀constructor或其Symbol.species失敗(getter拋錯、constructor為null、數字、字串等物件以外之值)而拋錯者(ws1043c B06：修前不標記，其拒絕成為未處理之rejection)，util.types.isPromise可用且判定為原生Promise時退一次：
+ * 暫時於其上定義自有之constructor為undefined(依語言規格species取預設之Promise，不讀Symbol.species、不呼叫使用端程式)，以載入時之then掛上處理後即還原(原有自有屬性者以原描述子重新定義，原無者刪除)；
+ * 自有之constructor為不可設定而可寫之資料屬性者，只暫改其值為undefined(屬性之其他特性不變)，掛上後改回原值(ws1043c外審B F09)；期間除同步之Promise hook外不執行使用端程式
+ *
+ * 已知限制：自有之constructor為不可設定且不可寫(或為不可設定之存取器)、或物件不可擴充而無自有constructor者(定義失敗)，以及無util.types.isPromise之環境(瀏覽器、Node<20.16；不對未確認為原生Promise者定義屬性)，仍無法標記；
+ * 同步之Promise hook(v8.promiseHooks之init、async_hooks之init)於掛上時(建立衍生之Promise)執行，可觀察暫設之constructor，並可使還原失敗(如於其內凍結該Promise：暫設之屬性即留在其上；ws1043c外審B F08)
  *
  * @param {*} v 輸入任意值
  */
 function pmMarkHandled(v) {
-    pmOnRejected(v, noop)
+    if (pmOnRejected(v, noop)) {
+        return
+    }
+    markByOwnCtor(v)
+}
+
+
+//markByOwnCtor, pmMarkHandled之退路(B06): 只對IS_PROMISE確認為原生Promise者; 暫設自有constructor為undefined後以PM_THEN掛上noop, 再還原原描述子(或刪除); 不可設定而可寫之自有資料屬性只暫改其值(F09), 其餘定義失敗(不可設定、不可擴充)即放棄; 任何拋錯皆忽略
+function markByOwnCtor(v) {
+    if (IS_PROMISE === null || v === null || typeof v !== 'object') {
+        return
+    }
+    try {
+        if (!IS_PROMISE(v)) {
+            return
+        }
+        let d = GET_OWN_DESC(v, 'constructor')
+        let onlyValue = d !== undefined && d.configurable !== true
+        if (onlyValue && d.writable !== true) {
+            return //不可設定且不可寫(或不可設定之存取器): 無從暫改
+        }
+        if (!DEF_PROP(v, 'constructor', onlyValue ? { value: undefined } : { value: undefined, writable: true, enumerable: false, configurable: true })) {
+            return
+        }
+        try {
+            PM_THEN.call(v, undefined, noop)
+        }
+        finally {
+            if (onlyValue) {
+                DEF_PROP(v, 'constructor', { value: d.value })
+            }
+            else if (d !== undefined) {
+                DEF_PROP(v, 'constructor', d)
+            }
+            else {
+                DEL_PROP(v, 'constructor')
+            }
+        }
+    }
+    catch (err) {
+        //放棄標記
+    }
 }
 
 

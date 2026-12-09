@@ -309,7 +309,7 @@ describe(`fsWriteTextAtomic: opt.debug(固定詞彙之警告)與未給時不變`
         assert.deepStrictEqual(logs, ['[wsemi fsWriteTextAtomic] invalid opt.retries: must be a non-negative integer, using default 3'])
     })
 
-    it(`should not warn and behave the same when opt.debug is not exactly true (undefined, false, 'true', 1; console.warn untouched)`, function() {
+    it(`should not warn and behave the same when opt.debug is not exactly true (undefined, false, 'true', 1; console.warn untouched); the diagnosis of the failure still goes to the same opt.funLog (R-FS-DIAG-01, no opt.debug needed)`, function() {
         let warned = 0
         let orig = console.warn
         console.warn = () => {
@@ -320,10 +320,16 @@ describe(`fsWriteTextAtomic: opt.debug(固定詞彙之警告)與未給時不變`
                 getOptReader.resetWarned()
                 let logs = []
                 let b = busyFs(10, 'EBUSY')
-                let r = fsWriteTextAtomicCore(fpOf(), 'x', { fs: b.fs, retries: 'x', debug, funLog: (msg) => logs.push(msg) })
+                let r = fsWriteTextAtomicCore(fpOf(), 'x', { fs: b.fs, retries: 'x', debug, funLog: (...a) => logs.push(a) })
                 assert.strictEqual(r.error.code, 'EBUSY')
                 assert.strictEqual(b.k.rename, 4) //非預期之retries取預設3: 嘗試4次
-                assert.deepStrictEqual(logs, [], `debug=${String(debug)}`)
+                //主控裁示6: 只比對警告(第2引數帶reason者), 診斷另斷言
+                let warns = logs.filter((a) => a[1] !== null && typeof a[1] === 'object' && 'reason' in a[1])
+                assert.deepStrictEqual(warns, [], `debug=${String(debug)}`)
+                //R-FS-DIAG-01: 同一funLog收到診斷恰1次(label依對外函數名, safe為{ errType, errCode }, detail.step為'commit')
+                let diags = logs.filter((a) => a[1] !== null && typeof a[1] === 'object' && 'errType' in a[1])
+                assert.deepStrictEqual(diags.map((a) => [a[0], a[1], a[2].step, a[2].err.code]), [['[wsemi fsWriteTextAtomic] can not write file', { errType: 'Error', errCode: 'EBUSY' }, 'commit', 'EBUSY']], `debug=${String(debug)}`)
+                assert.strictEqual(logs.length, 1)
             }
         }
         finally {

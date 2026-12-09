@@ -1,5 +1,6 @@
 import fs from 'fs'
 import fsReadTextCore from './fsReadTextCore.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 /**
@@ -8,6 +9,9 @@ import fsReadTextCore from './fsReadTextCore.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsReadText.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入檔案名稱
+ * @param {Object} [opt={}] 輸入設定物件，只讀取其logDetail與funLog鍵(fs固定為Node內建)，讀取拋錯或非物件者視為未給，預設{}
+ * @param {Boolean} [opt.logDetail=false] 輸入讀檔失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsReadTextCore
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，讀檔失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsReadText] can not read file'，detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsReadTextCore
  * @returns {Object} 回傳結果物件，提供鍵success代表檔案內容utf-8字串，提供鍵error代表錯誤訊息(讀檔之Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @example
  * need test in nodejs.
@@ -56,8 +60,8 @@ import fsReadTextCore from './fsReadTextCore.mjs'
  * // ]
  *
  */
-function fsReadText(fp) {
-    return fsReadTextCore(fp, { fs })
+function fsReadText(fp, opt = {}) {
+    return fsReadTextCore(fp, { fs, ...pickDiagOpt(opt) }) //只取診斷出口之快照(R-FS-DIAG-01規則7), fs固定
 }
 
 

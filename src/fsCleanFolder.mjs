@@ -1,6 +1,7 @@
 import path from 'path'
 import fs from 'fs'
 import fsCleanFolderCore from './fsCleanFolderCore.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 /**
@@ -9,6 +10,9 @@ import fsCleanFolderCore from './fsCleanFolderCore.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCleanFolder.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fd 輸入欲清空資料夾路徑字串
+ * @param {Object} [opt={}] 輸入設定物件，只讀取其logDetail與funLog鍵(fs、path固定為Node內建)，讀取拋錯或非物件者視為未給，預設{}
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsCleanFolderCore
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsCleanFolder] can not clean folder'，detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsCleanFolderCore
  * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)；資料夾不存在時自動建立；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標本身為連結時不清空並回傳error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等，見fsCleanFolderCore)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不清空亦不建立
  * @example
  * need test in nodejs.
@@ -87,8 +91,8 @@ import fsCleanFolderCore from './fsCleanFolderCore.mjs'
  * // ]
  *
  */
-function fsCleanFolder(fd) {
-    return fsCleanFolderCore(fd, { path, fs })
+function fsCleanFolder(fd, opt = {}) {
+    return fsCleanFolderCore(fd, { path, fs, ...pickDiagOpt(opt) }) //只取診斷出口之快照(R-FS-DIAG-01規則7), fs、path固定
 }
 
 

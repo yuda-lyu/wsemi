@@ -1,7 +1,7 @@
 import fsExistsCore from './fsExistsCore.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsCreateFolderCore from './fsCreateFolderCore.mjs'
-import toResultError from './_toResultError.mjs'
+import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -17,7 +17,9 @@ import { isRedirectDir, isProtectedPath, rmTree } from './_fsLink.mjs'
  * @param {Object} opt 輸入設定物件，Core不自行匯入fs、path，須由呼叫端注入；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、lstatSync、readdirSync、rmSync、unlinkSync(逐項刪除，缺其一會使先刪之項目已消失而後項失敗，故先於刪除齊備；資料夾不存在時另用mkdirSync，用到時才檢查；選配realpathSync(有native者用之)供核對資料夾內各資料夾項目之實際位置，lstat為資料夾而實際位於他處者(Windows之掛載點型目錄連結；含其內各層之子資料夾內者)以rmdirSync只移除該項目本身，用到時才檢查rmdirSync)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, readdirSync, rmSync, unlinkSync'(不帶輸入值)
  * @param {Object} opt.path 輸入path物件，須提供join；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing join'
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)；資料夾不存在時自動建立；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標本身為連結時不清空並回傳error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首之非磁碟非UNC形式、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與'\'兩種分隔字元之解讀取聯集；同fsDeleteFolderCore)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不清空亦不建立
+ * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsCleanFolder] can not clean folder'，detail為原錯誤，其path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件；Node原生錯誤(如EPERM)之訊息帶出路徑，改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得)；資料夾不存在時自動建立(建立失敗即回傳該錯誤)；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標本身為連結時不清空並回傳error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首之非磁碟非UNC形式、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與'\'兩種分隔字元之解讀取聯集；同fsDeleteFolderCore)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不清空亦不建立
  * @example
  * need test in nodejs.
  *
@@ -40,10 +42,14 @@ function fsCleanFolderCore(fd, opt = {}) {
         }
     }
 
+    //dep, dctx, opt只判定一次(非一般物件之opt與讀取拋錯皆視為未給, R-FS-DEPS-01規則7), 診斷出口之快照取自同一判定(R-FS-DIAG-01規則7)
+    let dep = fsDepsOpt(opt, ['path', 'fs'])
+    let dctx = fsDiagCtx(dep.opt, 'fsCleanFolder', 'clean folder')
+
     try {
 
-        //path, fs, 非一般物件之opt與讀取拋錯皆視為未給(R-FS-DEPS-01規則7)
-        let { path, fs } = fsDepsOpt(opt, ['path', 'fs'])
+        //path, fs
+        let { path, fs } = dep
 
         //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 先於任何判斷與建立
         let msgDeps = chkFsDeps({ fs, path }, { fs: ['statSync', 'lstatSync', 'readdirSync', 'rmSync', 'unlinkSync'], path: ['join'] })
@@ -59,9 +65,11 @@ function fsCleanFolderCore(fd, opt = {}) {
             //fsCreateFolderCore
             let r = fsCreateFolderCore(fd, { fs }) //若不存在則自動建立, 故先執行
 
-            //check, 回傳結果物件本身({ error }), 與其他失敗出口一致; fsCreateFolderCore之error恆為truthy
+            //check, 建立失敗之結果同修前(說明字串原樣, 如判定後同名檔案出現之'invalid fd: must be a folder or not exist'; 原生錯誤為同訊息同code之Error); 原生錯誤以內層記下之原錯誤出診斷(R-FS-DIAG-01規則6)
             if (r.error) {
-                return r
+                return {
+                    error: toResultErrorDiag(r.error, dctx),
+                }
             }
 
             return {
@@ -108,7 +116,7 @@ function fsCleanFolderCore(fd, opt = {}) {
     }
     catch (err) {
         return {
-            error: toResultError(err) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy
+            error: toResultErrorDiag(err, dctx) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
         }
     }
 

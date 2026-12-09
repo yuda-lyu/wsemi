@@ -5,9 +5,8 @@ import isearr from './isearr.mjs'
 import isestr from './isestr.mjs'
 import fsParentDir, { fsSplitEntry } from './_fsParentDir.mjs'
 import getFileName from './getFileName.mjs'
-import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
-import fsCreateFolderCore from './fsCreateFolderCore.mjs'
+import { createFolderRaw } from './fsCreateFolderCore.mjs'
 import fsDeleteFileCore from './fsDeleteFileCore.mjs'
 import errToStr from './_errToStr.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
@@ -167,9 +166,16 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         let optPath = fsDepsOpt(opt, ['path']) //選配之path只認自有屬性(R-FS-DEPS-01規則7), 下方同一目錄項之比對沿用
         let fdOut = fsParentDir(fpOut, optPath)
 
-        //check, 置於try內: 注入之fs之lstatSync可拋出任意值, 於try外即以原值reject
-        if (!fsIsFolderCore(fdOut, { fs })) {
-            fsCreateFolderCore(fdOut, { fs })
+        //createFolderRaw, 上層資料夾建立失敗即拋原錯誤, 經下方之catch回報其碼(R-FS-MKDIR-CHK-01; 原丟棄建立之結果, 誤報為其後開檔之ENOENT); 置於try內: 注入之fs之lstatSync可拋出任意值, 於try外即以原值reject
+        try {
+            createFolderRaw(fdOut, fs)
+        }
+        catch (err) {
+            //check, 建立失敗時同一目錄項之判定仍先於建立之錯誤(修前丟棄建立之結果後照常判定, 拒收之說明字串不變; 判定本身拋出者同修前經下方之catch)
+            if (isPartAtOut(fpsIn, fpOut, { fs }, optPath)) {
+                return Promise.reject(MSG_MERGE_SAME)
+            }
+            throw err
         }
 
         //check, 尚不存在之切片與輸出為同一目錄項者, 於開啟輸出與刪除任何切片之前拒收(上層此時已存在, 各種寫法皆可比對)
