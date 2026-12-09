@@ -74,4 +74,38 @@ describe(`fsReadJson`, function() {
         }
     })
 
+    //第1037項②(2026-12-09): 檔首之BOM(U+FEFF)於解析前移除恰一個(同Node之require); 其他位置之U+FEFF不處理
+    it(`should read a JSON file that starts with a BOM, removing exactly one leading U+FEFF`, async function() {
+        let fdt = './test/_tmp/fsReadJson1037'
+        let bom = String.fromCharCode(0xFEFF)
+        fsCreateFolder(fdt)
+        try {
+            let fp = `${fdt}/a.json`
+            fsWriteText(fp, `${bom}{"str":"測試中文","val":123.45}`)
+            assert.strict.deepStrictEqual(fsReadJson(fp), { success: { str: '測試中文', val: 123.45 } })
+            fsWriteText(fp, `${bom}[1,"${bom}"]`) //字串值內之U+FEFF保留
+            assert.strict.deepStrictEqual(fsReadJson(fp), { success: [1, bom] })
+        }
+        finally {
+            fsDeleteFolder(fdt)
+        }
+    })
+
+    it(`should still fail on a U+FEFF that is not the single leading one (two BOMs, BOM after a space or in the middle)`, async function() {
+        let fdt = './test/_tmp/fsReadJson1037b'
+        let bom = String.fromCharCode(0xFEFF)
+        fsCreateFolder(fdt)
+        try {
+            let fp = `${fdt}/b.json`
+            for (let s of [`${bom}${bom}{"a":1}`, ` ${bom}{"a":1}`, `{"a":${bom}1}`, `{"a":1}${bom}`, `${bom}`]) {
+                fsWriteText(fp, s)
+                let r = fsReadJson(fp)
+                assert.strict.deepStrictEqual([r.success, r.error instanceof SyntaxError, r.error && r.error.message], [undefined, true, 'invalid json: must be a valid JSON text'], JSON.stringify(s))
+            }
+        }
+        finally {
+            fsDeleteFolder(fdt)
+        }
+    })
+
 })

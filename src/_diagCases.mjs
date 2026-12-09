@@ -1832,6 +1832,98 @@ add('R20', 'maskDiagErr', '不含憑證之子物件被多處共用且指回祖�
     },
     expect: { noSecret: 'reject', check: (out) => (jeq(out.same, [true, true]) && jeq(out.copied, [true, true, true])) || JSON.stringify([out.same, out.copied]) },
 })
+add('R25', 'maskDiagErr', '只在原型存取器code、cause、errors上含秘密之錯誤(name、message、自有屬性皆乾淨)回遮罩副本, 各getter執行一次', {
+    call: (api, ctx) => {
+        let n = 0
+        let pw = ctx.sec.password
+        class E extends Error {
+            get code() {
+                n++
+                return `c ${pw}`
+            }
+
+            get cause() {
+                n++
+                return `u ${pw}`
+            }
+
+            get errors() {
+                n++
+                return [`s ${pw}`]
+            }
+        }
+        let e = new E('clean')
+        let r = rej(api, ctx, e)
+        return { same: r === e, got: [r.code, r.cause, r.errors], n }
+    },
+    expect: { noSecret: 'reject', check: (o) => jeq(o, { same: false, got: ['c ***', 'u ***', ['s ***']], n: 3 }) || JSON.stringify(o) },
+})
+add('R26', 'maskDiagErr', '原型存取器name、message、code、cause、errors回傳或拋出之rejected原生Promise標記已處理(含錯誤置於Map內者): 無unhandledRejection', {
+    call: async (api, ctx) => {
+        let base = ctx.unhandled === null ? 0 : ctx.unhandled()
+        //mk, 該鍵之原型getter回傳或拋出rejected Promise之錯誤(訊息含秘密使其必產生副本)
+        let mk = (key, how) => {
+            class E extends Error {}
+            Object.defineProperty(E.prototype, key, {
+                get() {
+                    let p = Promise.reject(new Error('x'))
+                    if (how === 'throw') {
+                        throw p
+                    }
+                    return p
+                },
+                configurable: true
+            })
+            let e = new E(`m ${ctx.sec.password}`)
+            if (key === 'message') {
+                delete e.message
+            }
+            return e
+        }
+        let ok = []
+        for (let how of ['return', 'throw']) {
+            for (let key of ['name', 'message', 'code', 'cause', 'errors']) {
+                ok.push(rej(api, ctx, mk(key, how)) instanceof Error)
+                ok.push(rej(api, ctx, new Map([['k', mk(key, how)]])) instanceof Map)
+            }
+        }
+        await ctx.tick()
+        return { ok: ok.every((x) => x), unhandled: ctx.unhandled === null ? 0 : ctx.unhandled() - base }
+    },
+    expect: { check: (o) => (o.ok && o.unhandled === 0) || JSON.stringify(o) },
+})
+add('R27', 'maskDiagErr', '原生rejected Promise查得之constructor為資料值undefined(自有或原型之資料屬性; then用內建Promise而不讀species)者, 捨棄時標記已處理(巢狀、頂層、憑證鍵名之值、原型存取器之回傳): 無unhandledRejection', {
+    call: async (api, ctx) => {
+        let base = ctx.unhandled === null ? 0 : ctx.unhandled()
+        //own, 自有資料constructor為undefined之rejected Promise
+        let own = () => Object.defineProperty(Promise.reject(new Error('x')), 'constructor', { value: undefined })
+        //子類別之原型資料constructor為undefined者(then不呼叫子類別之建構子)
+        class Sub extends Promise {}
+        Object.defineProperty(Sub.prototype, 'constructor', { value: undefined })
+        //原型存取器cause回傳者
+        class E extends Error {}
+        Object.defineProperty(E.prototype, 'cause', { get: own, configurable: true })
+        let outs = [
+            api.maskDiagCopy({ node: own() }, []).node,
+            api.maskDiagErr({ node: own() }, []).node,
+            api.maskDiagCopy({ password: own() }, []).password,
+            api.maskDiagErr(own(), []),
+        ]
+        let r = rej(api, ctx, new E(`m ${ctx.sec.password}`))
+        let sub = api.maskDiagCopy({ node: Sub.reject(new Error('x')) }, []).node
+        //跨realm者(需ctx.realm)
+        let xr = ctx.realm === null ? null : api.maskDiagCopy({ node: ctx.realm('Object.defineProperty(Promise.reject(new Error("x")), "constructor", { value: undefined })') }, []).node
+        await ctx.tick()
+        return { outs, isErr: r instanceof Error, sub: typeof sub, xr: xr === null ? null : typeof xr, unhandled: ctx.unhandled === null ? 0 : ctx.unhandled() - base }
+    },
+    expect: {
+        check: (out, ctx) => {
+            //無util時之已知限制(同R23): 只處理原型為null或恰為本realm之Promise.prototype者, 子類別之實例與跨realm者不標記
+            let want = ctx.util ? 0 : (ctx.realm === null ? 1 : 2)
+            return (jeq(out.outs, ['[Promise]', '[Promise]', '***', '[Promise]']) && out.isErr && out.sub === 'string' && out.unhandled === want) || JSON.stringify(out)
+        },
+    },
+})
 
 
 //O 出口
@@ -2202,6 +2294,42 @@ add('O23', 'getDiag', '宣告類參數(patterns、codes、types、nested、safeK
         return out
     },
     expect: { noSecret: 'reject', check: (out) => (out.slice(0, 5).every((x) => jeq(x, ['HELLO ***', 'HELLO'])) && jeq(out[5], ['HELLO ***'])) || JSON.stringify(out) },
+})
+add('O26', 'getDiag', 'console出口回傳之rejected原生Promise標記已處理(摘要、只有label、logDetail、拋錯後退回之出口): 無unhandledRejection', {
+    call: async (api, ctx) => {
+        let base = ctx.unhandled === null ? 0 : ctx.unhandled()
+        let keep = [console.error, console.warn, console.log]
+        let n = 0
+        let impl = () => {
+            n++
+            return Promise.reject(new Error('logger down'))
+        }
+        let threw = false
+        try {
+            console.error = impl
+            console.warn = impl
+            console.log = impl
+            api.getDiag({}, {})('lb', { a: 1 }, undefined, 'error')
+            api.getDiag({}, {})('lb', undefined, undefined, 'warn')
+            api.getDiag({ logDetail: true }, {})('lb', {}, () => 'd')
+            console.log = () => {
+                if (!threw) {
+                    threw = true
+                    throw new Error('sync')
+                }
+                return impl()
+            }
+            api.getDiag({}, {})('lb', { a: 1 })
+        }
+        finally {
+            console.error = keep[0]
+            console.warn = keep[1]
+            console.log = keep[2]
+        }
+        await ctx.tick()
+        return { n, unhandled: ctx.unhandled === null ? 0 : ctx.unhandled() - base }
+    },
+    expect: { check: (o) => (o.n === 4 && o.unhandled === 0) || JSON.stringify(o) },
 })
 
 

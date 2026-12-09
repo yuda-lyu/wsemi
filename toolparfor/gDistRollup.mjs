@@ -49,4 +49,26 @@ rollupFile({
 })
 
 
+rollupFile({
+    fn: '../../src/evEmit.mjs',
+    fdSrc,
+    fdTar,
+    hookNameDist: () => 'wpf_evEmit',
+    // nameDistType: 'kebabCase', //直接由hookNameDist給予
+    // format: 'es', //w-package-tools需使用es
+    // ext: 'mjs', //w-package-tools需使用副檔名mjs
+    bSourcemap: false,
+    globals: {
+        'path': 'path',
+        'fs': 'fs',
+        'child_process': 'child_process',
+    },
+    external: [
+        'path',
+        'fs',
+        'child_process',
+    ],
+})
+
+
 //node toolparfor/gDistRollup.mjs

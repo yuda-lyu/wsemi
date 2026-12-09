@@ -85,6 +85,38 @@ describe('optVal hardening', function() {
             assert.strict.deepStrictEqual(un, [])
         })
 
+        //第1030項續(2026-12-09 ft1209c): 未給funLog時之console.warn出口, 其回傳之原生Promise亦標記已處理(同getDiag之console出口); 一般thenable之then不呼叫
+        it('console.warn outlet (no funLog): a rejected native Promise returned by a replaced console.warn is marked handled; a plain thenable is not called (ft1209c)', async function() {
+            resetWarned()
+            un.length = 0
+            let n = 0
+            let thens = 0
+            let ow = console.warn
+            console.warn = () => {
+                n++
+                if (n === 3) {
+                    return {
+                        then() {
+                            thens++
+                        }
+                    }
+                }
+                return Promise.reject(new Error('console outlet failed'))
+            }
+            try {
+                isenum(5, { min: 'abc', debug: true })
+                captureTimers(() => {
+                    setTimeoutHp(() => {}, 'bad', { debug: true })
+                })
+                iseint(5, { use: 'nope', debug: true })
+            }
+            finally {
+                console.warn = ow
+            }
+            await tick()
+            assert.strict.deepStrictEqual([n, thens, un], [3, 0, []])
+        })
+
     })
 
     describe('revoked Proxy as opt is treated as not given', function() {

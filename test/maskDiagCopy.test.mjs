@@ -103,7 +103,7 @@ describe(`maskDiagCopy`, function() {
     })
 
     it(`should not run an own constructor getter of a dropped Promise when marking it handled (diag-run04 terra r3 #14)`, async function() {
-        //R-DIAG-01: 拷貝不執行使用端程式; 捨棄之原生Promise只在原型恰為Promise.prototype且無自有constructor時標記(then之species取得不讀使用端getter), 其餘不標記(已知限制)
+        //R-DIAG-01: 拷貝不執行使用端程式; 捨棄之原生Promise只在then之species取得不執行使用端程式時標記(判定見_diagKit之speciesSafe), 自有constructor為存取器者不標記(已知限制)
         let n = 0
         let p = Promise.reject(new Error('x'))
         Object.defineProperty(p, 'constructor', {

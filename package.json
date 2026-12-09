@@ -1,6 +1,6 @@
 {
   "name": "wsemi",
-  "version": "1.9.110",
+  "version": "1.9.111",
   "description": "自有套件之基礎函數庫:型別、資料轉換、時間、檔案、程序與DOM處理",
   "main": "dist/wsemi.umd.js",
   "engines": {

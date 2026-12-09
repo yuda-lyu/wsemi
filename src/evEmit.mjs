@@ -1,8 +1,4 @@
-import isfun from './isfun.mjs'
-import getDiag from './getDiag.mjs'
-import pickDiagOpt from './pickDiagOpt.mjs'
-import pmMarkHandled, { pmOnRejected } from './_pmMarkHandled.mjs'
-import evDispatch, { findEmitProto, plainEeProto, evEntries } from './_evDispatch.mjs'
+import evEmitCore from './_evEmitCore.mjs'
 
 
 /**
@@ -58,7 +54,8 @@ import evDispatch, { findEmitProto, plainEeProto, evEntries } from './_evDispatc
  * 【settle為何排在通報之前】
  *
  * settle該次派發所帶之pm為唯一「非做不可」者，通報排其後，如此縱使通報那幾行拋錯，
- * 該次流程也已settle，懸置在結構上不可能發生。此順序為明文要求，不得對調。
+ * funSettle亦已先被呼叫，通報本身不會使流程懸置。此順序為明文要求，不得對調。
+ * funSettle只保證「被呼叫」，回覆通道能否因而落定另有邊界(呼叫端須知6、7)。
  *
  * 【呼叫端須知】
  *
@@ -67,12 +64,14 @@ import evDispatch, { findEmitProto, plainEeProto, evEntries } from './_evDispatc
  * 3. 回覆型無監聽器時回傳false且不呼叫funSettle，須回覆之站點要自行查listenerCount。
  * 4. 事件帶pm或回呼者須給funSettle，其餘不給。例外：「全部監聽器皆須呼叫、全部失敗才回錯」之站點不給funSettle，以funError自行計數(先查listenerCount)。
  * 5. 給funError後本函數不自行發任何事件；於funError內自行以本函數發error事件時勿再帶同一funError(否則error監聽器拋錯會再次呼叫它而遞迴)。
+ * 6. 監聽器已以未落定之Promise回覆(如pm.resolve(p)而p尚未落定)後，他者同步拋錯(或其回傳之Promise被reject)者，funSettle雖被呼叫但其內之pm.reject無效：pm已採納p之狀態，依p落定(p永不落定則pm懸置)。須能中止該回覆之站點，另以自有旗標或逾時處理。
+ * 7. 監聽器回傳回覆用之pm本身(如(q) => q)而pm因他者拋錯經funSettle被reject時，同一拋出值通報兩次：他者拋出當下一次，回傳之pm被拒絕一次。以通報次數計數之站點(funError)須自行去重，或監聽器不回傳pm。
  *
  * 【與前版之行為差異】
  *
  * 逐一派發者：通知型之監聽器同步拋錯不再中止其後之監聽器；監聽器回傳之原生Promise被reject改由本函數通報(原不觀察而成unhandledRejection)——
  * 預設通報只出安全摘要、不含堆疊，只靠全域unhandledRejection監控者收不到(需細節用opt.logDetail或opt.funLog，需自訂處置用opt.funError)，回覆型並呼叫funSettle；
- * 通報由「每次派發至多一次」改為「每個拋出值一次」；監聽器回傳回覆用之Promise本身(或其他共用之Promise)者，其業務上之拒絕視同監聽器失敗而通報(監聽器改為不回傳它)。
+ * 通報由「每次派發至多一次」改為「每次同步拋出與每個被reject之回傳Promise各一次」(同一值兼有兩者即通報兩次，呼叫端須知7)；監聽器回傳回覆用之Promise本身(或其他共用之Promise)者，其業務上之拒絕視同監聽器失敗而通報(監聽器改為不回傳它)。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/evEmit.test.mjs Github}
  * @memberOf wsemi
@@ -80,8 +79,8 @@ import evDispatch, { findEmitProto, plainEeProto, evEntries } from './_evDispatc
  * @param {String} name 輸入事件名稱字串
  * @param {Array} [args=[]] 輸入事件參數陣列，預設[]；逐一派發者於派發前複製一次，監聽器改動原陣列不影響其後之監聽器
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Function} [opt.funSettle=null] 輸入回覆型事件之收尾函數，傳入(err)，監聽器出錯時用於settle該次派發所帶之pm使流程不懸置，整次派發至多呼叫一次。不指定即代表本事件無回覆通道(通知型)，不得由本函數猜測pm之位置；其拋錯與回傳之Promise被reject皆忽略
- * @param {Function} [opt.funError=null] 輸入通報函數，傳入(err)，給予時取代預設通報(error事件與診斷出口)，每個拋出值呼叫一次；非函數視為未給，預設null
+ * @param {Function} [opt.funSettle=null] 輸入回覆型事件之收尾函數，傳入(err)，監聽器出錯時呼叫，用於settle該次派發所帶之pm使流程不因監聽器出錯而懸置(回覆通道已被監聽器以未落定之Promise回覆者settle無效，呼叫端須知6)，整次派發至多呼叫一次。不指定即代表本事件無回覆通道(通知型)，不得由本函數猜測pm之位置；其拋錯與回傳之Promise被reject皆忽略
+ * @param {Function} [opt.funError=null] 輸入通報函數，傳入(err)，給予時取代預設通報(error事件與診斷出口)，每次同步拋出與每個被reject之回傳Promise各呼叫一次；非函數視為未給，預設null
  * @param {Function} [opt.funEmit=null] 輸入實際派發函數，傳入(name, ...args)，給予時不逐一呼叫監聽器而整次交給它。供已覆寫ev.emit之模組指定以原生emit於本程序派發，否則通報之error亦會走覆寫後之路徑；拋錯與回傳之原生Promise被reject皆視為派發失敗(收尾與通報)，回傳值原樣交回呼叫端
  * @param {String} [opt.tag='evem'] 輸入模組名稱字串，用於通報label之前綴'[wsemi tag]'，非字串者視為'evem'，預設'evem'
  * @param {Boolean} [opt.logDetail=false] 輸入是否於console輸出遮罩後之細節(事件名與拋出值)，須為true才生效，同getDiag，預設false(只輸出安全摘要)
@@ -143,143 +142,4 @@ function evEmit(ev, name, args = [], opt = {}) {
 }
 
 
-//evEmitCore, evEmit之本體; bForce為true者不判定ev之形狀而一律逐一派發, 且不呼叫ev.emit(內部用: 已覆寫ev.emit之fsEvem本地派發, 其ev為evem所建立者)
-function evEmitCore(ev, name, args, opt, bForce) {
-
-    let funSettle = opt.funSettle
-    //funError, 只讀一次
-    let funError = opt.funError
-    let bFunError = isfun(funError)
-    //tag, 只讀一次(讀取時之值即用之值); 限64字元使label之固定詞彙後綴不被normLabel之200字元上限擠掉
-    let tg = opt.tag
-    let tag = typeof tg === 'string' && tg !== '' ? tg.slice(0, 64) : 'evem'
-
-    //emit, 預設用ev.emit; 已覆寫ev.emit者須指定funEmit, 否則通報之error亦會走覆寫後之路徑
-    let emit = (nm, ...a) => {
-        return ev.emit(nm, ...a)
-    }
-    let funEmit = opt.funEmit //只讀一次
-    let bFunEmit = isfun(funEmit)
-    if (bFunEmit) {
-        emit = funEmit
-    }
-
-    //eeProto, 逐一派發者為ev之emit所在原型, 否則null; 判定拋錯視為否(走整次try)
-    let eeProto = null
-    try {
-        if (bForce) {
-            eeProto = findEmitProto(ev)
-        }
-        else if (!bFunEmit) {
-            eeProto = plainEeProto(ev)
-        }
-    }
-    catch (err) {}
-
-    //optDiag, 診斷之兩鍵, 首次需要通報時讀一次(一次派發可能通報多次)
-    let od = null
-    let optDiag = () => {
-        if (od === null) {
-            od = pickDiagOpt(opt)
-        }
-        return od
-    }
-
-    //reportDouble, 通報本身亦拋錯(error監聽器拋錯或ev已損壞): 摘要含此拋錯與原拋錯之類型, 細節為[此拋錯, 原拋錯]; getDiag永不拋錯, 外層try為最後防線
-    let reportDouble = (err2, err) => {
-        try {
-            let diag = getDiag(optDiag(), { safeKeys: ['origErrType', 'origErrCode'] })
-            let b0 = diag.brief(err)
-            let safe = { ...diag.brief(err2), origErrType: b0.errType }
-            if (b0.errCode !== undefined) {
-                safe.origErrCode = b0.errCode
-            }
-            diag(`[wsemi ${tag}] listener threw, and reporting it also threw`, safe, () => ({ event: name, err2, err }), 'error')
-        }
-        catch (err3) {
-        }
-    }
-
-    //report, 通報一個拋出值, 本身不拋錯: funError、'error'事件、診斷輸出三擇一
-    //  對error事件本身之監聽器拋錯者不再重發, 避免無限遞迴
-    //  診斷輸出經getDiag(R-DIAG-01): 預設只出固定詞彙label與安全摘要, 拋出值只在logDetail或funLog時以遮罩後細節交出; 事件名不入label(可能帶識別)只入細節
-    let report = (err) => {
-        try {
-            if (bFunError) {
-                pmOnRejected(funError(err), (err2) => reportDouble(err2, err))
-                return
-            }
-            if (name !== 'error' && ev.listenerCount('error') > 0) {
-                let info = { fun: 'listener', name, msg: err, args }
-                let es = eeProto === null ? null : evEntries(ev, 'error', eeProto)
-                if (es !== null) {
-                    evDispatch(ev, 'error', es, [info], (err2) => reportDouble(err2, err), false)
-                    return
-                }
-                if (!bForce) {
-                    let re = emit('error', info)
-                    if (bFunEmit) {
-                        pmOnRejected(re, (err2) => reportDouble(err2, err))
-                    }
-                    return
-                }
-            }
-            let diag = getDiag(optDiag())
-            diag(`[wsemi ${tag}] listener threw`, diag.brief(err), () => ({ event: name, err }), 'error')
-        }
-        catch (err2) {
-            reportDouble(err2, err)
-        }
-    }
-
-    //onFail, 收尾與通報, 本身不拋錯
-    //  funSettle須排在通報之前, 整次派發至多一次, 且其自身拋錯(或回傳之Promise被reject)亦須隔離
-    //  否則呼叫端(常為timer或watcher之回呼)會收到該拋錯而成uncaughtException, 等於防護於自身破功
-    let bSettled = false
-    let onFail = (err) => {
-        if (!bSettled && isfun(funSettle)) {
-            bSettled = true
-            try {
-                pmMarkHandled(funSettle(err))
-            }
-            catch (err2) {
-            }
-        }
-        report(err)
-    }
-
-    try {
-        let a = args
-        if (eeProto !== null) {
-            a = [...args] //派發前快照; args不可迭代者於此拋出, 不呼叫任何監聽器
-            let es = evEntries(ev, name, eeProto)
-            if (es !== null) {
-                //bThrew只反映同步拋錯: 拒絕之處理必在本函數回傳之後
-                let bThrew = false
-                let onErr = (err) => {
-                    bThrew = true
-                    onFail(err)
-                }
-                evDispatch(ev, name, es, a, onErr, isfun(funSettle))
-                return !bThrew
-            }
-            if (bForce) {
-                return false //無監聽器; 不呼叫已被覆寫之ev.emit
-            }
-        }
-        let r = emit(name, ...a)
-        if (bFunEmit) {
-            //funEmit回傳之原生Promise被reject視同派發拋錯(同一收尾與通報, 不留未處理之拒絕); 回傳值照舊原樣交回
-            pmOnRejected(r, onFail)
-        }
-        return r
-    }
-    catch (err) {
-        onFail(err)
-        return false
-    }
-}
-
-
-export { evEmitCore }
 export default evEmit

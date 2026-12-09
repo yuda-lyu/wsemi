@@ -5,6 +5,8 @@ import getClearPathName from './getClearPathName.mjs'
 /**
  * 由檔案位置取得檔案名稱
  *
+ * 純字串推導，'/'與'\'在所有平台皆視為分隔字元(清理規則見getClearPathName)；POSIX之檔名可含'\'(如'a\b.txt'為單一檔名)，本函數會自該處分段，只需處理檔名者勿用本函數
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getFileName.test.mjs Github}
  * @memberOf wsemi
  * @param {string} str 輸入檔案位置字串

@@ -29,6 +29,8 @@ import { hostileValues, withGetter, revoked, boom } from './tools/hostileValues.
 //  R12 rd.int(key, def, spec, desc): iseint(v, spec)判定, 有效者去頭尾空白後以Number取值(同iseint判定所用之值, 不經cint; 排程第917項b輪)(-0為0), 無效或讀取拋錯取def(debug時警告, 預設值描述為String(def))
 //  第805項④(K3例外之整數鍵; 使用端回饋: 自組rd.strict＋iseint＋cint(現行轉值不經cint, 值相同)):
 //  R13 rd.strictInt(key, def, spec, desc): 判定同R12, 拋錯之條件與訊息同R9(未給取def原樣; 給了而無效、讀取拋錯即拋; opt非一般物件即拋), 有效者轉值同R12(-0為0), 不警告; rd.int不變
+//  第1037項①(K3例外之非整數數值鍵):
+//  R14 rd.strictNum(key, def, spec, desc): isenum(v, spec)判定(同rd.num), 拋錯之條件與訊息同R9, 有效者以Number取值(-0為0), 未給原樣回傳def, 不警告; rd.num不變
 
 
 let hv = hostileValues()
@@ -980,6 +982,103 @@ describe(`getOptReader`, function() {
             for (let h of hostileValues()) {
                 assert.strictEqual(getOptReader('t', { a: '15' }).strictInt('a', 0, h.value, 'x'), 15, h.name)
                 assert.strictEqual(msgOf(() => getOptReader('t', { a: 1.5 }).strictInt('a', 0, h.value, 'x')), 'invalid opt.a: must be x', h.name)
+            }
+        })
+
+    })
+
+    describe(`R14 rd.strictNum(第1037項①)`, function() {
+
+        //規格: getOptReader之JSDoc規則14「rd.strictNum(key, def, spec, desc)嚴格版之非整數數值讀取: 判定同規則11(isenum(v, spec)), 拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'; key非字串拋'invalid opt.?: must be <desc>'; 讀取拋錯或未通過判定拋'invalid opt.<key>: must be <desc>'; 訊息不含傳入之值, 不警告); 未給(undefined、null)原樣回傳def(def為null時維持null); 有效者以Number轉為數值後回傳(-0為0)。rd.num之行為不變」
+        let SPEC = { gt: 0, max: 100 }
+        let DESC = 'a number greater than 0 and at most 100'
+        let MSG = `invalid opt.a: must be ${DESC}`
+        let msgOf = (f) => {
+            try {
+                f()
+            }
+            catch (err) {
+                return err instanceof Error ? err.message : 'not an Error'
+            }
+            return 'no throw'
+        }
+
+        it(`有效(數字或小數之數字字串)以Number轉為數值: '2.5'→2.5、' 7.25 '→7.25、'1e1'→10、5→5`, function() {
+            let rd = getOptReader('t', { s: '2.5', w: ' 7.25 ', e: '1e1', n: 5 })
+            let r = ['s', 'w', 'e', 'n'].map((k) => rd.strictNum(k, 99, SPEC, DESC))
+            assert.strict.deepStrictEqual(r, [2.5, 7.25, 10, 5])
+            assert.ok(r.every((x) => typeof x === 'number'), 'numbers')
+        })
+
+        it(`-0與'-0'轉為0(非-0); 未給spec即任意有限數(含負數)`, function() {
+            let rd = getOptReader('t', { mz: '-0', nz: -0, neg: '-3.5' })
+            assert.ok(Object.is(rd.strictNum('mz', 1), 0) && Object.is(rd.strictNum('nz', 1), 0), 'without -0')
+            assert.strictEqual(rd.strictNum('neg', 1), -3.5)
+        })
+
+        it(`未給(省略、undefined、null、opt為undefined或null)原樣回傳def(def不轉換; def為null維持null)`, function() {
+            let def = { d: 1 }
+            for (let o of [undefined, null, {}, { a: undefined }, { a: null }]) {
+                assert.ok(getOptReader('t', o).strictNum('a', def, SPEC, DESC) === def, 'absent')
+                assert.strictEqual(getOptReader('t', o).strictNum('a', null, SPEC, DESC), null)
+            }
+        })
+
+        it(`給了而無效(超出範圍、'0x10'、包裝物件、bigint、空字串、文字、布林、物件、陣列、NaN、Infinity、'1e400')即拋'invalid opt.<key>: must be <desc>'(不取預設)`, function() {
+            let vals = [0, -1, 100.5, '0x10', new Number(5), 5n, '', '  ', 'abc', true, false, {}, [], [5], NaN, Infinity, -Infinity, '1e400'] // eslint-disable-line no-new-wrappers
+            for (let v of vals) {
+                assert.strictEqual(msgOf(() => getOptReader('t', { a: v }).strictNum('a', 1, SPEC, DESC)), MSG, `invalid value ${typeof v}`)
+            }
+        })
+
+        it(`讀取拋錯(存取器拋錯)即拋'invalid opt.<key>: must be <desc>'`, function() {
+            assert.strictEqual(msgOf(() => getOptReader('t', withGetter({}, 'a')).strictNum('a', 0, SPEC, DESC)), MSG)
+        })
+
+        it(`opt給了而非一般物件(陣列、函數、類別實例、Map、數字、字串)或不可讀(已撤銷之Proxy)即拋'invalid opt: must be a readable object', 未給之鍵亦然`, function() {
+            class C {
+                constructor() {
+                    this.a = 5
+                }
+            }
+            for (let o of [Object.assign([], { a: 5 }), Object.assign(() => {}, { a: 5 }), new C(), new Map([['a', 5]]), 5, 'a', revoked({ a: 5 })]) {
+                assert.strictEqual(msgOf(() => getOptReader('t', o).strictNum('a', 0, SPEC, DESC)), 'invalid opt: must be a readable object')
+                assert.strictEqual(msgOf(() => getOptReader('t', o).strictNum('none', 0, SPEC, DESC)), 'invalid opt: must be a readable object')
+            }
+        })
+
+        it(`key非字串拋'invalid opt.?: must be <desc>'; desc非字串時用'a valid value'; 訊息不含傳入之值且不警告(debug為true亦然)`, function() {
+            let rd = getOptReader('t', { a: 5 })
+            assert.strictEqual(msgOf(() => rd.strictNum(Symbol('a'), 0, SPEC, DESC)), `invalid opt.?: must be ${DESC}`)
+            assert.strictEqual(msgOf(() => getOptReader('t', { a: 'x' }).strictNum('a', 0, SPEC, 123)), 'invalid opt.a: must be a valid value')
+            let got = []
+            let warned = capture(() => {
+                let m = msgOf(() => getOptReader('t', { debug: true, funLog: (s) => got.push(s), a: SECRET }).strictNum('a', 0, SPEC, DESC))
+                assert.strictEqual(m, MSG)
+                assert.ok(!m.includes(SECRET))
+            })
+            assert.strict.deepStrictEqual([got, warned], [[], []])
+        })
+
+        it(`與rd.num、rd.status共用同一份快照(同鍵只取一次描述子); rd.num之行為不變(同一無效值取預設而不拋)`, function() {
+            let n = 0
+            let o = {
+                get a() {
+                    n++
+                    return 'x'
+                },
+            }
+            let rd = getOptReader('t', o)
+            assert.strictEqual(msgOf(() => rd.strictNum('a', 0, SPEC, DESC)), MSG)
+            assert.strictEqual(rd.num('a', 7.5, SPEC, DESC), 7.5)
+            assert.strictEqual(rd.status('a'), 'given')
+            assert.strictEqual(n, 1)
+        })
+
+        it(`spec為惡意值不使判定拋出非預期之錯誤(isenum之opt視為未給, 任意有限數)`, function() {
+            for (let h of hostileValues()) {
+                assert.strictEqual(getOptReader('t', { a: '1.5' }).strictNum('a', 0, h.value, 'x'), 1.5, h.name)
+                assert.strictEqual(msgOf(() => getOptReader('t', { a: 'y' }).strictNum('a', 0, h.value, 'x')), 'invalid opt.a: must be x', h.name)
             }
         })
 

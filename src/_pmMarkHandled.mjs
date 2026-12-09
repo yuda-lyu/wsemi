@@ -35,6 +35,8 @@ const IS_PROMISE = (() => {
  *
  * then取得衍生Promise之建構子(species)時會讀原生Promise之constructor與其Symbol.species，子類別或被改寫者其建構子或getter為使用端程式(同instanceof時之既有行為)；任何拋錯皆忽略
  *
+ * constructor查得undefined與物件以外之值(null、數字、字串等)者，then依語言規格拋TypeError，無從以then掛上處理，不標記
+ *
  * @param {*} v 輸入任意值
  */
 function pmMarkHandled(v) {

@@ -264,6 +264,225 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
         assert.strict.deepStrictEqual(hs, ['900150983cd24fb0d6963f7d28e17f72', 'a9993e364706816aba3e25717850c26c9cd0d89d', '900150983cd24fb0d6963f7d28e17f72'])
     })
 
+    describe(`fsTask 之change無監聽器時不上鎖(排程第1030項)`, function() {
+
+        //修前: 無change監聽器時照樣上鎖並建msg.pm, 無人能settle它, 鎖永不解, 之後之變更(含監聽器晚掛者)皆不派發
+        let md5 = (s) => crypto.createHash('md5').update(s).digest('hex')
+
+        //fmt, 觀察事件轉為簡式字串(略去tick, 其次數取決於計時器時差)
+        let fmt = (tr, from = 0) => tr.events.slice(from).filter((e) => e.type !== 'tick').map((e) => {
+            if (e.type === 'scan') {
+                return `scan:${e.phase}`
+            }
+            if (e.type === 'compare') {
+                return `compare +${e.add} -${e.del} ~${e.diff} =${e.same}`
+            }
+            if (e.type === 'skip') {
+                return `skip ${e.reason}`
+            }
+            if (e.type === 'emit' || e.type === 'record') {
+                return `${e.type} ${e.kind}`
+            }
+            if (e.type === 'settle') {
+                return `settle ${e.kind} ${e.ok ? 'ok' : 'fail'}`
+            }
+            return e.type
+        })
+
+        it(`should not lock while change has no listener: it rescans every round without dispatching or updating the record, then dispatches the changes in order once a listener is attached`, async function() {
+            //JSDoc @returns: 派發前change無監聽器則不上鎖、不建msg.pm、不更新紀錄, 下一輪再判
+            let c = mk('nolistener-late', { hash: '{"gone":"h0"}', files: { 'a.txt': 'abc' } })
+            let tr = traceRec()
+            let ev = fsTask(c.fd, { fdStorage: c.st, timeInterval: 20, onTrace: tr.on })
+            let events = []
+            try {
+                await tr.wait((e) => e.type === 'skip', 0, 2) //缺陷版之skip為lock, 亦會到達, 由下列斷言判定
+                assert.strict.deepStrictEqual(fmt(tr).slice(0, 8), [
+                    'scan:start', 'scan:end', 'compare +1 -1 ~0 =0', 'skip no listener',
+                    'scan:start', 'scan:end', 'compare +1 -1 ~0 =0', 'skip no listener',
+                ])
+                assert.strict.strictEqual(fs.readFileSync(join(c.st, 'fpHash.json'), 'utf8'), '{"gone":"h0"}')
+                let k = tr.mark()
+                ev.on('change', (msg) => {
+                    events.push([msg.type, msg.fn, msg.hash])
+                    msg.pm.resolve()
+                })
+                await tr.wait((e) => e.type === 'record' && e.kind === 'add', k)
+            }
+            finally {
+                ev.clear()
+            }
+            assert.strict.deepStrictEqual(events, [['del', 'gone', 'h0'], ['add', 'a.txt', md5('abc')]])
+            let rec = readJson(c, 'fpHash.json')
+            assert.strict.deepStrictEqual(Object.entries(rec).map(([k, v]) => [getFileName(k), v]), [['a.txt', md5('abc')]])
+        })
+
+        it(`should dispatch the latest state to a listener attached after the first detection, and again after a once listener is used up`, async function() {
+            //監聽器晚於首次偵測才掛(含once用完後listenerCount回到0): 未派發之變更不寫紀錄, 掛上後以當下之內容派發
+            let c = mk('nolistener-after-first')
+            let fp = join(c.fd, 'f.txt')
+            let tr = traceRec()
+            let ev = fsTask(c.fd, { fdStorage: c.st, timeInterval: 20, onTrace: tr.on })
+            let events = []
+            let take = (msg) => {
+                events.push([msg.type, msg.fn, msg.hash])
+                msg.pm.resolve()
+            }
+            //nextJudged, 自k起等到一輪「寫檔之後才開始」之掃描被判定(skip), 使該輪必讀到寫後之內容
+            let nextJudged = async (k) => {
+                await tr.wait((e) => e.type === 'scan' && e.phase === 'start', k)
+                let i = tr.events.findIndex((e, j) => j >= k && e.type === 'scan' && e.phase === 'start')
+                return tr.wait((e) => e.type === 'skip', i)
+            }
+            try {
+                await tr.wait(isIdle) //首次偵測: 無變更
+                assert.strict.deepStrictEqual(fmt(tr).some((s) => s.startsWith('skip')), false) //無變更之輪次不通知skip
+
+                let k = tr.mark()
+                fs.writeFileSync(fp, 'v1', 'utf8')
+                assert.strict.strictEqual((await nextJudged(k)).reason, 'no listener')
+                k = tr.mark()
+                fs.writeFileSync(fp, 'v2', 'utf8')
+                assert.strict.strictEqual((await nextJudged(k)).reason, 'no listener')
+                assert.strict.strictEqual(fs.existsSync(join(c.st, 'fpHash.json')), false)
+
+                k = tr.mark()
+                ev.once('change', take)
+                await tr.wait((e) => e.type === 'record', k)
+                assert.strict.deepStrictEqual(events, [['add', 'f.txt', md5('v2')]])
+                assert.strict.strictEqual(ev.listenerCount('change'), 0)
+
+                k = tr.mark()
+                fs.writeFileSync(fp, 'v3', 'utf8')
+                assert.strict.strictEqual((await nextJudged(k)).reason, 'no listener')
+                k = tr.mark()
+                ev.on('change', take)
+                await tr.wait((e) => e.type === 'record', k)
+            }
+            finally {
+                ev.clear()
+            }
+            assert.strict.deepStrictEqual(events, [['add', 'f.txt', md5('v2')], ['diff', 'f.txt', md5('v3')]])
+        })
+
+        it(`should keep the failure handling for a listener attached late: a throwing or rejecting listener rejects msg.pm, releases the lock and gets the same change again`, async function() {
+            //JSDoc @returns: 監聽器同步拋錯或回傳之原生Promise被reject時先reject該次msg.pm(不更新紀錄、解鎖), 下輪重試
+            let c = mk('nolistener-late-fail', { files: { 'a.txt': 'abc' } })
+            let tr = traceRec()
+            let errs = []
+            let ev = fsTask(c.fd, { fdStorage: c.st, timeInterval: 20, onTrace: tr.on })
+            ev.on('error', (e) => errs.push([e.fun, e.msg.message]))
+            let n = 0
+            let k = 0
+            try {
+                await tr.wait((e) => e.type === 'skip')
+                assert.strict.strictEqual(tr.events.filter((e) => e.type === 'skip')[0].reason, 'no listener')
+                k = tr.mark()
+                ev.on('change', (msg) => {
+                    n++
+                    if (n === 1) {
+                        throw new Error('sync boom')
+                    }
+                    if (n === 2) {
+                        return Promise.reject(new Error('async boom'))
+                    }
+                    msg.pm.resolve()
+                })
+                await tr.wait((e) => e.type === 'record', k)
+            }
+            finally {
+                ev.clear()
+            }
+            assert.strict.deepStrictEqual(fmt(tr, k).filter((s) => /^(emit|settle|record)/.test(s)), [
+                'emit add', 'settle add fail', 'emit add', 'settle add fail', 'emit add', 'settle add ok', 'record add',
+            ])
+            assert.strict.deepStrictEqual(errs, [['listener', 'sync boom'], ['listener', 'async boom']])
+        })
+
+        it(`should not lock when the onTrace callback removes the last change listener right before the dispatch`, async function() {
+            //JSDoc @returns與onTrace: 'emit'回呼內移除監聽器者其後接skip 'no listener', 該次不派發、不上鎖、不更新紀錄
+            let c = mk('nolistener-off-in-trace', { files: { 'a.txt': 'abc', 'b.txt': 'xyz' } })
+            let tr = traceRec()
+            let events = []
+            let take = (msg) => {
+                events.push([msg.type, msg.fn, msg.hash])
+                msg.pm.resolve()
+            }
+            let off = true
+            let ev = fsTask(c.fd, {
+                fdStorage: c.st,
+                timeInterval: 20,
+                onTrace: (e) => {
+                    if (e.type === 'emit' && off) {
+                        off = false
+                        ev.off('change', take)
+                    }
+                    tr.on(e)
+                },
+            })
+            ev.on('change', take)
+            try {
+                //缺陷版: 首個skip為lock(鎖永不解)
+                assert.strict.strictEqual((await tr.wait((e) => e.type === 'skip')).reason, 'no listener')
+                await tr.wait((e) => e.type === 'skip', 0, 2)
+                assert.strict.deepStrictEqual(fmt(tr).slice(0, 9), [
+                    'scan:start', 'scan:end', 'compare +2 -0 ~0 =0', 'emit add', 'skip no listener', //該輪到此為止, 不再逐檔判定其餘變更
+                    'scan:start', 'scan:end', 'compare +2 -0 ~0 =0', 'skip no listener',
+                ])
+                assert.strict.deepStrictEqual(events, [])
+                assert.strict.strictEqual(fs.existsSync(join(c.st, 'fpHash.json')), false)
+                let k = tr.mark()
+                ev.on('change', take)
+                await tr.wait((e) => e.type === 'record', k, 2)
+            }
+            finally {
+                ev.clear()
+            }
+            assert.strict.deepStrictEqual(events, [['add', 'a.txt', md5('abc')], ['add', 'b.txt', md5('xyz')]])
+        })
+
+        it(`should behave the same without onTrace: keep scanning while change has no listener and dispatch to a listener attached later`, async function() {
+            //未傳onTrace之行為同(R-TRACE-01規則3); 同步點: 掃描每輪對各檔呼叫一次crypto.createHash, 上鎖後即不再掃描
+            let c = mk('nolistener-no-trace', { files: { 'a.txt': 'abc' } })
+            let hash = md5('abc')
+            let until = async (pred, msg) => {
+                let t0 = Date.now()
+                while (!pred()) {
+                    if (Date.now() - t0 > 20000) { //只防懸置
+                        throw new Error(msg)
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 5))
+                }
+            }
+            let orig = crypto.createHash
+            let n = 0
+            let events = []
+            let ev = null
+            try {
+                crypto.createHash = (...args) => {
+                    n++
+                    return orig.apply(crypto, args)
+                }
+                ev = fsTask(c.fd, { fdStorage: c.st, timeInterval: 20 })
+                await until(() => n >= 3, 'scanning stopped while change had no listener') //第3次掃描開始即代表前2輪已判定完畢
+                assert.strict.strictEqual(fs.existsSync(join(c.st, 'fpHash.json')), false)
+                ev.on('change', (msg) => {
+                    events.push([msg.type, msg.fn, msg.hash])
+                    msg.pm.resolve()
+                })
+                await until(() => fs.existsSync(join(c.st, 'fpHash.json')), 'the late listener did not get the change')
+            }
+            finally {
+                crypto.createHash = orig
+                if (ev) {
+                    ev.clear()
+                }
+            }
+            assert.strict.deepStrictEqual(events, [['add', 'a.txt', hash]])
+        })
+
+    })
+
     describe(`fsTask 觀察回調(onTrace, R-TRACE-01)`, function() {
 
         //runOnce, 同一情境(紀錄檔含已不存在之gone、資料夾新增a.txt: 依序派發del gone、add a.txt)以指定之onTrace執行, 兩個change皆settle且紀錄檔更新後回傳結果

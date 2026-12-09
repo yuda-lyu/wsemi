@@ -48,6 +48,8 @@ function clearUnc(str) {
  *
  * 收合重複之分隔字元('/'與'\'皆視為分隔字元)並去除尾端分隔字元；根目錄保留分隔字元('/'、'\'、'C:\'、'C:/'；'C:'補為'C:\')。以兩個反斜線起首之UNC路徑保留前置之兩個反斜線，只有server或server與share者為根目錄並以反斜線結尾(如'\\srv\share\')；以'//'起首者仍視為一般路徑而收合
  *
+ * 與執行平台無關: POSIX之檔名可含'\'(如'a\b.txt'為單一檔名)，本函數視為分隔字元(收合、去尾端)，只需處理檔名者勿用本函數
+ *
  * 輸出之分隔字元預設照輸入；opt.sep為'/'時把輸出之全部反斜線改為'/'(清理規則與isRoot判定不變，UNC變為'//server/share…'；以'/'分隔之結果再次清理時'//'起首會依一般路徑收合)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getClearPathName.test.mjs Github}

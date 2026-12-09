@@ -1,5 +1,6 @@
 //本檔為內部使用, 不由index匯出
 import isPlainObj from './isPlainObj.mjs'
+import pmMarkHandled from './_pmMarkHandled.mjs'
 
 
 /**
@@ -188,7 +189,7 @@ function getMsg(reason, key, spec) {
 }
 
 
-//輸出一則警告(單一出口, 供本檔與_optVal.mjs共用): 同一id每個行程只輸出一次, 去重表滿了即不再輸出; 有funLog者交funLog(msg, info), 否則console.warn(msg); 出口拋錯一律忽略
+//輸出一則警告(單一出口, 供本檔與_optVal.mjs共用): 同一id每個行程只輸出一次, 去重表滿了即不再輸出; 有funLog者交funLog(msg, info), 否則console.warn(msg); 出口拋錯一律忽略, 出口回傳之拒絕亦忽略
 function warnOnce(id, msg, info, funLog) {
     if (warned.has(id)) {
         return
@@ -207,7 +208,7 @@ function warnOnce(id, msg, info, funLog) {
             }
         }
         else {
-            console.warn(msg)
+            pmMarkHandled(console.warn(msg)) //被改寫之console.warn回傳原生Promise者標記已處理(同getDiag之console出口), 不呼叫一般thenable之then
         }
     }
     catch (err) {

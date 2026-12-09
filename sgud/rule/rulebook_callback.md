@@ -44,7 +44,7 @@
 | 述詞 | `stopRetryIf`、`beforeRetry`、`opt.exec` | `execCli.mjs`、`_execPortPids.mjs` | 已套(修前即承接) |
 | 述詞 | `importResources` 之 `pathItem.func` | `importResources.mjs`(載入事件內) | 已套(拋錯/reject 為既有,generator 物件本輪) |
 | 消費 | `domDetect.getSize`、`getBase` | `domDetect.mjs:141,216` | 已套(拒絕中之 Promise 本輪) |
-| 消費 | `evEmit.funSettle`、`funEmit` | `evEmit.mjs:124,154` | 已套(本輪) |
+| 消費 | `evEmit.funSettle`、`funEmit` | `_evEmitCore.mjs:109,136`(2026-12-09 自 `evEmit.mjs` 分出) | 已套(本輪) |
 | 消費 | `strTruncate.funWithMsg` | `strTruncate.mjs:80` | 已套(拒絕本輪;拋錯沿通道) |
 | 消費 | ~~`verifyValue.funCustom`~~ | (已移除) | 站點不存在(`verifyValue` 於排程第920項子項2移除) |
 | 消費 | `filepathToTree.soryItems` | `filepathToTree.mjs:1055` | 已套(同上) |

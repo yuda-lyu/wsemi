@@ -199,20 +199,24 @@ let build = (snap, base, extra) => {
             if (typeof fn !== 'function') {
                 return
             }
+            //out, 呼叫console並將回傳值同funLog出口標記已處理(排程第1030項: console被換成非同步記錄器者, 其rejection不成未處理之rejection; 一般thenable不呼叫then)
+            let out = (...a) => {
+                markHandled(fn.call(console, ...a), pmMarkHandled)
+            }
             try {
                 if (logDetail && hasDetail) {
-                    fn.call(console, lb, getD())
+                    out(lb, getD())
                 }
                 else if (sf === undefined) {
-                    fn.call(console, lb)
+                    out(lb)
                 }
                 else {
-                    fn.call(console, lb, sf)
+                    out(lb, sf)
                 }
             }
             catch (err) {
                 try {
-                    fn.call(console, lb, '(unprintable)')
+                    out(lb, '(unprintable)')
                 }
                 catch (err2) {
                     //放棄輸出
@@ -286,7 +290,7 @@ let build = (snap, base, extra) => {
  * getDetail為回傳細節之函數(惰性，只在funLog或logDetail需要時呼叫一次，拋錯為'(unprintable)'，取得後必經maskDiagCopy以detail清單遮罩)；level為'error'時寫console.error，為'warn'時寫console.warn，其餘任何值寫console.log(level只決定console之通道，不傳給funLog)
  *
  * 出口：funLog→funLog(label, safe, detail)(無getDetail或noDetail時為2引數)，其回傳之原生Promise經_pmMarkHandled標記已處理(不呼叫一般thenable之then)、同步拋錯吞下；
- * 否則logDetail且有getDetail→console[level](label, detail)；否則console[level](label)或console[level](label, safe)；console拋錯時以(label, '(unprintable)')退一次，再失敗放棄
+ * 否則logDetail且有getDetail→console[level](label, detail)；否則console[level](label)或console[level](label, safe)；console拋錯時以(label, '(unprintable)')退一次，再失敗放棄；console(可能被換成非同步記錄器)回傳之原生Promise同funLog之回傳標記已處理(不呼叫一般thenable之then)
  *
  * 回傳之diag另帶: diag.brief(err, opt)(getDiagBriefErr，用套件宣告之codes、types、nested；opt只讀其format，恰為'text'時回行內字串'(errType errCode)')、diag.shape(v, opt)(getDiagShape：資料值之形狀摘要，只輸出型別、長度與鍵名，永不輸出值，與秘密清單無關)、diag.mask(text)(對外文字之遮罩，用reject清單，不用路徑類樣式；非字串如Error依maskDiagErr之規則)、diag.copy(v)(maskDiagCopy，用detail清單)、diag.err(v)(maskDiagErr，用reject清單；對外reject、throw、'error'事件前必經)、
  * diag.with(src)(回傳併入額外秘密來源之新diag)
@@ -296,7 +300,7 @@ let build = (snap, base, extra) => {
  * fail-closed：秘密清單取不到(cfg或其原型為可偵測之Proxy、secrets為存取器〔含類別原型上之getter〕、secrets函數拋錯或回傳undefined/null/不合之值、清單為可偵測之Proxy或含存取器或可偵測之Proxy之項、來源無法讀取之getDiagSecrets結果、已撤銷之Proxy、with併入之來源無法讀取)時，
  * 細節為'(unprintable)'、diag.mask為***、diag.copy為[Uncopyable]、diag.err為new Error('***')(字串為***)；secrets函數、getDetail回傳之原生Promise標記已處理
  *
- * 已知限制: funLog回傳之原生Promise其constructor或species為拋錯之getter時無法標記，跨realm之Promise不標記；無util.types時Proxy不可偵測
+ * 已知限制: funLog與console回傳之原生Promise其constructor或species為拋錯之getter時無法標記；species為使用端之建構子(如子類別)者，標記時依該建構子衍生Promise，其拒絕不在保證內；無util.types時Proxy不可偵測
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getDiag.test.mjs Github}
  * @memberOf wsemi

@@ -6,12 +6,31 @@
 
 ## 索引(哪類查哪檔)
 
+### ft1209c(2026-12-09,排程第 1030 項續、第 1038 項 C1、第 1024 項 D2;接 ft1209、ft1209b 之工作樹,三輪同一次發布;未提交未發布):
+
+- **已做**: ①新增對外函數 `isArrOrTypedArr`(陣列依 `isarr`,TypedArray 依內部槽 `_slotKind.typedArrayName`);②`execCliJsonFile` 讀結果檔移除檔首恰一個 U+FEFF;③`_numOpt` 之 `console.warn` 回傳值標記已處理;④`_diagKit` 對查得 `constructor` 資料值 `undefined` 之原生 Promise 標記(R-DIAG-01,語料 R27);⑤`evEmit` 本體移至 `src/_evEmitCore.mjs`(行為不變);⑥供低層級套件之打包產物: `wsemip` 增匯出 `getOptReader`、`isPlainObj`,新增 `toolparfor/dist/wpf_evEmit.umd.js`,四個產物同批重建(R-BUNDLE-LOWER-01,`rulebook_umd.md`);⑦路徑函數 JSDoc 註明 `/` 與 `\` 皆為分隔字元.破壞性變更第 123 項,README〈Next release〉6 項.
+- **測試**: 新 `test/isArrOrTypedArr.test.mjs`、`test/evEmitUmd.test.mjs`;`test/execCliJsonFile.test.mjs`、`test/optValHardening.test.mjs` 增案;語料 199 案;只跑受影響之測試檔,全套由主控跑(數字見 ft1209c 報告).
+- **未做/待辦**: `wpf_evEmit` 與新 `wsemip` 換入 w-package-tools(主控於發布後處理);判斷「陣列或 TypedArray」之下游站點改用 `isArrOrTypedArr` 由各套件改.
+
+### ft1209b(2026-12-09,排程第 1030 項續、第 1037 項;接 ft1209 之工作樹,兩輪同一次發布;未提交未發布):
+
+- **已做**: ①`maskDiagErr` 之原型存取器 `code`／`cause`／`errors` 納入須遮罩之判定(R-DIAG-01,`rulebook_diag_ext.md`);原型存取器(含 `name`、`message`)回傳或拋出已拒絕之原生 Promise 者取值時即標記已處理;②`getDiag` 之 console 出口回傳值標記已處理(R-DIAG-01 規則 8,`rulebook_diag.md`);③`getOptReader` 新增 `rd.strictNum`(R-OPT-READER-01 規則 14);④`fsReadJson` 移除檔首恰一個 U+FEFF 後解析.破壞性變更第 122 項,README〈Next release〉4 項.
+- **測試**: `test/maskDiagErrProtoAcc.test.mjs`、`test/getDiag.test.mjs`〈getDiag console出口之回傳值〉、`test/getOptReader.test.mjs`〈R14 rd.strictNum〉、`test/fsReadJson.test.mjs`(BOM);診斷共用語料增 R25、R26、O26(`src/_diagCases.mjs`,計 198 案);受影響之 248 個測試檔 16447 passing、8 pending、0 failing(2026-12-09);全套由主控跑.
+- **已知限制**(載於 JSDoc,不改): `maskDiagErr` 之 getter 若改動原物件或已檢查之值者不重新檢查;置於 `Map`、`Set` 或下層一般物件內之錯誤,其副本不定義原型存取器之值(仍列入判定);`getDiag` 之 console 回傳值其 `species` 為使用端建構子者不保證.
+- **未做/待辦**: 下游改用 `rd.strictNum` 之站點由各套件改.(`execCliJsonFile` 讀結果檔之 BOM、`_numOpt` 之 `warnOnce` 回傳值、`_diagKit` 之 `speciesSafe` 三項已由 ft1209c 處置,見上節.)
+
+### ft1209(2026-12-09,排程第 1030 項;基於 1.9.110,未提交未發布):
+
+- **已做**: ①`fsTask` 之 `change` 無監聽器時不上鎖、下一輪再判(`onTrace` 之 `skip` `reason: 'no listener'`;`fsTaskCp` 實測無同形缺陷,不改);②`evEmit` JSDoc 補回覆型二邊界(行為不改)(R-EVEM-RAW-01;詳 `state_事件派發.md`).破壞性變更第 121 項.
+- **測試**: `test/fsTask.test.mjs` 新 5 案、`test/evEmitDispatch.test.mjs` 契約6、7;只跑受影響之測試檔,全套由主控跑(數字見 ft1209 報告).
+- **未做/待辦**: 無(`maskDiagErr` 之原型存取器判定、`getDiag` console 出口之回傳值已由 ft1209b 處置,見上節).
+
 ### ws1209(2026-12-09,排程第 1024 項第 0 批、第 1025 項;基於 1.9.109,未提交未發布):
 
 - **已做**: ①`evEmit` 對 eventemitter3 形狀之事件物件逐一呼叫監聽器,新增 `opt.funError`(`src/_evDispatch.mjs`);`fsEvem` 本地派發隨之;`domDragPointer` 接手路徑之 `free` 改經 `evEmit`(R-EVEM-RAW-01;詳 `state_事件派發.md`);②新增對外函數 `isCallbackFun`、`isAbortSignal`(內部槽判定在 `src/_slotKind.mjs`).破壞性變更第 120 項.
 - **測試**: 新 `test/evEmitDispatch.test.mjs`、`evEmitParity.test.mjs`、`isCallbackFun.test.mjs`、`isAbortSignal.test.mjs`、`isAbortSignalBrowser.test.mjs`;`evEmit`、`evEmitDelay`、`fsEvem`、`domDragPointer` 之案增改;`test/tools/browserKit.mjs` 之 import map 加 `eventemitter3`.受影響測試檔 7395 passing、0 failing;修前紅、mutcheck 與外審見 ws1209 報告.只跑受影響之測試檔,全套由主控跑.
 - **已知缺口**: Node 之 AbortSignal 以自有 Symbol 屬性判定,Proxy 包裝之真 signal 為 `true`、把其自有屬性複製到自訂原型者亦可能為 `true`(見 `isAbortSignal` JSDoc).
-- **未做/待辦**: 使用端站點之連動(清單見 ws1209 報告〈下游〉);`fsTask`／`fsTaskCp` 之 `change` 無監聽器時該任務之鎖不解(既有行為,待裁示,詳 `state_事件派發.md`).
+- **未做/待辦**: 使用端站點之連動(清單見 ws1209 報告〈下游〉);`fsTask` 之 `change` 無監聽器時鎖不解已由 ft1209 處置.
 
 ### ws1208(2026-12-08,排程第 1014、1012、1013、1009、1010 項;基於 1.9.108,未提交未發布):
 

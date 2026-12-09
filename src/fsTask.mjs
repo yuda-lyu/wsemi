@@ -42,8 +42,8 @@ let RULE_TIME_INTERVAL = { fn: 'fsTask', name: 'opt.timeInterval', kind: 'enum',
  * @param {Number} [opt.timeInterval=60000] 輸入定時器偵測時長數字，單位為毫秒ms，須為大於0至2147483647(計時器上限)之有效數字(可帶小數、數字字串，小數直接使用不四捨五入)，非預期之輸入(0、負數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給而改用預設，不報錯、不夾至上限，預設60000，為1分鐘
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit、opt.timeInterval為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'tick'時為定時器到期一次(含busy為上一輪掃描是否仍在進行，為true時本次到期略過)，'skip'時為因上一個change之pm尚未settle(lock)而本輪不掃描(含reason為'lock')，'scan'時為一輪掃描開始或結束(含phase為'start'或'end'，結束時另含files為掃描到之檔案數、records為紀錄檔之筆數)，'compare'時為新舊比對結果(含add、del、diff、same為各類件數)，'emit'時為即將派發一個change事件(含kind為'add'、'del'或'diff'，fp為檔案路徑字串)，'settle'時為該change之pm已settle而即將據以處理(含kind、fp、ok為任務是否成功)，'record'時為任務成功後紀錄檔fpHash.json已更新(含kind、fp)，'fail'時為一輪掃描因列舉檔案或計算雜湊失敗而中止，或紀錄檔fpHash.json讀寫失敗而即將通報(後者含fun為'readHash'或'writeHash'；讀取失敗者本輪不比對不派發，寫入失敗者不通知record)，'clear'時為已呼叫clear；clear後不再通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，預設null
- * @returns {Object} 回傳事件物件，建立後即以timeInterval定時偵測，on可進行監聽change事件，clear為停止偵測函數，另提供setResult與getAndEliminateResult紀錄與取得任務關聯結果。每輪偵測只派發一個變更檔並等待其msg.pm settle後才進行下一個(嚴格順序)，任務失敗(pm被reject)不更新紀錄故下輪會重試同一檔，持續失敗之檔會阻塞其後之檔(既有設計，呼叫端須自行決定重試上限或以resolve略過)。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發：change為回覆型，監聽器同步拋錯時中止該次派發之其後監聽器；監聽器同步拋錯或回傳之原生Promise被reject(如async監聽器)時先reject該次msg.pm(視為任務失敗、不更新紀錄檔並解鎖)再通報；其餘事件為通知型(某監聽器出錯，其後者照呼叫)。皆不使行程崩潰、不成unhandledRejection，每個拋出值以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)。紀錄檔之讀寫失敗一律回報不靜默(R-FS-RECORD-01，同fsTaskCp)：getResult、setResult、getAndEliminateResult遇fpResult.json讀取失敗(不存在除外，視為無紀錄)同步拋出Error('failed to read task result record')，內容不是JSON物件拋出Error('invalid task result record: must be a JSON object')，寫入失敗拋出Error('failed to write task result record')；掃描時fpHash.json讀取失敗(訊息'failed to read task record'或'invalid task record: must be a JSON object')本輪不比對不派發，任務成功後寫入失敗('failed to write task record')不更新紀錄(下輪再派發同一檔)，兩者皆以error事件回報{ fun: 'readHash'或'writeHash', msg: 上述Error }，無error監聽者時以console.error輸出固定詞彙與安全摘要；訊息皆不帶路徑與原錯誤之訊息，原錯誤為系統錯誤者其代碼設於code；紀錄檔以原子寫入更新，鍵表為無原型物件(鍵照字面取得，不經lodash get之路徑解析)
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'tick'時為定時器到期一次(含busy為上一輪掃描是否仍在進行，為true時本次到期略過)，'skip'時為本輪略過(含reason：'lock'為上一個change之pm尚未settle而本輪不掃描；'no listener'為掃描比對出有變更但change無監聽器而本輪不派發，其前仍有'scan'與'compare'事件)，'scan'時為一輪掃描開始或結束(含phase為'start'或'end'，結束時另含files為掃描到之檔案數、records為紀錄檔之筆數)，'compare'時為新舊比對結果(含add、del、diff、same為各類件數)，'emit'時為即將派發一個change事件(含kind為'add'、'del'或'diff'，fp為檔案路徑字串；本回調內移除change之全部監聽器者，其後接reason為'no listener'之'skip'而該次不派發)，'settle'時為該change之pm已settle而即將據以處理(含kind、fp、ok為任務是否成功)，'record'時為任務成功後紀錄檔fpHash.json已更新(含kind、fp)，'fail'時為一輪掃描因列舉檔案或計算雜湊失敗而中止，或紀錄檔fpHash.json讀寫失敗而即將通報(後者含fun為'readHash'或'writeHash'；讀取失敗者本輪不比對不派發，寫入失敗者不通知record)，'clear'時為已呼叫clear；clear後不再通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，預設null
+ * @returns {Object} 回傳事件物件，建立後即以timeInterval定時偵測，on可進行監聽change事件，clear為停止偵測函數，另提供setResult與getAndEliminateResult紀錄與取得任務關聯結果。每輪偵測只派發一個變更檔並等待其msg.pm settle後才進行下一個(嚴格順序)，任務失敗(pm被reject)不更新紀錄故下輪會重試同一檔，持續失敗之檔會阻塞其後之檔(既有設計，呼叫端須自行決定重試上限或以resolve略過)。派發前change無監聽器(ev.listenerCount('change')為0)時不派發、不上鎖、不建msg.pm、不更新紀錄檔，下一輪再判：監聽器晚於首次偵測才掛(或once、off之後重掛)者，未派發之變更於其後之輪次以當下之檔案內容派發。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發：change為回覆型，監聽器同步拋錯時中止該次派發之其後監聽器；監聽器同步拋錯或回傳之原生Promise被reject(如async監聽器)時先reject該次msg.pm(視為任務失敗、不更新紀錄檔並解鎖)再通報(監聽器已以尚未落定之Promise回覆msg.pm者reject無效，解鎖依該Promise之落定，永不落定則鎖不解，見evEmit之呼叫端須知6)；其餘事件為通知型(某監聽器出錯，其後者照呼叫)。皆不使行程崩潰、不成unhandledRejection，每個拋出值以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)。紀錄檔之讀寫失敗一律回報不靜默(R-FS-RECORD-01，同fsTaskCp)：getResult、setResult、getAndEliminateResult遇fpResult.json讀取失敗(不存在除外，視為無紀錄)同步拋出Error('failed to read task result record')，內容不是JSON物件拋出Error('invalid task result record: must be a JSON object')，寫入失敗拋出Error('failed to write task result record')；掃描時fpHash.json讀取失敗(訊息'failed to read task record'或'invalid task record: must be a JSON object')本輪不比對不派發，任務成功後寫入失敗('failed to write task record')不更新紀錄(下輪再派發同一檔)，兩者皆以error事件回報{ fun: 'readHash'或'writeHash', msg: 上述Error }，無error監聽者時以console.error輸出固定詞彙與安全摘要；訊息皆不帶路徑與原錯誤之訊息，原錯誤為系統錯誤者其代碼設於code；紀錄檔以原子寫入更新，鍵表為無原型物件(鍵照字面取得，不經lodash get之路徑解析)
  * @example
  * //need test in nodejs
  *
@@ -320,6 +320,17 @@ function fsTask(fd, opt = {}) {
         return kpHash
     }
 
+    //skipNoListener, change有監聽器回傳false; 無監聽器則通知skip並回傳true
+    let skipNoListener = () => {
+        if (ev.listenerCount('change') > 0) {
+            return false
+        }
+        if (trace) {
+            trace('skip', { reason: 'no listener' })
+        }
+        return true
+    }
+
     //compareHashAndEmitOne
     let compareHashAndEmitOne = async () => {
 
@@ -424,16 +435,26 @@ function fsTask(fd, opt = {}) {
             let fp = k
             let fn = getFileName(k)
 
-            //lock
-            lock = true
-
-            //pm
-            let pm = genPm()
+            //check, change無監聽器時msg.pm無人能settle, 若照常上鎖則鎖永不解; 故不上鎖、不建pm、不更新紀錄檔, 下一輪再判(監聽器晚掛或once用完後重掛者, 變更不遺失)
+            if (skipNoListener()) {
+                return false //跳出, 本輪不派發
+            }
 
             //trace, 於派發前通知(監聽器同步拋錯時仍已通知)
             if (trace) {
                 trace('emit', { kind: type, fp })
             }
+
+            //check, 上列回呼同步執行使用端程式, 可能移除change監聽器, 故派發前再查一次(此後至evEmit之間不執行使用端程式)
+            if (skipNoListener()) {
+                return false
+            }
+
+            //lock
+            lock = true
+
+            //pm
+            let pm = genPm()
 
             //emit, 於setInterval輪詢之回呼內派發且帶pm
             //  監聽器同步拋錯時須先reject該pm再通報, 否則lock不釋放而使後續change永不派發

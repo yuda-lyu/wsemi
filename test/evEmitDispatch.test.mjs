@@ -5,7 +5,9 @@ import { spawnSync } from 'child_process'
 import { EventEmitter as NodeEventEmitter } from 'events'
 import EventEmitter from 'eventemitter3'
 import evem from '../src/evem.mjs'
-import evEmit, { evEmitCore } from '../src/evEmit.mjs'
+import evEmit from '../src/evEmit.mjs'
+import evEmitCore from '../src/_evEmitCore.mjs'
+import genPm from '../src/genPm.mjs'
 import { SENT, mkRec, captureOut, mkFunLog, dump } from './tools/diagSiteKit.mjs'
 
 
@@ -826,7 +828,7 @@ describe(`evEmit 逐一派發(行為表14列)`, function() {
 })
 
 
-describe(`evEmit 契約(排程第1024項, 五點)`, function() {
+describe(`evEmit 契約(排程第1024項五點; 第1030項之回覆型邊界二點)`, function() {
 
     it(`契約1: funSettle可能於回覆通道已落定後才被呼叫, 須冪等(監聽者先回覆再拋錯)`, async function() {
         let state = []
@@ -899,6 +901,60 @@ describe(`evEmit 契約(排程第1024項, 五點)`, function() {
         ev.on('ev', () => shared)
         let o = await run(() => evEmit(ev, 'ev', [], { funError: (e) => errs.push(e.message) }))
         assert.strict.deepStrictEqual([o.r, errs], [true, ['business']])
+    })
+
+    it(`契約6: 監聽器以未落定之Promise回覆(pm.resolve(p))後他者同步拋錯: funSettle被呼叫但pm.reject無效, pm依p落定`, async function() {
+        //JSDoc呼叫端須知6
+        let pm = genPm()
+        let release = null
+        let p = new Promise((resolve) => {
+            release = resolve
+        })
+        let state = 'pending'
+        pm.then((v) => {
+            state = `resolved ${v}`
+        }, (e) => {
+            state = `rejected ${e.message}`
+        })
+        let settles = []
+        let ev = evem()
+        ev.on('error', () => {})
+        ev.on('ev', (q) => {
+            q.resolve(p)
+        })
+        ev.on('ev', boom('later'))
+        let o = await run(() => evEmit(ev, 'ev', [pm], {
+            funSettle: (e) => {
+                settles.push(e.message)
+                pm.reject(e)
+            },
+        }))
+        assert.strict.deepStrictEqual([o.r, settles, state], [false, ['later'], 'pending'])
+        release('from p')
+        await tick()
+        assert.strict.strictEqual(state, 'resolved from p')
+    })
+
+    it(`契約7: 監聽器回傳回覆用之pm本身而pm因他者拋錯經funSettle被reject: 同一拋出值通報兩次, funSettle一次`, async function() {
+        //JSDoc呼叫端須知7
+        let pm = genPm()
+        pm.catch(() => {})
+        let err = new Error('same')
+        let errs = []
+        let settles = 0
+        let ev = evem()
+        ev.on('ev', (q) => q)
+        ev.on('ev', () => {
+            throw err
+        })
+        let o = await run(() => evEmit(ev, 'ev', [pm], {
+            funSettle: (e) => {
+                settles += 1
+                pm.reject(e)
+            },
+            funError: (e) => errs.push(e),
+        }))
+        assert.strict.deepStrictEqual([o.r, settles, errs.length, errs.every((e) => e === err)], [false, 1, 2, true])
     })
 
 })

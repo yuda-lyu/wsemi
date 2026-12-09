@@ -1593,8 +1593,8 @@ let isNativePm = (C) => {
 }
 
 
-//speciesSafe, then取得v之species(讀v.constructor與其Symbol.species)是否不執行使用端程式: 沿原型鏈(含自身, 有界)找首個constructor描述子, 須為資料屬性且其值為內建Promise(isNativePm);
-//原型鏈至null皆無constructor者then用內建Promise而不讀species(原型為null者即是); 途中遇可偵測之Proxy、存取器或超過上限為否
+//speciesSafe, then取得v之species(讀v.constructor與其Symbol.species)是否不執行使用端程式: 沿原型鏈(含自身, 有界)找首個constructor描述子, 須為資料屬性且其值為內建Promise(isNativePm)或undefined;
+//值為undefined者、原型鏈至null皆無constructor者(原型為null者即是), then用內建Promise而不讀species; 途中遇可偵測之Proxy、存取器或超過上限為否
 //pv為呼叫端已取得之v之原型(有給者不再對v取原型: 無util時v可能為不可偵測之Proxy, 少執行一次其陷阱)
 let speciesSafe = (v, pv) => {
     let x = v
@@ -1607,7 +1607,7 @@ let speciesSafe = (v, pv) => {
         }
         let d = gd(x, 'constructor')
         if (d !== undefined) {
-            return hasOwn(d, 'value') && isNativePm(d.value)
+            return hasOwn(d, 'value') && (d.value === undefined || isNativePm(d.value))
         }
         x = i === 0 && pv !== undefined ? pv : Object.getPrototypeOf(x)
     }
@@ -1617,7 +1617,7 @@ let speciesSafe = (v, pv) => {
 
 //markDropped, 遮罩時捨棄而不交出之原值(替換為[Promise]、[Object]、憑證鍵名之***, 或清單無法使用時之整體替換)若為原生Promise則標記已處理(無人能再處理其rejection, 不產生未處理之rejection):
 //只在then之species取得不執行使用端程式時(speciesSafe)交_pmMarkHandled(其以品牌判定原生Promise): 本realm與跨realm之原生Promise、原型為null者皆標記;
-//子類別(其建構子為使用端程式)、constructor或Symbol.species被改寫為使用端程式者不標記(已知限制);
+//constructor或Symbol.species查得使用端程式者(一般子類別之建構子、被改寫者)不標記(已知限制); constructor查得資料值undefined者then用內建Promise, 標記;
 //無util時Proxy不可偵測(v可能為Proxy而執行其陷阱): 只取v之原型一次並讀v之自有constructor描述子, 只處理原型為null或恰為本realm之Promise.prototype者(不讀其他原型物件), 跨realm者不標記(已知限制)
 let markDropped = (v) => {
     try {

@@ -93,6 +93,15 @@ import fs from 'fs'
 fs.writeFileSync(process.argv[process.argv.length - 1], '')
 `,
 
+    //結果檔含BOM(U+FEFF), 內容由第1個參數決定
+    'bom.mjs': `
+import fs from 'fs'
+let a = process.argv.slice(2)
+let b = String.fromCharCode(0xFEFF)
+let vals = { one: b + '{"str":"測試中文","v":"' + b + '"}', two: b + b + '{"a":1}', space: ' ' + b + '{"a":1}', tail: '{"a":1}' + b, only: b }
+fs.writeFileSync(a[a.length - 1], vals[a[0]], 'utf8')
+`,
+
     //離開碼0但不寫結果檔
     'nowrite.mjs': `
 console.log('nothing written')
@@ -511,6 +520,20 @@ setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.st
             let r = await execCliJsonFile({ script: sc('empty.mjs'), outputPath: outp('o-empty.json'), exe: node })
             assert.strict.deepStrictEqual(r.status, 'error')
             assert.ok(r.message.startsWith('JSON parse failed: '), r.message)
+        })
+
+        //第1030項續(2026-12-09 ft1209c): 結果檔檔首之BOM(U+FEFF)於解析前移除恰一個(同fsReadJson); 其他位置之U+FEFF不處理
+        it(`should read a result file that starts with a BOM, removing exactly one leading U+FEFF (ft1209c)`, async function() {
+            let bom = String.fromCharCode(0xFEFF)
+            let r = await execCliJsonFile({ script: sc('bom.mjs'), outputPath: outp('o-bom-one.json'), args: ['one'], exe: node })
+            assert.strict.deepStrictEqual(r, { str: '測試中文', v: bom }) //字串值內之U+FEFF保留
+        })
+
+        it(`should still fail on a U+FEFF that is not the single leading one (two BOMs, after a space, trailing, BOM only) (ft1209c)`, async function() {
+            for (let k of ['two', 'space', 'tail', 'only']) {
+                let r = await execCliJsonFile({ script: sc('bom.mjs'), outputPath: outp(`o-bom-${k}.json`), args: [k], exe: node })
+                assert.strict.deepStrictEqual(r, { status: 'error', message: 'JSON parse failed: invalid output file: must be a valid JSON text' }, k)
+            }
         })
 
         it(`should return 'JSON parse failed: ...' when the script exits 0 without writing the output file`, async function() {

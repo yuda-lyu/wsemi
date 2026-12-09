@@ -6,6 +6,8 @@ import diagIfAsked from './_diagIfAsked.mjs'
 /**
  * 後端nodejs由檔案讀取JSON格式文字成為物件或陣列
  *
+ * 檔案以UTF-8讀取；檔首有BOM(U+FEFF)者移除恰一個後解析(同Node之require讀JSON)，其他位置之U+FEFF不處理(位於字串值內者原樣保留，位於JSON語法處者為解析失敗)
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsReadJson.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入JSON檔案名稱
@@ -55,6 +57,11 @@ function fsReadJson(fp, opt = {}) {
 
     //j
     let j = rj.success
+
+    //BOM, 檔首之U+FEFF(如Windows之編輯器存UTF-8時所加)移除恰一個再解析, 同Node之require讀JSON; 其他位置者不處理(第1037項②)
+    if (j.charCodeAt(0) === 0xFEFF) {
+        j = j.slice(1)
+    }
 
     //parse
     let r = null

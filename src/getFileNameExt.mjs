@@ -8,6 +8,8 @@ import getFileName from './getFileName.mjs'
 /**
  * 由檔案位置取得檔案的副檔名
  *
+ * 先以getFileName取檔名: '/'與'\'在所有平台皆視為分隔字元；POSIX之檔名可含'\'(如'a.b\c'為單一檔名)，本函數會自該處分段，只需處理檔名者勿用本函數
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getFileNameExt.test.mjs Github}
  * @memberOf wsemi
  * @param {string} str 輸入檔案位置字串

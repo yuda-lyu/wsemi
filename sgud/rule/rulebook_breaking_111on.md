@@ -63,3 +63,28 @@
    - **⑤`domDragPointer` 接手路徑**: 補發之 `free` 之監聽器拋錯成瀏覽器 uncaught、本次 `press` 不發 → 經 `evEmit` 通報(`error` 事件或 `console.error '[wsemi domDragPointer] listener threw'`),照發 `press`.
    - **非破壞,新增**: `evEmit`／`evEmitDelay` 之 `opt.funError`;`isCallbackFun`、`isAbortSignal`.全部監聽器正常時之派發與原生 `emit` 逐位相同(對拍 20000 組).覆寫 `emit`、Node EventEmitter、只有 `emit` 之物件與給 `funEmit` 者行為不變.
    - **下游影響**: 以本輪工作樹疊上使用端之複本實跑,僅 1 案轉紅:某排程類使用端斷言「async 監聽函數之 reject 不攔截、行程以非 0 離開」(② 之舊行為),升版時須翻轉該案並改其說明文件;同類說明(「拋錯者之後之監聽函數不再被呼叫」「reject 不攔截」)另見於相依之使用端.自帶 `funEmit` 派發者與只發 `error` 事件而單一監聽者之使用端不受影響.回覆型而仍直接 `emit` 之站點不因升版改變,須各自改用 `evEmit` 並給 `funSettle`.站點清單見本輪報告.
+
+121.(2026-12-09,ft1209,排程第 1030 項;規則見 `rulebook_evem.md` R-EVEM-RAW-01 規則 3 之回覆型站點;1.9.110 之工作樹)舊 → 新(`fsTask`):
+   - **`change` 無監聽器時偵測到變更**: 上鎖並建 `msg.pm`,無人能落定它,鎖永不解、之後之變更皆不派發(含晚掛之監聽器) → 不上鎖、不建 `pm`、不更新紀錄,下一輪再判;監聽器晚掛或 `once`／`off` 之後重掛者,以當下之檔案內容收到該變更.
+   - **`opt.onTrace`**: 新增 `skip` 之 `reason: 'no listener'`,該輪不派發;派發前即無監聽器者不通知 `emit`,`emit`(派發前之通知)回調內移除最後一個監聽器者,接著通知該 `skip`.
+   - **不變**: 有監聽器時之事件、順序、payload、紀錄檔內容;`fsTaskCp`(實測無懸置、無遺失,不改).
+   - **下游影響**: 覆寫回傳事件物件之 `emit` 以接收 `change` 而未掛任何監聽器者,不再被呼叫(盤點之自有套件無此用法,`fsTask` 亦無使用端).
+
+122.(2026-12-09,ft1209b,排程第 1030、1037 項;規則見 `rulebook_diag_ext.md`〔R-DIAG-01 之原型存取器〕、`rulebook_diag.md` R-DIAG-01 規則 8、`rulebook_judge_nothrow.md` R-OPT-READER-01 規則 14;1.9.110 之工作樹)舊 → 新:
+   - **①`maskDiagErr` 之原型存取器 `code`、`cause`、`errors`(行為變更)**: 不納入是否須遮罩之判定,只有該值含秘密之錯誤原樣回傳(秘密外洩) → 同 name、message 納入判定: 含秘密、getter 拋錯、原型鏈無從確認者回副本;值無法完整檢查者(二進位、Promise、不透明物件、帶自有存取器、超過深度或節點上限;依自有屬性之同一規則,不含秘密亦然)由原樣回傳改回副本.其餘不含秘密者仍回原物件,惟三鍵之原型 getter 每次呼叫多執行一次(如 `DOMException.code`);以 getter 計次或有副作用者受影響.
+   - **②原型存取器回傳或拋出已拒絕之原生 Promise(修正)**: `name`、`message` 之 getter 回之且錯誤置於 `Map` 內者,以及原型 getter 拋出之者,成未處理之拒絕 → 取值時即標記已處理.
+   - **③`getDiag` 之 console 出口(行為變更)**: console(被換成非同步記錄器者)回傳之 rejection 成未處理之拒絕(Node 預設結束行程) → 同 `funLog` 之回傳標記已處理;經 `getDiag` 之診斷輸出皆然(含 `evEmit` 之預設通報).依賴全域 `unhandledRejection` 監控非同步 console 之失敗者收不到.
+   - **④`fsReadJson` 收 BOM(行為變更)**: 檔首為 U+FEFF 之 JSON 回 `invalid json` → 移除恰一個後解析(同 Node 之 `require`);其他位置不變.
+   - **非破壞,新增**: `getOptReader` 之 `rd.strictNum`.
+   - **下游影響**(自有套件原始碼之呼叫站點盤點;第三方套件之錯誤類別未盤查):
+     - ①`maskDiagErr` 之使用者眾;自有套件中未見以存取器定義這三欄者.第三方之錯誤類別如此且值須遮罩者,使用端拿到副本(原物件之身分、私有欄位不在).
+     - ③未見以非同步函數替換 console 者.
+     - ④`fsReadJson` 之呼叫站點皆把失敗當作無資料或錯誤處置,未見以「BOM 檔解析失敗」為預期者.
+
+123.(2026-12-09,ft1209c,排程第 1030 項續、第 1038 項 C1、第 1024 項 D2;規則見 R-DIAG-01、`rulebook_umd.md` R-BUNDLE-LOWER-01;1.9.110 之工作樹)舊 → 新:
+   - **①`execCliJsonFile` 讀結果檔(行為變更)**: 檔首為 U+FEFF 之結果檔回 `JSON parse failed` → 移除恰一個後解析(同 `fsReadJson`);其他位置不變.
+   - **②無效數值設定之 `console.warn`(行為變更)**: 回傳 rejection 之 console 成未處理之拒絕 → 回傳值標記已處理.
+   - **③`maskDiagErr`、`maskDiagCopy` 捨棄之原生 Promise(修正)**: `constructor` 查得資料值 `undefined` 者不標記而成未處理之拒絕 → 標記.
+   - **④`src/evEmit.mjs` 移除具名匯出 `evEmitCore`**: 移至內部模組 `src/_evEmitCore.mjs`(預設匯出);套件入口本未匯出之,`evEmit`、`fsEvem` 行為不變.以 `wsemi/src/evEmit.mjs` 深層具名匯入者受影響(自有套件原始碼盤點無此匯入).
+   - **非破壞,新增**: 對外函數 `isArrOrTypedArr`;打包產物 `wsemip` 增匯出 `getOptReader`、`isPlainObj`,新增 `toolparfor/dist/wpf_evEmit.umd.js`.
+   - **下游影響**: ①②③僅使原本失敗或未處理之情形改為成功或已處理.

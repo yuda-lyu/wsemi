@@ -94,7 +94,7 @@ function readInput(opt) {
  *
  * 為execCli家族成員(建於execCli之上，沿用其逾時、進程樹清理、重試與其接縫、輸出驗證、環境變數env、診斷警告)，適用於結果不走stdout之情形：子進程之stdout常混有進度訊息與第三方套件雜訊，由stdout切出JSON並不可靠，故約定由腳本將結果JSON寫至指定檔案；進度與重試歷程仍可經onProgress逐行取得。子進程另帶來進程隔離之好處：會啟動瀏覽器之腳本卡死時可被逾時樹殺，不拖住主進程
  *
- * 約定：腳本以[script, ...args, outputPath]之順序接收命令列參數(outputPath恆為最後一個，原樣傳入)，且須於結束前將結果以JSON寫入outputPath；outputPath為相對路徑時，子進程與本函數皆以opt.cwd(未給則為本進程工作目錄)為基準解析，故讀回之檔案即子進程寫入之檔案
+ * 約定：腳本以[script, ...args, outputPath]之順序接收命令列參數(outputPath恆為最後一個，原樣傳入)，且須於結束前將結果以JSON寫入outputPath；outputPath為相對路徑時，子進程與本函數皆以opt.cwd(未給則為本進程工作目錄)為基準解析，故讀回之檔案即子進程寫入之檔案。結果檔以utf8讀取，檔首之BOM(U+FEFF)於解析前移除恰一個(同fsReadJson)
  *
  * 失敗以結構化物件回報而不reject，呼叫端可在允許個別失敗之迴圈內逐筆處理：子進程失敗(未啟動、逾時、非零離開碼、重試用盡)回傳{ status: 'error', message }，message為execCli之error字串附上execCliFailDetail之摘要(嘗試次數與stderr前段，超長補刪節號)；成功離開後結果檔不存在、無法讀取或非有效JSON回傳{ status: 'error', message: 'JSON parse failed: ...' }(冒號後為固定詞彙，不含路徑與檔案內容片段：結果檔不存在或無法讀取為'operation failed (code <錯誤碼>)'，內容非有效JSON為'invalid output file: must be a valid JSON text')；opt及其選項值不可讀(getter拋錯、已撤銷之Proxy等)時回傳{ status: 'error', message: 'invalid opt: must be a readable object' }(固定訊息，不含呼叫端所拋出之文字與錯誤碼，同execCli)。成功時回傳JSON.parse之結果原樣(不包裝)，故腳本自行寫入之內容若含status鍵，呼叫端須自行與失敗物件區分
  *
@@ -245,7 +245,11 @@ async function execCliJsonFile(opt) {
 
     //read and parse, 相對路徑以子進程之工作目錄為基準(與腳本寫入之位置一致)
     try {
-        return JSON.parse(fs.readFileSync(path.resolve(base, outputPath), 'utf8'))
+        let j = fs.readFileSync(path.resolve(base, outputPath), 'utf8')
+        if (j.charCodeAt(0) === 0xFEFF) {
+            j = j.slice(1) //檔首之BOM只移除恰一個(同fsReadJson), 其他位置之U+FEFF不處理
+        }
+        return JSON.parse(j)
     }
     catch (err) {
         //固定詞彙(V20): 原生訊息帶絕對路徑(讀檔失敗)或檔案內容片段(JSON.parse之SyntaxError); 讀檔失敗為'operation failed (code ENOENT)'形, 內容無效為'invalid output file: must be a valid JSON text'

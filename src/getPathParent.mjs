@@ -7,7 +7,7 @@ import strdelright from './strdelright.mjs'
 /**
  * 由檔案或資料夾位置取得所在資料夾位置
  *
- * 純字串推導，'/'與'\'皆視為分隔字元(清理規則見getClearPathName)，與執行平台無關；UNC路徑保留前置之兩個反斜線，推至共用根目錄('\\server\share\')為止；fs寫入類函數建立上層資料夾不使用本函數(依平台之dirname語意)
+ * 純字串推導，'/'與'\'皆視為分隔字元(清理規則見getClearPathName)，與執行平台無關(POSIX之檔名可含'\'，本函數會自該處分段，只需處理檔名者勿用本函數)；UNC路徑保留前置之兩個反斜線，推至共用根目錄('\\server\share\')為止；fs寫入類函數建立上層資料夾不使用本函數(依平台之dirname語意)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getPathParent.test.mjs Github}
  * @memberOf wsemi

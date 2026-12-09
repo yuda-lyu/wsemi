@@ -1,5 +1,6 @@
 import fs from 'fs'
 import assert from 'assert'
+import { spawnSync } from 'child_process'
 import getDiag from '../src/getDiag.mjs'
 import getDiagSecrets from '../src/getDiagSecrets.mjs'
 import corpus from '../src/_diagCases.mjs'
@@ -48,16 +49,16 @@ describe(`getDiag`, function() {
         assert.strict.deepStrictEqual(seen.has('_diagKit.mjs') && seen.has('_diagCodes.mjs') && seen.has('_pmMarkHandled.mjs'), true)
     })
 
-    it(`should contain 195 corpus cases with unique ids in 13 groups`, function() {
-        //R-DIAG-01 規則6(dspec D5): 共用語料195案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape)
+    it(`should contain 199 corpus cases with unique ids in 13 groups`, function() {
+        //R-DIAG-01 規則6(dspec D5): 共用語料195案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape; 排程第1030項新增3案: R25、R26、O26; 其續新增1案: R27)
         let ids = corpus.cases.map((c) => c.id)
-        assert.strict.deepStrictEqual(ids.length, 195)
-        assert.strict.deepStrictEqual(new Set(ids).size, 195)
+        assert.strict.deepStrictEqual(ids.length, 199)
+        assert.strict.deepStrictEqual(new Set(ids).size, 199)
         let g = {}
         for (let c of corpus.cases) {
             g[c.group] = (g[c.group] || 0) + 1
         }
-        assert.strict.deepStrictEqual(g, { T: 24, K: 10, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 22, R: 24, O: 25, A: 13, H: 16 })
+        assert.strict.deepStrictEqual(g, { T: 24, K: 10, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 22, R: 27, O: 26, A: 13, H: 16 })
     })
 
     it(`should flag 5-character fragments of case-registered secrets and read cross-realm Maps in the corpus checker (diag-run03 terra #30, #31)`, async function() {
@@ -365,6 +366,90 @@ describe(`getDiag label之控制字元與格式字元(twsm1b)`, function() {
             console.log = ol
         }
         assert.strict.deepStrictEqual(got, `?${'x'.repeat(199)}`)
+    })
+
+})
+
+
+//排程第1030項(2026-12-09): console出口之回傳值同funLog出口標記已處理——console被換成非同步記錄器(回傳被reject之原生Promise)時, 行程不因未處理之拒絕結束
+//以子行程驗(Node預設對未處理之拒絕即結束行程; mocha行程內不判失敗): 各出口各一案, 子行程須離開碼0且印出各通道之呼叫次數
+describe(`getDiag console出口之回傳值(排程第1030項)`, function() {
+
+    this.timeout(20000)
+
+    let dir = new URL('../src/', import.meta.url).href
+    let run = (body, impl) => {
+        let code = [
+            `import getDiag from '${dir}getDiag.mjs'`,
+            `import evEmit from '${dir}evEmit.mjs'`,
+            `import evem from '${dir}evem.mjs'`,
+            `let n = { log: 0, warn: 0, error: 0 }`,
+            impl || `for (let m of ['log', 'warn', 'error']) { console[m] = () => { n[m]++; return Promise.reject(new Error('logger down')) } }`,
+            body,
+            `for (let i = 0; i < 3; i++) { await new Promise((r) => setImmediate(r)) }`,
+            `process.stdout.write(JSON.stringify(n))`,
+        ].join('\n')
+        //未處理之拒絕之處置固定為Node預設(throw): 不隨外部之NODE_OPTIONS改變, 否則缺陷版亦可能通過
+        let o = spawnSync(process.execPath, ['--unhandled-rejections=throw', '--input-type=module', '-e', code], { encoding: 'utf8', timeout: 15000, windowsHide: true })
+        return [o.status, o.stdout, o.stderr.includes('logger down')]
+    }
+
+    it(`摘要出口(label與safe): console.error回傳被reject之Promise不使行程結束`, function() {
+        let r = run(`getDiag()('lb', { errType: 'Error' }, undefined, 'error')`)
+        assert.strict.deepStrictEqual(r, [0, '{"log":0,"warn":0,"error":1}', false])
+    })
+
+    it(`只有label之出口: console.warn回傳被reject之Promise不使行程結束`, function() {
+        let r = run(`getDiag()('lb', undefined, undefined, 'warn')`)
+        assert.strict.deepStrictEqual(r, [0, '{"log":0,"warn":1,"error":0}', false])
+    })
+
+    it(`logDetail之細節出口: console.log回傳被reject之Promise不使行程結束`, function() {
+        let r = run(`getDiag({ logDetail: true })('lb', {}, () => 'd')`)
+        assert.strict.deepStrictEqual(r, [0, '{"log":1,"warn":0,"error":0}', false])
+    })
+
+    it(`退回出口(首次console拋錯後以(label, '(unprintable)')再寫): 其回傳之被reject之Promise不使行程結束`, function() {
+        let impl = `console.error = (...a) => { n.error++; if (n.error === 1) { throw new Error('sync') } n.args = a; return Promise.reject(new Error('logger down')) }`
+        let r = run(`getDiag()('lb', { errType: 'Error' }, undefined, 'error')`, impl)
+        assert.strict.deepStrictEqual(r, [0, '{"log":0,"warn":0,"error":2,"args":["lb","(unprintable)"]}', false])
+    })
+
+    it(`evEmit之預設通報(無error監聽者)經console出口: 回傳被reject之Promise不使行程結束`, function() {
+        let r = run(`let ev = evem()\nev.on('x', () => { throw new Error('listener') })\nevEmit(ev, 'x')`)
+        assert.strict.deepStrictEqual(r, [0, '{"log":0,"warn":0,"error":1}', false])
+    })
+
+    it(`console出口以console為this呼叫(同直接呼叫console[method])`, function() {
+        let seen = null
+        let ol = console.log
+        console.log = function() {
+            seen = this
+        }
+        try {
+            getDiag()('lb')
+        }
+        finally {
+            console.log = ol
+        }
+        assert.ok(seen === console, 'console method was not called with console as this')
+    })
+
+    it(`console回傳一般thenable(非原生Promise)者不呼叫其then(同funLog出口)`, function() {
+        let called = 0
+        let ol = console.log
+        console.log = () => ({
+            then: () => {
+                called++
+            },
+        })
+        try {
+            getDiag()('lb')
+        }
+        finally {
+            console.log = ol
+        }
+        assert.strict.deepStrictEqual(called, 0)
     })
 
 })
