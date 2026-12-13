@@ -204,7 +204,8 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
 
 
 //kindOne, 以單一lstatSync判種類(不跟進連結): 'none'(不存在)、'file'(一般檔案, 含硬連結)、'dir'(實體資料夾)、'link'(符號連結、junction、lstat為資料夾而實際位於他處者, 含指向同一上層資料夾內他項之掛載點型目錄連結: R-FS-REALDIR-01之單一判定isRedirectDir)、'other'(FIFO、socket、裝置檔); ENOENT、ENOTDIR以外之錯誤照拋(占用類由呼叫端之重試接手)
-function kindOne(fp, fs) {
+//  st為選配之狀態物件(第1081項⑧, R-FS-ENTRYKIND-01之單一實作): 經isRedirectDir記錄第二道核對(realpath、readdir)是否出錯(st.failed、st.err); 出錯者本函數照舊回'link'(刪除類流程removeEntry、targetKind不給st, 維持fail-closed: 判不出不刪), 對外之fsGetEntryKind給st, 見st.failed者改回{ error }而不採此'link'
+function kindOne(fp, fs, st = null) {
     let s = statOrNull(fp, { fs })
     if (s === null) {
         return 'none'
@@ -213,7 +214,7 @@ function kindOne(fp, fs) {
         return 'link'
     }
     if (s.isDirectory()) {
-        return isRedirectDir(fp, { fs }) ? 'link' : 'dir'
+        return isRedirectDir(fp, { fs }, st) ? 'link' : 'dir'
     }
     return s.isFile() ? 'file' : 'other'
 }
@@ -531,6 +532,7 @@ export {
     readRetries,
     readBool,
     readCoreOpt,
+    kindOne,
     targetKind,
     removeEntry,
     deleteSafe,

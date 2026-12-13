@@ -31,6 +31,7 @@ import { hostileValues, withGetter, revoked, boom } from './tools/hostileValues.
 //  R13 rd.strictInt(key, def, spec, desc): 判定同R12, 拋錯之條件與訊息同R9(未給取def原樣; 給了而無效、讀取拋錯即拋; opt非一般物件即拋), 有效者轉值同R12(-0為0), 不警告; rd.int不變
 //  第1037項①(K3例外之非整數數值鍵):
 //  R14 rd.strictNum(key, def, spec, desc): isenum(v, spec)判定(同rd.num), 拋錯之條件與訊息同R9, 有效者以Number取值(-0為0), 未給原樣回傳def, 不警告; rd.num不變
+//  第1081項(①④見本檔檔尾之describe; ⑦⑫見test/getOptReaderEnumPath.test.mjs): ①警告結尾未給defDesc為', using the default'; ④rd與rd.strict之check非函數於呼叫當下拋'invalid check: must be a function'; ⑦rd.enum、rd.strictEnum; ⑫rd.strictPath
 
 
 let hv = hostileValues()
@@ -100,14 +101,13 @@ describe(`getOptReader`, function() {
             assert.strict.deepStrictEqual([rd3.debug, rd3.funLog], [true, null])
         })
 
-        it(`check拋錯、check回傳非true、check非函數(程式誤用)皆視為非預期(取預設)`, function() {
+        //第1081項④: check非函數(程式誤用)不再取預設而於呼叫當下拋錯(見R15); 拋錯與回傳非true仍視為非預期(取預設)
+        it(`check拋錯、check回傳非true皆視為非預期(取預設)`, function() {
             let rd = getOptReader('t', { a: 3 })
             assert.strict.deepStrictEqual(rd('a', 'd', () => {
                 throw new Error(SECRET)
             }, 'x', `'d'`), 'd')
             assert.strict.deepStrictEqual(rd('a', 'd', () => 1, 'x', `'d'`), 'd') //須恰為true
-            assert.strict.deepStrictEqual(rd('a', 'd', undefined, 'x', `'d'`), 'd')
-            assert.strict.deepStrictEqual(rd('a', 'd', 'notfun', 'x', `'d'`), 'd')
         })
 
         it(`警告字樣之淨化: tag、key、desc內之C0與C1控制字元、零寬與方向控制字元、孤立代理碼元換成?; 截斷不留孤立代理碼元; tag與key含分隔字元不使去重碰撞`, function() {
@@ -275,7 +275,7 @@ describe(`getOptReader`, function() {
             let out = capture(() => {
                 getOptReader('t', { debug: true, a: 'x' })('a', 1, isnum, undefined, undefined)
             })
-            assert.strict.deepStrictEqual(out.map((a) => a[0]), ['[t] invalid opt.a: must be a valid value, using default the default'])
+            assert.strict.deepStrictEqual(out.map((a) => a[0]), ['[t] invalid opt.a: must be a valid value, using the default'])
         })
 
     })
@@ -721,11 +721,11 @@ describe(`getOptReader`, function() {
             }
         })
 
-        it(`通過check原樣回傳(同一參照); check非函數、拋錯、回傳非true(false、1、'true')皆拒'invalid opt.<key>: must be <desc>'`, function() {
+        it(`通過check原樣回傳(同一參照); check拋錯、回傳非true(false、1、'true')皆拒'invalid opt.<key>: must be <desc>'(check非函數另見第1081項④: 呼叫時即拋'invalid check: must be a function')`, function() {
             let v = ['x']
             let rd = getOptReader('t', { a: v, b: 'b' })
             assert.ok(rd.strict('a', null, Array.isArray, 'an array') === v, 'same reference')
-            for (let ck of [undefined, 'notfun', () => false, () => 1, () => 'true', () => {
+            for (let ck of [() => false, () => 1, () => 'true', () => {
                 throw new Error(SECRET)
             }]) {
                 assert.strict.deepStrictEqual(strictOutcome(() => rd.strict('b', '', ck, 'a string')), ['throw', 'invalid opt.b: must be a string'])
@@ -880,7 +880,7 @@ describe(`getOptReader`, function() {
                 '[ti] invalid opt.a: must be an integer from 1 to 1000, using default 100',
                 '[ti] invalid opt.b: must be an integer, using default 0',
                 '[ti] invalid opt.c: must be an integer, using default null',
-                '[ti] invalid opt.d: must be an integer, using default the default',
+                '[ti] invalid opt.d: must be an integer, using the default',
             ])
         })
 
@@ -1293,6 +1293,248 @@ describe(`getOptReader ropt.known先濾後限 (排程第895項外審)`, function
         opt.typo895 = 1
         getOptReader('t895 known', opt, { known: [...known, 'extra'] })
         assert.strict.deepStrictEqual(msgs, ['[t895 known] invalid opt.typo895: unknown option, ignored'])
+    })
+
+})
+
+
+//第1081項①④(JSDoc規則4、5、7): 規格
+//  ① 警告結尾: 未給defDesc(非非空字串)時為', using the default'(原', using default the default'); 給了defDesc者不變(', using default <defDesc>')
+//  ④ rd與rd.strict之check非函數(漏給或給錯, 程式誤用)於呼叫當下同步拋Error('invalid check: must be a function'), 不論opt狀態(absent/object/invalid/unreadable)、不論鍵是否給了或讀取拋錯、不論key是否字串, 先於其餘判定; rd.int、rd.num、rd.strictInt、rd.strictNum等內部以函數呼叫者不受影響
+describe(`getOptReader 第1081項①警告結尾與④check非函數`, function() {
+
+    beforeEach(function() {
+        parseNumOpt.resetWarned()
+    })
+
+    afterEach(function() {
+        parseNumOpt.resetWarned()
+    })
+
+    let msgOf = (f) => {
+        try {
+            f()
+        }
+        catch (err) {
+            return err instanceof Error ? err.message : 'not an Error'
+        }
+        return 'no throw'
+    }
+    let MSG_CHECK = 'invalid check: must be a function'
+    let isStr = (v) => typeof v === 'string'
+
+    //opt之四種狀態與鍵之三種狀態(給了而有效、給了而無效、不存在、讀取拋錯)
+    let OPTS = [
+        ['absent(undefined)', () => undefined],
+        ['absent(null)', () => null],
+        ['object, key absent', () => ({})],
+        ['object, key given', () => ({ a: 'x' })],
+        ['object, key given invalid', () => ({ a: 5 })],
+        ['object, key unreadable', () => withGetter({}, 'a')],
+        ['invalid(array)', () => Object.assign([], { a: 'x' })],
+        ['invalid(function)', () => Object.assign(() => {}, { a: 'x' })],
+        ['invalid(number)', () => 5],
+        ['unreadable(revoked Proxy)', () => revoked({ a: 'x' })],
+    ]
+    let BAD_CHECKS = [
+        ['omitted(undefined)', undefined],
+        ['null', null],
+        ['string', 'notfun'],
+        ['number', 1],
+        ['boolean true', true],
+        ['object', {}],
+        ['array of function', [() => true]],
+        ['Symbol', Symbol('c')],
+        ['bigint', 1n],
+    ]
+
+    describe(`④ rd與rd.strict之check非函數: 呼叫當下同步拋錯`, function() {
+
+        for (let [on, mk] of OPTS) {
+            it(`opt=${on}: 9種非函數之check(省略、null、字串、數字、布林、物件、陣列、Symbol、bigint), rd與rd.strict皆拋'${MSG_CHECK}'(key給了/未給/非字串皆然)`, function() {
+                let rd = getOptReader('t', mk())
+                for (let [cn, c] of BAD_CHECKS) {
+                    for (let key of ['a', 'zz', Symbol('s'), undefined, 5]) {
+                        assert.strictEqual(msgOf(() => rd(key, 'd', c, 'x', `'d'`)), MSG_CHECK, `rd check=${cn} key=${String(key)}`)
+                        assert.strictEqual(msgOf(() => rd.strict(key, 'd', c, 'x')), MSG_CHECK, `rd.strict check=${cn} key=${String(key)}`)
+                    }
+                }
+            })
+        }
+
+        it(`省略check(只給兩個引數)即拋; 拋出者為Error實例且為同步拋錯(非reject之Promise)`, function() {
+            let rd = getOptReader('t', { a: 'x' })
+            assert.throws(() => rd('a', 'd'), (err) => err instanceof Error && err.message === MSG_CHECK)
+            assert.throws(() => rd.strict('a', 'd'), (err) => err instanceof Error && err.message === MSG_CHECK)
+            assert.throws(() => rd('a'), (err) => err instanceof Error && err.message === MSG_CHECK)
+            assert.throws(() => rd.strict('a'), (err) => err instanceof Error && err.message === MSG_CHECK)
+        })
+
+        it(`rd.strict: check非函數先於opt非一般物件之判定(opt為invalid時拋check之訊息, 不是'invalid opt: must be a readable object')`, function() {
+            let rd = getOptReader('t', [1, 2])
+            assert.strictEqual(rd.opt, 'invalid')
+            assert.strictEqual(msgOf(() => rd.strict('a', 'd', undefined, 'x')), MSG_CHECK)
+            assert.strictEqual(msgOf(() => rd.strict('a', 'd', isStr, 'x')), 'invalid opt: must be a readable object') //有函數時維持原行為
+        })
+
+        it(`拋錯之訊息不含傳入之值與check之內容(check為含機密之字串或物件亦然)`, function() {
+            let rd = getOptReader('t', { a: SECRET })
+            for (let c of [SECRET, { s: SECRET }, [SECRET]]) {
+                let m1 = msgOf(() => rd('a', 'd', c, 'x', `'d'`))
+                let m2 = msgOf(() => rd.strict('a', 'd', c, 'x'))
+                assert.strictEqual(m1, MSG_CHECK)
+                assert.strictEqual(m2, MSG_CHECK)
+            }
+        })
+
+        it(`拋錯前不讀opt之鍵(未讀者不被取描述子, 無副作用): 以存取器計數`, function() {
+            let n = 0
+            let o = {
+                get a() {
+                    n++
+                    return 'x'
+                },
+            }
+            let rd = getOptReader('t', o)
+            assert.strictEqual(msgOf(() => rd('a', 'd', undefined, 'x')), MSG_CHECK)
+            assert.strictEqual(msgOf(() => rd.strict('a', 'd', 7, 'x')), MSG_CHECK)
+            assert.strictEqual(n, 0)
+            assert.strictEqual(rd('a', 'd', isStr, 'x'), 'x') //之後正常讀取, 只取一次
+            assert.strictEqual(n, 1)
+        })
+
+        it(`函數型check(一般函數、箭頭函數、async函數、generator函數、有屬性之函數)不拋check之錯: 行為同修前(通過回原值, 否則取預設或拋鍵之錯)`, function() {
+            let rd = getOptReader('t', { a: 'x' })
+            //[名稱, check, rd.strict是否因check回傳非true而拋'invalid opt.a: must be x']
+            let fs = [
+                ['arrow', (v) => typeof v === 'string', false],
+                ['function', function(v) {
+                    return typeof v === 'string'
+                }, false],
+                ['function with props', Object.assign(() => true, { p: 1 }), false],
+                ['async(回傳Promise視為未通過)', async() => true, true],
+                ['generator(回傳非true)', function*() {}, true],
+            ]
+            for (let [n, f, strictThrows] of fs) {
+                assert.strictEqual(msgOf(() => rd('a', 'd', f, 'x')), 'no throw', `rd ${n}`)
+                assert.strictEqual(msgOf(() => rd.strict('a', 'd', f, 'x')), strictThrows ? 'invalid opt.a: must be x' : 'no throw', `rd.strict ${n}`)
+            }
+            assert.strictEqual(rd('a', 'd', (v) => typeof v === 'string', 'x'), 'x')
+            assert.strictEqual(rd('a', 'd', async() => true, 'x'), 'd') //回傳Promise視為未通過(規則4), 取def
+        })
+
+        it(`rd.int、rd.num、rd.strictInt、rd.strictNum、rd.warn、rd.status、rd.read不受影響(內部以函數呼叫check): 有效/無效/spec為惡意值皆不拋check之錯`, function() {
+            let rd = getOptReader('t', { n: '5', bad: 'x', debug: false })
+            assert.strictEqual(rd.int('n', 1, { min: 0 }, 'an integer'), 5)
+            assert.strictEqual(rd.int('bad', 1, { min: 0 }, 'an integer'), 1)
+            assert.strictEqual(rd.num('n', 1, undefined, 'a number'), 5)
+            assert.strictEqual(rd.num('bad', 1.5, undefined, 'a number'), 1.5)
+            assert.strictEqual(rd.strictInt('n', 1, { min: 0 }, 'an integer'), 5)
+            assert.strictEqual(rd.strictNum('n', 1, undefined, 'a number'), 5)
+            assert.strictEqual(msgOf(() => rd.strictInt('bad', 1, { min: 0 }, 'an integer')), 'invalid opt.bad: must be an integer')
+            assert.strictEqual(msgOf(() => rd.strictNum('bad', 1, undefined, 'a number')), 'invalid opt.bad: must be a number')
+            assert.strictEqual(rd.warn('n', 'x', 'y'), undefined)
+            assert.strictEqual(rd.status('n'), 'given')
+            assert.strictEqual(rd.read('n'), '5')
+            for (let h of hostileValues()) {
+                assert.notStrictEqual(msgOf(() => rd.int('n', 1, h.value, 'x')), MSG_CHECK, h.name)
+                assert.notStrictEqual(msgOf(() => rd.num('n', 1, h.value, 'x')), MSG_CHECK, h.name)
+                assert.notStrictEqual(msgOf(() => rd.strictInt('n', 1, h.value, 'x')), MSG_CHECK, h.name)
+                assert.notStrictEqual(msgOf(() => rd.strictNum('n', 1, h.value, 'x')), MSG_CHECK, h.name)
+            }
+        })
+
+    })
+
+    describe(`① 警告結尾: 未給defDesc為', using the default', 給了者不變`, function() {
+
+        let run = (opt, f) => {
+            let out = []
+            let o = Object.assign({ debug: true, funLog: (m, info) => out.push([m, info]) }, opt)
+            f(getOptReader('t', o))
+            return out
+        }
+
+        it(`rd: defDesc省略、undefined、空字串、非字串(數字、物件、null)皆為', using the default'`, function() {
+            let calls = [
+                ['omitted', (rd) => rd('a', 1, isStr, 'a string')],
+                ['undefined', (rd) => rd('a', 1, isStr, 'a string', undefined)],
+                ['empty string', (rd) => rd('a', 1, isStr, 'a string', '')],
+                ['number', (rd) => rd('a', 1, isStr, 'a string', 5)],
+                ['object', (rd) => rd('a', 1, isStr, 'a string', {})],
+                ['null', (rd) => rd('a', 1, isStr, 'a string', null)],
+                ['true', (rd) => rd('a', 1, isStr, 'a string', true)],
+            ]
+            for (let [n, f] of calls) {
+                parseNumOpt.resetWarned()
+                let out = run({ a: 5 }, f)
+                assert.strict.deepStrictEqual(out.map((x) => x[0]), ['[t] invalid opt.a: must be a string, using the default'], `defDesc ${n}`)
+                assert.strict.deepStrictEqual(out[0][1], { fn: 't', reason: 'invalid', key: 'a' })
+            }
+        })
+
+        it(`rd: 給了非空字串之defDesc者不變(', using default <defDesc>'), 含defDesc恰為'the default'者`, function() {
+            for (let [dd, tail] of [['1', 'using default 1'], [`'x'`, `using default 'x'`], ['the default', 'using default the default'], ['built-in notes', 'using default built-in notes']]) {
+                parseNumOpt.resetWarned()
+                let out = run({ a: 5 }, (rd) => rd('a', 1, isStr, 'a string', dd))
+                assert.strict.deepStrictEqual(out.map((x) => x[0]), [`[t] invalid opt.a: must be a string, ${tail}`], dd)
+            }
+        })
+
+        it(`rd: 讀取拋錯(unreadable)之警告同結尾(reason為unreadable)`, function() {
+            let out = []
+            let o = withGetter({ debug: true, funLog: (m, info) => out.push([m, info]) }, 'a')
+            getOptReader('t', o)('a', 1, isStr, 'a string')
+            assert.strict.deepStrictEqual(out, [['[t] invalid opt.a: must be a string, using the default', { fn: 't', reason: 'unreadable', key: 'a' }]])
+        })
+
+        it(`rd.int、rd.num: def為數字、布林、bigint、null、undefined者defDesc為String(def)(不變); def為字串、物件、函數、Symbol者結尾為', using the default'`, function() {
+            let sym = Symbol('d')
+            let cases = [
+                [5, 'using default 5'], [-0, 'using default 0'], [true, 'using default true'], [10n, 'using default 10'], [null, 'using default null'], [undefined, 'using default undefined'],
+                ['str', 'using the default'], [{}, 'using the default'], [() => 1, 'using the default'], [sym, 'using the default'], [[1], 'using the default'],
+            ]
+            for (let [def, tail] of cases) {
+                parseNumOpt.resetWarned()
+                let o1 = run({ a: 'x' }, (rd) => rd.int('a', def, { min: 0 }, 'an integer'))
+                assert.strict.deepStrictEqual(o1.map((x) => x[0]), [`[t] invalid opt.a: must be an integer, ${tail}`], `int def=${String(typeof def === 'symbol' ? 'symbol' : def)}`)
+                parseNumOpt.resetWarned()
+                let o2 = run({ a: 'x' }, (rd) => rd.num('a', def, { min: 0 }, 'a number'))
+                assert.strict.deepStrictEqual(o2.map((x) => x[0]), [`[t] invalid opt.a: must be a number, ${tail}`], `num def=${String(typeof def === 'symbol' ? 'symbol' : def)}`)
+            }
+        })
+
+        it(`rd.warn(自訂警告)之結尾不變: 給了defDesc為', using default <defDesc>', 未給為', ignored'`, function() {
+            let out = run({}, (rd) => {
+                rd.warn('k1', 'a thing', 'built-in')
+                rd.warn('k2', 'a thing')
+            })
+            assert.strict.deepStrictEqual(out.map((x) => x[0]), ['[t] invalid opt.k1: must be a thing, using default built-in', '[t] invalid opt.k2: must be a thing, ignored'])
+        })
+
+        it(`rd: defDesc超過200字元者取前200字元(恰200字元者原樣; mutcheck補案: 長度上限之邊界)`, function() {
+            for (let len of [199, 200, 201, 500]) {
+                parseNumOpt.resetWarned()
+                let out = run({ a: 5 }, (rd) => rd('a', 1, isStr, 'a string', 'y'.repeat(len)))
+                assert.strict.deepStrictEqual(out.map((x) => x[0]), [`[t] invalid opt.a: must be a string, using default ${'y'.repeat(Math.min(len, 200))}`], `defDesc長度${len}`)
+            }
+        })
+
+        it(`警告仍每行程一次、不含傳入之值(K9)、不因結尾改變而重複`, function() {
+            parseNumOpt.resetWarned()
+            let out = []
+            let rd = getOptReader('t', { debug: true, funLog: (m) => out.push(m), a: { s: SECRET } })
+            rd('a', 1, isStr, 'a string')
+            rd('a', 1, isStr, 'a string')
+            assert.strict.deepStrictEqual(out, ['[t] invalid opt.a: must be a string, using the default'])
+            assert.ok(!out[0].includes(SECRET))
+        })
+
+        it(`desc非有效字串時仍為'a valid value'(與結尾獨立): 兩者皆缺為'must be a valid value, using the default'`, function() {
+            let out = run({ a: 5 }, (rd) => rd('a', 1, isStr))
+            assert.strict.deepStrictEqual(out.map((x) => x[0]), ['[t] invalid opt.a: must be a valid value, using the default'])
+        })
+
     })
 
 })

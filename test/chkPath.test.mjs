@@ -197,6 +197,14 @@ describe(`chkPath`, function() {
             assert.strict.deepStrictEqual(got, ['[wsemi chkPath] invalid opt.segment: must be a boolean, using default false'])
         })
 
+        it(`opt.debug為true且nonBlank、file非布林: 同樣警告'must be a boolean, using default false'(mutcheck補案: 三個旗標之預設值描述一致)`, function() {
+            for (let k of ['segment', 'nonBlank', 'file']) {
+                let got = []
+                chkPath('a/b', 'fp', { debug: true, funLog: (m) => got.push(m), [k]: SECRET })
+                assert.strict.deepStrictEqual(got, [`[wsemi chkPath] invalid opt.${k}: must be a boolean, using default false`], k)
+            }
+        })
+
     })
 
 })

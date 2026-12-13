@@ -62,6 +62,8 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
                 fsEnsureBins: '路徑為清單內之相對路徑與opt.cache等, 另由清單檢核(E_MANIFEST, R-BIN-ENSURE-01)',
                 fsEnsureBinsCore: '同fsEnsureBins',
                 fsEnsureBinsBudget: '同fsEnsureBins(清單與選項之檢核與fsEnsureBins共用同一組函數, 清單檔路徑無效為E_ARG; twsm3)',
+                fsGetEntryKind: '無效路徑(非字串、空字串、含NUL)為使用者2026-12-12裁示之單一固定字面{ error: \'invalid fp: must be a non-empty string without NUL\' }(判定仍為_chkFsPath, 與expMsg之分句訊息不同), 逐值另由fsGetEntryKind.test.mjs驗(第1081項⑧, R-FS-ENTRYKIND-01)',
+                fsGetEntryKindCore: '同fsGetEntryKind',
             }
             let files = fs.readdirSync(path.resolve('./src')).filter((n) => /^fs.*\.mjs$/.test(n)).map((n) => n.replace(/\.mjs$/, ''))
             let covered = new Set(sites.map((s) => s.fn))

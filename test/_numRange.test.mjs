@@ -26,7 +26,7 @@ describe(`_numRange`, function() {
         assert.strict.deepStrictEqual(r, rr)
     })
 
-    //述語R2: iseint之use範圍表(12種)逐項鎖定
+    //述語R2: iseint之use範圍表(13種, 含第1081項②新增之listenPort)逐項鎖定
     it(`should lock EINT_USE ranges (iseint §7.1 table)`, function() {
         let r = {}
         for (let k of Object.keys(numRange.EINT_USE)) {
@@ -38,6 +38,7 @@ describe(`_numRange`, function() {
             index: { min: 0, max: 4294967294 },
             timer: { min: 0, max: 2147483647 },
             port: { min: 1, max: 65535 },
+            listenPort: { min: 0, max: 65535 },
             byte: { min: 0, max: 255 },
             int32: { min: -2147483648, max: 2147483647 },
             uint32: { min: 0, max: 4294967295 },
@@ -49,9 +50,9 @@ describe(`_numRange`, function() {
         assert.strict.deepStrictEqual(r, rr)
     })
 
-    it(`should have exactly 5 isenum uses and 12 iseint uses in documented order`, function() {
+    it(`should have exactly 5 isenum uses and 13 iseint uses in documented order`, function() {
         assert.strict.deepStrictEqual(numRange.ENUM_USE_NAMES, ['positive', 'nonnegative', 'timer', 'ratio', 'percent'])
-        assert.strict.deepStrictEqual(numRange.EINT_USE_NAMES, ['safe', 'count', 'index', 'timer', 'port', 'byte', 'int32', 'uint32', 'digits', 'radix', 'year', 'timestamp'])
+        assert.strict.deepStrictEqual(numRange.EINT_USE_NAMES, ['safe', 'count', 'index', 'timer', 'port', 'listenPort', 'byte', 'int32', 'uint32', 'digits', 'radix', 'year', 'timestamp'])
     })
 
     //述語R3: 計時上限取自_const.mjs之TIMER_TIME_MAX

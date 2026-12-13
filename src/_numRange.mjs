@@ -54,7 +54,8 @@ let EINT_USE = mk({
     count: { min: 0, max: 4294967295 }, //個數、數量、長度, 陣列長度上限2^32-1
     index: { min: 0, max: 4294967294 }, //陣列索引、位置, 陣列索引上限2^32-2
     timer: { min: 0, max: cst.TIMER_TIME_MAX }, //計時毫秒, 超過時Node改以1毫秒觸發(過大反而立即觸發)
-    port: { min: 1, max: 65535 }, //網路埠號, TCP/UDP, 0為系統配發須收0者改用use='safe'搭min:0,max:65535
+    port: { min: 1, max: 65535 }, //網路埠號(連線之目標埠), TCP/UDP, 不收0(0不是可連線之埠)
+    listenPort: { min: 0, max: 65535 }, //監聽埠號, TCP/UDP, 收0(0為系統配發空閒埠, listen之埠參數); 須收0者用此, 不再以use='safe'搭min:0,max:65535表之(第1081項②)
     byte: { min: 0, max: 255 }, //位元組值, Uint8Array元素超出即被取模
     int32: { min: -2147483648, max: 2147483647 }, //位元運算(| & ^ << >>)運算元被截為32位元有號整數
     uint32: { min: 0, max: 4294967295 }, //無號位元運算(>>>)、雜湊種子

@@ -15,6 +15,32 @@
 - **測試**: `test/fsEntryKind.test.mjs`(實體 fs: 檔、資料夾、目錄連結、懸空連結、`.`／`..`／根／相對路徑、Windows 具名管道與連線計數;注入 fs: FIFO、socket、裝置檔、錯誤碼分支、管道路徑不呼叫 fs;刪除與建立類對懸空連結之回傳)、`test/fsDepsFailClosed.test.mjs`(相依訊息).指令: `npx mocha --no-parallel test/fsEntryKind.test.mjs test/fsDepsFailClosed.test.mjs --timeout 180000`.ws917a 增: `test/fsIsFile.test.mjs`、`test/fsIsFolder.test.mjs`〈opt.followLink…〉(junction、懸空 junction、掛載點型 junction、`minSize` 之界線與字串型數字、注入 `lstatSync` 拋錯而 `statSync` 可取得者為 `false`;檔案符號連結無權限時略過)、`test/fsCreateFolder.test.mjs`〈opt.followLink〉;連帶之 RO31~RO36、RO38(`test/fsDeleteFile.test.mjs` 等 7 檔)改斷言新結果.
 - **行為改變**: 見破壞性變更紀錄第 90 項、第 114 項①(ws917a).
 
+## R-FS-ENTRYKIND-01 取得路徑之項目種類 `fsGetEntryKind(fp, opt)`／`fsGetEntryKindCore(fp, opt)`: 五種種類、判不出不歸為他種、種類判定只有一份 `kindOne`(排程第 1081 項⑧;2026-12-13 ws1081)
+
+- **依據**: 使用者 2026-12-12 裁收(主控提規格,依 wsemi 檔案函數之慣例回結果物件、對外稱 `'folder'`);需求出處: 使用端之審計回饋(多處自寫約 50 行之五態判定,`fsIsFolder`／`fsIsFile`／`fsExists` 以布林回傳而分不出「不存在」與「判不出」);R-FS-ENTRY-01(種類之定義)、R-FS-REALDIR-01(第二道核對)、R-FS-DEPS-01(相依)、R-FS-INVALID-PATH-01(無效路徑)、R-FS-DIAG-01(診斷出口).
+- **規則**:
+  1. **介面**: `fsGetEntryKind(fp, opt = {})`(同步,固定 Node 內建 `fs`,不讀 `opt.fs`);`fsGetEntryKindCore(fp, opt)`(`opt.fs` 注入,比照 `fsIsFolderCore`).不跟進連結,不提供 `followLink`.回傳 `{ success: kind }` 或 `{ error }`;`kind` ∈ `'none'`、`'file'`、`'folder'`、`'link'`、`'other'`;呼叫端以 `chkFsResult(fsGetEntryKind(fp), '<固定訊息>')` 取 `kind` 或拋錯.
+  2. **種類對照**:
+     | 情境 | 回傳 |
+     |---|---|
+     | 不存在(`ENOENT`)、上層不是資料夾(`ENOTDIR`) | `{ success: 'none' }` |
+     | 一般檔案(含硬連結) | `'file'` |
+     | 實體資料夾 | `'folder'` |
+     | 符號連結(含懸空)、junction;lstat 為資料夾而實際位於他處之掛載點型目錄連結(R-FS-REALDIR-01) | `'link'` |
+     | FIFO、socket、裝置檔;Windows 具名管道路徑(不取狀態,同 `fsIsFolder`;取其狀態會連上管道而耗用一個連線) | `'other'` |
+     | lstat 之其他錯誤(`EPERM`、`EACCES`、`EBUSY`、`ELOOP`…);第二道核對(`realpathSync`、`readdirSync`)出錯 | `{ error }`(判不出不歸為他種): `Error` 物件,`message` 為 `operation failed (code X)`,`code` 設於 `error.code`,不帶路徑;原錯誤經 `opt.funLog`／`opt.logDetail` 診斷出口交出恰一次(label `[wsemi fsGetEntryKind] can not get entry kind`);注入之 `lstatSync` 回傳 `null` 者(不存在以拋出 `ENOENT`／`ENOTDIR` 表示,`null` 不是狀態、不是不存在)亦為 `{ error }`(`statOrNull` 拋 `TypeError`,第 1081 項外審 B 17) |
+     | `fp` 無效(非字串含 `Buffer`／`URL`／包裝 `String`、空字串、含 NUL) | `{ error: 'invalid fp: must be a non-empty string without NUL' }`(使用者裁示之字面,不回顯值,先於 fs 檢查,不走到 fs,不出診斷) |
+     | `Core` 之 `opt.fs` 缺 `lstatSync` | 同步拋 `'invalid opt.fs: must be an object providing lstatSync'`(R-FS-DEPS-01 規則 7;`realpathSync`、`readdirSync` 選配,缺者不做第二道核對) |
+     | `opt` 非一般物件或不可讀 | 各鍵取預設(K3);相依視為缺漏(Core 拋) |
+  3. **與既有判定一致**: 同一 fs、同一狀態下 `'folder'` ⇔ `fsIsFolderCore` 為 true、`'file'` ⇔ `fsIsFileCore` 為 true、非 `'none'` ⇔ `fsExistsCore` 為 true(差分測試).**界線(皆為與既有函數相同之既有行為,非本函數另訂;外審 B 4、5、16、20)**: ①Windows 具名管道路徑本函數為 `'other'`,而 `fsExists`／`fsIsFile`／`fsIsFolder` 對其皆為 `false`(不取狀態),故「非 `'none'` ⇔ `fsExists` 為 true」不含此類;②延伸前綴之根(`\\?\C:\`、`\\?\UNC\伺服器\分享`)其上層無從以 `realpathSync` 解析,屬第二道核對出錯,回 `{ error }`(`fsIsFolder` 為 `false`,見 R-FS-REALDIR-01),不歸為 `'folder'`;③POSIX 路徑之尾端分隔字元(`lnk/`)由作業系統之 `lstat` 解讀為跟進該連結,指向資料夾之連結寫成 `lnk/` 時為 `'folder'`(`fsIsFolder` 亦然;Windows 之 junction 不受影響,以 `lstatSync('jn\\')` 實測仍為連結);要判連結本身請勿帶尾端分隔字元.
+  4. **種類判定只有一份**: `src/_fsSafe.mjs` 之 `kindOne(fp, fs, st = null)`(內部 `'dir'` 於對外改稱 `'folder'`);`src/fsGetEntryKindCore.mjs` 之 `kindWith(fp, opt, fsFixed)` 為 `fsGetEntryKind`(固定內建 fs)與 `fsGetEntryKindCore`(注入)共用之單一入口,Core 檔不自行呼叫 `lstatSync`、`statSync`、`realpathSync`、`readdirSync`.
+  5. **三態(第二道核對出錯之分流)**: `isRedirectDir(fp, { fs }, st = null)` 與 `kindOne` 之第三參數 `st = { failed, err }`;核對出錯時 `st` 非 `null` 者記 `st.failed = true`、`st.err = err`,**回傳值仍為 `true`(視為連結)**;只有 `fsGetEntryKindCore` 給 `st` 而改回 `{ error }`.刪除類流程(`removeEntry`、`targetKind`)不給 `st`,維持 fail-closed(核對出錯視為連結而不刪除,R-FS-SAFE-01);**全庫 `kindOne` 之呼叫站點為 4 處(`removeEntry` 2、`targetKind` 1、`fsGetEntryKindCore` 1),只有最後者給 `st`**(`test/fsGetEntryKind.test.mjs` 之原始碼守門).
+  6. **不擴充既有函數之理由**: `fsIsFolder`、`fsExists` 依設計回布林、出錯一律 `false`;以 `opt` 改其回傳型別更差.
+- **規格未明處之決定**(第 1081 項,於決策紀錄): 只要求 `lstatSync`(其餘選配,同 `fsIsFolderCore`);診斷出口採 R-FS-DIAG-01 之 `opt.funLog`／`opt.logDetail`(與同類 fs 函數一致,預設靜默);`fp` 無效之判定即 `chkFsPath`(R-FS-INVALID-PATH-01),訊息取使用者裁示之字面而非 `invalid fp: must be …` 之一般式.
+- **站點**: `src/fsGetEntryKind.mjs`、`src/fsGetEntryKindCore.mjs`(新,對外;`src/index.mjs` 增 2 行);`src/_fsSafe.mjs`(`kindOne` 增第三參數並匯出)、`src/_fsLink.mjs`(`isRedirectDir` 增第三參數);登記: `test/fsDepsFailClosed.test.mjs`(`fs*Core` 共 40 個、對偶 71 組)、`test/fsInvalidPath.test.mjs`(`excluded`: 本函數之無效路徑為結果物件而非 `chkFsPath` 之拒收,各附理由).
+- **測試**: `test/fsGetEntryKind.test.mjs`(39 案: 實體 fs 之各種類〔含 junction、懸空連結、Windows 具名管道、掛載點型目錄連結〕、替身 fs 之 FIFO／socket／裝置檔與 lstat 錯誤碼、第二道核對與三態、`fp` 無效、`opt.fs` 缺漏與 `opt` 讀取、公開版不讀 `opt.fs`、診斷出口、單一實作與不改變之原始碼守門);`test/fsDepsFailClosed.test.mjs`、`test/fsInvalidPath.test.mjs`(結構登記).指令: `npx mocha --no-parallel test/fsGetEntryKind.test.mjs test/fsDepsFailClosed.test.mjs test/fsInvalidPath.test.mjs --timeout 180000`.新對外函數無修前版,修前紅不適用(模組不存在);鑑別力以變異檢驗(mutcheck,見排程第 1081 項報告).
+- **變更紀錄**: 2026-12-13 ws1081 新建(新增對外函數,非破壞;`kindOne`／`isRedirectDir` 之 `st` 預設 `null`,既有呼叫不變).
+
 ## R-FS-ROOT-RECHECK-01 列舉家族之根資料夾重驗失敗即失敗,子資料夾消失則略過(排程第 982 項;ws920a 子項 5)
 
 - **規則**:
@@ -32,7 +58,7 @@
 
 - **規則**:
   1. **判定**(`src/_fsLink.mjs` 之 `isRedirectDir`): `lstatSync` 為資料夾之項目,以 `realpathSync.native`(無 native 者 `realpathSync`)取其實際路徑;實際路徑為 Windows 形式(磁碟代號或 UNC 起首)者,以 Windows 之 `dirname` 比較「其實際位置之上層」與「其上層之實際位置」(**兩側去尾端分隔字元後比較**: `realpathSync.native` 對 UNC 分享根回 `\\srv\share`、`dirname` 回 `\\srv\share\`,逐字比較會把分享根下一層之實體資料夾誤判為連結;ws745,排程第 745 項),不等即視為連結.用途: Windows 之掛載點型目錄連結(junction 指向磁碟區 GUID 路徑者,不需系統管理員即可建立)Node 之 `lstatSync` 回報為資料夾、與指向處同 `ino`,只有 `realpathSync.native` 解得出(JS 版之 `realpathSync` 解不出;readdir 之 Dirent 回報為連結).
-  2. 名稱(去尾端分隔字元後之最末段)為空、`.`、`..`(根或無法定位之目錄項)者不核對;實際路徑為 posix 形式者不核對(此類連結只在 Windows;含於 Windows 上以 posix 語意注入之 fs);fs 未提供 `realpathSync` 者不核對(判定函數之 Core 為選配,複製與同步之 Core 本為必要,R-FS-OVERLAP-01);實際路徑取不到(拋錯)者視為連結(無法證明位於原處).
+  2. 名稱(去尾端分隔字元後之最末段)為空、`.`、`..`(根或無法定位之目錄項)者不核對;實際路徑為 posix 形式者不核對(此類連結只在 Windows;含於 Windows 上以 posix 語意注入之 fs);fs 未提供 `realpathSync` 者不核對(判定函數之 Core 為選配,複製與同步之 Core 本為必要,R-FS-OVERLAP-01);實際路徑取不到(拋錯,或注入之 `realpathSync` 回傳非字串: 目標與其上層之實際路徑皆然,第 1081 項外審 B 6)者視為連結(無法證明位於原處;原回傳非字串者歸為位於原處而可刪除,改為 fail-closed);延伸前綴之根(`\\?\C:\`、`\\?\UNC\伺服器\分享`)其上層無從解析,屬此類(`fsIsFolder` 為 `false`,`fsGetEntryKind` 為 `{ error }`;與 HEAD 相同之既有限制,另列候選見 state).
   3. **指向同一上層資料夾內之他項者**(實際上層相同;ws745,排程第 745 項起判出): 上層相同而「實際路徑之最末段」與「路徑之最末段」不同者(比較鍵: **只轉大寫**,即 Windows 不分大小寫;尾端點與空白照字面——Node 之 fs 照字面建立與解析 `t.`、`t `,`t` 與 `t.` 為兩個目錄項;ws745 首版曾去尾端點與空白,使「連結 `t` → 同層 `t.`」兩鍵相同而不列舉、清空時清掉他項,ws745b 依主控更正改正,使用端實測),列舉其上層一次(`readdirSync(上層, { withFileTypes: true })`),該名稱(同一比較鍵)之 Dirent 為 `isSymbolicLink()`(libuv 對全部重解析點皆是)即視為連結;最末段相同者(一般資料夾,含大小寫不同、尾端分隔字元之寫法)**不列舉**.列舉中找不到該名稱者(以 8.3 短名指定: 列舉只有長名稱)依前之判定(非連結;以 8.3 短名指定之此類連結判不出,已知缺口);fs 未提供 `readdirSync` 者不做此核對;列舉拋錯者視為連結(無法證明位於原處).判定、清空、複製、同步之走訪與 Safe 系皆經此單一實作(Safe 系原 `_fsSafe` 之 `isListedLink` 已移除,`targetKind` 經 `kindByLstat`).與「實際位置仍在基準夾內」之關係: 複製與同步自基準夾之下逐段核對,任一段之實際位置在基準夾外者其實際上層必不同而被判出;指向基準夾內他層與同層他項者亦判出(較嚴,與第一道之「連結一律拒收」一致).
   4. **各站點**: `fsIsFolderCore`(非資料夾;經之者含 `fsTreeFolderCore` 之走訪: 此類連結列出而不進入);`_fsLink` 之 `kindOf`(經 `kindByLstat` 與 `chkCopyTree`: 差異同步之目標逐段核對 `crossesLink`、差異同步之來源核對、整份複製之事前走訪之來源與目標、複製期間之 `guardTar`;Safe 系之 `targetKind`)為 `'link'`;`fsCopyFolderCore` 複製期間之來源項目(`isSrcLink`);`fsCleanFolderCore` 之資料夾內項目以 `rmdirSync` 只移除其本身(`unlinkSync` 對其回 `EPERM`;不以 `rmSync` 遞迴: 依 Node 版本可能進入指向處),`rmdirSync` 用到時才檢查;2026-11-30 ws765b 起其內實體資料夾經 `_fsLink.rmTree`(深層之此類連結亦先以 `rmdirSync` 只移除,再 `rmSync`),`rmTree` 為 `fsDeleteFolderSafeCore` 與 Safe 系之清除共用之單一實作(以名稱列舉走訪,判定即本規則之 `isRedirectDir`);**2026-11-30 ws765c 起非 Safe 之 `fsDeleteFolderCore` 亦經 `rmTree`**(主控裁示 ws765b 需裁示 1 → A: 同一規則只留一份;結果物件形狀不變;相依另需 `readdirSync` 與 `opt.path.join`,`realpathSync` 選配、`rmdirSync` 用到時才檢查,同 `fsCleanFolderCore`;經之者含 `fsDeleteFolder` 與 `fsSyncFolderCore` 刪除目標內多出之資料夾).
   5. 只判定最末段;路徑中間經過此類連結者不論(同第一道).資料夾之遞迴刪除一律經 `rmTree`(`fsDeleteFolderCore`、`fsDeleteFolderSafeCore`、Safe 系之清除、`fsCleanFolderCore` 之實體子資料夾;守門 `test/fsSafeSharedRule.test.mjs`: `rmTree` 只定義於 `_fsLink`,`fsCleanFolderCore` 匯入之,`fsDeleteFolderCore` 只經之而無自寫之刪除).

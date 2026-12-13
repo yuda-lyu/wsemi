@@ -127,6 +127,7 @@
 - `R-FS-EVEM-NAME-01` → `rulebook_fs.md`: R-FS-EVEM-NAME-01 fsEvem 之事件名稱即事件檔案檔名: 須為單一安全檔名,寫入不得離開事件資料夾,含 `.` 之名稱原樣送達
 - `R-FS-EVEM-CLEAR-01` → `rulebook_fs.md`: R-FS-EVEM-CLEAR-01 fsEvem 之 `clear()` 只刪除本實例寫入之事件檔(識別比對),事件資料夾只在由本實例建立且已空時移除(`rmdirSync`,不遞迴;2026-12-01 ws802,第 802 項④)
 - `R-FS-ENTRY-01` → `rulebook_fsentry.md`: R-FS-ENTRY-01 判定函數之項目種類: `fsExists` 以 lstat 判有項目(含懸空連結),`fsIsFile` 只認一般檔案本身,`fsIsFolder` 只認實體資料夾本身;Windows 具名管道不取狀態;刪除與建立類依同一判定
+- `R-FS-ENTRYKIND-01` → `rulebook_fsentry.md`: R-FS-ENTRYKIND-01 取得路徑之項目種類 `fsGetEntryKind`／`fsGetEntryKindCore`(五種種類 `'none'`／`'file'`／`'folder'`／`'link'`／`'other'`,判不出回 `{ error }` 不歸為他種,種類判定只有一份 `kindOne`,三態 `st` 僅公開版給、刪除類維持 fail-closed;第 1081 項⑧,2026-12-13)
 - `R-FS-REALDIR-01` → `rulebook_fsentry.md`: R-FS-REALDIR-01 lstat 為資料夾而實際位於他處者(Windows 之掛載點型目錄連結)以 `realpathSync.native` 比對後視同連結: 判定函數、複製與同步之各連結站點、清空只移除其本身;上層比較去尾端分隔字元(UNC 分享根下一層)、指向同層他項者以最末段不同時列舉上層之 Dirent 判出(ws745,Safe 系同一實作)
 - `R-FS-RECORD-01` → `rulebook_fsentry.md`: R-FS-RECORD-01 任務紀錄檔之讀寫失敗一律回報(固定訊息、系統錯誤碼設 code)、原子寫入、鍵表為無原型物件(`fsTaskCp`、`fsTask`;`fsEvem` 收取端之讀取失敗以 `error` 事件通報;ws725b 起)
 - `R-FS-NAME-01` → `rulebook_fsentry.md`: R-FS-NAME-01 單一名稱判定 `isFileName`(基本規則、Windows 規則、選配 `win32Strict`)
@@ -197,7 +198,7 @@
 - `R-C1-HOSTILE-01` → `rulebook_judge_nothrow.md`: R-C1-HOSTILE-01 轉型與驗證函數對惡意值不拋錯(`cstr`、`cint`/`isUserPw` 之 opt 取快照 `_pickOpt`;ws492k;2026-11-27 wsr2 擴及 62 個轉型／編碼／字串／時間字串轉換類函數與 fs 列舉同步 6 函數,state 模式 9 站之失敗訊息改固定詞彙)
 - `R-PLAIN-OBJ-01` → `rulebook_judge_nothrow.md`: R-PLAIN-OBJ-01 一般物件之判定只有一份: 對外 `isPlainObj`(內部 `_plainKind`),只看原型、不讀標籤、永不拋錯;wsemi 內自寫判定 6 處之改用與不改之理由(2026-11-30 a774)
 - `R-CHKPATH-01` → `rulebook_judge_nothrow.md`: R-CHKPATH-01 路徑參數與路徑之一段之單一判定 `chkPath(v, name, { segment })`(2026-11-30 a774)
-- `R-OPT-READER-01` → `rulebook_judge_nothrow.md`: R-OPT-READER-01 公開之 opt 讀取函數 `getOptReader(tag, opt, { keys })`(2026-11-30 a774 擴充: 一般物件、自有屬性、每鍵一次之快照、`rd.strict`／`rd.int`／`rd.status`／`rd.opt`;2026-12-02 ws805 增 `rd.strictInt`;2026-12-09 ft1209b 增 `rd.strictNum`;讀取拋錯視為未給、給了就檢測、非預期取預設、`opt.debug` 警告同鍵每行程一次、`funLog` 出口;收錄評估與使用端對照;wsr2)
+- `R-OPT-READER-01` → `rulebook_judge_nothrow.md`: R-OPT-READER-01 公開之 opt 讀取函數 `getOptReader(tag, opt, { keys })`(2026-11-30 a774 擴充: 一般物件、自有屬性、每鍵一次之快照、`rd.strict`／`rd.int`／`rd.status`／`rd.opt`;2026-12-02 ws805 增 `rd.strictInt`;2026-12-09 ft1209b 增 `rd.strictNum`;2026-12-13 第 1081 項增 `rd.enum`／`rd.strictEnum`／`rd.strictPath`、`check` 非函數同步拋錯、警告尾巴 `using the default`;讀取拋錯視為未給、給了就檢測、非預期取預設、`opt.debug` 警告同鍵每行程一次、`funLog` 出口;收錄評估與使用端對照;wsr2)
 - `R-JUDGE-NATIVE-01` → `rulebook_judge_nothrow.md`: R-JUDGE-NATIVE-01 判型改語言原生或內部槽(`isnull`/`isundefined`/`isbigint`/`isab`/`isu8arr`/`isu16arr`;`isarr`/`isobj`/`isblob`/`isfile` 停於該函數待裁示;ws492k)
 - `R-EXEC-FAIL-01` 規則 16 → `rulebook_exec.md`: exec 家族輸入不可讀(opt、args 元素、opt.env、requests)之 V19 固定訊息與入口快照(`_execSnap`)、command 含 NUL 入口擋下、`buildSpawnArgs` 非字串拋固定 TypeError(ws492k)
 - `R-MSG-V19-01` 規則 9 → `rulebook_msg.md`: 失敗訊息固定詞彙化與診斷出口 `_diagIfAsked`(`o2j` 族、Excel 寫檔器、`fsEnsureBinsCore` 未知鍵名、`fsReadJson`、`execCliJsonFile` 結果檔;ws492k)

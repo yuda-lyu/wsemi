@@ -120,7 +120,8 @@ let SPEC = {
  *    - 'count': 0 ~ 4294967295, 個數、數量、長度(陣列長度上限2^32-1);
  *    - 'index': 0 ~ 4294967294, 陣列索引、位置(陣列索引上限2^32-2);
  *    - 'timer': 0 ~ 2147483647, 計時毫秒(setTimeout、setInterval、逾時、間隔、防抖), 上限取自內部常數TIMER_TIME_MAX, 超過時Node改以1毫秒觸發即過大反而立即觸發;
- *    - 'port': 1 ~ 65535, 網路埠號; 0為系統配發, 須收0者改用 `{ use: 'safe', min: 0, max: 65535 }`('port'與min取交集, 故不能以min:0放寬);
+ *    - 'port': 1 ~ 65535, 網路埠號(連線之目標埠、查詢用埠號); 不收0('port'與min取交集, 故不能以min:0放寬);
+ *    - 'listenPort': 0 ~ 65535, 監聽埠號(listen之埠參數); 收0, 0為系統配發空閒埠。須收0者用'listenPort', 不要寫 `{ use: 'safe', min: 0, max: 65535 }`(兩者判定結果相同, 但'listenPort'表明用途, 且範圍上界不必自行重抄);
  *    - 'byte': 0 ~ 255, 位元組值(Uint8Array元素超出即被取模);
  *    - 'int32': -2147483648 ~ 2147483647, 位元運算(| & ^ << >>)之運算元(被截為32位元有號整數);
  *    - 'uint32': 0 ~ 4294967295, 無號位元運算(>>>)、雜湊種子;
@@ -154,7 +155,7 @@ let SPEC = {
  * @memberOf wsemi
  * @param {*} v 輸入任意資料
  * @param {Object} [opt] 輸入設定物件，預設未給(等同use為'safe')
- * @param {String} [opt.use='safe'] 輸入用途字串，可用'safe'、'count'、'index'、'timer'、'port'、'byte'、'int32'、'uint32'、'digits'、'radix'、'year'、'timestamp'，預設'safe'
+ * @param {String} [opt.use='safe'] 輸入用途字串，可用'safe'、'count'、'index'、'timer'、'port'、'listenPort'、'byte'、'int32'、'uint32'、'digits'、'radix'、'year'、'timestamp'，預設'safe'
  * @param {Number|String} [opt.min] 輸入下界(含)，需為有效整數(安全整數)，與用途範圍取交集，預設未給
  * @param {Number|String} [opt.max] 輸入上界(含)，需為有效整數(安全整數)，與用途範圍取交集，預設未給
  * @param {Boolean} [opt.debug=false] 輸入是否於opt出現非預期輸入時輸出警告布林值，非布林視為false，預設false
@@ -196,6 +197,12 @@ let SPEC = {
  * // => true
  *
  * console.log(iseint(0, { use: 'port' }))
+ * // => false
+ *
+ * console.log(iseint(0, { use: 'listenPort' }))
+ * // => true (監聽埠收0, 0為系統配發)
+ *
+ * console.log(iseint(65536, { use: 'listenPort' }))
  * // => false
  *
  * console.log(iseint(2147483648, { use: 'timer' }))

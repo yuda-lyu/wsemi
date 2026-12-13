@@ -6,6 +6,7 @@ import cint from './_cintBase.mjs' //不需診斷輸出, 用不含診斷出口�
  * 判斷是否為大於等於0整數(非負整數)
  * 非負整數包含0
  * 依數學定義判斷(同isint)，故isp0int(Infinity)為true、isp0int('0x10')為true；要判可用、可計算之整數(如計算類參數、opt之數值)用iseint。
+ * 實測: isp0int(Infinity)、isp0int('Infinity')、isp0int('+Infinity')、isp0int('0x10')皆為true，isp0int(-Infinity)、isp0int('-Infinity')為false(負)；其後以cdbl或cint轉值時，Infinity與'Infinity'皆得Number.MAX_VALUE(1.7976931348623157e+308)，'0x10'得16；需有限整數請用iseint，有限數(含小數)請用isenum；opt.useLimitSafe為true時Infinity與'Infinity'為false，但'0x10'(16為安全整數)仍為true。
  *
  * 只收原始數字與數字字串，包裝物件new Number(5)、new String('5')為false(判斷函數只收原始值)；對任何輸入皆不拋錯
  *

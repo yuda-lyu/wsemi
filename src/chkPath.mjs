@@ -1,26 +1,5 @@
-import chkFsPath from './_chkFsPath.mjs'
-import isFileName from './isFileName.mjs'
-import safeText from './_safeText.mjs'
 import getOptReader from './getOptReader.mjs'
-import { isProtectedFilePath } from './_fsLink.mjs'
-
-
-//SEGMENT_OPT, 路徑之一段之規則(isFileName): 固定套Windows之嚴格規則而不依執行環境, 同一值於各平台之結果相同
-let SEGMENT_OPT = Object.freeze({ platform: 'win32', win32Strict: true })
-
-
-//isWritableFilePath, opt.file之判定(排程第917項, dp916回饋#11): 與寫入類fs函數之入口拒收同一判定(R-FS-PROTECTED-01之isProtectedFilePath: 以'/'或反斜線結尾、最末段為'.'或'..'、空根、磁碟根與'C:'、UNC之\\srv與分享根、\\.\起首之裝置命名空間〔含具名管道〕、\\?\起首而其後非磁碟亦非UNC者〔\\?\GLOBALROOT\…、\\?\Volume{…}\…〕、遠端具名管道), 另須最末段(以'/'與反斜線切分; 僅一段而以磁碟代號'X:'起首者去除之)為單一檔名(isFileName之Windows嚴格規則: 非Windows保留裝置名、無控制字元與<>:"|?*、尾端非點或空白)
-function isWritableFilePath(v) {
-    if (isProtectedFilePath(v)) {
-        return false
-    }
-    let segs = v.split(/[\\/]/)
-    let last = segs[segs.length - 1]
-    if (segs.length === 1) {
-        last = last.replace(/^[A-Za-z]:/, '')
-    }
-    return isFileName(last, SEGMENT_OPT)
-}
+import chkPathMsg from './_chkPathMsg.mjs'
 
 
 /**
@@ -75,37 +54,9 @@ function isWritableFilePath(v) {
  */
 function chkPath(v, name, opt) {
 
-    //nm
-    let nm = safeText(name, 64, 'value')
+    //判定之單一實作為_chkPathMsg(與getOptReader之rd.strictPath共用, 第1081項⑫); opt依V4經getOptReader讀segment、nonBlank、file
+    return chkPathMsg(v, name, getOptReader('wsemi chkPath', opt))
 
-    //segment, nonBlank
-    let rd = getOptReader('wsemi chkPath', opt)
-    let segment = rd('segment', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
-    let nonBlank = rd('nonBlank', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
-    let file = rd('file', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
-
-    //基本: 非空字串且不含NUL(_chkFsPath之慣例為有效回null, 對外轉為'')
-    let msg = chkFsPath(v, nm)
-    if (msg !== null) {
-        return msg
-    }
-
-    //nonBlank, 純空白(trim後為空; 含全形空白U+3000、不換行空白U+00A0、U+FEFF), 先於segment判定(排程第895項B6、第876項)
-    if (nonBlank && v.trim() === '') {
-        return `invalid ${nm}: must be a non-blank string`
-    }
-
-    //segment
-    if (segment && !isFileName(v, SEGMENT_OPT)) {
-        return `invalid ${nm}: must be a single file or folder name (no path separators, not '.' or '..', no control characters or <>:"|?*, no trailing dot or space, not a Windows reserved device name)`
-    }
-
-    //file, 可寫入之檔案路徑(排程第917項), 於segment之後
-    if (file && !isWritableFilePath(v)) {
-        return `invalid ${nm}: must be a file path`
-    }
-
-    return ''
 }
 
 

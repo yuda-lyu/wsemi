@@ -1,6 +1,7 @@
 import get from 'lodash-es/get.js'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { dirnameWin32 } from './_fsParentDir.mjs'
+import { isProtectedPath, isProtectedFilePath } from './_fsProtected.mjs'
 
 
 //複製、同步與合併之連結、同一檔、硬連結判定, 內部共用不對外(R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-SAMEFILE-01、R-FS-HARDLINK-01); 資料夾內之項目一律以注入之lstatSync(不跟進連結)判定, 單一檔之寫入目標以statSync(跟進連結)判定
@@ -14,6 +15,10 @@ let MSG_COPY_TAR_LINK = 'invalid copy target: must not be or cross a link inside
 let MSG_COPY_SRC_LINK = 'invalid fpSrc: must not contain a link'
 //覆寫硬連結目標之際來源已非檔案(同fsCopyFileCore之訊息)
 let MSG_COPY_SRC_FILE = 'invalid fpSrc: must be an existing file'
+//注入之realpathSync回傳非字串(isRedirectDir之核對出錯; 固定訊息, 不帶路徑)
+let MSG_REAL = 'invalid realpathSync result: must be a string'
+//注入之lstatSync回傳null(statOrNull之錯誤; 固定訊息, 不帶路徑): 不存在以拋出ENOENT或ENOTDIR表示, null不是狀態
+let MSG_LSTAT = 'invalid lstatSync result: must be an object'
 
 
 //isMissing, 錯誤代表路徑不存在(ENOENT)或上層不是資料夾(ENOTDIR); 讀取code拋錯者(已撤銷之Proxy等拋出值)為false, 不拋錯
@@ -30,9 +35,11 @@ function isMissing(err) {
 
 
 //statOrNull, 以注入之lstatSync取得狀態; 不存在(ENOENT)或上層不是資料夾(ENOTDIR)回null; 其他錯誤照拋(無法判定即不放行)
+//  注入之lstatSync回傳null者(不存在以拋出表示, null不是狀態)拋TypeError, 不當成不存在(外審B 17): 回傳null與「不存在」同值而分不出, 判不出者不放行
 function statOrNull(fp, { fs }, ...args) {
+    let s = null
     try {
-        return fs.lstatSync(fp, ...args)
+        s = fs.lstatSync(fp, ...args)
     }
     catch (err) {
         if (isMissing(err)) {
@@ -40,6 +47,10 @@ function statOrNull(fp, { fs }, ...args) {
         }
         throw err
     }
+    if (s === null) {
+        throw new TypeError(MSG_LSTAT)
+    }
+    return s
 }
 
 
@@ -101,9 +112,11 @@ function isListedLink(fd, name, { fs }) {
 //  Windows之掛載點型目錄連結(junction指向磁碟區GUID路徑者)lstat回報為資料夾而非連結, 只有realpathSync.native解出其指向; 指向同一上層資料夾內他項者實際上層相同, 只有最末段不同(規則3)
 //  只於實際路徑為Windows形式(磁碟代號或UNC起首)時核對, 以Windows之dirname語意比較(兩側去尾端分隔字元): 此類連結只在Windows出現; posix之實際路徑(以'/'起首, 含於Windows上以posix語意注入之fs)不核對, lstat為資料夾者即實體資料夾
 //  最末段之比較: 只不分大小寫(尾端點與空白照字面); 相同者(一般資料夾, 含大小寫不同之寫法)不列舉, 不同者(同層他項之連結, 或以8.3短名指定者)才列舉上層一次
-//  名稱(去尾端分隔字元後之最末段)為空、'.'、'..'(根或無法定位之目錄項)者不核對回false; fs未提供realpathSync者無從核對回false(未提供readdirSync者不做列舉之核對); 實際路徑取不到或列舉拋錯者無法證明位於原處, 回true
+//  名稱(去尾端分隔字元後之最末段)為空、'.'、'..'(根或無法定位之目錄項)者不核對回false; fs未提供realpathSync者無從核對回false(未提供readdirSync者不做列舉之核對); 實際路徑取不到(realpathSync拋錯或回傳非字串)或列舉拋錯者無法證明位於原處, 回true
+//  延伸前綴之根(\\?\C:\、\\?\UNC\伺服器\分享)其上層無從解析(原生realpathSync對其上層拋ENOENT或EISDIR): 同取不到, 回true(fsIsFolder為false, fsGetEntryKind為{ error }; 與HEAD相同之既有限制, 外審B 5、16)
+//  st為選配之狀態物件(第1081項⑧之三態: 位於原處、位於他處、判不出): 核對出錯而回true者設st.failed為true、st.err為該錯誤(原值), 位於他處(上層不同)而回true者不設; 刪除類流程(kindOne之呼叫端removeEntry、targetKind)不給st, 照舊把判不出視為位於他處(fail-closed); 對外之fsGetEntryKind給st, 判不出時回{ error }而不歸為連結
 let reWinReal = /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/
-function isRedirectDir(fp, { fs }) {
+function isRedirectDir(fp, { fs }, st = null) {
     let rp = realFn(fs)
     if (rp === null) {
         return false
@@ -125,12 +138,18 @@ function isRedirectDir(fp, { fs }) {
     }
     try {
         let real = rp(fp)
-        if (typeof real !== 'string' || !reWinReal.test(real)) {
+        if (typeof real !== 'string') {
+            throw new TypeError(MSG_REAL) //注入之realpathSync回傳非字串(外審B 6): 實際路徑取不到, 同拋錯處置(回true並記st), 不歸為位於原處
+        }
+        if (!reWinReal.test(real)) {
             return false
         }
         let fdParent = dirnameWin32(fp)
         let realParent = rp(fdParent)
-        if (typeof realParent !== 'string' || trimTailSep(dirnameWin32(real)) !== trimTailSep(realParent)) {
+        if (typeof realParent !== 'string') {
+            throw new TypeError(MSG_REAL)
+        }
+        if (trimTailSep(dirnameWin32(real)) !== trimTailSep(realParent)) {
             return true
         }
         if (nameKey(baseWin32(real)) === nameKey(name)) {
@@ -139,6 +158,10 @@ function isRedirectDir(fp, { fs }) {
         return isListedLink(fdParent, name, { fs })
     }
     catch (err) {
+        if (st !== null) {
+            st.failed = true
+            st.err = err
+        }
         return true
     }
 }
@@ -238,50 +261,7 @@ let rePipe = {
 }
 
 
-//isProtectedPath, 不得被刪除、移開或取代之路徑(R-FS-PROTECTED-01; 只依字面判定, 不查狀態、不依opt.path: '/'與反斜線兩種分隔字元之解讀取聯集):
-//  空根('\'、'/')、磁碟根與磁碟相對之'C:'、'C:\'、'C:.'、'C:..'; UNC之\\srv與\\srv\share(含'/'寫法與尾端分隔字元); \\.\起首之裝置命名空間(含具名管道);
-//  \\?\起首者: 其後為磁碟('\\?\C:\…')或UNC('\\?\UNC\srv\share\…')者依其內層路徑判定, 其餘形式(\\?\Volume{…}\…等)一律受保護; 遠端具名管道\\srv\pipe\…; 最末段為'.'或'..'
-//  受保護者之絕對寫法(如'.'所在之資料夾以其絕對路徑表示)照常, 字面判定之限制
-function isProtectedPath(fp) {
-    let t = fp.replace(/[\\/]+$/, '')
-    if (t === '' || /^[A-Za-z]:(\.{1,2})?$/.test(t)) {
-        return true
-    }
-    let m = /^[\\/]{2}([.?])[\\/]+([\s\S]*)$/.exec(fp) //後綴含換行等任何字元(.不匹配換行, 原寫法使含換行之裝置路徑落入一般UNC判定而漏判; 774b外審sol R08)
-    if (m) {
-        if (m[1] === '.') {
-            return true
-        }
-        let rest = m[2]
-        if (/^[A-Za-z]:([\\/]|$)/.test(rest)) {
-            return isProtectedPath(rest)
-        }
-        if (/^unc[\\/]/i.test(rest)) {
-            let inner = rest.slice(4)
-            if (/^[.?][\\/]/.test(inner)) {
-                return true //'\\?\UNC\?\…'、'\\?\UNC\.\…': 內層又為命名空間前綴, 非有效之UNC; 不再遞迴(重疊之前綴原可遞迴至堆疊溢位而拋RangeError, 排程第917項外審)
-            }
-            return isProtectedPath('\\\\' + inner)
-        }
-        return true
-    }
-    if (/^[\\/]{2}[^\\/]/.test(t)) {
-        let segs = t.slice(2).split(/[\\/]+/)
-        if (segs.length <= 2 || segs[1].toLowerCase() === 'pipe') {
-            return true
-        }
-    }
-    let last = t.split(/[\\/]/).pop()
-    return last === '.' || last === '..'
-}
-
-
-//isProtectedFilePath, 以檔案路徑為輸入而會刪除、覆寫、建立、改名或讀取之函數於入口之拒收判定(R-FS-PROTECTED-01之單一實作; 站點全集見規則帳本): isProtectedPath, 或以'/'或反斜線結尾者
-//  Windows之lstat、開檔、讀取與刪除皆把'a.txt/'當成a.txt, posix之'link/'解析至指向處; 只依字面、兩種分隔字元之解讀取聯集(posix名稱以反斜線結尾之檔亦拒收)
-//  拒收訊息一律'invalid <參數名>: must be a file path'(不依存在與否、不依opt), 由各站點組出
-function isProtectedFilePath(fp) {
-    return isProtectedPath(fp) || /[\\/]$/.test(fp)
-}
+//isProtectedPath、isProtectedFilePath(R-FS-PROTECTED-01之單一實作)定義於_fsProtected(第1081項⑫自本檔移出, 避免getOptReader經_chkPathMsg匯入本檔而成循環匯入); 本檔匯入後於下方再匯出, 各站點仍自本檔匯入
 
 
 //isLocalPipeOut, 輸出為本機之Windows具名管道(R-FS-PROTECTED-01規則⑧之例外; 原即支援之輸出, 不取狀態而照常寫入; fsMergeFilesCore之輸出、fsWriteTextCore與fsWriteJson、fsBuildWriteStreamText、fsCopyFileCore之目標共用): reLocalPipe(\\.\pipe\、\\?\pipe\)起首, 且其後之管道名稱非空、不以分隔字元結尾、各段不為'.'或'..'(\\.\起首之路徑經Windows正規化, '..'可跳出管道命名空間而指向其他裝置); 遠端具名管道不在此例外(維持受保護)

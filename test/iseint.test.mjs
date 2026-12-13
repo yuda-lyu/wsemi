@@ -8,7 +8,7 @@ import { minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 //規格: 主控dspec〈輸入參數之檢測機制〉§7.1(iseint 判定、opt.use 表、例、〈兩函數共通〉、〈精度之處理〉)、K6(BigInt 與超出安全整數)、§5.3 C2/C11(判斷類、設定拋錯)、§6 V19/V20
-//述語編號: I1 true例; I2 false例; I3 永不拋錯且不呼叫被檢測值之方法; I4 字串精度(有效數字比對); I5 快路徑邊界; I6 use 12種; I7 min/max; I8 opt非預期之輸入視為未給(改用預設、不拋錯); I9 opt.debug警告(固定詞彙、不含值、每行程一次); I10 與isint之差異; I11 JSDoc例
+//述語編號: I1 true例; I2 false例; I3 永不拋錯且不呼叫被檢測值之方法; I4 字串精度(有效數字比對); I5 快路徑邊界; I6 use 13種; I7 min/max; I8 opt非預期之輸入視為未給(改用預設、不拋錯); I9 opt.debug警告(固定詞彙、不含值、每行程一次); I10 與isint之差異; I11 JSDoc例
 
 
 const MAX = Number.MAX_SAFE_INTEGER
@@ -276,7 +276,7 @@ describe(`iseint`, function() {
         })
     })
 
-    describe(`I6 opt.use (12 uses: lower bound, upper bound, one step outside each)`, function() {
+    describe(`I6 opt.use (13 uses: lower bound, upper bound, one step outside each)`, function() {
         //[use, 下界, 上界]
         let tbl = [
             ['safe', -MAX, MAX],
@@ -284,6 +284,7 @@ describe(`iseint`, function() {
             ['index', 0, 4294967294],
             ['timer', 0, 2147483647],
             ['port', 1, 65535],
+            ['listenPort', 0, 65535],
             ['byte', 0, 255],
             ['int32', -2147483648, 2147483647],
             ['uint32', 0, 4294967295],
@@ -338,6 +339,27 @@ describe(`iseint`, function() {
             assert.strict.deepStrictEqual(iseint(0, { use: 'port', min: 0 }), false) //取交集
             assert.strict.deepStrictEqual(iseint(0, { use: 'safe', min: 0, max: 65535 }), true)
             assert.strict.deepStrictEqual(iseint(65536, { use: 'safe', min: 0, max: 65535 }), false)
+        })
+
+        //第1081項②: 'listenPort'(監聽埠號)收0, 'port'(連線目標埠)仍不收0
+        it(`use 'listenPort': 0 (system-assigned) and 65535 are accepted, 65536/-1 are not; 'port' still rejects 0`, function() {
+            assert.strict.deepStrictEqual(iseint(0, { use: 'listenPort' }), true)
+            assert.strict.deepStrictEqual(iseint('0', { use: 'listenPort' }), true)
+            assert.strict.deepStrictEqual(iseint(-0, { use: 'listenPort' }), true)
+            assert.strict.deepStrictEqual(iseint(65535, { use: 'listenPort' }), true)
+            assert.strict.deepStrictEqual(iseint(65536, { use: 'listenPort' }), false)
+            assert.strict.deepStrictEqual(iseint(-1, { use: 'listenPort' }), false)
+            assert.strict.deepStrictEqual(iseint(1.5, { use: 'listenPort' }), false)
+            assert.strict.deepStrictEqual(iseint(0, { use: 'port' }), false) //port 仍為 1 ~ 65535
+            assert.strict.deepStrictEqual(iseint(1, { use: 'port' }), true)
+            //min/max 與 use 取交集
+            assert.strict.deepStrictEqual(iseint(0, { use: 'listenPort', min: 1 }), false)
+            assert.strict.deepStrictEqual(iseint(8080, { use: 'listenPort', max: 8000 }), false)
+            assert.strict.deepStrictEqual(iseint(8000, { use: 'listenPort', max: 8000 }), true)
+            //與以 safe 加 min/max 寫成之等價範圍一致(下游舊寫法可改用 listenPort)
+            for (let v of [-1, 0, 1, 80, 65535, 65536, '0', '65535', '65536', 1.5, NaN, null, undefined]) {
+                assert.strict.deepStrictEqual(iseint(v, { use: 'listenPort' }), iseint(v, { use: 'safe', min: 0, max: 65535 }), `v=${String(v)}`)
+            }
         })
 
         it(`use 'timer': -0 and '0' are accepted; huge and overflow values are not`, function() {
@@ -665,7 +687,7 @@ describe(`iseint`, function() {
         })
 
         it(`should warn per cause with the exact message and info (funLog)`, function() {
-            let use = `'safe', 'count', 'index', 'timer', 'port', 'byte', 'int32', 'uint32', 'digits', 'radix', 'year', 'timestamp'`
+            let use = `'safe', 'count', 'index', 'timer', 'port', 'listenPort', 'byte', 'int32', 'uint32', 'digits', 'radix', 'year', 'timestamp'`
             let tbl = [
                 [{ mim: 1 }, `[wsemi iseint] invalid opt.mim: unknown option, ignored`, { fn: 'iseint', reason: 'unknown', key: 'mim' }],
                 [{ gt: 1 }, `[wsemi iseint] invalid opt.gt: unknown option, ignored`, { fn: 'iseint', reason: 'unknown', key: 'gt' }],

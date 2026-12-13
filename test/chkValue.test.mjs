@@ -393,7 +393,7 @@ describe('chkValue', function() {
         e('N2', { int: true, lt: 0 }, 'invalid opt.lt: must not be given with opt.int')
         e('N2', { use: 'port' }, `invalid opt.use: must be one of 'positive', 'nonnegative', 'timer', 'ratio', 'percent'`)
         e('N2', { use: 'constructor' }, `invalid opt.use: must be one of 'positive', 'nonnegative', 'timer', 'ratio', 'percent'`)
-        e('N2', { int: true, use: 'ratio' }, `invalid opt.use: must be one of 'safe', 'count', 'index', 'timer', 'port', 'byte', 'int32', 'uint32', 'digits', 'radix', 'year', 'timestamp'`)
+        e('N2', { int: true, use: 'ratio' }, `invalid opt.use: must be one of 'safe', 'count', 'index', 'timer', 'port', 'listenPort', 'byte', 'int32', 'uint32', 'digits', 'radix', 'year', 'timestamp'`)
         e('N2', { min: 2, max: 1 }, 'invalid opt: must declare a non-empty range')
         e('N2', { gt: 1, max: 1 }, 'invalid opt: must declare a non-empty range')
         e('N2', { use: 'ratio', min: 2 }, 'invalid opt: must declare a non-empty range')

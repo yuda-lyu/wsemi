@@ -162,7 +162,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
     })
 
     it(`should pin the call sites of isProtectedPath and isProtectedFilePath in src/ per file (a new or vanished site turns red)`, function() {
-        //規則帳本R-FS-PROTECTED-01站點全集: _fsLink(定義內之遞迴2與isProtectedFilePath 1)、_fsSafe(targetKind、deleteSafe)、fsDeleteFolderCore、fsDeleteFileCore(經isProtectedFilePath)、fsCleanFolderCore(ws765c)、fsMergeFilesCore(經isProtectedFilePath: 入口之輸出與切片2、逐片使用處1, ws765d)
+        //規則帳本R-FS-PROTECTED-01站點全集: _fsProtected(定義內之遞迴2與isProtectedFilePath 1; 第1081項⑫自_fsLink移出)、_fsSafe(targetKind、deleteSafe)、fsDeleteFolderCore、fsDeleteFileCore(經isProtectedFilePath)、fsCleanFolderCore(ws765c)、fsMergeFilesCore(經isProtectedFilePath: 入口之輸出與切片2、逐片使用處1, ws765d)
         //  c774(第769項其餘): 以檔案路徑為輸入之寫入類入口各經isProtectedFilePath, 每個路徑參數1處: fsWriteTextCore、fsWriteJson(序列化之前)、fsBuildWriteStreamText、fsCopyFileCore(fpSrc、fpTar)、fsRenameFileCore(fpOld、fpNew)、fsRenameFileSafeCore(fpOld、fpNew)、fsCreateFileCore、downloadExcelFileFromData(Node分支)、fsCopyFileSafeCore(fpSrc、fpTar)、fsDownloadFileCore、fsDownloadFileVerifyCore、execCliJsonFile(opt.outputPath)
         let all = fs.readdirSync('./src').filter((f) => f.endsWith('.mjs'))
         let sites = {}
@@ -180,9 +180,9 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
         }
         assert.ok(all.length > 500 && parsed > 0, `scan range: ${all.length} files, parsed ${parsed}`) //範圍壞了即紅(站點之增減由下句判定)
         assert.deepStrictEqual(sites, {
-            '_fsLink.mjs': { isProtectedPath: 3 },
+            '_fsProtected.mjs': { isProtectedPath: 3 }, //定義內之遞迴2與isProtectedFilePath 1; 第1081項⑫自_fsLink移出(_fsLink僅匯入再匯出, 無呼叫), 使getOptReader之rd.strictPath經_chkPathMsg不匯入_fsLink而成循環匯入
             '_fsSafe.mjs': { isProtectedPath: 2, isProtectedFilePath: 1 },
-            'chkPath.mjs': { isProtectedFilePath: 1 }, //排程第917項第6項: opt.file(可寫之檔案路徑)之判定
+            '_chkPathMsg.mjs': { isProtectedFilePath: 1 }, //排程第917項第6項: opt.file(可寫之檔案路徑)之判定; 第1081項⑫起判定之單一實作自chkPath.mjs移至此(chkPath與rd.strictPath共用)
             'downloadExcelFileFromData.mjs': { isProtectedFilePath: 1 },
             'execCliJsonFile.mjs': { isProtectedFilePath: 1 },
             'fsBuildWriteStreamText.mjs': { isProtectedFilePath: 1 },
