@@ -11,7 +11,7 @@ import { hostileValues, revoked, withGetter } from './tools/hostileValues.mjs'
 //  不變式: 回傳非空字串且isFileName(r, { platform: 'win32', win32Strict: true })為true
 //  列1 name非原始字串 → def
 //  列2 取最末段('/'與'\'皆為分隔)
-//  列3 < > : " | ? * 與U+0000~U+001F各換'_'
+//  列3 < > : " | ? *、U+0000~U+001F與孤立之代理碼元各換'_'
 //  列4 去尾端之點與半形空格
 //  列5 結果'' → def
 //  列6 保留裝置名前加'_'
@@ -79,6 +79,23 @@ describe(`sanitizeFileName`, function() {
         for (let c of ['\u{7f}', '\u{85}', '\u{9f}', '\u{202e}', '\u{200b}', '\u{3000}', '\u{a0}', '%', '#', '&', ';', '=', '\'', '`', '~', '!', '(', ')', '[', ']', '{', '}', '^', '+', ',', '@', '$']) {
             eq(`x${c}y`, {}, `x${c}y`)
         }
+    })
+
+    it(`列3: 孤立之代理碼元一個換一個'_', 成對者原樣; def含孤立者不採用`, function() {
+        let H = String.fromCharCode(0xd800)
+        let L = String.fromCharCode(0xdc00)
+        eq(`a${H}b.txt`, {}, 'a_b.txt')
+        eq(`a${L}b.txt`, {}, 'a_b.txt')
+        eq(H, {}, '_')
+        eq(`${L}${H}`, {}, '__')
+        eq(`${H}${H}${L}`, {}, `_${H}${L}`)
+        eq(`${H}${L}${L}`, {}, `${H}${L}_`)
+        eq(`x${String.fromCharCode(0xdbff)}`, {}, 'x_')
+        eq(`${String.fromCharCode(0xdfff)}x`, {}, '_x')
+        eq(`CON${H}`, {}, 'CON_') //先換後判裝置名
+        eq(`ab${H}cd`, { maxLength: 3 }, 'ab_')
+        eq('', { def: `d${H}` }, 'unknown')
+        eq('', { def: 'd\u{1F600}' }, 'd\u{1F600}')
     })
 
     it(`列4: 去尾端之點與半形空格; 點名稱為def`, function() {
@@ -291,7 +308,7 @@ describe(`sanitizeFileName`, function() {
         }
         let atoms = ['a', 'b', 'x1', ' ', ' ', '.', '.', '..', '/', '\\', '<', '>', ':', '"', '|', '?', '*', '\u{0}', '\u{1}', '\t', '\n', '\u{1f}', '\u{7f}', '\u{1F600}', '\u{20BB7}', '\u{d800}', '\u{dc00}', '中', '-', '_', '$', '.txt', '.docx', '\u{3000}', 'e\u{301}']
         let devs = [...DEVICES, 'con', 'Nul', 'cOnIn$']
-        let stat = { total: 0, def: 0, dev: 0, cut: 0, surrogate: 0 }
+        let stat = { total: 0, def: 0, dev: 0, cut: 0, surrogate: 0, lone: 0 }
         let loneSurrogate = (s) => Array.from(s).some((c) => c.length === 1 && c >= '\u{d800}' && c <= '\u{dfff}')
         for (let t = 0; t < 4000; t++) {
             let s = ''
@@ -323,9 +340,8 @@ describe(`sanitizeFileName`, function() {
             if (opt.maxLength !== undefined && r !== def) {
                 assert.strict.ok(Array.from(r).length <= opt.maxLength, ctx)
             }
-            if (!loneSurrogate(s)) {
-                assert.strict.ok(!loneSurrogate(r), ctx)
-            }
+            assert.strict.ok(!loneSurrogate(r), ctx)
+            stat.lone += loneSurrogate(s) ? 1 : 0
             //再清洗一次不改變(已是可用之檔名)
             assert.strict.deepStrictEqual([ctx, sanitizeFileName(r)], [ctx, r])
             //統計: 語料確有走到各分支
@@ -336,7 +352,7 @@ describe(`sanitizeFileName`, function() {
             stat.surrogate += r.includes('\u{1F600}') || r.includes('\u{20BB7}') ? 1 : 0
         }
         assert.strict.deepStrictEqual(stat.total, 4000)
-        assert.strict.ok(stat.def >= 100 && stat.dev >= 100 && stat.cut >= 300 && stat.surrogate >= 300, JSON.stringify(stat))
+        assert.strict.ok(stat.def >= 100 && stat.dev >= 100 && stat.cut >= 300 && stat.surrogate >= 300 && stat.lone >= 300, JSON.stringify(stat))
     })
 
     it(`長輸入(大量空格後接其他字元)為線性時間`, function() {

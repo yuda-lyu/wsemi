@@ -6,6 +6,12 @@
 
 ## 索引(哪類查哪檔)
 
+### cvjs(2026-12-15,排程第 1238 項,主控執行;基於 1.9.114,隨 1.9.115 發布):
+
+- **已做**: ①新增對外函數 `cvJsStr`、`cvJsKey`(R-CVJS-01;使用者核可新增與名稱);②`isFileName` 拒收孤立代理碼元(R-FS-NAME-01,破壞性變更第 130 項),`sanitizeFileName`(R-NAME-SANITIZE-01 規則 3)與 `chkPath` 之 `segment`／`file` 連動.
+- **測試**: 新 `test/cvJsStr.test.mjs`、`test/cvJsKey.test.mjs`;擴充 `test/isFileName.test.mjs`、`test/sanitizeFileName.test.mjs`、`test/chkPath.test.mjs`、`test/getOptReaderEnumPath.test.mjs`(匯入清單增 `chkOrmStr`)、`test/chkOrmStr.test.mjs`(單一出處之守門補認花括號寫法,登錄 `cvJsStr`、`sanitizeFileName` 與先前漏認之 `_safeText`).
+- **未做/待辦(待主控)**: 兩個自資料庫結構產生模型檔之下游套件改用本函數(其自寫之跳脫移除).
+
 ### ws1215e-r1(2026-12-15,主控任務 20261215000600 之 E 段補正〔最末〕:`callerOpt` 模組注入鍵之裁示、推送掃描之假機密字面;接 ws1215e 之工作樹,未提交未發布):
 
 - **已做**: ①〈十〉1 採 A(主控裁示;R-BIN-ENSURE-01 規則 24 ⑫): `fsEnsureBins`／`fsEnsureBinsBudget` 之 `opt.callerOpt` 內之 `crypto`、`Readable`、`pipeline`、`spawn` 與 `path`、`fs` 同類(皆為 Core 於 `buildCtx` 綁入上下文之 Node 內建模組注入鍵),**一律不讀取、不採用**: `src/_ensureBinsOpt.mjs` 第 28 行 `SKIP` 為九鍵(`pkgRoot`、`floatingManifestUrl`、`callerOpt`、`path`、`fs`、`crypto`、`Readable`、`pipeline`、`spawn`);存取器不執行、無效值不報 `E_ARG`,結果與未給逐項相同;外層 opt(套件端)之注入鍵不變(照採用且優先,直接給在外層之無效值仍 `E_ARG`);`fetch`、`env`、`cacheDir`、`mirror`、`offline` 等使用者設定照舊採用.JSDoc(`fsEnsureBins`、`fsEnsureBinsBudget`、`ensureBinsOpt`)、README〈Next release〉、規則 24 ②④⑪⑫、`rulebook_breaking_111on.md` 第 129 項 ⑤⒟ 已同步.②`test/maskDiagHttpUrl.test.mjs` 第 61～62 行之一個網址夾具(查詢含憑證參數之假值,「鍵名=值」之完整形)改以字串相接組出(單一原始碼列不含完整形;組出之字串逐字相同,斷言不變);主控之推送掃描工具對本庫命中 0(修前 1).③dspec E1 之更正由主控辦(不在本庫).

@@ -428,7 +428,7 @@ describe('chkOrmStr 與 cvOrmFind 單一出處(規則5)', function() {
         let dirSrc = path.join(dirTest, '..', 'src')
         let strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
         //凡程式碼(去註解)出現isWellFormed、toWellFormed、codePointAt或代理碼元字面值/十六進位範圍者
-        let re = /isWellFormed|toWellFormed|codePointAt|\\u[dD][89a-fA-F][0-9a-fA-F]{2}|0x[dD][89a-fA-F][0-9a-fA-F]{2}/
+        let re = /isWellFormed|toWellFormed|codePointAt|\\u[dD][89a-fA-F][0-9a-fA-F]{2}|\\u\{0*[dD][89a-fA-F][0-9a-fA-F]{2}\}|0x[dD][89a-fA-F][0-9a-fA-F]{2}/
         let hits = []
         for (let f of fs.readdirSync(dirSrc)) {
             if (f.endsWith('.mjs') && re.test(strip(fs.readFileSync(path.join(dirSrc, f), 'utf8')))) {
@@ -441,9 +441,12 @@ describe('chkOrmStr 與 cvOrmFind 單一出處(規則5)', function() {
             '_diagKit.mjs', //診斷文字截長時切點避開代理對(cutAt, 僅比對碼元範圍), 非檢核(R-DIAG-01, diag-run02)
             '_ormMsgClean.mjs', //訊息鍵名清除(成對代理不拆開), 非檢核
             '_ormPathCut.mjs', //路徑尾端截斷時切點避開代理對(僅比對碼元範圍, 字串良構判定一律委派chkOrmStr; cvOrmFind與chkOrmData共用)
+            '_safeText.mjs', //訊息內程式常數之淨化(孤立者換成?, 帶u旗標之字元範圍), 非檢核(2026-12-15守門補認花括號寫法後補登)
             '_strCp.mjs', //strTruncate之opt.byCodePoint以code point切取(僅比對碼元範圍), 非檢核(排程第895項B1)
             '_tmpName.mjs', //暫存名截短: codePointAt只用於計UTF-8位元組數並依碼位截短(不拆代理對), 不判定良構, 非檢核(排程第917項b輪, R-FS-SAFE-01規則14)
             'chkOrmStr.mjs', //唯一擁有者
+            'cvJsStr.mjs', //轉為JS字串字面值: 逐碼元改寫(孤立者寫成跳脫, 成對者原樣), 不判定良構, 非檢核(R-CVJS-01)
+            'sanitizeFileName.mjs', //孤立者換為底線(帶u旗標之字元範圍), 輸出由isFileName(委派chkOrmStr)判定, 非檢核(R-NAME-SANITIZE-01規則3)
             'str2u8arr.mjs', //UTF-8互轉(R-UTF8-01), 另一用途
         ])
         //擁有者以外之程式模組不得自帶判定: _ormMsgClean只作清除, 不回傳是否良構

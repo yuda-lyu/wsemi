@@ -89,9 +89,9 @@
 
 ## R-FS-NAME-01 單一名稱判定 `isFileName`
 
-- **規則**: 字串原樣、有限數字與 bigint 字串化,其餘型別 `false`;非空、非 `.`／`..`(以 `..` 起首之一般名稱可用),不含 `/`、反斜線、NUL;`opt.platform`(預設 `process.platform`,取不到 `process` 時套用 Windows 規則)恰為 `'win32'` 時另拒冒號與 `< > " | ? *`、控制字元 0x01~0x1F;`opt.win32Strict === true` 且為 Windows 規則時另拒尾端點或空白與保留裝置名(CON、PRN、AUX、NUL、CONIN$、CONOUT$、COM0~9、LPT0~9 與上標數字者,比對第一個點之前去尾端空白之部分,大小寫不分).不拋錯(`opt` 不可讀視為未給).不檢查長度.保留裝置名之判定為單一實作 `src/_winDevName.mjs`,與 `sanitizeFileName` 共用(2026-12-08 ws920c,R-NAME-SANITIZE-01);去尾端空白以迴圈(原 `/ +$/` 對大量空格後接其他字元為平方時間,判定不變).
+- **規則**: 字串原樣、有限數字與 bigint 字串化,其餘型別 `false`;非空、非 `.`／`..`(以 `..` 起首之一般名稱可用),不含 `/`、反斜線、NUL,不含孤立之代理碼元(未成對之 U+D800～U+DFFF,任何平台皆拒;經 `chkOrmStr` 判定: 寫檔時被改為 U+FFFD,不同名稱會落到同一檔、讀回之名稱與所給者不同;2026-12-15 排程第 1238 項,破壞性變更第 130 項);`opt.platform`(預設 `process.platform`,取不到 `process` 時套用 Windows 規則)恰為 `'win32'` 時另拒冒號與 `< > " | ? *`、控制字元 0x01~0x1F;`opt.win32Strict === true` 且為 Windows 規則時另拒尾端點或空白與保留裝置名(CON、PRN、AUX、NUL、CONIN$、CONOUT$、COM0~9、LPT0~9 與上標數字者,比對第一個點之前去尾端空白之部分,大小寫不分).不拋錯(`opt` 不可讀視為未給).不檢查長度.保留裝置名之判定為單一實作 `src/_winDevName.mjs`,與 `sanitizeFileName` 共用(2026-12-08 ws920c,R-NAME-SANITIZE-01);去尾端空白以迴圈(原 `/ +$/` 對大量空格後接其他字元為平方時間,判定不變).
 - **收錄依據**(dspec〈wsemi收錄原則〉判準 1): 使用端之單一名稱判定(基本規則同、Windows 另拒冒號)見本輪報告之使用端清單;尾端點／空白與保留裝置名: 使用端以 Node 操作者經實測照字面處理、主控已裁定不另拒,下載後要給其他程式開啟者另拒,故以 `opt.win32Strict` 選配.
-- **測試**: `test/isFileName.test.mjs`(各平台之基本規則、字串化、各禁用字元、`win32Strict` 之裝置名與尾端、平台注入與預設).
+- **測試**: `test/isFileName.test.mjs`(各平台之基本規則、字串化、各禁用字元、孤立與成對之代理碼元、`win32Strict` 之裝置名與尾端、平台注入與預設);孤立代理碼元之連動另見 `test/sanitizeFileName.test.mjs`、`test/chkPath.test.mjs`(`segment`／`file`).
 
 ## R-FS-INSIDE-01 路徑嚴格位於基準夾內 `isPathInside`
 

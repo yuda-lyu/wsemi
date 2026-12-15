@@ -95,6 +95,13 @@ describe(`chkPath`, function() {
             })
         }
 
+        it(`含孤立之代理碼元 → 單段之訊息(寫成檔名時會被改寫為U+FFFD); 成對者通過; 未給segment者不查`, function() {
+            let lone = `a${String.fromCharCode(0xd800)}b`
+            assert.ok(chkPath(lone, 'name', { segment: true }) === MSG_SEG('name'), 'lone')
+            assert.ok(chkPath('a\u{1F600}b', 'name', { segment: true }) === '', 'paired')
+            assert.ok(chkPath(lone, 'name') === '', 'no segment')
+        })
+
         it(`基本檢查在前: 非字串、空字串、含NUL者回基本之訊息(數字雖為isFileName所收, 仍回非空字串之訊息)`, function() {
             assert.strict.deepStrictEqual([
                 chkPath('', 'name', { segment: true }),
@@ -264,6 +271,8 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
         'x\\nul', 'x\\con.txt', 'NUL', 'com1', 'x\\a.txt.', 'x\\a.txt ', 'x\\a<b', 'x\\a:b', 'C:\\x\\a:stream', 'x\\a|b', 'x\\a?b', 'x\\a*b', 'x\\a"b', 'x\\a\x01b',
         //磁碟相對而其後為保留裝置名(去除'X:'後判定)
         'C:con', 'c:NUL.txt',
+        //最末段含孤立之代理碼元
+        `x\\a${String.fromCharCode(0xdc00)}.txt`,
     ]
 
     it(`should accept writable file paths`, function() {

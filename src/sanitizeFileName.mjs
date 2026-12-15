@@ -8,6 +8,10 @@ import isWinDevName from './_winDevName.mjs'
 let reBad = /[<>:"|?*\u0000-\u001F]/g
 
 
+//reLone, 孤立之代理碼元: 帶u旗標時成對者為單一碼位, 不會被此範圍命中
+let reLone = /[\u{d800}-\u{dfff}]/gu
+
+
 //okDef, opt.def須本身即符合回傳值之不變式
 function okDef(v) {
     return typeof v === 'string' && isFileName(v, { platform: 'win32', win32Strict: true })
@@ -47,7 +51,7 @@ function cutTo(s, n) {
  * 依序：
  * ①name非原始字串(含String包裝物件)回傳def
  * ②取最末段：以'/'與'\'切分(不分平台)取最後一段，如'../a/b.docx'為'b.docx'、'a/b/'為空字串
- * ③< > : " | ? *與控制字元(U+0000~U+001F)各換成'_'(一字換一字)
+ * ③< > : " | ? *、控制字元(U+0000~U+001F)與孤立之代理碼元(未成對之U+D800~U+DFFF)各換成'_'(一字換一字)
  * ④去尾端之點與半形空格(U+0020)，故'.'、'..'、'...'為空字串
  * ⑤結果為空字串者回傳def
  * ⑥Windows保留裝置名(CON、PRN、AUX、NUL、CONIN$、CONOUT$、COM0~COM9、LPT0~LPT9與上標數字者，大小寫不分，含加副檔名與主檔名尾端帶空格者)前加'_'
@@ -108,7 +112,7 @@ function sanitizeFileName(name, opt = {}) {
 
     //s, 最末段 → 替換 → 去尾端之點與空格
     let s = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\')) + 1)
-    s = stripTail(s.replace(reBad, '_'))
+    s = stripTail(s.replace(reBad, '_').replace(reLone, '_'))
     if (s === '') {
         return def
     }

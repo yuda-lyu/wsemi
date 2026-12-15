@@ -44,6 +44,20 @@ describe(`isFileName`, function() {
         }
     }
 
+    //基本規則: 含孤立之代理碼元者拒(寫成檔名時會被改寫為U+FFFD, 實際建立另一名稱); 成對者與U+FFFD本身可用
+    it(`basic rule: names containing a lone surrogate are rejected on every platform; paired ones and U+FFFD are accepted`, function() {
+        let H = String.fromCharCode(0xd800)
+        let L = String.fromCharCode(0xdc00)
+        for (let platform of ['linux', 'darwin', 'win32']) {
+            for (let v of [H, L, `a${H}`, `${L}a`, `a${H}b.txt`, `a${L}b.txt`, `${L}${H}`, `${H}${H}${L}`, `${String.fromCharCode(0xdbff)}x`, `x${String.fromCharCode(0xdfff)}`]) {
+                assert.strict.deepStrictEqual([platform, JSON.stringify(v), isFileName(v, { platform })], [platform, JSON.stringify(v), false])
+            }
+            for (let v of [`${H}${L}`, 'a\u{1F600}.txt', '\u{10FFFF}', 'a\u{fffd}b', '\u{d7ff}\u{e000}']) {
+                assert.strict.deepStrictEqual([platform, v, isFileName(v, { platform })], [platform, v, true])
+            }
+        }
+    })
+
     //字串化: 字串原樣, 有限數字與bigint字串化, 其餘型別false
     let types = [
         [123, true],

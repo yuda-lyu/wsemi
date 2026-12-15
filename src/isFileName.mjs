@@ -1,4 +1,5 @@
 import get from 'lodash-es/get.js'
+import chkOrmStr from './chkOrmStr.mjs'
 import isWinDevName from './_winDevName.mjs'
 
 
@@ -27,7 +28,7 @@ function toName(v) {
  *
  * 用於把外部來源(遠端清單之項目名、主鍵值等)當成檔名或資料夾名使用之前，確認它只指向基準資料夾內之一個項目，不含分隔字元而跳到他層，亦不為'.'、'..'
  *
- * 基本規則(各平台皆同)：字串化後非空字串(字串原樣；有限數字與bigint以String轉字串；其餘型別一律false)，不為'.'與'..'(以'..'起首之一般名稱如'..a'、'...'可用)，不含'/'、反斜線與NUL字元(反斜線於非Windows雖為合法檔名字元，下游各層不保證把它當一般字元，故一律拒收)
+ * 基本規則(各平台皆同)：字串化後非空字串(字串原樣；有限數字與bigint以String轉字串；其餘型別一律false)，不為'.'與'..'(以'..'起首之一般名稱如'..a'、'...'可用)，不含'/'、反斜線與NUL字元(反斜線於非Windows雖為合法檔名字元，下游各層不保證把它當一般字元，故一律拒收)，不含孤立之代理碼元(未成對之U+D800~U+DFFF：寫成檔名時會被改寫為U+FFFD，實際建立的是另一個名稱，不同名稱亦會撞為同名)
  *
  * Windows規則(opt.platform為'win32')：另拒冒號(NTFS之資料流寫法，如'a:b'會寫到a之資料流而留下a)與Windows檔名不允許之字元(< > " | ? * 與控制字元0x01~0x1F)
  *
@@ -85,6 +86,11 @@ function isFileName(v, opt = {}) {
 
     //基本規則: 分隔字元與NUL
     if (name.includes('/') || name.includes('\\') || name.includes('\u0000')) {
+        return false
+    }
+
+    //孤立之代理碼元(良構判定之單一擁有者為chkOrmStr)
+    if (chkOrmStr(name) !== null) {
         return false
     }
 
