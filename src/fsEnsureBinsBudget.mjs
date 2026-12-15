@@ -5,7 +5,7 @@ import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import { spawn } from 'child_process'
 import { fsEnsureBinsBudgetCore } from './fsEnsureBinsCore.mjs'
-import mergeInject from './_mergeInject.mjs'
+import ensureBinsOpt from './_ensureBinsOpt.mjs'
 
 
 /**
@@ -17,11 +17,14 @@ import mergeInject from './_mergeInject.mjs'
  *
  * 清單與選項之格式與檢核同fsEnsureBins(manifest為清單物件或JSON檔路徑, opt.pkgRoot必填, opt.names選取部分檔), 無效時同步拋出同樣之帶code之Error('E_ARG'、'E_MANIFEST', 訊息同fsEnsureBins); 環境變數(W_BIN_MIRROR、W_BIN_OFFLINE)由process.env讀取, 可以opt.env取代(變數名之大小寫判定同fsEnsureBins)。
  *
+ * 使用端之設定opt.callerOpt(第1188項①, 規則帳本R-BIN-ENSURE-01規則24)之處置同fsEnsureBins(套件端傳入pkgRoot與callerOpt, 本函數只用其中之pkgRoot、names、mirror、offline、env、totalMs、stallMs、concurrent與注入之模組): 未給(undefined、null)與不給相同; 一般物件者其自有字串鍵屬性(不含pkgRoot、floatingManifestUrl、callerOpt、path、fs、crypto、Readable、pipeline、spawn, 外層之opt已給非undefined者以外層為準)視同直接給在opt, 每鍵只讀一次; 非一般物件(字串、數字、布林含false、函數、陣列、類別實例等)或不可讀(已撤銷之Proxy、取鍵或取值之存取器拋錯)者同步拋出code為'E_ARG'、step為'argument'、訊息恰為'invalid opt: must be a readable object'(無前綴與cause)之Error, 先於讀取清單。
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBinsBudget.test.mjs Github}
  * @memberOf wsemi
  * @param {Object|String} manifest 輸入清單物件(schema 1), 或其JSON檔路徑(相對路徑以opt.pkgRoot為基準), 同fsEnsureBins
  * @param {Object} opt 輸入設定物件, 同fsEnsureBins(本函數只用pkgRoot、names、mirror、offline、env、totalMs、stallMs與檢核所需之注入模組)
  * @param {String} opt.pkgRoot 輸入套件根目錄, 必填
+ * @param {Object} [opt.callerOpt=undefined] 輸入使用者給套件之ensureBins(opt)之opt原樣, 同fsEnsureBins(未給與不給相同; 一般物件者其自有屬性視同直接給在opt; 非一般物件或不可讀同步拋出E_ARG, 訊息恰為'invalid opt: must be a readable object')
  * @param {String|Array} [opt.names=null] 輸入只計部分檔之名稱或其陣列, 預設null為全部, 空陣列回傳0
  * @param {String} [opt.mirror=undefined] 輸入鏡像, 給了即優先於W_BIN_MIRROR(空字串為不使用鏡像), 使用鏡像者每個來源另加1次
  * @param {Boolean} [opt.offline=undefined] 輸入是否離線, 給了即優先於W_BIN_OFFLINE, 離線者不加取主幹清單之上限
@@ -64,7 +67,7 @@ import mergeInject from './_mergeInject.mjs'
 function fsEnsureBinsBudget(manifest, opt = {}) {
     let optIn = null
     try {
-        optIn = mergeInject({ fs, path, crypto, Readable, pipeline, spawn, env: process.env }, opt) //同fsEnsureBins: 注入鍵給undefined視為未給取Node內建
+        optIn = ensureBinsOpt({ fs, path, crypto, Readable, pipeline, spawn, env: process.env }, opt) //同fsEnsureBins: 注入鍵給undefined視為未給取Node內建; opt.callerOpt之自有屬性於此併入(外層優先)
     }
     catch (err) {
         //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 交Core由讀取opt失敗之同一出口拋出E_ARG

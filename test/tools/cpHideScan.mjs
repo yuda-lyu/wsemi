@@ -27,7 +27,7 @@ function walk(node, fn) {
 }
 
 
-//scanCpHide, 回傳[{ fn, line, hide: 'yes'|'no'|'dynamic' }]
+//scanCpHide, 回傳[{ fn, line, hide: 'yes'|'no'|'dynamic', prog }], prog為第1引數之字串字面值(非字面值為null)
 function scanCpHide(code) {
     let ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true })
     let named = new Map() //本地名稱 → 原函數名
@@ -80,7 +80,10 @@ function scanCpHide(code) {
                 hide = 'dynamic'
             }
         }
-        hits.push({ fn, line: n.loc.start.line, hide })
+        //prog, 第1引數為字串字面值者其值(裸名起程式之判讀用, R-EXEC-ABSPATH-01), 其餘(變數、函數呼叫、模板字串)為null
+        let a0 = n.arguments[0]
+        let prog = a0 && a0.type === 'Literal' && typeof a0.value === 'string' ? a0.value : null
+        hits.push({ fn, line: n.loc.start.line, hide, prog })
     })
     return hits
 }

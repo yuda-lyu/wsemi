@@ -1,9 +1,9 @@
 import isRealError from './_isRealError.mjs'
 import errToStr from './_errToStr.mjs'
+import { opFailedMsg, opFailedErr } from './_opFailed.mjs'
 
 
-//固定詞彙, 不含路徑、網址與輸入值
-let FIXED = 'operation failed'
+//固定詞彙(OP_FAILED與'operation failed (code X)')之組法為_opFailed之單一來源(與getDiagBriefErr之opt.format為'error'共用), 不含路徑、網址與輸入值
 
 
 //PLAIN, fsPlainErr所建之Error, 以WeakSet登記(不於錯誤物件上加任何鍵)
@@ -51,7 +51,7 @@ function fsErrMsg(err) {
     }
     let c = fsErrCode(err)
     if (c !== null) {
-        return `${FIXED} (code ${c})`
+        return opFailedMsg(c)
     }
     return errToStr(err)
 }
@@ -83,8 +83,7 @@ function fsPlainErr(msg) {
 function fsErrSan(err) {
     let c = fsErrCode(err)
     if (c !== null) {
-        let e = new Error(`${FIXED} (code ${c})`)
-        e.code = c
+        let e = opFailedErr(c)
         SAN_ORIG.set(e, SAN_ORIG.has(err) ? SAN_ORIG.get(err) : err) //淨化所得 → 最內層之原錯誤(內層已淨化而再淨化者接回原錯誤), 供診斷出口取原錯誤(R-FS-DIAG-01規則5)
         return e
     }
@@ -116,7 +115,7 @@ function fsErrOrig(e) {
 function fsErrMsgNet(err) {
     let c = fsErrCode(err)
     if (c !== null) {
-        return `${FIXED} (code ${c})`
+        return opFailedMsg(c)
     }
     let isSyn = false
     try {

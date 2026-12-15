@@ -103,7 +103,7 @@ describe(`execCliCore`, function() {
             let fp = path.join(fdTest, 'y.cmd')
             let r = buildSpawnArgs(fp, ['a b', 'c"d'])
             // console.log('cmd-fallback r', r)
-            let comspec = process.env.comspec || process.env.COMSPEC || 'cmd.exe'
+            let comspec = process.env.comspec || process.env.COMSPEC || `${process.env.SystemRoot || 'C:\\Windows'}\\System32\\cmd.exe` //COMSPEC未設時為系統資料夾之絕對路徑(R-EXEC-ABSPATH-01)
             assert.strict.deepStrictEqual(r.file, comspec)
             assert.strict.deepStrictEqual(r.args.slice(0, 3), ['/d', '/s', '/c'])
             assert.strict.deepStrictEqual(r.args.length, 4)
@@ -111,6 +111,57 @@ describe(`execCliCore`, function() {
             assert.strict.deepStrictEqual(r.args[3].endsWith('"'), true)
             assert.strict.deepStrictEqual(r.args[3].includes('y.cmd'), true)
             assert.strict.deepStrictEqual(r.opt, { windowsVerbatimArguments: true })
+        })
+
+        it(`should fallback to <SystemRoot>\\System32\\cmd.exe (absolute, not the bare name) when COMSPEC is unset (R-EXEC-ABSPATH-01)`, function() {
+            if (!isWin) {
+                this.skip()
+            }
+            //裸名cmd.exe於Windows先搜工作目錄, 同名檔案會取代; COMSPEC未設才走退路, 須為絕對路徑
+            let keys = ['comspec', 'COMSPEC', 'SystemRoot']
+            let bak = {}
+            for (let k of keys) {
+                bak[k] = process.env[k]
+            }
+            let r = null
+            try {
+                delete process.env.comspec
+                delete process.env.COMSPEC
+                process.env.SystemRoot = 'C:\\wsemi-fake-sysroot' //有效之絕對路徑, 以此值證明退路取自SystemRoot而非寫死
+                r = buildSpawnArgs(path.join(fdTest, 'y.cmd'), ['a'])
+            }
+            finally {
+                for (let k of keys) {
+                    if (bak[k] === undefined) {
+                        delete process.env[k]
+                    }
+                    else {
+                        process.env[k] = bak[k]
+                    }
+                }
+            }
+            assert.ok(r !== null && r.file === 'C:\\wsemi-fake-sysroot\\System32\\cmd.exe', 'fallback file must be the absolute cmd.exe under SystemRoot')
+        })
+
+        it(`should honor either spelling of the command interpreter variable (comspec or COMSPEC) before the absolute fallback, also where the environment is case-sensitive (R-EXEC-ABSPATH-01)`, function() {
+            if (!isWin) {
+                this.skip()
+            }
+            //Windows之process.env不分大小寫(兩種寫法讀到同一個值), 分不出「只給其中一種寫法」: 改以一般物件(分大小寫)暫換process.env(mutcheck存活者之補案: `||`改`&&`)
+            let envBak = process.env
+            let base = { PATH: envBak.PATH || envBak.Path || '', PATHEXT: envBak.PATHEXT || '.COM;.EXE;.BAT;.CMD', SystemRoot: 'C:\\wsemi-fake-sysroot' }
+            let got = []
+            try {
+                for (let extra of [{ comspec: 'D:\\wsemi-lower\\cmd.exe' }, { COMSPEC: 'D:\\wsemi-upper\\cmd.exe' }, { comspec: 'D:\\wsemi-lower\\cmd.exe', COMSPEC: 'D:\\wsemi-upper\\cmd.exe' }, {}]) {
+                    process.env = { ...base, ...extra }
+                    got.push(buildSpawnArgs(path.join(fdTest, 'y.cmd'), ['a']).file)
+                }
+            }
+            finally {
+                process.env = envBak
+            }
+            //只給其一者用其一; 兩者皆給時以小寫寫法為先(原寫法之順序); 皆未給為SystemRoot下之絕對路徑
+            assert.strict.deepStrictEqual(got, ['D:\\wsemi-lower\\cmd.exe', 'D:\\wsemi-upper\\cmd.exe', 'D:\\wsemi-lower\\cmd.exe', 'C:\\wsemi-fake-sysroot\\System32\\cmd.exe'])
         })
 
         it(`should throw ENOENT pointing to the entry when .cmd shim entry file is missing on Windows`, function() {

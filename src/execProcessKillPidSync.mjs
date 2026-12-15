@@ -3,7 +3,7 @@ import getErrorMessage from './getErrorMessage.mjs'
 import getTrace from './getTrace.mjs'
 import iseint from './iseint.mjs'
 import getOptReader from './getOptReader.mjs'
-import { PID_CHK, PID_DESC, PS_ARGS, PS_MAX, TASKKILL_NOT_FOUND, taskkillArgs, taskkillFail, psFail, parsePs, descendantsOf, signalAll, psFailedError } from './_execKillKit.mjs'
+import { PID_CHK, PID_DESC, PS_ARGS, PS_MAX, TASKKILL_NOT_FOUND, taskkillArgs, taskkillExe, taskkillFail, psFail, parsePs, descendantsOf, signalAll, psFailedError } from './_execKillKit.mjs'
 
 
 //DEFAULT_TIMEOUT, 同步版子指令之預設逾時毫秒(同execProcessPortPidsSync): 同步版阻塞事件迴圈, 不可無限等
@@ -16,7 +16,7 @@ let isTimeout = (res) => Boolean(res && res.error && res.error.code === 'ETIMEDO
 
 //killWin32, taskkill(/T /F, windowsHide, 不經shell), 回傳{ err, code, notFound, timedOut }
 let killWin32 = (pid, timeout) => {
-    let res = cp.spawnSync('taskkill', taskkillArgs(pid), { windowsHide: true, shell: false, stdio: ['ignore', 'ignore', 'pipe'], timeout, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 }) //以cp.spawnSync屬性取用, 測試可暫換
+    let res = cp.spawnSync(taskkillExe(), taskkillArgs(pid), { windowsHide: true, shell: false, stdio: ['ignore', 'ignore', 'pipe'], timeout, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 }) //以cp.spawnSync屬性取用, 測試可暫換
     if (isTimeout(res)) {
         return { err: taskkillFail(pid, 'killer command timed out'), code: null, notFound: false, timedOut: true }
     }
@@ -70,7 +70,7 @@ let killPosix = (pid, timeout) => {
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessKillPidSync.test.mjs Github}
  * @memberOf wsemi
  * @param {Number|String} pid 輸入程序pid，必須參數，判定同execProcessKillPid(1至2147483647之整數或其十進位數字字串)，無效時回傳false(opt.returnDetail亦同)且不殺任何程序
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給，預設{}
  * @param {Number} [opt.timeout=10000] 輸入子指令之逾時毫秒，有效整數1至2147483647(可為字串型數字)，逾時即強制結束子指令並視為失敗；非預期視為未給，預設10000
  * @param {Boolean} [opt.returnDetail=false] 輸入是否改回傳明細物件布林值，須恰為true才生效，格式同execProcessKillPid之opt.returnDetail({ ok, pid, code, notFound, timedOut, msg })，預設false
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，事件同execProcessKillPid('start'、'done'、'fail')，預設null
@@ -96,17 +96,13 @@ let killPosix = (pid, timeout) => {
  */
 function execProcessKillPidSync(pid, opt = {}) {
 
-    //trace, 觀察回調, opt不可讀者視同未給
-    let trace = null
-    try {
-        trace = getTrace(opt)
-    }
-    catch (err) {
-        trace = null
-    }
+    //rd, 以getOptReader讀opt(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件視為未給; 讀取不拋錯
+    let rd = getOptReader('wsemi execProcessKillPidSync', opt)
+
+    //trace, 觀察回調, opt不可讀者視同未給(rd.read於讀取拋錯回undefined); 以入口讀得之自有屬性組成物件交給getTrace(不讓getTrace讀呼叫端之opt)
+    let trace = getTrace({ onTrace: rd.read('onTrace') })
 
     //returnDetail、timeout, K3
-    let rd = getOptReader('wsemi execProcessKillPidSync', opt)
     let returnDetail = rd('returnDetail', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
     let timeout = rd.int('timeout', DEFAULT_TIMEOUT, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
 

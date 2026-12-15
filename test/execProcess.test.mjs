@@ -8,6 +8,7 @@ import { runExecFail } from './tools/execFailRun.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
 import { resetWarned, capture } from './tools/numOptKit.mjs'
 import { useFakeClock } from './tools/timeKit.mjs'
+import { scHolder, gpidOf, waitGone, killPid } from './tools/execCliTraceKit.mjs'
 import { revoked, thrower } from './tools/codecThrown.mjs'
 import { withGuard, realSleep, reapTree, recTrace, fiveOnTrace, collectUnhandled, gateScript, mkGate, finishCase } from './tools/execTraceKit.mjs'
 
@@ -644,6 +645,88 @@ describe(`execProcess`, function() {
                 if (!tr.events.some((e) => e.type === 'settle') && typeof pidOf(tr) === 'number') {
                     assert.strict.deepStrictEqual(await reapTree(pidOf(tr)), true, 'leftover child process')
                 }
+            }
+        })
+
+        it(`should reject with the timeout message 3000ms after the kill when close never comes because an orphan holds the pipe, instead of staying pending (fake clock; 1215d F8)`, async function() {
+            //外審F8: 子程序已結束而孫行程握住管線時, 樹殺殺不到孫行程而close不會來; 比照execCli之3秒強制定案, 以逾時訊息reject(訊息為已收到之輸出), settle之reason為'timeout'且code為null
+            let tr = recTrace({ guard: 20000 })
+            let clock = useFakeClock()
+            let gpid = null
+            let child = null //被測物所起之子程序(強制定案是否銷毀其管線)
+            let realSpawn = cp.spawn
+            cp.spawn = function(...a) {
+                let c = realSpawn.apply(this, a)
+                if (child === null) {
+                    child = c //只取第一個(被測物所起之子程序); 其後之樹殺工具(taskkill等)亦經此函數, 不可覆蓋
+                }
+                return c
+            }
+            try {
+                let p = execProcess(nodeBin, ['-e', scHolder], {
+                    timeout: 5000,
+                    onTrace: tr.on,
+                    cbStdout: (d) => {
+                        gpid = gpidOf(d) || gpid
+                    },
+                })
+                let st = p.then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v }))
+                await tr.wait((e) => e.type === 'data') //孫行程pid已輸出
+                assert.strict.deepStrictEqual(gpid > 0, true)
+                assert.strict.deepStrictEqual(await waitGone(pidOf(tr)), true) //子程序已結束, 孫行程握住管線
+                await clock.advance(5000) //達opt.timeout: 樹殺(根已不在, 殺不到孫行程)
+                let i0 = tr.mark()
+                let bDone = false
+                st.then(() => {
+                    bDone = true
+                })
+                await clock.advance(2999)
+                assert.strict.deepStrictEqual(bDone, false) //kill後差1ms未滿3秒: 尚未定案(門檻為3000ms)
+                await clock.advance(1) //kill後滿3秒仍無close: 強制定案
+                let r = await withGuard(st, 15000, 'execProcess stuck settle')
+                assert.strict.deepStrictEqual(r.s, 'reject')
+                assert.strict.deepStrictEqual(r.v, `timeout[5000ms]:\ngpid:${gpid}\n`)
+                assert.strict.deepStrictEqual(tr.events.slice(i0).map((e) => [e.type, e.ok, e.reason, e.code]), [['settle', false, 'timeout', null]])
+                //強制定案時銷毀子程序之管線(孫行程仍握著管線, 不銷毀會使本行程無法結束)
+                assert.strict.deepStrictEqual([child.stdin.destroyed, child.stdout.destroyed, child.stderr.destroyed], [true, true, true])
+            }
+            finally {
+                cp.spawn = realSpawn
+                clock.restore()
+                assert.strict.deepStrictEqual(await killPid(gpid), true)
+            }
+        })
+
+        it(`should clear the 3000ms stuck fallback timer when close follows the timeout kill, and create it unref'd (1215d F9 for execProcess, real timers)`, async function() {
+            //外審F9(execProcess版): 逾時殺樹後之3秒強制定案計時器, close正常到達時須清除(否則至3秒後仍保留該回呼及其引用), 且以unref建立(不延後程序結束); 只計execProcess.mjs所建之3000ms計時器(以建立處之堆疊辨識, 不計相依模組)
+            let made = []
+            let cleared = new Set()
+            let st = globalThis.setTimeout
+            let ct = globalThis.clearTimeout
+            globalThis.setTimeout = function(fn, ms, ...a) {
+                let h = st(fn, ms, ...a)
+                if (ms === 3000 && /execProcess\.mjs/.test(new Error().stack)) {
+                    let o = { h, ref: null }
+                    made.push(o)
+                    queueMicrotask(() => {
+                        o.ref = h.hasRef() //建立處於同一同步段內呼叫unref之後
+                    })
+                }
+                return h
+            }
+            globalThis.clearTimeout = function(h) {
+                cleared.add(h)
+                return ct(h)
+            }
+            try {
+                let r = await execProcess(nodeBin, ['-e', 'setTimeout(() => {}, 30000)'], { timeout: 300 }).then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v }))
+                assert.strict.deepStrictEqual([r.s, r.v], ['reject', 'timeout[300ms]:\n'])
+                assert.strict.deepStrictEqual(made.length, 1) //前提: 逾時樹殺確實建立了備援計時器
+                assert.strict.deepStrictEqual([made[0].ref, cleared.has(made[0].h)], [false, true]) //以unref建立, 且close到達時已清除
+            }
+            finally {
+                globalThis.setTimeout = st
+                globalThis.clearTimeout = ct
             }
         })
 

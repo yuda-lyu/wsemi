@@ -30,6 +30,7 @@
 | 帶期望雜湊之下載 | `sgud/rule/rulebook_dl.md` | R-DL-VERIFY-01 | 23.2 |
 | 外部執行檔取得(規則 22: `fsEnsureBinsBudget` 之 `opt.concurrent` 並行最壞預算,2026-11-25 t642;規則 23: 錯誤物件之 `rejectText`,2026-12-07 ws917a) | `sgud/rule/rulebook_bin.md` | R-BIN-ENSURE-01 | 約 51 |
 | 執行外部程序與編碼(含 `execProcessKillPid` 於 Windows 不開視窗) | `sgud/rule/rulebook_exec.md` | R-EXEC-FAIL-01、R-CODEC-ERR-01、R-EXEC-WINHIDE-01 | 約 41 |
+| 外部程序函數之三項(排程第 1186、1176、1161 項,ws1215a,2026-12-15,中段輪未發布): Windows 內建程式以 `<SystemRoot>\System32\…` 絕對路徑啟動(`taskkill`、COMSPEC 退路之 `cmd.exe`;`SystemRoot` 有效性收嚴;裸名啟動站點全集與處置)、`execCli` 失敗結果之 `failReason`／`errorCode` 與 `opt.failOnTruncated`、外部程序 13 函數之 opt 只讀自有屬性(V4) | `sgud/rule/rulebook_execopt.md` | R-EXEC-ABSPATH-01、R-EXEC-REASON-01、R-EXEC-OWNOPT-01 | 約 19 |
 | `execCli` 之重試接縫(`opt.stopRetryIf`、`opt.beforeRetry`)、`execProcessKillPid` 於 Linux/macOS 自行列舉程序樹(不經 tree-kill)(2026-12-03 ws835,排程第 487 項) | `sgud/rule/rulebook_execseam.md` | R-EXEC-RETRY-SEAM-01、R-EXEC-KILLTREE-01 | 約 9 |
 | `opt.debug` 於業務鍵全部讀完後才至多讀一次(`optVal.defer()`,全庫 46 檔;2026-12-03 ws835,排程第 437 項①) | `sgud/rule/rulebook_optval_defer.md` | R-OPT-VAL-DEFER-01 | 約 7 |
 | catch 不轉出原生錯誤文字(38 站＋`j2o` 改固定詞彙 `can not convert <種類>`、細節只經診斷出口)、5 函數(`arrMax`、`arrMin`、`arrGroupByMaxmin`、`arrLookupByMaxmin`、`treeObj`)之 opt 讀取不拋錯 | `sgud/rule/rulebook_catch_text.md` | R-CATCH-TEXT-01 | 約 9 |
@@ -43,7 +44,7 @@
 | w-orm 系列字串良構 | `sgud/rule/rulebook_orm-str.md` | R-ORMSTR-01 | 36.9 |
 | SQL 族後端共用之方言中立條件 IR | `sgud/rule/rulebook_orm-lower.md` | R-LOWER-01 | 18.7 |
 | 診斷輸出與遮罩(含規則 14 通報站點經 getDiag、規則 15 形狀摘要 getDiagShape、規則 16～20〔2026-11-24 twsm1: maskDiagCtrl、maskDiagToken、pickDiagOpt、warn 與行內摘要、函數內自行 console 之 AST 盤點;twsm1b: label 與 lowerFind 路徑之控制字元單一規則、常駐路徑 5 函數經 getDiag、除錯殘留〕;規則 21 已知秘密內建 JSON 跳脫形、規則 22 NODE 代碼以內建 undici 核對〔2026-11-27 wsr1,第 650、621 項〕;**2026-11-27 wsr2 依規則類型拆為三檔**: 本檔留依據、單一擁有者與規則 1~12;規則 13~22 與盤點指令、站點全集、刻意與已知限制、實作輪自行決定、X65 見下列 `rulebook_diag_ext.md`;測試與變更紀錄見 `rulebook_diag_log.md`;三檔同為 R-DIAG-01,節號與標題不變) | `sgud/rule/rulebook_diag.md` | R-DIAG-01(規則 1~12) | 22.9 |
-| 診斷輸出與遮罩(續): R-DIAG-01 規則 13~23(通報站點經 getDiag、形狀摘要、控制字元、權杖遮罩、pickDiagOpt、warn 與行內摘要、console 盤點、JSON 跳脫形、NODE 代碼集合限以 Node 或 undici 實證、兩層 JSON 跳脫形與成本上限)、盤點指令與站點全集、刻意與已知限制、實作輪自行決定、X65 之輸出差異 | `sgud/rule/rulebook_diag_ext.md` | R-DIAG-01(規則 13~23) | 約 27 |
+| 診斷輸出與遮罩(續): R-DIAG-01 規則 13~23(通報站點經 getDiag、形狀摘要、控制字元、權杖遮罩、pickDiagOpt、warn 與行內摘要、console 盤點、JSON 跳脫形、NODE 代碼集合限以 Node 或 undici 實證、兩層 JSON 跳脫形與成本上限)、盤點指令與站點全集、刻意與已知限制、實作輪自行決定、X65 之輸出差異 | `sgud/rule/rulebook_diag_ext.md` | R-DIAG-01(規則 13~27;2026-12-15 ws1215b 增規則 25 網址遮罩 `maskDiagHttpUrl`、規則 26 `maskDiagText` 之 `maxInput`／`oneline`／`maxLen`、規則 27 `getDiagBriefErr` 之 `format: 'error'`) | 約 50 |
 | 診斷輸出與遮罩(續): R-DIAG-01 之測試與變更紀錄 | `sgud/rule/rulebook_diag_log.md` | R-DIAG-01(測試、變更紀錄) | 9.2 |
 | 串流遮罩器 `genDiagStreamMasker`(逐列、長列分段不切開命中、與切塊無關;兩份使用端實作之對照與改用要點;2026-11-24 twsm1 新增) | `sgud/rule/rulebook_diag_stream.md` | R-DIAG-02 | 6.6 |
 | 查詢埠之監聽者 | `sgud/rule/rulebook_port.md` | R-PORT-PIDS-01 | 16.0 |
@@ -51,7 +52,7 @@
 | fs 路徑參數無效(非字串、空字串、含 NUL)之處置: 依失敗通道回報、不帶值、與不存在分開(第 216 項①);路徑之實際位置 `fsRealPath`(含尚未存在者、懸空連結依目標續解,排程第 920 項 b 輪 ws920b,2026-12-08) | `sgud/rule/rulebook_fspath.md` | R-FS-INVALID-PATH-01、R-FS-REALPATH-01 | 約 13 |
 | fs 系 Core 缺注入相依(fs、path、crypto、Readable、pipeline)依家族通道 fail-closed、對外函數注入鍵 undefined 取內建;`levelLimit` 之 `null` 取預設 1(已由 R-LEVEL-LIMIT-02 取代);fs 列舉家族第 2 參數改為 opt、未給 `opt.levelLimit` 即窮舉、遷移期非物件報錯(第 667 項,2026-11-26);路徑型 opt 鍵非預期取預設;N-A 之 fs 函數入口檢測(第 492 項第 2 批 ws492c,2026-11-17) | `sgud/rule/rulebook_fsdeps.md` | R-FS-DEPS-01、R-LEVEL-LIMIT-01、R-LEVEL-LIMIT-02、R-FS-OPT-PATH-01、R-FS-ENTRY-CHECK-01 | 約 12 |
 | `fsWatchFolder` 被監看資料夾本身消失之 `unlinkDir` 一次消失只派發一次(第 238 項) | `sgud/rule/rulebook_watch.md` | R-WATCH-ROOT-ONCE-01 | 約 4 |
-| 外部依賴跨主版號升級: chokidar 6、he 2 之使用處全集、新舊差分、`close()` 後不沿用、UMD 打包驗證(2026-11-09 ws01) | `sgud/rule/rulebook_deps.md` | R-DEP-MAJOR-01 | 約 7 |
+| 外部依賴跨主版號升級: chokidar 6、he 2 之使用處全集、新舊差分、`close()` 後不沿用、UMD 打包驗證(2026-11-09 ws01);次版號升級: snapdom、diff2html、hucre 之一次一個、前後輸出對拍含負對照、鎖檔證據、冷卻期不繞過(2026-12-15 ws1215d) | `sgud/rule/rulebook_deps.md` | R-DEP-MAJOR-01、R-DEP-MINOR-01 | 約 25 |
 | UMD 版 external(ua-parser-js、xss)晚載入須可用(第 258 項);供低層級套件之 `toolfp`、`toolparfor` 打包產物與其引用站點(第 1024 項,2026-12-09) | `sgud/rule/rulebook_umd.md` | R-UMD-EXTERNAL-01、R-BUNDLE-LOWER-01 | 約 8 |
 | 測試檔結構: 測試檔互不 import、工具檔頂層不註冊 describe(第 254 項);真瀏覽器行為測試之基建: playwright-core(devDependencies)、`test/tools/browserKit.mjs`、不依賴 `./dist`、不比標準圖(第 642 項,2026-11-25 t642);效能類測試不以牆鐘門檻,改兩規模之行程 CPU 時間比(`test/tools/workScale.mjs`)或決定性計數(第 167 項,2026-12-03 ws836) | `sgud/rule/rulebook_test.md` | R-TEST-STRUCT-01、R-TEST-BROWSER-01、R-TEST-PERF-01 | 約 14 |
 | 判斷函數不拋錯(惡意值集、`_tagOf`、`isfun` 不拋錯而移除 `_isFunSafe`)、C1／C2 之定義(`cbol` 依 B2、`isDate` 收嚴、`cint` JSDoc;第 492 項第 8 批 ws492i,2026-11-19);轉型與驗證函數對惡意值不拋錯(`cstr`／`cint`／`isUserPw`,第 551 項)、判型改語言原生或內部槽(`isnull`／`isundefined`／`isbigint`／`isab`／`isu8arr`／`isu16arr`,第 552 項;第 492 項第 10 批 ws492k,2026-11-26);包裝物件之處理見 `rulebook_data.md` R-WRAPPER-01(同批改寫);**第 663 項批 11(2026-11-27 wsr2)**: R-C1-HOSTILE-01 規則 3~6(62 個轉型／編碼／字串／時間字串轉換類函數與 fs 列舉同步 6 函數對惡意值之 opt 不拋錯、9 站 state 訊息改固定詞彙、AST 守門)、新增 R-OPT-READER-01(公開之 opt 讀取函數 `getOptReader` 之收錄評估與規則;有限數字判斷不收錄);**第 836 項(2026-12-03 ws836)**: R-JUDGE-NATIVE-01 規則 4(`isfun` 改 `typeof`、`isblob`／`isfile` 改內建存取器)、規則 3(`isarr`／`isobj`／`ispm`／`isErr` 維持並於 JSDoc 註明) | `sgud/rule/rulebook_judge_nothrow.md` | R-JUDGE-NOTHROW-01、R-C1C2-DEF-01、R-C1-HOSTILE-01、R-JUDGE-NATIVE-01、R-OPT-READER-01、R-PLAIN-OBJ-01、R-CHKPATH-01(2026-11-30 a774: `getOptReader` 擴充、`isPlainObj`、`chkPath`;2026-12-07 ws917a: `chkPath` 之 `opt.file`) | 約 47 |
@@ -105,8 +106,9 @@
 - `R-CLOCK-01` → `rulebook_clock.md`: R-CLOCK-01 需以指定時區取「現在」者一律經 `genClockTZ`:時間欄位取自 Intl、不隨系統時區、不改全域物件、無預設時區
 - `R-CODEC-ERR-01` → `rulebook_exec.md`: R-CODEC-ERR-01 codec 之錯誤值轉換與失敗回報:只轉真 Error、catch 不外拋
 - `R-DIAG-02` → `rulebook_diag_stream.md`: R-DIAG-02 串流文字之遮罩一律經 `genDiagStreamMasker`(逐列、與 maskDiagText 同一套規則、長列分段不切開命中、與塊之切法無關)
-- `R-DIAG-01` → `rulebook_diag.md`(規則 1~12)、`rulebook_diag_ext.md`(規則 13~22、盤點、限制)、`rulebook_diag_log.md`(測試、變更紀錄): R-DIAG-01 診斷輸出與遮罩一律經 wsemi 之共用函數(單一實作、預設不輸出資料值、對外錯誤值不含憑證、永不拋錯且有界、一份共用語料)
+- `R-DIAG-01` → `rulebook_diag.md`(規則 1~12)、`rulebook_diag_ext.md`(規則 13~27、盤點、限制)、`rulebook_diag_log.md`(測試、變更紀錄): R-DIAG-01 診斷輸出與遮罩一律經 wsemi 之共用函數(單一實作、預設不輸出資料值、對外錯誤值不含憑證、永不拋錯且有界、一份共用語料)
 - `R-DEP-MAJOR-01` → `rulebook_deps.md`: R-DEP-MAJOR-01 外部依賴跨主版號升級: 使用處全集、新舊差分、`close()` 後不沿用(每次新建 watcher)、he 具名匯入、UMD 打包驗證
+- `R-DEP-MINOR-01` → `rulebook_deps.md`: R-DEP-MINOR-01 外部依賴次版號升級: 一次一個、前後輸出對拍(含負對照與雙跑穩定)、鎖檔 integrity 證據、冷卻期不繞過(snapdom、diff2html、hucre 已升;ua-parser-js 待冷卻期)
 - `R-DL-VERIFY-01` → `rulebook_dl.md`: R-DL-VERIFY-01 下載執行檔或二進位資產一律經 `fsDownloadFileVerify` 驗證 SHA-256(與大小)
 - `R-ENUM-01` → `rulebook_judge.md`(站點全集另見 `rulebook_judge_sites_inv_a.md`、`rulebook_judge_sites_inv_b.md`,索引見 `rulebook_judge_sites.md`): R-ENUM-01 計算類函數判定數字／整數參數一律經 `isenum`／`iseint`(判斷類、單一擁有者、`opt.use` 範圍表單一來源 `_numRange`、opt 無效必拋且不帶值)
 - `R-ENUM-CALLERS-01` → `rulebook_judge.md`(已套／未套站點見 `rulebook_judge_sites_r1.md` 〈第 221 項第一批處置結果〉): R-ENUM-CALLERS-01 排程第 221 項第一批:24 個既有函數(三角 9、round/ceil/floor、dig 系、judge/preciseNum/estimateTicks/color、arrAdd/arrMulti/arrMax/arrMin)之數字／整數判定改經 `isenum`／`iseint`,失敗通道不變(null／''／throw),陣列計算非有效數字以預設值 0／1,arrMax/arrMin 無有效數字 throw
@@ -114,6 +116,9 @@
 - `R-EVEM-RAW-01` → `rulebook_evem.md`: R-EVEM-RAW-01 evem 只回裸 eventemitter3(不包裝、不攔截監聽器);計時器、串流、監視器、Promise 鏈之 catch、microtask 等無人承接之回呼內對使用者可掛監聽器之事件物件派發者,一律經 `evEmit`(同堆疊 try 攔截、pm 先 settle 再通報)或 `evEmitDelay`;timer 毫秒進 setTimeout 前須在上限內
 - `R-EXCEL-READ-01` → `rulebook_excel.md`(2026-11-27 自 `rulebook_data.md` 移入): R-EXCEL-READ-01 讀取Excel之值:提取原值轉字串
 - `R-EXEC-FAIL-01` → `rulebook_exec.md`: R-EXEC-FAIL-01 執行外部程序之失敗回報:字串或結果物件、不含參數與環境變數之值、不崩潰
+- `R-EXEC-ABSPATH-01` → `rulebook_execopt.md`: R-EXEC-ABSPATH-01 Windows 內建程式(taskkill、netstat、powershell、COMSPEC 退路之 cmd.exe)以系統資料夾之絕對路徑啟動,不以裸名;`SystemRoot` 取得與有效性之單一實作 `_execSysRoot`
+- `R-EXEC-REASON-01` → `rulebook_execopt.md`: R-EXEC-REASON-01 `execCli` 失敗結果之機器可判讀欄位 `failReason`(8 個固定詞彙)與 `errorCode`、`opt.failOnTruncated`;詞彙與 `settle` 事件之 reason 共用單一出處 `_execFailReason`
+- `R-EXEC-OWNOPT-01` → `rulebook_execopt.md`: R-EXEC-OWNOPT-01 外部程序 13 函數之 opt 只讀自有屬性、每鍵一次(dspec V4),經 `getOptReader`;非一般物件視為未給;V4 不符清單(`getTrace` 全庫共用)
 - `R-EXEC-WINHIDE-01` → `rulebook_exec.md`: 起子行程一律 `windowsHide: true`,含經第三方庫起者(`execProcessKillPid` 於 Windows 自行 `spawn('taskkill', …)`;實測 detached 背景行程呼叫時修前閃出終端機視窗)
 - `R-CATCH-TEXT-01` → `rulebook_catch_text.md`: 轉換函數之 catch 不得把捕捉到之原生錯誤文字轉出為回傳值(V19 固定詞彙、V20 不回顯),細節只經 `diagIfAsked`;允許之例外各 1 站、以各檔數釘住;含 5 函數之 opt 讀取不拋錯
 - `R-EXEC-JSONFILE-01` → `rulebook_execfile.md`: R-EXEC-JSONFILE-01 結果走 JSON 檔之 CLI 執行一律經 `execCliJsonFile`;失敗摘要經 `execCliFailDetail`:失敗以結構化物件回報、必須參數缺漏 reject、半行不黏連、相對輸出路徑與子進程一致

@@ -1,13 +1,15 @@
 import cp from 'child_process'
-import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import isfun from './isfun.mjs'
 import isestr from './isestr.mjs'
+import execSysRoot from './_execSysRoot.mjs'
 import iseint from './iseint.mjs'
 import execSpawnError from './_execSpawnError.mjs'
 import execThrownMsg from './_execThrownMsg.mjs'
 import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
+import getOptReader from './getOptReader.mjs'
+import execOptRead, { execOptChk } from './_execOptRead.mjs'
 
 
 //本檔為execProcessPortPids與execProcessPortPidsSync共用之內部模組(不由index匯出): 輸入讀取、子指令之組成、輸出解析、判定流程與執行子指令之預設函數, 兩版共用同一套規則
@@ -305,10 +307,9 @@ function parseLsof(text) {
 }
 
 
-//getSysRoot, Windows系統資料夾, 執行檔以絕對路徑呼叫, 不依PATH; 於入口讀取一次, 同一次查詢之各子指令用同一值
+//getSysRoot, Windows系統資料夾, 執行檔以絕對路徑呼叫, 不依PATH; 於入口讀取一次, 同一次查詢之各子指令用同一值(取得與有效性判定為_execSysRoot之單一實作, R-EXEC-ABSPATH-01)
 function getSysRoot() {
-    let v = process.env.SystemRoot
-    return isestr(v) ? v : 'C:\\Windows'
+    return execSysRoot()
 }
 
 
@@ -475,36 +476,46 @@ function runCmdSync(prog, args, o) {
 function readInput(port, opt, execDef) {
     let cfg = null
 
-    //col, 數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①); 其後之鍵讀取拋錯而以失敗回報時亦於回報前警告(同修前)
+    //rd, 以getOptReader讀opt(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給(同空物件); getOptReader本身不拋錯
+    //  各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出, 由下方catch以固定訊息回報(同修前)
+    //dbg, debug與funLog已由getOptReader於入口讀過(讀取拋錯一律視為未給, 不外拋), 其後不再讀opt(V11)
+    //  keys於入口依序預讀全部業務鍵(getOptReader規則3: 順序為keys之各鍵、debug、funLog), 使opt.debug晚於全部業務鍵、各鍵與debug皆只讀一次(V11、排程第437項①)
+    let rd = getOptReader('wsemi execProcessPortPids', opt, { keys: ['timeout', 'useBoth', 'returnDetail', 'platform', 'exec', 'onTrace'] })
+    let dbg = { debug: rd.debug, funLog: rd.funLog }
+
+    //col, 數值類opt判定時只收集, 業務鍵全部讀完後才輸出警告(V11, 排程第437項①); 其後之鍵讀取拋錯而以失敗回報時亦於回報前警告(同修前)
     let col = optVal.defer()
     try {
         let v
 
+        //opt本身不可讀(已撤銷之Proxy等)即以固定訊息回報(同修前)
+        execOptChk(rd)
+
         //timeout, 每個子指令之逾時, 有效則取Number(v), 非預期(含非正數、Infinity、超出計時器上限)為預設值且不夾至上限, 小數無條件進位為整數(spawnSync之timeout須為整數, 非整數即拋ERR_OUT_OF_RANGE; 有效值至多2147483647, 進位後不超過上限)
-        v = get(opt, 'timeout')
+        v = execOptRead(rd, 'timeout')
         let timeout = Math.ceil(col.take(v, TIMEOUT_DEF, RULE_TIMEOUT))
 
         //useBoth
-        v = get(opt, 'useBoth')
+        v = execOptRead(rd, 'useBoth')
         let useBoth = isbol(v) ? v : false
 
         //returnDetail, 是否回傳各資料來源之明細物件(排程第816項), 布林, 非布林視為false
-        v = get(opt, 'returnDetail')
+        v = execOptRead(rd, 'returnDetail')
         let returnDetail = isbol(v) ? v : false
 
         //platform
-        v = get(opt, 'platform')
+        v = execOptRead(rd, 'platform')
         let platform = isestr(v) ? v : process.platform
 
         //exec, 回調於入口判型一次
-        v = get(opt, 'exec')
+        v = execOptRead(rd, 'exec')
         let exec = isfun(v) ? v : execDef
 
-        //trace, 觀察回調(opt.onTrace), 置於其餘選項之讀取之後
-        let trace = getTrace(opt)
+        //trace, 觀察回調(opt.onTrace), 置於其餘選項之讀取之後; 以入口讀得之自有屬性組成物件交給getTrace(不讓getTrace讀呼叫端之opt)
+        let trace = getTrace({ onTrace: execOptRead(rd, 'onTrace') })
 
-        //flush, 業務鍵全部讀完後才至多讀一次opt.debug並警告非預期之timeout
-        col.flush(opt)
+        //flush, 業務鍵全部讀完後才輸出警告非預期之timeout
+        col.flush(dbg)
 
         //sysRoot, 同一次查詢之各子指令用同一值(非同步版之第2個子指令於微任務後才組成, 不得再讀環境變數)
         let sysRoot = getSysRoot()
@@ -512,7 +523,7 @@ function readInput(port, opt, execDef) {
         cfg = { timeout, useBoth, returnDetail, platform, exec, trace, sysRoot }
     }
     catch (err) {
-        col.flush(opt) //已收集之數值鍵警告(readDbg讀取拋錯一律視為未給, 不外拋)
+        col.flush(dbg) //已收集之數值鍵警告(debug與funLog之讀取拋錯一律視為未給, 不外拋)
         return { err: 'invalid opt: must be a readable object' } //固定訊息, 不含呼叫端getter所拋出之文字(V20)
     }
 

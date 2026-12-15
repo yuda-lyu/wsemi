@@ -29,3 +29,28 @@
   - 既有測試因 chokidar 6 差分之調整(只改錯誤之平台假設,不放寬時間門檻): `test/fsWatchFolder.test.mjs`〈synthesize a timer unlinkDir …〉不再斷言 `emit` 前必有 `tick`(僅 `src` 為 `timer` 時斷言);`test/evemSafe.test.mjs` 之 EPERM 案改 `polling: true`(原生監看不再回報,見上).
 - **同類掃描**: `Grep "chokidar" src`、`Grep "from 'he'" src` 全集即上表兩套件四站點;`test/tools/optValG2fsexecKit.mjs`、`test/tools/fsWatchKit.mjs` 之假 `chokidar.watch` 取代仍有效(chokidar 6 預設匯出仍為 `{ watch, FSWatcher }` 物件,`index.js:750`).
 - **變更紀錄**: 2026-11-09(ws01,主控任務 20261109223142)新增本規則.
+
+## R-DEP-MINOR-01 外部依賴次版號升級: 一次一個、前後輸出對拍(含負對照)、鎖檔證據、冷卻期不繞過
+
+- **依據**: 2026-12-15 修正輪最末輪(ws1215d,主控任務 20261215000600):`@zumer/snapdom` 3.8.3 → 3.10.0、`diff2html` 3.5.0 → 3.8.6、`hucre` 1.3.0 → 1.4.0(`package.json` 宣告 `^3.10.0`、`^3.8.6`、`^1.4.0`);`ua-parser-js` 2.0.10 → 2.0.11 因 7 天冷卻期(`min-release-age`)延後,至 2026-12-15 13:23:56(+0800;2.0.11 發布於 2026-12-08T05:23:56Z)屆滿後於 ws1215e 升級(宣告 `^2.0.11`;未繞過冷卻期,未讀取使用者層級之 npm 設定檔).
+- **使用處全集**(盤點指令: `Grep "snapdom|diff2html|hucre|ua-parser-js" src toolg`):
+
+  | 套件 | 站點 | 打包 |
+  |---|---|---|
+  | `@zumer/snapdom` | `src/domConvertToPic.mjs` | 打包進 UMD |
+  | `diff2html` | `src/_getDiff2Html.mjs`(`strDiffToHtml`、`domCompareText` 經它取得) | 打包進 UMD |
+  | `hucre` | `src/getDataFromExcelFileU8Arr.mjs`(`readXlsx`)、`src/_writeXlsxSafe.mjs`(`writeXlsx`) | 打包進 UMD |
+  | `ua-parser-js` | `src/getUserAgent.mjs` | external(UMD 不含) |
+
+- **規則**:
+  1. **一次升一個套件**,每個各自以「舊版 vs 新版」同一組輸入對拍(舊版以 `npm pack <套件>@<舊版>` 解開後,經 `module.registerHooks` 之解析重導取得,與新版並跑於同一行程);對拍工具須先過負對照(植入已知差異必判為不同)並雙跑穩定(同一版跑兩次輸出相同),否則「0 差異」不採信.
+  2. **鎖檔證據**: `package-lock.json` 不寫 `resolved`(`omit-lockfile-registry-resolved=true`),只比 `integrity`;升版後以 `npm view <套件>@<版> dist.integrity` 核對與鎖檔相同,並以前後 `git diff` 確認鎖檔只變該三套件之條目(附帶之頂層 `version` 同步行與 `package.json` 檔尾換行須還原,不屬本輪之變更).
+  3. **冷卻期不繞過**: 有新版而冷卻期未到者,先備好對拍腳本與舊版基準輸出,到期後安裝、對拍、跑相關測試,再改宣告範圍;不以 `--min-release-age=0` 或改 `~/.npmrc` 強裝.
+  4. **UMD**: 三個打包進 UMD 之套件升版後,以既有建置指令於暫存位置產出並驗證三者內嵌之版本與 `strDiffToHtml`、Excel 往返之煙霧(不改 `toolg/`、`script.txt`,不手改 `dist/`).
+- **行為差分(實測,Node v24.22.1)**:
+  - **snapdom 3.10.0**: 17 個場景(區塊、縮放與 JPEG、SVG 輸出、文字框、flex／grid、大小圖片、背景圖、canvas、表單控制項、超高溢位、transform、行內 SVG、缺字型、跨來源圖、`toBase64` 關閉等;其中 SVG 輸出比對原始碼,其餘比對像素)於真 Chromium(Playwright headless shell)逐像素 **0 差異**(最大色差 0);另 2 個負對照(改 1 個像素、位移 5 像素)皆被判為不同(最大色差 252、5);`test/domConvertToPic.test.mjs` 29 案全綠.
+  - **diff2html 3.8.6**(內部 `diff` 9.0.0): 435 對輸入 × 9 種呼叫(`strDiffToHtml` 預設與 `nonorm`、`domCompareText` 預設／並排與逐行／逐字／標題、`parse`、`html` 並排逐字等)比對;**不含 CR 或僅含 CRLF 之輸入 0 差異**;**含孤立 CR(`\r` 不接 `\n`)且該行形似檔頭之輸入有差異**(混合語料 3915 項中 778 項;解析結果之內容保留 CR),差異只出現於此形狀;`strDiffToHtml` 預設輸出(先正規化換行)不受影響.159 案相關測試全綠.
+  - **hucre 1.4.0**: 讀 55 案、寫 11 案;**寫入 0 差異**;讀取之差異全集(25 個葉值):①自訂格式 `mm\:ss` 現被判為日期格式(1.3.0 回數值):儲存格值由數值變為 `Date`,wsemi 依既有慣例輸出 `'YYYY-MM-DDTHH:mm:ss.SSS'`,超出範圍者為 `Invalid Date`,wsemi 字串模式輸出 `''`(同其他日期格式);②公式儲存格 `t="b"`／`t="str"` 且無或空之 `<v>`:原值 `false`／`''` 改為 `null`,wsemi 陣列與 CSV 輸出之 `false` 變 `''`;③超連結範圍、資料表公式(data table)與帶 `vm` 屬性之儲存格:原始層(raw)之完整性補齊(1.3.0 曾產生鍵為 `NaN,0` 之儲存格).安裝版 1.4.0 與 `npm pack` 之 1.4.0 對拍 0 差異.Excel 相關 104 案、`getCsvStrFromData` 37 案全綠.
+  - **ua-parser-js 2.0.11**(ws1215e,Node v24.22.1): 584 個 UA 字串(桌面、行動、App、機器人、主機、電視、怪異、長度變形)各以 wsemi `getUserAgent` 與原生 `getResult()` 輸出,對 2.0.10 之基準(同一對拍工具;基準於本輪另以全新行程重產一次,與已存之基準 0 差異)比對:**`differences 0`**(`wsemi` 0、`raw` 0、`err` 0、`missing` 0),負對照(改一個字元)被判為不同;22 組長字串計時案(各 1e3、1e4、1e5、1e6 字元)之輸出雜湊皆相同,單次量測之時間比 0.3~1.8(同量級,抖動範圍內);`test/getUserAgent.test.mjs`、`test/getUserAgentUmd.test.mjs` 10 案全綠.無差異,無須分類「修正之誤判」或「退化」,升級成立.鎖檔 `integrity`(`sha512-psggL9R6…`)與 `npm view ua-parser-js@2.0.11 dist.integrity` 相同.
+- **同類掃描**: 站點全集即上表四套件;`toolg/gDistRollup.mjs` 之 `external`／`globals` 設定未變(ua-parser-js 為 external).
+- **變更紀錄**: 2026-12-15(ws1215d,主控任務 20261215000600)新增本規則;同日 ws1215e 升 `ua-parser-js` 2.0.10 → 2.0.11(冷卻期屆滿後,對拍 0 差異),並補規則 3 之作法:判斷「能否取得」用 `npm i <套件>@<版> --dry-run`(`npm view` 不受冷卻期約束,會列出尚不可取得之版本;冷卻期內 `--dry-run` 為 `ETARGET`),不讀使用者層級之 npm 設定檔(其內可能含憑證),設定只以 `npm config get <非機密之鍵>` 取得.

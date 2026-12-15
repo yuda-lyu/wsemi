@@ -1,5 +1,6 @@
 import { ERR_TYPES, CODES } from './_diagCodes.mjs'
 import { isObjLike, isProxy, isErr, className, ctorName, ownData, gd, hasOwn, arrVals } from './_diagKit.mjs'
+import { opFailedErr } from './_opFailed.mjs'
 
 
 //readArr, 讀設定之陣列(鍵與陣列項皆只讀自有資料屬性, 不執行getter; 可偵測之Proxy不讀)
@@ -31,14 +32,17 @@ let isCode = (c, names) => {
 }
 
 
-//readFormat, 讀設定之format(只讀自有資料屬性, 不執行getter; 可偵測之Proxy不讀): 恰為'text'者為行內字串格式, 其餘為物件
+//readFormat, 讀設定之format(只讀自有資料屬性, 不執行getter; 可偵測之Proxy不讀): 恰為'text'者為行內字串格式, 恰為'error'者為固定說明Error, 其餘為物件
 let readFormat = (opt) => {
     try {
         if (!isObjLike(opt) || isProxy(opt)) {
             return 'object'
         }
         let d = gd(opt, 'format')
-        return d !== undefined && hasOwn(d, 'value') && d.value === 'text' ? 'text' : 'object'
+        if (d === undefined || !hasOwn(d, 'value')) {
+            return 'object'
+        }
+        return d.value === 'text' || d.value === 'error' ? d.value : 'object'
     }
     catch (err) {
         return 'object'
@@ -48,7 +52,14 @@ let readFormat = (opt) => {
 
 //toText, 摘要物件轉行內字串: '(errType)'或'(errType errCode)'
 let toText = (b) => {
-    return b.errCode === undefined ? `(${b.errType})` : `(${b.errType} ${b.errCode})`
+    let c = codeOf(b)
+    return c === undefined ? `(${b.errType})` : `(${b.errType} ${c})`
+}
+
+
+//codeOf, 摘要物件之自有errCode(無則undefined): b為getBrief所建之物件字面值, 無代碼時不含errCode鍵, 不經原型鏈讀取(Object.prototype.errCode之污染值不在允許集合, 其存取器亦不得執行; ws1215d外審)
+let codeOf = (b) => {
+    return hasOwn(b, 'errCode') ? b.errCode : undefined
 }
 
 
@@ -67,6 +78,9 @@ let toText = (b) => {
  *
  * opt.format恰為'text'時改回行內字串'(errType)'或'(errType errCode)'(如'(Error ENOENT)'、'(TypeError ECONNREFUSED)'，內部失敗為'(unknown)')，供把摘要嵌入一行log或固定詞彙之訊息(取代各自以JSON.stringify或自組類別名與代碼)，內容同物件格式(類別名與代碼皆為白名單內之識別字，不含空白以外之分隔)；其餘值(含未給)為物件格式(只讀自有資料屬性)
  *
+ * opt.format恰為'error'時回傳每次新建之固定說明Error，供不得帶出原錯誤訊息之對外拋出或reject(排程第1184項③)：代碼在允許集合內(SYS、NODE與opt.codes所宣告者，opt.nested之判定同上)者message為'operation failed (code X)'並帶自有資料屬性code(同值同型別，如字串'ECONNREFUSED'、整數11000)，否則message為'operation failed'且無code；
+ * 不含原錯誤之訊息、堆疊、cause與其他屬性，errType亦不輸出(類別名不入訊息)；內部失敗與無法讀取者(可偵測之Proxy等)為'operation failed'且無code。詞彙與Error之形狀(message、自有code、不帶原訊息與堆疊與cause)與fs系函數之錯誤淨化共用單一來源(內部模組_opFailed)，兩處之訊息逐字相同
+ *
  * fetch(Node之undici)之網路錯誤為TypeError('fetch failed')，系統錯誤碼(ECONNREFUSED、ENOTFOUND、ECONNRESET等)與undici之代碼(UND_ERR_SOCKET、UND_ERR_HEADERS_TIMEOUT等; 讀本體時中途斷線為TypeError('terminated'))在其cause.code而非本身之code，須宣告opt.nested: ['cause']才取得(見範例)；cause為AggregateError(多位址皆連不上)時其自有code亦可取得
  *
  * 已知限制: 無util.types時Proxy不可偵測(判定原型鏈時其陷阱可能被執行)；跨realm錯誤於無util時以有界原型鏈判定
@@ -78,8 +92,8 @@ let toText = (b) => {
  * @param {Array} [opt.codes=[]] 輸入另允許之代碼集合名稱陣列，預設[]
  * @param {Array} [opt.types=[]] 輸入另允許之錯誤類別名陣列(與類別名及建構子名比對)，預設[]
  * @param {Array} [opt.nested=[]] 輸入另讀其code之巢狀錯誤鍵陣列，如['original','parent']、fetch之['cause']，預設[]
- * @param {String} [opt.format='object'] 輸入回傳格式，恰為'text'時回傳行內字串'(errType errCode)'，其餘為物件，預設'object'
- * @returns {Object|String} 回傳摘要物件{ errType, errCode? }，opt.format為'text'時回傳行內字串
+ * @param {String} [opt.format='object'] 輸入回傳格式，恰為'text'時回傳行內字串'(errType errCode)'，恰為'error'時回傳新建之固定說明Error，其餘為物件，預設'object'
+ * @returns {Object|String|Error} 回傳摘要物件{ errType, errCode? }，opt.format為'text'時回傳行內字串，為'error'時回傳新建之Error(message為'operation failed (code X)'或'operation failed'，有代碼者帶自有code)
  * @example
  *
  * let e = new Error('connect failed')
@@ -95,6 +109,10 @@ let toText = (b) => {
  * console.log(getDiagBriefErr(e, { format: 'text' }), getDiagBriefErr(new RangeError('x'), { format: 'text' }))
  * // => '(Error ECONNREFUSED)' '(RangeError)'
  *
+ * let r = getDiagBriefErr(e, { format: 'error' })
+ * console.log(r.message, r.code, getDiagBriefErr(e2, { format: 'error' }).message, getDiagBriefErr(e2, { format: 'error', codes: ['sqlstate'] }).message)
+ * // => 'operation failed (code ECONNREFUSED)' 'ECONNREFUSED' 'operation failed' 'operation failed (code 23505)'
+ *
  * //fetch(undici)之系統錯誤碼在cause.code: 須宣告nested: ['cause']
  * try {
  *     await fetch('http://127.0.0.1:59999/') //無服務監聽之埠
@@ -108,7 +126,17 @@ let toText = (b) => {
 function getDiagBriefErr(e, opt) {
     let fmt = readFormat(opt)
     let b = getBrief(e, opt)
+    if (fmt === 'error') {
+        return toErr(b)
+    }
     return fmt === 'text' ? toText(b) : b
+}
+
+
+//toErr, 摘要物件轉新建之固定說明Error: 有errCode(已通過白名單與opt.codes、opt.nested之判定)者message為'operation failed (code X)'並帶自有code, 否則'operation failed'; 與_fsErrMsg共用_opFailed之詞彙
+//不另包try: b為getBrief所建之一般物件(errCode為通過白名單之字串或整數), 以codeOf只讀自有errCode, opFailedErr只新建Error並以defineProperty定義自有code, 不讀原型鏈上之code, 無使用端程式可執行
+let toErr = (b) => {
+    return opFailedErr(codeOf(b))
 }
 
 

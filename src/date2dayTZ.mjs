@@ -10,6 +10,8 @@ import toInstantMs from './_instant.mjs'
  * 回傳'YYYY-MM-DD'，為該時區於該時刻之日期(如台北日期)，年份為4位數(0000~9999，超出時回傳'')；計算方式同date2strTZ(Intl，不經本機時間與dayjs)，偏移為整分者(1900年代以後之各時區)即date2strTZ之前10字元；
  * 偏移含秒者(約1900年以前之地方平時)取該時區之真實牆鐘之日期(偏移不捨入)，日界前後不足30秒內可能與date2strTZ之前10字元不同(後者之牆鐘依整分偏移換算)
  *
+ * timeZone恰為字串'UTC'時以getUTC*取日(不經Intl，成本遠低於一般路徑)，輸出與一般路徑(如'Etc/UTC')逐位相同(含年份0000~9999之界、1970年以前、年份0~99、無效輸入)；'utc'、'Etc/UTC'、'GMT'等他種寫法走一般路徑
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/date2dayTZ.test.mjs Github}
  * @memberOf wsemi
  * @param {Date|Number} v 輸入Date物件或epoch毫秒數
@@ -36,6 +38,11 @@ function date2dayTZ(v, timeZone) {
     let ms = toInstantMs(v)
     if (ms === null) {
         return ''
+    }
+
+    //timeZone恰為'UTC'(第1215c項第4項): 偏移恆為0, 牆鐘即時刻, 以getUTC*取日(經tz.fmtWall), 不經Intl(逐位同下方一般路徑; 'Etc/UTC'、'utc'、'GMT'等他種寫法仍走一般路徑)
+    if (timeZone === 'UTC') {
+        return tz.fmtWall(ms, false).slice(0, 10)
     }
 
     //check, timeZone為必須參數

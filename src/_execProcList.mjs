@@ -7,7 +7,7 @@
 import getOptReader from './getOptReader.mjs'
 import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
-import isestr from './isestr.mjs'
+import execSysRoot from './_execSysRoot.mjs'
 import execSpawnError from './_execSpawnError.mjs'
 import execThrownMsg from './_execThrownMsg.mjs'
 
@@ -111,8 +111,7 @@ let PS_SCRIPT = [
 //buildCmd, 依平台組子指令: src為資料來源字串'powershell'或'ps'
 function buildCmd(platform) {
     if (platform === 'win32') {
-        let v = process.env.SystemRoot
-        let sysRoot = isestr(v) ? v : 'C:\\Windows'
+        let sysRoot = execSysRoot() //絕對路徑起powershell, 不依PATH(R-EXEC-ABSPATH-01)
         //以-EncodedCommand(UTF-16LE之base64)傳腳本, 免命令列引號之跳脫
         let b64 = Buffer.from(PS_SCRIPT, 'utf16le').toString('base64')
         return { src: 'powershell', prog: `${sysRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', b64] }

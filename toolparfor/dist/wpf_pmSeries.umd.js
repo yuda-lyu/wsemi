@@ -1,5 +1,5 @@
 /*!
- * wpf_pmSeries v1.9.113
+ * wpf_pmSeries v1.9.114
  * (c) 2018-2021 yuda-lyu(semisphere)
  * Released under the MIT License.
  */

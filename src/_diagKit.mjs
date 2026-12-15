@@ -1,5 +1,8 @@
 import { PATTERNS } from './_diagCodes.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
+import { headCp } from './_strCp.mjs'
+import plainKind from './_plainKind.mjs'
+import iseint from './iseint.mjs'
 
 
 //診斷輸出與遮罩之共用內部工具(內部模組不進index), 規則見sgud/rule/rulebook_diag.md R-DIAG-01
@@ -710,6 +713,7 @@ let pickList = (secrets, which) => {
 
 //cache, 凍結之清單(getDiagSecrets產生者)之比對器快取
 let cacheMatcher = new WeakMap()
+let cacheMatcherNorm = new WeakMap() //單行化(opt.oneline)之比對器(秘密經正規化, 不與一般比對器共用以清單識別為鍵之快取)
 let cacheContent = new Map()
 
 
@@ -767,8 +771,12 @@ let labeledOf = (x) => {
 
 
 //usableLabel, 標籤可否原樣輸出: 非空字串、至多LABEL_MAX字元、不含控制字元, 且不含任何秘密(不分大小寫, 含JSON跳脫形); 否則以MASK代之(仍遮)
-let usableLabel = (label, ssLower) => {
+//norm(選用, 單行化之正規化函數)給定時另須經正規化而不變(不含連續空白、其他空白字元與格式字元), 使單行化之輸出不因標籤而帶回連續空白
+let usableLabel = (label, ssLower, norm) => {
     if (typeof label !== 'string' || label === '' || label.length > LABEL_MAX || RE_LABEL_BAD.test(label)) {
+        return false
+    }
+    if (typeof norm === 'function' && norm(label) !== label) {
         return false
     }
     let t = label.toLowerCase()
@@ -777,12 +785,14 @@ let usableLabel = (label, ssLower) => {
 
 
 //getMatcher, 由秘密清單建比對器: { re(前瞻交替式, 每個位置取最長之命中), long(以indexOf比對者), nums(數字秘密), maxLen, ss(正規化後之字串清單〔含內建之JSON跳脫形〕, 長者在前), labels(秘密〔pctUpper〕→標籤之Map, 無標籤為null), items(可再建同一比對器之清單) }
-let getMatcher = (list) => {
+//norm(選用)為單行化之正規化函數(字串→字串): 給定時各秘密(含下列內建之JSON跳脫形)經它正規化後才比對, 使含連續空白、換行或控制字元之秘密於已正規化之文字內仍被遮; 未給者行為不變
+let getMatcher = (list, norm) => {
     let frozen = false
+    let cm = typeof norm === 'function' ? cacheMatcherNorm : cacheMatcher
     try {
         frozen = Object.isFrozen(list)
-        if (frozen && cacheMatcher.has(list)) {
-            return cacheMatcher.get(list)
+        if (frozen && cm.has(list)) {
+            return cm.get(list)
         }
     }
     catch (err) {
@@ -844,6 +854,26 @@ let getMatcher = (list) => {
             }
         }
     }
+    //單行化(opt.oneline): 各秘密(含上列變體)以同一函數正規化(連續\s壓成一個空白、控制字元與格式字元換?), 標籤隨之改鍵(不同秘密正規化為同一字串而標籤不同者, 同未給標籤處理); JSON跳脫形之反斜線字樣不含空白與控制字元, 不受影響
+    //正規化後為純空白者(如'\n\n\n'、' '、'\t'皆成單一空白)略過(ws1215c第8項b): 留著則已正規化之文字內每個空白皆被當秘密遮('hello a b'成'hello***a***b'), 而它本身不是可辨識之憑證; 其標籤一併略過; 只對oneline生效, 不開oneline者不變
+    if (typeof norm === 'function') {
+        let tags0 = tags
+        let nset = new Set()
+        for (let s of set) {
+            let n = norm(s)
+            if (n.trim() !== '') {
+                nset.add(n)
+            }
+        }
+        set = nset
+        tags = new Map()
+        for (let [s, label] of tags0) {
+            let n = norm(s)
+            if (n.trim() !== '') {
+                addTag(n, label)
+            }
+        }
+    }
     let ss = [...set].sort((a, b) => b.length - a.length)
     //labels, 只收可原樣輸出之標籤(不含任何秘密)
     let labels = null
@@ -851,7 +881,7 @@ let getMatcher = (list) => {
         let ssLower = ss.map((s) => s.toLowerCase())
         let m = new Map()
         for (let [s, label] of tags) {
-            if (usableLabel(label, ssLower)) {
+            if (usableLabel(label, ssLower, norm)) {
                 let k = pctUpper(s)
                 m.set(k, m.has(k) && m.get(k) !== label ? undefined : label)
             }
@@ -868,7 +898,7 @@ let getMatcher = (list) => {
     if (cacheContent.has(key)) {
         let hit = cacheContent.get(key)
         if (frozen && !hasObj) {
-            cacheMatcher.set(list, hit)
+            cm.set(list, hit)
         }
         return hit
     }
@@ -914,7 +944,7 @@ let getMatcher = (list) => {
     let items = labels === null ? ss : ss.map((s) => labels.has(pctUpper(s)) ? { value: s, label: labels.get(pctUpper(s)) } : s)
     let m = { re, long, nums, maxLen, ss, labels, items } //ss: 正規化後之字串清單; items: 錯誤自帶路徑之併入以之為底(不再逐項解包原清單)
     if (frozen && !hasObj) {
-        cacheMatcher.set(list, m)
+        cm.set(list, m)
     }
     cacheContent.set(key, m)
     if (cacheContent.size > 32) {
@@ -927,7 +957,8 @@ let getMatcher = (list) => {
 //addUrlCred, 網址帳密(scheme://帳密@)之區間: 每個://往前須有scheme字元(含字母), 往後取至空白、/、?、#之前之最後一個@(引號亦視為帳密之一部分: 寧可多遮緊湊JSON之片段, 不漏遮含引號之密碼);
 //以掃描實作(不用比對式, 免長串字母之平方回溯)
 //ext(選用)收整段命中範圍(scheme起至@止, 含判定所需之前文; 串流遮罩器之切點不得落在其內)
-let addUrlCred = (s, ivs, ext) => {
+//open(選用)收開放網址之起點(://之後之位置): 掃至s結尾仍未遇空白、/、?、#者(其後之文字不在s內, 可能仍有帳密之@); maskLine據以於截點落在其中時fail-closed(外審F1)
+let addUrlCred = (s, ivs, ext, open) => {
     let i = s.indexOf('://')
     while (i >= 0) {
         let j = i - 1
@@ -960,6 +991,9 @@ let addUrlCred = (s, ivs, ext) => {
             }
             if (ext && k >= s.length) {
                 ext.push([j + 1, s.length]) //掃至結尾仍未遇空白、/、?、#: 其後(窗外)可能仍有帳密之@, 整段為命中範圍(串流遮罩器之切點不落其內, 延伸至窗尾者fail-closed)
+            }
+            if (open && k >= s.length) {
+                open.push(st)
             }
             i = s.indexOf('://', i + 3) //下一個://可能位於本段帳密掃描範圍內(a://b://c@d), 自本次之後找; 掃描遇/即止, 總成本仍為線性
         }
@@ -1180,11 +1214,12 @@ let resolvePatterns = (patterns, mode) => {
 
 //addPatterns, 套件樣式之區間: group為名稱或索引(陣列者取第一個有參與比對者), 無d旗標或群組未參與時遮整段; when拋錯視為要遮
 //ext(選用)收每個命中之整段範圍(不論群組與when; 串流遮罩器之切點不得落在其內)
-let addPatterns = (s, pats, ivs, ext) => {
+//frameAt(選用)為scope為message之樣式所見訊息部分之長度(堆疊框架之起點; -1代表無框架): 給了即不再於s內搜尋\n加四格縮排之框架標記(單行化已壓掉換行與縮排, 標記不存在, 由呼叫端於正規化前求得再換算; 外審F13); 未給者於s內搜尋
+let addPatterns = (s, pats, ivs, ext, frameAt) => {
     if (pats.length === 0) {
         return
     }
-    let iFrame = s.search(/\n {4}at /)
+    let iFrame = frameAt === undefined ? s.search(/\n {4}at /) : frameAt
     let head = iFrame < 0 ? s : s.slice(0, iFrame)
     for (let p of pats) {
         let t = p.scope === 'message' ? head : s
@@ -1320,7 +1355,8 @@ let cutAt = (s, n) => {
 //spansOf, 文字遮罩之全部規則於t上之命中區間(未合併; 文字遮罩與串流遮罩器之切點判定共用, 單一實作):
 //已知秘密、網址帳密、憑證鍵值對與Bearer(ctx.cred為false者不用此二項內建樣式)、套件樣式
 //ext(選用)另收各命中之整段範圍(遮罩區間加其判定所需之鍵、scheme等前文; 已知秘密即其區間), 供串流遮罩器避免切點落在命中之內
-let spansOf = (t, ctx, ext) => {
+//frameAt(選用)、open(選用)分別轉交addPatterns、addUrlCred(見其說明; 只maskLine於單行化與截點路徑傳入)
+let spansOf = (t, ctx, ext, frameAt, open) => {
     let ivs = []
     addSecrets(t, ctx.mt, ivs)
     if (ext) {
@@ -1329,10 +1365,10 @@ let spansOf = (t, ctx, ext) => {
         }
     }
     if (ctx.cred !== false) {
-        addUrlCred(t, ivs, ext)
+        addUrlCred(t, ivs, ext, open)
         addPairs(t, ivs, ext)
     }
-    addPatterns(t, ctx.pats, ivs, ext)
+    addPatterns(t, ctx.pats, ivs, ext, frameAt)
     return ivs
 }
 
@@ -1353,6 +1389,121 @@ let maskStr = (s, ctx) => {
 }
 
 
+//INPUT_MAX, maskDiagText之opt.maxInput上限(UTF-16碼元): 遮罩成本隨輸入長度線性增加, 實測(Node v24, 見maskDiagText之JSDoc)2000000字元時最壞形態亦在百毫秒內; 超過者視為未給(用預設LIM.str, 不夾至此值: 夾至上限會使使用端寫錯數量級時悄悄輸出兩百萬字元; ws1215c第8項a)
+//WIN_EXT, 單行化後視窗(截點之後供比對用之原文)不足時改用之視窗上限(自輸入開頭起算至截點加WIN_EXT碼元); 仍不足者縮短輸出(見maskLine)
+const INPUT_MAX = 2000000
+const WIN_EXT = 1048576
+const RE_FRAME = /\n {4}at /
+
+
+//readCount, opt之正整數(maxInput、maxLen): 有效整數(iseint, 安全整數; 數字字串依K7亦可: '4'、'4.0'、'4e0'、'+4'、' 4 ', 精度遺失、小數、非十進位者無效)且至少1; 無效回0(外審F12: 原僅收1至15位純數字)
+let readCount = (v) => {
+    let n = 0
+    if ((typeof v === 'number' || typeof v === 'string') && iseint(v)) {
+        n = Number(v)
+    }
+    return n >= 1 ? n : 0
+}
+
+
+//ownPlain, 新選項(maxInput、oneline、maxLen)之讀取: opt須為一般物件(V4: 陣列、函數、類別實例等視為未給, 其上之自有鍵不採用), 其餘同ownData(只讀自有資料屬性)(外審F11)
+let ownPlain = (opt, k) => {
+    return plainKind(opt) === 'plain' ? ownData(opt, k) : undefined
+}
+
+
+//normLine, 單行化之正規化(maskDiagText之opt.oneline): 連續之\s(換行、Tab、各種空白字元)壓成一個空白, 再以ctlToQ換控制字元、格式字元與行/段分隔符(同maskDiagCtrl, 單一實作)
+//先壓空白再換控制字元: 換行、Tab屬\s而成空白(不成?), 與w-process-status等使用端原寫法之順序相同
+let normLine = (s) => {
+    return ctlToQ(s.replace(/\s+/g, ' '))
+}
+
+
+//readLineOpt, 讀maskDiagText之opt.maxInput、oneline、maxLen(opt須為一般物件, 只讀自有資料屬性; 無效者視為未給, maxInput超過INPUT_MAX者亦視為未給); 三鍵皆未生效(含maxInput恰為預設值而未搭配另二鍵)者回null, 呼叫端走maskStr(輸出與未加此三鍵前逐位相同)
+let readLineOpt = (opt) => {
+    let mi = readCount(ownPlain(opt, 'maxInput'))
+    let oneline = ownPlain(opt, 'oneline') === true
+    let maxLen = readCount(ownPlain(opt, 'maxLen'))
+    let cap = mi === 0 || mi > INPUT_MAX ? LIM.str : mi
+    if (!oneline && maxLen === 0 && cap === LIM.str) {
+        return null
+    }
+    return { cap, oneline, maxLen }
+}
+
+
+//maskLine, 文字遮罩之限長/單行路徑(maskDiagText之opt.maxInput、oneline、maxLen任一生效時用; 三者皆未生效者走maskStr): 次序固定
+//①maxInput: 輸入超過cap(碼元, 不切開代理對)者只輸出其前cap碼元之遮罩結果(其後之原文供比對用而不輸出; 同maskStr)
+//②單行化(oneline): 連續\s壓成一個空白 ③控制字元、格式字元、行/段分隔符換?(②③皆在遮罩前, 故遮罩所見即輸出所用之字元; 已知秘密與標籤以同一函數正規化, 見getMatcher)
+//④遮罩(全部規則於正規化後之文字上求命中區間、合併、一次取代) ⑤trim(oneline) ⑥maxLen: 以code point計(不切開代理對)超過者截斷並接...(同strTruncate之byCodePoint)
+//maxInput截去原文而未給maxLen者接…(len=原長)(同maskStr); 給maxLen者不接(截斷之提示為maxLen之...)
+let maskLine = (s, ctx, o) => {
+    let n = s.length
+    let norm = o.oneline ? normLine : null
+    let cut = ctx.mode !== 'reject' && n > o.cap
+    let out = ''
+
+    //fAt, 單行化已壓掉換行與縮排而使scope為message之樣式分不出堆疊框架: 於正規化前之原文(raw)求框架起點, 換算為正規化後之位置(框架前之原文正規化後之長度); 無單行化、無樣式或無框架者回undefined(addPatterns自行搜尋)或-1(外審F13)
+    //框架起點之前緊鄰空白者(訊息尾端之空白), 該空白與框架之換行、縮排於正規化後併為同一個空白, 邊界退到該空白連續段之起點(使併成之空白歸框架側而不被樣式吞掉, 輸出即非單行化輸出之正規化; 1215d測試所見)
+    let fAt = (raw) => {
+        if (norm === null || ctx.pats.length === 0) {
+            return undefined
+        }
+        let i = raw.search(RE_FRAME)
+        if (i < 0) {
+            return -1
+        }
+        while (i > 0 && /\s/.test(raw[i - 1])) {
+            i--
+        }
+        return norm(raw.slice(0, i)).length
+    }
+    if (!cut) {
+        let t = norm === null ? s : norm(s)
+        out = remaskLabels(applyIvs(t, spansOf(t, ctx, undefined, fAt(s))), ctx.mt)
+    }
+    else {
+        let need = ctx.mt.maxLen + 1024 //截點之後供比對用之(正規化後)字數: 最長秘密加網址帳密等樣式之前瞻(同maskStr)
+        let head = cutAt(s, o.cap)
+        let lim = norm === null ? head.length : norm(head).length //輸出上限(正規化後之位置): 截點之前之原文正規化後之長度
+        let w = cutAt(s, o.cap + need)
+        let t = norm === null ? w : norm(w)
+        //單行化使文字變短, 截點之後之視窗正規化後可能不足need: 輸入尚有未入視窗之部分者, 改以上限WIN_EXT之視窗重算一次; 仍不足者縮短輸出使輸出部分皆有足夠之後文(fail-closed, 不使截點附近之秘密露出前段)
+        if (norm !== null && w.length < n && t.length - lim < need) {
+            w = cutAt(s, o.cap + WIN_EXT)
+            t = norm(w)
+            if (w.length < n && t.length - lim < need) {
+                lim = Math.max(0, t.length - need) //此時t.length - need < lim(不足之定義), 故不大於原lim
+            }
+        }
+        //視窗尾仍未定界之網址authority(掃至視窗尾未遇空白、/、?、#, 其帳密之@可能在視窗之外)而起點在輸出範圍者: 自://之後遮至視窗尾(fail-closed; 視窗已含全文者掃至結尾即真實結尾, 不遮; 外審F1)
+        let open = []
+        let ivs = spansOf(t, ctx, undefined, fAt(w), open)
+        if (w.length < n) {
+            for (let st of open) {
+                if (st < lim) {
+                    ivs.push([st, t.length])
+                }
+            }
+        }
+        out = remaskLabels(applyIvs(t, ivs, lim), ctx.mt)
+    }
+    if (norm !== null) {
+        out = out.trim()
+    }
+    if (o.maxLen > 0) {
+        let h = headCp(out, o.maxLen)
+        if (h.length !== out.length) {
+            out = `${h}...`
+        }
+    }
+    else if (cut) {
+        out += `…(len=${n})`
+    }
+    return out
+}
+
+
 //maskUrlCred, 只做網址帳密之遮罩(wsemi內部fsDownloadFileVerifyCore、fsEnsureBinsCore之訊息用; 不截長度)
 let maskUrlCred = (s) => {
     let t = String(s)
@@ -1363,7 +1514,8 @@ let maskUrlCred = (s) => {
 
 
 //getCtx, 由秘密清單與opt建文字遮罩之內容(cred為false者不用網址帳密、憑證鍵值對與Bearer之內建樣式; 只有maskDiagText與串流遮罩器之opt.credPatterns會傳false)
-let getCtx = (list, opt, mode = 'detail', cred = true) => {
+//norm(選用)為單行化之正規化函數(maskDiagText之opt.oneline), 見getMatcher
+let getCtx = (list, opt, mode = 'detail', cred = true, norm = undefined) => {
     let pats = []
     try {
         pats = resolvePatterns(ownData(opt, 'patterns'), mode)
@@ -1371,7 +1523,7 @@ let getCtx = (list, opt, mode = 'detail', cred = true) => {
     catch (err) {
         pats = []
     }
-    return { mt: getMatcher(list), pats, mode, cred: cred !== false }
+    return { mt: getMatcher(list, norm), pats, mode, cred: cred !== false }
 }
 
 
@@ -1656,6 +1808,6 @@ export {
     MASK, LIM, TYPES, NONE, STACK_GETTER, ERR_CTORS, RE_INDEX,
     BL_AB, BL_SAB, BL_TA, BL_DV, SZ_MAP, SZ_SET, RE_SOURCE, DATE_TIME, MAP_ENTRIES, SET_VALUES, MAP_IT_NEXT, SET_IT_NEXT,
     gd, hasOwn, tryCall, isObjLike, isProxy, ownData, declOf, protoChain, isErr, unbox, kindOf, className, ctorName, errCtorOf, stackReadable, readStack,
-    isIndexKey, symDesc, isCredKey, pickList, getMatcher, getCtx, maskStr, maskUrlCred, applyIvs, remaskLabels, addUrlCred, addSecrets, spansOf, ctlToQ, normLabel, normSafe, hasUtil, cutAt, splitsPair,
+    isIndexKey, symDesc, isCredKey, pickList, getMatcher, getCtx, maskStr, maskLine, readLineOpt, ownPlain, normLine, INPUT_MAX, maskUrlCred, applyIvs, remaskLabels, addUrlCred, addSecrets, spansOf, ctlToQ, normLabel, normSafe, hasUtil, cutAt, splitsPair,
     MODE_KEY, BUDGET_KEY, optMode, isClassProto, markHandled, markDropped, freeKey, defKey, arrVals, LIST_FAIL_ITEM
 }

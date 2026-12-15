@@ -22,7 +22,7 @@ function runChildCase(runner, caseName, opt = {}) {
     let timeout = opt.timeout || (exitMode === 'natural' ? 8000 : 15000)
     let t0 = Date.now()
     let execArgv = opt.execArgv || []
-    let cp = spawnSync(process.execPath, [...execArgv, runner, caseName, exitMode], { encoding: 'utf8', timeout, env: opt.env, cwd: opt.cwd })
+    let cp = spawnSync(process.execPath, [...execArgv, runner, caseName, exitMode], { encoding: 'utf8', timeout, env: opt.env, cwd: opt.cwd, windowsHide: true })
     let ms = Date.now() - t0
     let line = (cp.stdout || '').split(/\r?\n/).find((l) => l.startsWith('@@R@@'))
     let r = line ? JSON.parse(line.slice(5)) : null

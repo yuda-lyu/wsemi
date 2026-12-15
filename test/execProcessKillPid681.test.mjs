@@ -34,11 +34,13 @@ describe(`排程第681項: execProcessKillPid之子行程不開視窗(windowsHid
             let started = o.calls.filter((c) => c.fn !== 'kill')
             //只起一個子行程: taskkill; 不得經exec、execFile(不帶windowsHide之寫法, 亦是修前tree-kill之寫法)
             assert.strict.deepStrictEqual(started.map((c) => c.fn), ['spawn'], JSON.stringify(started))
-            assert.strict.deepStrictEqual(started[0].file, 'taskkill')
+            //R-EXEC-ABSPATH-01: 以<SystemRoot>\System32\taskkill.exe之絕對路徑起(不以裸名'taskkill': Windows先搜工作目錄與PATH, 同名檔案會取代; 實際取代之案見execKillAbsPath.test.mjs)
+            assert.strict.deepStrictEqual(started[0].file, `${process.env.SystemRoot || 'C:\\Windows'}\\System32\\taskkill.exe`)
             assert.strict.deepStrictEqual(started[0].args, ['/pid', '424242', '/T', '/F'])
             assert.strict.deepStrictEqual(started[0].opts.windowsHide, true)
-            assert.ok(started[0].opts.shell === false || started[0].opts.shell === undefined, 'no shell')
-            assert.strict.deepStrictEqual(started[0].opts.stdio[0], 'ignore')
+            //shell須明給false(不依spawn之預設: 被汙染之Object.prototype.shell可使繼承值為true而經cmd解析), stdio不開stdin與stdout(mutcheck存活者之補強: 原斷言容許未給shell、只核對stdio[0])
+            assert.strict.deepStrictEqual(started[0].opts.shell, false)
+            assert.strict.deepStrictEqual(started[0].opts.stdio, ['ignore', 'ignore', 'pipe'])
         })
 
         it(`should reject 'pid[N] kill failed: Command failed: taskkill /pid N /T /F' plus the taskkill error output when taskkill exits non-zero`, function() {

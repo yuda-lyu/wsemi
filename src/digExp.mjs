@@ -8,7 +8,7 @@ let RULE_IDIG = { fn: 'digExp', name: 'idig', kind: 'eint', chk: { use: 'digits'
 
 
 /**
- * 數字取指定小數位，小於1e-6改指數顯示
+ * 數字取指定小數位，絕對值小於等於1e-6(含恰為1e-6)且非0改指數形(toExponential，如'1.23e-7'、1e-6得'1.00e-6')，0回'0'，其餘委派dig(十進位寫法、不帶指數：絕對值大於等於1e21者亦為完整十進位，如digExp(1e21, 2)為'1000000000000000000000.00'，舊版為'1e+21')
  * v須為有效數字(isenum: 有限數字，或去頭尾空白後為十進位寫法之數字字串)，其餘(Infinity、'Infinity'、'0x10'、'1e400'、'-'、''、null、包裝物件等)回傳空字串
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/digExp.test.mjs Github}
@@ -23,6 +23,9 @@ let RULE_IDIG = { fn: 'digExp', name: 'idig', kind: 'eint', chk: { use: 'digits'
  *
  * console.log(digExp(Infinity, 2))
  * // => '' (舊版為'NaN')
+ *
+ * console.log(digExp(1e21, 2))
+ * // => '1000000000000000000000.00' (委派dig，不再為指數形'1e+21')
  *
  */
 function digExp(v, idig = 0) {

@@ -1,6 +1,5 @@
 import codec from './_execProcessCodec.mjs'
 import cp from 'child_process'
-import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import isbol from './isbol.mjs'
 import isfun from './isfun.mjs'
@@ -17,6 +16,8 @@ import callUser from './_callUser.mjs'
 import getTrace from './getTrace.mjs'
 import isArrayLengthOk from './_arrayLength.mjs'
 import optVal from './_optVal.mjs'
+import getOptReader from './getOptReader.mjs'
+import execOptRead, { execOptChk } from './_execOptRead.mjs'
 
 
 //timeout: opt類參數(預設null=不限時), 有效數字且為大於0之計時毫秒(isenum, gt: 0, use: 'timer', 可帶小數; 交給setTimeout), 非預期(含Infinity、超過上限、0、負數)改用預設null(不限時)
@@ -30,13 +31,13 @@ let RULE_TIMEOUT = { fn: 'execProcess', name: 'opt.timeout', kind: 'enum', chk: 
  * @memberOf wsemi
  * @param {String} prog 輸入執行檔或程式語言位置字串，若為註冊系統的全域指令，例如可直接給'Python'，腳本需自行接收呼叫引數，並將回傳資料轉json字串後print/log到dos視窗，即可由nodejs接收。必須參數，須為非空之原始字串且不含NUL字元，三種模式一致：undefined、null、數字、物件、陣列、函數、包裝字串(new String)、空字串、含NUL字元者皆無效，不轉型(exec模式亦不再把非字串轉成字串當指令)；無效時於建立任何子程序之前reject固定訊息'invalid prog: must be a non-empty string'或'invalid prog: must not contain a NUL character'(不含prog之值)；spawn模式prog以引號起頭或結尾者亦於建立子程序之前reject'invalid prog: must not start or end with a quote in spawn mode'
  * @param {String|Array} args 輸入參數陣列或字串，例如腳本檔案位置字串，空陣列或空字串代表無參數。陣列元素須為字串(不含NUL字元，可為空字串)或有限數字(轉為十進位字串後使用)，不轉型其餘種類(undefined、null、布林、物件、陣列、函數、NaN、Infinity、BigInt、包裝字串皆無效)；字串型args不含NUL字元；非陣列亦非字串時reject'invalid args: must be an array or a string'，元素無效時reject'invalid args[i]: must be a string or a valid number'或'invalid args[i]: must not contain a NUL character'(i為元素索引，不含值)，字串型args含NUL字元時reject'invalid args: must not contain a NUL character'；args須為真陣列(Array.isArray，帶Symbol.toStringTag之偽陣列物件無效)，判型、讀取length或元素拋錯(已撤銷之Proxy、getter)視同型別不符而reject'invalid args: must be an array or a string'(非元素訊息)，陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者同此訊息(以ownKeys陷阱隱藏索引鍵者無從偵測)，每個元素只讀一次並以快照使用；皆於建立任何子程序之前，不拋錯
- * @param {Object} [opt={}] 輸入設定物件
+ * @param {Object} [opt={}] 輸入設定物件，只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給
  * @param {String} [opt.mode='spawn'] 輸入執行模式字串，可選'spawn'、'exec'、'execFile'，預設'spawn'。'spawn'不經shell直接執行，輸出以串流處理，適合大量輸出或長時間執行，prog與args不需也不可加引號；'exec'經shell執行，prog與args以空白串接成指令字串，適合須用到shell語法之情形，陣列型args之元素含空白且未含雙引號者會自動以雙引號包住，prog含空白亦同，已含雙引號者視為呼叫端自行處理而原樣串接，字串型args視為呼叫端已自組之指令列，原樣串接不加引號；'execFile'不經shell直接執行可執行檔，args須為陣列，給字串會被當成單一參數。三種模式之stdout與stderr皆以Buffer接收後走同一條解碼路徑；惟'exec'與'execFile'之stdout或stderr超過1MB(node之maxBuffer預設值)時子程序會被node終止，reject為`code[null]:\n訊息`，大量輸出請用'spawn'
  * @param {Function} [opt.cbStdout=null] 輸入回調stdout函數，預設null。收到的是經串流解碼之字串，多位元組字元跨chunk時會等到完整才給，故不會收到空字串；codeCmd為'auto'時回調為盡力判定，該串流首次遇到非utf-8位元組後才改用系統字碼頁，之前已回調之字串不追溯，最終結果以resolve或reject之字串為準。回調內拋出之錯誤不會被攔截，將成為未捕捉例外，請於回調內自行處理(該錯誤於回調返回後立即(微任務)原樣重拋，不影響本函數之落定與結果字串)
  * @param {Function} [opt.cbStderr=null] 輸入回調stderr函數，預設null，行為同cbStdout
  * @param {String} [opt.codeCmd='utf8'] 輸入解碼stdout與stderr之編碼字串，預設'utf8'。可給TextDecoder支援之標籤，例如'utf8'、'big5'、'gbk'、'gb18030'、'shift_jis'、'euc-kr'、'euc-jp'、'latin1'、'utf-16le'，亦可給Windows字碼頁編號寫法如'cp950'、'950'、'cp936'、'cp932'、'cp949'、'cp437'、'cp1252'；給'system'表示用當前作業系統字碼頁，win32以chcp查詢一次後快取，其他平台為utf-8；給'auto'表示先以utf-8嚴格解碼，遇非utf-8位元組之串流改用系統字碼頁，適合不確定子程序輸出編碼之情形，例如Windows原生指令與以ANSI字碼頁輸出之打包程式。非有效字串或不支援之編碼(非TextDecoder支援之標籤、非字碼頁編號寫法、非'system'與'auto')一律視為未設定而用預設值'utf8'(K3，不報錯、不回顯該標籤；opt.debug為true時警告一次)。輸出開頭之utf-8 BOM會被移除
  * @param {Boolean} [opt.useChcp=false] 輸入是否於指令前置chcp 65001，僅'exec'模式生效，預設false。可使主控台工具改以utf-8輸出，副作用是其訊息語言可能變為英文；使用時codeCmd請維持預設'utf8'或給'auto'，不要搭配'system'
- * @param {Number} [opt.timeout=null] 輸入逾時毫秒數，須為有效數字且大於0至2147483647(計時器上限)之內，可帶小數，數字字串亦可，預設null表示不限制；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設null(不限時，不報錯、不夾至上限；Infinity不代表有限的逾時)；逾時觸發時會調用execProcessKillPid強制關閉子進程及其子孫程序，並reject回傳逾時訊息
+ * @param {Number} [opt.timeout=null] 輸入逾時毫秒數，須為有效數字且大於0至2147483647(計時器上限)之內，可帶小數，數字字串亦可，預設null表示不限制；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設null(不限時，不報錯、不夾至上限；Infinity不代表有限的逾時)；逾時觸發時會調用execProcessKillPid強制關閉子進程及其子孫程序，並reject回傳逾時訊息；樹殺後3秒仍未收到子進程之close(例如子進程已結束而其衍生之行程仍握著管線、或樹殺失敗而子進程仍存活)時，不再等待，逕以同樣之逾時訊息(已收到之輸出)reject並銷毀管線，onTrace之settle事件同為reason 'timeout'(code為null)
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeout或opt.codeCmd為非預期之輸入(不含未給)時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程同一鍵只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {String} [opt.cwd=process.cwd()] 輸入子進程工作目錄字串(同execCli)，預設process.cwd()，非非空字串時亦用預設；三種模式皆生效('exec'為shell之工作目錄)；不存在或非資料夾時(符號連結與junction依其目標判定)reject為`spawn[ENOENT]:\ninvalid cwd: must be an existing folder`(未能啟動子程序，onTrace之settle其reason為'spawn')；包裝字串(new String)不拆包，請傳原始字串(同execCli，R-WRAPPER-01規則3)，node拒收時reject為`spawn[ERR_INVALID_ARG_TYPE]:\noperation failed (code ERR_INVALID_ARG_TYPE)`
@@ -93,26 +94,35 @@ function execProcess(prog, args, opt = {}) {
     let timeout = null
     let cwd
     let trace = null
-    let dbg = { debug: false, funLog: null, read: false }
 
-    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①); 其後之鍵讀取拋錯而reject時亦於reject前警告(同修前); codeCmd之警告於原時點(必須參數檢查之後)才讀, 已讀過者沿用(dbg.read)
+    //rd, 以getOptReader讀opt(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給(同空物件); getOptReader本身不拋錯
+    //  各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出, 由下方catch以固定訊息reject(同修前)
+    //dbg, debug與funLog已由getOptReader於入口讀過(讀取拋錯一律視為未給, 不外拋), 其後不再讀opt(V11)
+    //  keys於入口依序預讀全部業務鍵(getOptReader規則3: 順序為keys之各鍵、debug、funLog), 使opt.debug晚於全部業務鍵、各鍵與debug皆只讀一次(V11、排程第437項①)
+    let rd = getOptReader('wsemi execProcess', opt, { keys: ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'onTrace'] })
+    let dbg = { debug: rd.debug, funLog: rd.funLog }
+
+    //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①); 其後之鍵讀取拋錯而reject時亦於reject前警告(同修前)
     let col = optVal.defer()
     try {
         let v
 
+        //opt本身不可讀(已撤銷之Proxy等)即reject固定訊息(同修前)
+        execOptChk(rd)
+
         //mode
-        v = get(opt, 'mode')
+        v = execOptRead(rd, 'mode')
         mode = (v === 'spawn' || v === 'exec' || v === 'execFile') ? v : 'spawn'
         // console.log('mode',mode)
 
         //cbStdout, cbStderr
-        v = get(opt, 'cbStdout')
+        v = execOptRead(rd, 'cbStdout')
         cbStdout = isfun(v) ? v : undefined
-        v = get(opt, 'cbStderr')
+        v = execOptRead(rd, 'cbStderr')
         cbStderr = isfun(v) ? v : undefined
 
         //codeCmd, 正規化為{ mode, label }, 非有效字串為utf-8; 有效字串但不支援之標籤(null)依K3視為未給而改用預設utf-8, 不報錯、不回顯標籤(opt.debug為true時於下方警告)
-        codeCmd = get(opt, 'codeCmd')
+        codeCmd = execOptRead(rd, 'codeCmd')
         cc = codec.normalizeCodeCmd(codeCmd)
         if (cc === null) {
             bCodeCmdBad = true
@@ -120,26 +130,26 @@ function execProcess(prog, args, opt = {}) {
         }
 
         //useChcp
-        v = get(opt, 'useChcp')
+        v = execOptRead(rd, 'useChcp')
         useChcp = isbol(v) ? v : false
 
         //timeout, 有效則取Number(v), 非預期(含Infinity、超出計時器上限、0、負數)改用預設null(不限時), 不夾至上限
-        v = get(opt, 'timeout')
+        v = execOptRead(rd, 'timeout')
         timeout = col.take(v, null, RULE_TIMEOUT)
 
         //cwd, 非空字串才採用(同execCli), 否則為undefined即本進程之工作目錄(同未給時之既有行為)
-        v = get(opt, 'cwd')
+        v = execOptRead(rd, 'cwd')
         cwd = isestr(v) ? v : undefined
 
-        //trace, 觀察回調(opt.onTrace), 未給時為null; 置於其餘選項之讀取之後, 使opt不可讀之既有失敗路徑不變
-        trace = getTrace(opt)
+        //trace, 觀察回調(opt.onTrace), 未給時為null; 置於其餘選項之讀取之後, 使opt不可讀之既有失敗路徑不變; 以入口讀得之自有屬性組成物件交給getTrace(不讓getTrace讀呼叫端之opt)
+        trace = getTrace({ onTrace: execOptRead(rd, 'onTrace') })
 
-        //opt之讀取皆已完成, 至多讀一次debug與funLog
-        dbg = col.flush(opt)
+        //opt之讀取皆已完成, 至多輸出一次警告(debug與funLog已於入口讀過)
+        col.flush(dbg)
 
     }
     catch (err) {
-        col.flush(opt) //已收集之數值鍵警告(readDbg讀取拋錯一律視為未給, 不外拋)
+        col.flush(dbg) //已收集之數值鍵警告(debug與funLog之讀取拋錯一律視為未給, 不外拋)
         pm.reject('invalid opt: must be a readable object') //固定訊息, 不含呼叫端getter所拋出之文字(V20)
         return pm
     }
@@ -226,9 +236,6 @@ function execProcess(prog, args, opt = {}) {
 
     //codeCmd非預期(有效字串但不支援之編碼)已改用預設, opt.debug為true時警告一次(固定詞彙, 不含標籤之值; 警告出口為opt.funLog或console.warn; 讀取debug與funLog拋錯一律視為不警告)
     if (bCodeCmdBad) {
-        if (!dbg.read) {
-            dbg = optVal.readDbg(opt)
-        }
         if (dbg.debug) {
             parseNumOpt.warnOnce('execProcess|invalid|opt.codeCmd', `[wsemi execProcess] invalid opt.codeCmd: must be a supported encoding label, 'system' or 'auto', using default 'utf8'`, { fn: 'execProcess', reason: 'invalid', key: 'opt.codeCmd' }, dbg.funLog)
         }
@@ -299,6 +306,8 @@ function execProcess(prog, args, opt = {}) {
         //timer, bTimeout, 逾時計時器於下方設定, 先宣告供error與close使用
         let timer = null
         let bTimeout = false
+        let stuckTimer = null //逾時樹殺後之強制定案計時器(close遲未到時)
+        let bStuck = false //已由強制定案落定, 其後之close不再重複落定與通知
 
         //error, 須於存取stdout與stderr前監聽: node對EMFILE、ENFILE不建立stdio即於nextTick發出'error', 先存取會拋TypeError且'error'無人監聽而拉倒程序
         //  可能為'找不到可執行檔','權限不足','系統資源用盡'等, node所附之spawnargs含完整參數(exec模式為整條指令列), 故轉為不含參數值之字串
@@ -426,6 +435,27 @@ function execProcess(prog, args, opt = {}) {
                     }
                     execProcessKillPid(r.pid)
                         .catch(() => {}) //pid可能已結束, 忽略error
+
+                    //保險(同execCli之3秒強制定案): 子程序已結束而其衍生之行程仍握著管線、或樹殺失敗而子程序仍存活時, close不會來, 不定案則永遠pending; 逾3秒仍無close即以逾時訊息(已收到之輸出)reject並銷毀管線
+                    //unref確保正常情況(close立即觸發, 此計時器已被清除)不致延後程序結束
+                    stuckTimer = setTimeout(() => {
+                        if (bStuck) {
+                            return
+                        }
+                        bStuck = true
+                        let cmsgStuck = buildMsg()
+                        if (trace) {
+                            trace('settle', { ok: false, reason: 'timeout', code: null })
+                        }
+                        pm.reject(`timeout[${timeout}ms]:\n${cmsgStuck}`)
+                        for (let s of [r.stdin, r.stdout, r.stderr]) {
+                            try {
+                                s.destroy()
+                            }
+                            catch (err) {}
+                        }
+                    }, 3000)
+                    stuckTimer.unref()
                 }
             }, timeout)
         }
@@ -435,6 +465,12 @@ function execProcess(prog, args, opt = {}) {
             // console.log('close code', code)
             if (timer !== null) {
                 clearTimeout(timer)
+            }
+            if (stuckTimer !== null) {
+                clearTimeout(stuckTimer)
+            }
+            if (bStuck) {
+                return //已由強制定案落定(其後之close不重複落定)
             }
             let cmsg = buildMsg()
             if (bTimeout) {

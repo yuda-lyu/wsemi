@@ -1,8 +1,9 @@
 import fs from 'fs'
 import path from 'path'
-import get from 'lodash-es/get.js'
 import isfun from './isfun.mjs'
 import isarr from './isarr.mjs'
+import getOptReader from './getOptReader.mjs'
+import execOptRead, { execOptChk } from './_execOptRead.mjs'
 import execCli from './execCli.mjs'
 import execCliFailDetail from './execCliFailDetail.mjs'
 import makeLineEmitter from './_makeLineEmitter.mjs'
@@ -21,14 +22,15 @@ function isStr(v) {
 //readInput, 讀取並判型呼叫端輸入, 一次讀取成快照; 輸入不可讀(getter拋錯、已撤銷之Proxy等)時直接拋出, 由呼叫端承接
 function readInput(opt) {
 
-    //opt, 非物件視為{}(其後script檢查會回報缺漏)
-    if (opt === null || typeof opt !== 'object' || isarr(opt)) {
-        opt = {}
-    }
+    //opt, 以getOptReader讀(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件(陣列、類別實例等)視為未給(其後script檢查會回報缺漏)
+    //  opt本身不可讀(已撤銷之Proxy等)經execOptChk拋出; 各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出; 皆由execCliJsonFile以固定訊息之失敗物件回報(同修前)
+    let rd = getOptReader('wsemi execCliJsonFile', opt)
+    execOptChk(rd)
+    let rk = (key) => execOptRead(rd, key)
 
     //script, outputPath, 必須參數
-    let script = get(opt, 'script', null)
-    let outputPath = get(opt, 'outputPath', null)
+    let script = rk('script')
+    let outputPath = rk('outputPath')
     let missing = ''
     if (!isStr(script)) {
         missing = 'script'
@@ -38,7 +40,7 @@ function readInput(opt) {
     }
 
     //args, 非陣列視為[]; 取快照(逐項讀取); 陣列Proxy謊報length者(R-ARRAY-LENGTH-01, 展開照length走訪)標記argsBad而不展開
-    let args = get(opt, 'args', null)
+    let args = rk('args')
     let argsBad = false
     if (!isarr(args)) {
         args = []
@@ -52,37 +54,37 @@ function readInput(opt) {
     }
 
     //exe, 非預期輸入改用'node'
-    let exe = get(opt, 'exe', null)
+    let exe = rk('exe')
     if (!isStr(exe)) {
         exe = 'node'
     }
 
     //onProgress, progressPrefix, onTrace
-    let onProgress = get(opt, 'onProgress', null)
+    let onProgress = rk('onProgress')
     if (!isfun(onProgress)) {
         onProgress = null
     }
-    let prefix = get(opt, 'progressPrefix', '')
+    let prefix = rk('progressPrefix')
     if (typeof prefix !== 'string') {
         prefix = ''
     }
-    let onTrace = get(opt, 'onTrace', null)
+    let onTrace = rk('onTrace')
     if (!isfun(onTrace)) {
         onTrace = null
     }
 
-    //execCli之選項, 值原樣交execCli判型(非預期輸入由其改用預設)
+    //execCli之選項, 值原樣交execCli判型(非預期輸入由其改用預設); 不轉交failOnTruncated(本函數之結果來自結果檔而非stdout, stdout被丟棄與否不影響結果, 其餘之execCli選項亦同: input、maxBuffer、onStdout、onStderr、keepFailOutput不收)
     let optCli = {
-        timeoutMs: get(opt, 'timeoutMs'),
-        cwd: get(opt, 'cwd'),
-        maxRetries: get(opt, 'maxRetries'),
-        retryDelayMs: get(opt, 'retryDelayMs'),
-        env: get(opt, 'env'),
-        validate: get(opt, 'validate'),
-        stopRetryIf: get(opt, 'stopRetryIf'),
-        beforeRetry: get(opt, 'beforeRetry'),
-        debug: get(opt, 'debug'),
-        funLog: get(opt, 'funLog'),
+        timeoutMs: rk('timeoutMs'),
+        cwd: rk('cwd'),
+        maxRetries: rk('maxRetries'),
+        retryDelayMs: rk('retryDelayMs'),
+        env: rk('env'),
+        validate: rk('validate'),
+        stopRetryIf: rk('stopRetryIf'),
+        beforeRetry: rk('beforeRetry'),
+        debug: rk('debug'),
+        funLog: rk('funLog'),
     }
 
     return { missing, script, outputPath, args, argsBad, exe, onProgress, prefix, onTrace, optCli }
@@ -98,11 +100,11 @@ function readInput(opt) {
  *
  * 失敗以結構化物件回報而不reject，呼叫端可在允許個別失敗之迴圈內逐筆處理：子進程失敗(未啟動、逾時、非零離開碼、重試用盡)回傳{ status: 'error', message }，message為execCli之error字串附上execCliFailDetail之摘要(嘗試次數與stderr前段，超長補刪節號)；成功離開後結果檔不存在、無法讀取或非有效JSON回傳{ status: 'error', message: 'JSON parse failed: ...' }(冒號後為固定詞彙，不含路徑與檔案內容片段：結果檔不存在或無法讀取為'operation failed (code <錯誤碼>)'，內容非有效JSON為'invalid output file: must be a valid JSON text')；opt及其選項值不可讀(getter拋錯、已撤銷之Proxy等)時回傳{ status: 'error', message: 'invalid opt: must be a readable object' }(固定訊息，不含呼叫端所拋出之文字與錯誤碼，同execCli)。成功時回傳JSON.parse之結果原樣(不包裝)，故腳本自行寫入之內容若含status鍵，呼叫端須自行與失敗物件區分
  *
- * 轉交execCli之選項：timeoutMs、cwd、maxRetries、retryDelayMs、env、validate、stopRetryIf、beforeRetry、debug、funLog、onTrace(語意皆同execCli；每次嘗試之成敗含validate皆由execCli於子進程結束時判定，結果檔於全部嘗試結束且成功後才讀取，各次重試之間不清除outputPath)；execCli之input、maxBuffer、onStdout、onStderr不收(給了視為未給；子進程輸出之逐行接收用onProgress)。必須參數(opt.script與opt.outputPath)缺漏或非非空原始字串時reject Error('invalid opt.script: must be a non-empty string')或Error('invalid opt.outputPath: must be a non-empty string')，opt.outputPath以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即reject Error('invalid opt.outputPath: must be a file path')，此時皆不啟動子進程；其餘opt鍵之非預期輸入視為未給，改用預設。執行前不清除outputPath，若子進程離開碼為0卻未寫入，將讀到該路徑上原有內容，請於每次執行使用新路徑或由腳本確保寫入
+ * 轉交execCli之選項：timeoutMs、cwd、maxRetries、retryDelayMs、env、validate、stopRetryIf、beforeRetry、debug、funLog、onTrace(語意皆同execCli；每次嘗試之成敗含validate皆由execCli於子進程結束時判定，結果檔於全部嘗試結束且成功後才讀取，各次重試之間不清除outputPath)；execCli之input、maxBuffer、keepFailOutput、failOnTruncated、onStdout、onStderr不收(給了視為未給；子進程輸出之逐行接收用onProgress；本函數之結果取自結果檔而非stdout，stdout因maxBuffer被丟棄不影響結果，故不轉交failOnTruncated)。必須參數(opt.script與opt.outputPath)缺漏或非非空原始字串時reject Error('invalid opt.script: must be a non-empty string')或Error('invalid opt.outputPath: must be a non-empty string')，opt.outputPath以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即reject Error('invalid opt.outputPath: must be a file path')，此時皆不啟動子進程；其餘opt鍵之非預期輸入視為未給，改用預設。執行前不清除outputPath，若子進程離開碼為0卻未寫入，將讀到該路徑上原有內容，請於每次執行使用新路徑或由腳本確保寫入
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execCliJsonFile.test.mjs Github}
  * @memberOf wsemi
- * @param {Object} opt 輸入設定物件，必須給定
+ * @param {Object} opt 輸入設定物件，必須給定，只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件(陣列、類別實例等)視為未給(其後必須參數缺漏而reject)；已撤銷之Proxy等不可讀之opt不屬此列，回傳{ status: 'error', message: 'invalid opt: must be a readable object' }(見上段，不reject)
  * @param {String} opt.script 輸入腳本路徑非空原始字串(傳給exe之第1個參數)，必須給定
  * @param {String} opt.outputPath 輸入結果JSON檔路徑非空原始字串(傳給腳本之最後1個參數，由腳本寫入、本函數讀回)，必須給定
  * @param {Array} [opt.args=[]] 輸入夾在script與outputPath之間之參數陣列，非陣列視為未給，陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示時回{ status: 'error', message: 'invalid opt.args: must be a readable array' }而不啟動，預設[]

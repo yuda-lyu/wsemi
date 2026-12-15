@@ -282,6 +282,19 @@ describe(`fsEnsureBins trunk mode, url rules and the adopted manifest`, function
         assert.strict.equal(JSON.parse(fs.readFileSync(path.join(root, 'bin-cache', 'manifest-last.json'), 'utf8')).version, 'v2')
     })
 
+    it(`should report the events of the second attempt to onTrace after refetching (M5)`, async function() {
+        cdn()
+        let tr = traceRec()
+        await ens(mfF([fT(tool1)]), { pkgRoot: fx('rf-trace'), onTrace: tr.on })
+        let iOk = tr.events.findIndex((ev) => ev.type === 'refetch' && ev.phase === 'ok')
+        assert.ok(iOk >= 0, 'premise: the refetch succeeded')
+        //重取後之第二次取得(ensureAll)仍以onTrace通知所採用之清單(manifest事件; 第一次不符者已先通知過, 故只計重取成功之後)
+        let after = tr.events.slice(iOk + 1)
+        let mf = after.filter((ev) => ev.type === 'manifest')
+        assert.strict.deepStrictEqual(mf.map((ev) => [ev.source, ev.files]), [['remote', 1]], `the second attempt should report the adopted manifest once, got ${after.map((ev) => ev.type).join(',')}`)
+        assert.ok(after.some((ev) => ev.type === 'ready'), 'the second attempt should end with ready')
+    })
+
     it(`should refetch when the trunk manifest is new and the file is stale, and get the file at that commit (M5, F7)`, async function() {
         routes[`${RAWF}master/bin/manifest.json`] = json(mfF([fT(tool2)]))
         routes[`${RAWF}master/bin/tool.exe`] = tool1.subarray(0, 100) //舊檔(大小不符)
@@ -398,7 +411,7 @@ describe(`fsEnsureBins trunk mode, url rules and the adopted manifest`, function
         assert.strict.equal(fetchCalls.some((u) => u.endsWith(`/${C3}/bin/app.zip`)), true)
     })
 
-    it(`should attach the leftovers of the first attempt when the refetched manifest no longer has a selected name (E3, M5)`, async function() {
+    it(`should attach the leftovers of the first attempt when the refetched manifest no longer has a selected name (E3, M5; E_MANIFEST since ws1215c item 6)`, async function() {
         let root = fx('rf-names')
         let one = buf(1000, 3)
         routes[`${RAWF}master/bin/manifest.json`] = json(mfF([fT(tool1), { name: 'one.exe', path: 'bin/one.exe', sha256: sha(one), size: one.length }]))
@@ -426,7 +439,8 @@ describe(`fsEnsureBins trunk mode, url rules and the adopted manifest`, function
             return fs.renameSync(a, b)
         }
         let e = await catchErr(ens(mfF([fT(tool1)]), { pkgRoot: root, fs: f, names: ['one.exe', 'tool.exe'] }))
-        assert.strict.equal(e && e.code, 'E_ARG')
+        //重取之主幹清單('remote')已無基準清單內之tool.exe: 清單與本套件版本不符 → E_MANIFEST(step 'manifest'、field 'names'; ws1215c第6項, 原為E_ARG); 其餘情形見fsEnsureBinsNamesTrunk.test.mjs
+        assert.strict.deepStrictEqual([e && e.code, e && e.step, e && e.field], ['E_MANIFEST', 'manifest', 'names'])
         assert.strict.equal(Array.isArray(e.leftovers) && e.leftovers.length >= 1 && e.leftovers.every((v) => v.name === 'manifest-last.json'), true, JSON.stringify(e && e.leftovers))
         for (let v of e.leftovers) {
             fs.rmSync(v.fp, { force: true })

@@ -157,7 +157,8 @@ describe(`execProcessKillPidSync逾時之終止訊號 (排程第895項外審)`, 
             process.kill = origKill
             cp.spawnSync = orig
         }
-        assert.strict.deepStrictEqual(seen, [['taskkill', 'SIGKILL'], ['ps', 'SIGKILL']])
+        //Windows為<SystemRoot>\System32\taskkill.exe之絕對路徑(R-EXEC-ABSPATH-01, 不依PATH與工作目錄), POSIX為ps(依PATH, 見規則帳本之裸名清單)
+        assert.strict.deepStrictEqual(seen, [[`${process.env.SystemRoot || 'C:\\Windows'}\\System32\\taskkill.exe`, 'SIGKILL'], ['ps', 'SIGKILL']])
     })
 
 })

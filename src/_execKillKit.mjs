@@ -1,4 +1,5 @@
 //本檔為內部使用, 不由index匯出: execProcessKillPid與execProcessKillPidSync共用之常數與判讀(排程第895項B5; 解析與signal之單一擁有者)
+import execSysRoot from './_execSysRoot.mjs'
 
 
 //pid之有效範圍: 1至2147483647之整數(iseint之use:'int32'與min:1), 不含0與負數(POSIX之kill(0)為殺本行程群組、kill(-1)為殺所有可殺之程序, 屬安全相關, fail-closed), 上限為作業系統pid_t之範圍(大於其者經int轉換會環繞成負值而殺行程群組)
@@ -23,6 +24,10 @@ let TASKKILL_NOT_FOUND = 128
 
 //taskkillArgs, Windows之taskkill引數(不經shell)
 let taskkillArgs = (pid) => ['/pid', String(pid), '/T', '/F']
+
+
+//taskkillExe, Windows之taskkill程式之絕對路徑(<SystemRoot>\System32\taskkill.exe, R-EXEC-ABSPATH-01): 不以裸名'taskkill'起, 因Windows搜尋裸名時先搜父行程之工作目錄與PATH, 同名之taskkill.exe會取代系統程式, 使樹殺失敗而逾時之子進程未被結束; 每次呼叫當下讀SystemRoot
+let taskkillExe = () => `${execSysRoot()}\\System32\\taskkill.exe`
 
 
 //taskkillFail, taskkill失敗之Error(訊息同tree-kill(exec)之格式)
@@ -129,4 +134,4 @@ let psFailedError = (errPs, pid, errKill, rootGone, msgOf) => {
 }
 
 
-export { PID_CHK, PID_DESC, PID_MAX, PS_ARGS, PS_MAX, PS_TIMEOUT, TASKKILL_NOT_FOUND, taskkillArgs, taskkillFail, psFail, parsePs, descendantsOf, signalAll, psFailedError }
+export { PID_CHK, PID_DESC, PID_MAX, PS_ARGS, PS_MAX, PS_TIMEOUT, TASKKILL_NOT_FOUND, taskkillArgs, taskkillExe, taskkillFail, psFail, parsePs, descendantsOf, signalAll, psFailedError }

@@ -31,7 +31,7 @@ describe(`execCli系列: command含NUL於入口擋下(第559項②)`, function()
     it(`execCli: command含NUL時不啟動, error為固定訊息, attempts為0(原為1)且不帶pid鍵, 設maxRetries亦不重試`, async function() {
         let tr = []
         let r = await execCli('a\u0000b', ['x'], { maxRetries: 2, retryDelayMs: 1, onTrace: (e) => tr.push(e.type) })
-        assert.strict.deepStrictEqual(r, { ok: false, stdout: '', stderr: '', code: null, error: MSG, durationMs: 0, attempts: 0 })
+        assert.strict.deepStrictEqual(r, { ok: false, stdout: '', stderr: '', code: null, error: MSG, failReason: 'params', durationMs: 0, attempts: 0 }) //輸入無效而未啟動: failReason為'params'(R-EXEC-REASON-01)
         assert.strict.deepStrictEqual('pid' in r, false)
         assert.strict.deepStrictEqual(tr, []) //啟動前即回報, 無事件
     })

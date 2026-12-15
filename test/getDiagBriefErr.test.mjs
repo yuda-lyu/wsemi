@@ -219,7 +219,7 @@ describe(`getDiagBriefErr undici codes of real fetch failures`, function() {
     })
 
     //第663項(主控裁定): NODE集合限以Node或undici實證之代碼; 以執行中之Node之內建原始碼(errors、undici、crypto與tls之常數)逐一核對, 唯OpenSSL之原因碼(ERR_SSL_*)只在握手時動態產生, 以真實連線核對
-    it(`(第663項) every code of CODES.NODE should be evidenced by the running Node: its built-in sources, or a real TLS handshake for the OpenSSL reason codes`, async function() {
+    it(`(第663項) every code of CODES.NODE should be evidenced by the running Node: its built-in sources, a real TLS handshake for the OpenSSL reason codes, or a real load failure for the native-layer code`, async function() {
         let src = ''
         try {
             src = Object.values(process.binding('natives')).map((v) => String(v)).join('\n') // eslint-disable-line n/no-deprecated-api
@@ -229,7 +229,8 @@ describe(`getDiagBriefErr undici codes of real fetch failures`, function() {
         }
         assert.ok(src.length > 100000, 'the built-in sources of the running Node should be readable (process.binding natives)')
         let dynamic = ['ERR_SSL_WRONG_VERSION_NUMBER'] //OpenSSL之原因碼, 於握手時動態產生為ERR_SSL_+原因
-        let missing = CODES.NODE.filter((c) => !dynamic.includes(c) && !src.includes(c))
+        let native = ['ERR_DLOPEN_FAILED'] //C++層(原生模組載入)產生, 不在內建之JS原始碼(ws1215c第8項c); 證據為真實載入失敗之觸發, 見getDiagBriefErrNodeLoad.test.mjs(以process.dlopen與require各觸發並比對err.code)
+        let missing = CODES.NODE.filter((c) => !dynamic.includes(c) && !native.includes(c) && !src.includes(c))
         assert.strict.deepStrictEqual(missing, [], `codes without evidence in the running Node: ${missing.join(' ')}`)
 
         //ERR_SSL_WRONG_VERSION_NUMBER: 以內建fetch之https連到純http之本機服務(不連外網), cause.code為該碼(node:https之request則為EPROTO)

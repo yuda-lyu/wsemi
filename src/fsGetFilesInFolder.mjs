@@ -17,7 +17,7 @@ import readExcludeNames from './_fsExcludeNames.mjs'
  * @param {Array} [opt.excludeNames=null] 輸入排除之資料夾名稱字串陣列(如['node_modules', '.git'])：名稱完全相同(區分大小寫)之資料夾不走入(含指向資料夾之連結)，同名之檔案照列；決定列舉範圍，給了而非非空字串之陣列同步拋出Error('invalid opt.excludeNames: must be an array of non-empty strings')，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @returns {Array} 回傳列舉檔案陣列，若fd不是資料夾則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值)，列舉時讀取資料夾失敗(如無讀取權限之EPERM)亦同步拋出其Error，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
+ * @returns {Array} 回傳列舉檔案陣列，以「非資料夾即檔」列舉：各項經statSync(跟進連結)判定，不是資料夾者皆列為檔案，故檔案符號連結與懸空連結(statSync失敗者)亦在結果內，指向資料夾之連結(符號連結、junction)不列入亦不走入；若fd不是資料夾(含fd本身為目錄連結)則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值)，列舉時讀取資料夾失敗(如無讀取權限之EPERM)亦同步拋出其Error，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @example
  * //need test in nodejs
  *

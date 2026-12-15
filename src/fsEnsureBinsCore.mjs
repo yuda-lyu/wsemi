@@ -1,6 +1,7 @@
 // import fs from 'fs'
 import get from 'lodash-es/get.js'
 import { fsOptOrNone } from './_fsDepsOpt.mjs'
+import { isCallerOptErr } from './_ensureBinsOpt.mjs'
 import isfun from './isfun.mjs'
 import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
@@ -818,6 +819,9 @@ function buildCtx(opt, col) {
     catch (err) {
         if (isOwnErr(err)) {
             throw err
+        }
+        if (isCallerOptErr(err)) {
+            throw mkErr('E_ARG', 'invalid opt: must be a readable object', { step: 'argument' }) //opt.callerOpt非一般物件或不可讀(第1188項①): 固定訊息, 無前綴、無cause、不含輸入值
         }
         throw bad(`invalid opt: must be a readable object`, fsErrSan(err)) //cause: 使用端自拋之錯誤(無code)原物件保留, Node原生錯誤(帶code, 其path、syscall帶出路徑)改為固定詞彙加錯誤碼之新Error(V20)
     }
@@ -3335,14 +3339,14 @@ function setRejectText(e) {
  *
  * 併發: 同程序內同一最終檔且來源設定相同之併發呼叫共用同一次取得(其onProgress只通知最先呼叫者)。跨程序(及同程序內來源設定不同而不共用者)以快取資料夾內之鎖只取得一次(規則帳本R-BIN-ENSURE-01規則19; 位置、格式、等候、接手、上限與事件見fsEnsureBins): 鎖為<快取>/.lock-<鍵>資料夾(內含owner.json), 快取未命中時才取, 持鎖期間取得、校驗、發布, 成功、失敗、例外皆釋放; 他程序等候, 鎖釋放後重新檢查快取, 命中即用; 持有者已不在、逾其上限、紀錄無法解析者可接手(同一個鎖只有一個程序接手); 等候逾上限reject E_LOCK_TIMEOUT; 離線且無鏡像者只等候不建立; 無法建立鎖時不加鎖照舊取得; 持鎖時清除確定無主之暫存(.work-<pid>-*與<sha256>內之*.<pid>.*.part); 離線缺檔之清除只在離線且有鏡像時, 該單位之夾於持鎖時清、快取資料夾於reject前只刪空夾(規則20; 見fsEnsureBins)。取得預算見fsEnsureBinsBudget(同一算式)。跨程序仍以暫存檔與原子更名保證不讀到半檔, 更名失敗而最終檔已是期望內容視為成功。各檔依清單順序逐一取得。
  *
- * 錯誤: reject帶code之Error: 'E_ARG'(參數)、'E_MANIFEST'(清單, 帶field)、'E_OFFLINE_MISSING'(離線缺檔, 帶missing)、'E_EXTRACT'(解壓)、'E_RENAME'(移入快取)、'E_LOCK_TIMEOUT'(等候他程序之取得逾上限, step為'lock', 另帶holderPid為持有者之PID或null; 訊息為固定詞彙, 不帶路徑與值), 以及fsDownloadFileVerify之code('E_HTTP'、'E_NETWORK'、'E_TIMEOUT'、'E_TIMEOUT_TOTAL'、'E_SIZE_MISMATCH'、'E_HASH_MISMATCH'、'E_FS'等, 訊息前綴fsEnsureBins[<pkg>] file[<name>] from <github|url>); 皆帶step, 屬某檔者另帶pkg與bin(檔名; 檔案組為組名, 另帶file[組內直接來源檔之錯誤與解出成員之不符為組內路徑; 組之壓縮檔與分割檔之取得錯誤為該壓縮檔或分割檔之檔名; 解壓失敗只在該批只有一個成員時帶其組內路徑], 訊息前綴fsEnsureBins[<pkg>] bundle[<組名>] file[<同file之值>])。訊息與欄位內之網址帳密一律遮蔽(鏡像網址帶帳密者須傳入opt.fetch處理認證, 否則E_ARG)。訊息一律不帶路徑、網址與輸入值(V20): 清單之來源、欄位之值、鏡像與清單網址之值、快取與暫存之路徑、sha256與大小皆不在訊息內(清單欄位以位置如files[0].sha256標示, 實際值與期望值見錯誤物件之expected、actual欄位); Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'), cause亦為只含固定詞彙與錯誤碼之Error。安全相關之選項(opt.mirror、opt.offline、opt.fetch、opt.names、opt.floatingManifestUrl與注入之fs、crypto、Readable、pipeline、spawn、path)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(包裝布林new Boolean亦無效); 非安全選項opt.onProgress非預期時視為未給而改用預設；決定寫入目標之opt.cacheDir給了(非undefined與null)而無效(非原始字串、空字串、含NUL字元)即E_ARG(不改走W_BIN_CACHE或預設位置)。錯誤物件另有rejectText(字串, 排程第917項): 格式'[錯誤碼] 訊息', 不含路徑、網址與sha256, 供使用端直接以字串reject; E_OFFLINE_MISSING者只列缺檔之名稱(檔案組為組名)與固定說明('[E_OFFLINE_MISSING] <名稱, …>: missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it'), 其餘為'[錯誤碼] '加message(多行者換行連同其前後空白換成一個空白而成一行); 既有欄位與message不變。
+ * 錯誤: reject帶code之Error: 'E_ARG'(參數)、'E_MANIFEST'(清單, 帶field; 主幹清單與此版套件不符亦屬之: opt.names有名稱不在本次採用之清單, 本次採用者為主幹清單或其鏡像副本[非基準清單], 且該些名稱皆在基準清單內者, 為step 'manifest'、field 'names', 訊息'fsEnsureBins[<pkg>]: the trunk manifest does not match this version of the package: update the package or try again later', 不帶名稱、網址與路徑; 有名稱連基準清單亦無者仍為E_ARG, 兩類並存者取E_ARG, opt.names未給者不受影響)、'E_OFFLINE_MISSING'(離線缺檔, 帶missing)、'E_EXTRACT'(解壓)、'E_RENAME'(移入快取)、'E_LOCK_TIMEOUT'(等候他程序之取得逾上限, step為'lock', 另帶holderPid為持有者之PID或null; 訊息為固定詞彙, 不帶路徑與值), 以及fsDownloadFileVerify之code('E_HTTP'、'E_NETWORK'、'E_TIMEOUT'、'E_TIMEOUT_TOTAL'、'E_SIZE_MISMATCH'、'E_HASH_MISMATCH'、'E_FS'等, 訊息前綴fsEnsureBins[<pkg>] file[<name>] from <github|url>); 皆帶step, 屬某檔者另帶pkg與bin(檔名; 檔案組為組名, 另帶file[組內直接來源檔之錯誤與解出成員之不符為組內路徑; 組之壓縮檔與分割檔之取得錯誤為該壓縮檔或分割檔之檔名; 解壓失敗只在該批只有一個成員時帶其組內路徑], 訊息前綴fsEnsureBins[<pkg>] bundle[<組名>] file[<同file之值>])。訊息與欄位內之網址帳密一律遮蔽(鏡像網址帶帳密者須傳入opt.fetch處理認證, 否則E_ARG)。訊息一律不帶路徑、網址與輸入值(V20): 清單之來源、欄位之值、鏡像與清單網址之值、快取與暫存之路徑、sha256與大小皆不在訊息內(清單欄位以位置如files[0].sha256標示, 實際值與期望值見錯誤物件之expected、actual欄位); Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'), cause亦為只含固定詞彙與錯誤碼之Error。安全相關之選項(opt.mirror、opt.offline、opt.fetch、opt.names、opt.floatingManifestUrl與注入之fs、crypto、Readable、pipeline、spawn、path)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(包裝布林new Boolean亦無效); 非安全選項opt.onProgress非預期時視為未給而改用預設；決定寫入目標之opt.cacheDir給了(非undefined與null)而無效(非原始字串、空字串、含NUL字元)即E_ARG(不改走W_BIN_CACHE或預設位置)。錯誤物件另有rejectText(字串, 排程第917項): 格式'[錯誤碼] 訊息', 不含路徑、網址與sha256, 供使用端直接以字串reject; E_OFFLINE_MISSING者只列缺檔之名稱(檔案組為組名)與固定說明('[E_OFFLINE_MISSING] <名稱, …>: missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it'), 其餘為'[錯誤碼] '加message(多行者換行連同其前後空白換成一個空白而成一行); 既有欄位與message不變。
  *
  * 破壞性變更(wsemi-run10, 規則帳本sgud/rule/rulebook_breaking_39to44.md第42項): 網址之釘選判定收緊(只收版本標籤之資產網址與40碼提交之原始檔網址); 名稱leftovers、manifest、entries、bundles拒收; 主幹模式於主幹清單取不到時先用鏡像之manifest-last.json, 取得之檔不符時另連api.github.com重取; E_OFFLINE_MISSING之missing各項另有bundle; 結果另有不可列舉之manifest、entries、bundles。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs Github}(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs)
  * @memberOf wsemi
  * @param {Object|String} manifest 輸入清單物件(schema 1), 或其JSON檔路徑(相對路徑以opt.pkgRoot為基準)
- * @param {Object} opt 輸入設定物件；opt非一般物件(陣列、函數、類別實例等)者視為未給任何鍵(同{}，R-FS-DEPS-01規則7)，不可讀(已撤銷之Proxy、鍵之存取器拋錯)者維持以固定訊息回報opt須可讀
+ * @param {Object} opt 輸入設定物件；opt非一般物件(陣列、函數、類別實例等)者視為未給任何鍵(同{}，R-FS-DEPS-01規則7)，不可讀(已撤銷之Proxy、鍵之存取器拋錯)者維持以固定訊息回報opt須可讀；opt.callerOpt由對外函數fsEnsureBins與fsEnsureBinsBudget於傳入本函數前合併進opt(src/_ensureBinsOpt.mjs, 規則帳本R-BIN-ENSURE-01規則24)，本函數不讀取；其不可讀者由對外函數以帶標記之錯誤經opt.fs之存取器交來，本函數於讀取opt.fs時回報E_ARG(訊息恰為'invalid opt: must be a readable object'，無前綴與cause)
  * @param {String} opt.pkgRoot 輸入套件根目錄, 必填
  * @param {String|Array} [opt.names=null] 輸入只取部分檔之名稱或其陣列, 預設null為全部; 安全相關opt(決定取哪些檔), 給了(非undefined與null)須為非空字串或由非空字串組成之陣列(逐一檢查元素, 稀疏陣列之洞無效), 否則E_ARG(不改用預設); 空陣列為合法之空資料(不取任何檔, 回傳空結果; 主幹模式亦不取主幹清單、不連網、不寫manifest-last.json)
  * @param {String} [opt.cacheDir] 輸入快取資料夾(其下為<sha256>/<name>), 優先於W_BIN_CACHE, 須為非空字串且不含NUL字元; 未給(undefined、null)時為W_BIN_CACHE之<W_BIN_CACHE>/<pkg>, 否則<opt.pkgRoot>/bin-cache; 決定寫入目標(下載快取之寫入與解壓位置)之鍵, 給了而無效即E_ARG, 不改用預設: 非原始字串(含包裝String)或空字串為'fsEnsureBins: invalid opt.cacheDir: must be a non-empty string', 含NUL字元為'fsEnsureBins: invalid opt.cacheDir: must not contain a NUL character'(不帶輸入值, 先於讀取清單、連網與建立資料夾)
@@ -3460,7 +3464,7 @@ async function ensureRest(ctx, base, res, trace) {
     let refetched = false
     let got = null
     try {
-        got = await ensureAll(ctx, res, trace)
+        got = await ensureAll(ctx, res, trace, base)
     }
     catch (err) {
         //主幹模式下取得之檔(或解出、組合之檔)與清單不符: 重取一次主幹清單(繞過CDN快取)再試, 仍不符才失敗(規格M5); 離線不重取
@@ -3487,7 +3491,7 @@ async function ensureRest(ctx, base, res, trace) {
         }
         res = r2
         refetched = true
-        got = await ensureAll(ctx, res, trace)
+        got = await ensureAll(ctx, res, trace, base)
     }
 
     let r = Object.fromEntries(got.pairs)
@@ -3527,7 +3531,10 @@ async function ensureRest(ctx, base, res, trace) {
 
 
 //selectEntries, 依opt.names(預設全部)選取清單項, 依opt.names之順序; 名稱不在清單內為E_ARG; fsEnsureBinsCore與fsEnsureBinsBudgetCore共用
-function selectEntries(ctx, m) {
+//from(選用, 只由ensureAll給): { base, source }, base為傳入之基準清單、source為採用之清單之來源(resolveManifest或refetchTrunk之結果); 採用之清單為主幹清單或其鏡像副本('remote'、'mirror-last', 皆非基準清單)
+//且全部未知之名稱皆在基準清單內者為E_MANIFEST(step 'manifest'、field 'names'; 呼叫端依本套件版本要求之名稱, 與主幹清單不符, 不是名稱之引數錯誤, ws1215c第6項); 其餘(兩份清單皆無、混合、採用基準清單〔source 'base'、'baseline'〕、未給from)維持E_ARG
+//fsEnsureBinsBudgetCore不給from(只讀傳入之清單, 不取主幹清單), 行為不變; 訊息為固定詞彙, 不帶名稱、網址、路徑
+function selectEntries(ctx, m, from = null) {
     let byName = new Map(m.entries.map((e) => {
         return [e.name, e]
     }))
@@ -3538,6 +3545,9 @@ function selectEntries(ctx, m) {
         return !byName.has(n)
     })
     if (unknown.length > 0) {
+        if (from !== null && (from.source === 'remote' || from.source === 'mirror-last') && unknown.every((n) => from.base.entries.some((e) => e.name === n))) {
+            throw mkErr('E_MANIFEST', `fsEnsureBins[${ctx.pkg}]: the trunk manifest does not match this version of the package: update the package or try again later`, { step: 'manifest', field: 'names' })
+        }
         throw mkErr('E_ARG', `fsEnsureBins[${ctx.pkg}]: invalid opt.names: must only contain names in the manifest`, { step: 'argument' })
     }
     return ctx.names.map((n) => {
@@ -3547,15 +3557,15 @@ function selectEntries(ctx, m) {
 
 
 //ensureAll, 依採用之清單res(resolveManifest或refetchTrunk之結果)取得所選各項(opt.names, 預設全部), 回傳{ pairs: [[name, 路徑]], done: [[清單項, 路徑]] }
-//各項依清單順序逐一取得; 離線缺檔者彙整為一個E_OFFLINE_MISSING
-async function ensureAll(ctx, res, trace) {
+//各項依清單順序逐一取得; 離線缺檔者彙整為一個E_OFFLINE_MISSING; base為傳入之基準清單(selectEntries判定名稱不符之錯誤碼用)
+async function ensureAll(ctx, res, trace, base) {
     let m = res.m
     if (trace) {
         trace('manifest', { source: res.source, files: m.entries.length })
     }
 
     //names
-    let sel = selectEntries(ctx, m)
+    let sel = selectEntries(ctx, m, { base, source: res.source })
 
     //逐一取得; 離線缺檔者彙整後一併回報
     let pairs = []

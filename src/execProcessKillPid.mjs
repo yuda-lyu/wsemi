@@ -4,7 +4,7 @@ import getErrorMessage from './getErrorMessage.mjs'
 import getTrace from './getTrace.mjs'
 import iseint from './iseint.mjs'
 import getOptReader from './getOptReader.mjs'
-import { PID_CHK, PID_DESC, PS_ARGS, PS_MAX, PS_TIMEOUT, TASKKILL_NOT_FOUND, taskkillArgs, taskkillFail, psFail, parsePs, descendantsOf, signalAll, psFailedError } from './_execKillKit.mjs'
+import { PID_CHK, PID_DESC, PS_ARGS, PS_MAX, PS_TIMEOUT, TASKKILL_NOT_FOUND, taskkillArgs, taskkillExe, taskkillFail, psFail, parsePs, descendantsOf, signalAll, psFailedError } from './_execKillKit.mjs'
 
 
 //taskkillTree, Windows以taskkill終止pid及其子孫程序(/T /F), 自行spawn並帶windowsHide: true(不開視窗), stdin不開啟; 不經shell
@@ -28,7 +28,7 @@ let taskkillTree = (pid, signal, timeout, callback) => {
     let errLen = 0
     let child = null
     try {
-        child = cp.spawn('taskkill', taskkillArgs(pid), { windowsHide: true, shell: false, stdio: ['ignore', 'ignore', 'pipe'] }) //以cp.spawn屬性取用(同execProcess), 測試可暫換
+        child = cp.spawn(taskkillExe(), taskkillArgs(pid), { windowsHide: true, shell: false, stdio: ['ignore', 'ignore', 'pipe'] }) //以cp.spawn屬性取用(同execProcess), 測試可暫換
     }
     catch (err) {
         fin(err)
@@ -190,7 +190,7 @@ let posixTree = (pid, signal, timeout, callback) => {
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessKillPid.test.mjs Github}
  * @memberOf wsemi
  * @param {Number|String} pid 輸入程序pid，必須參數，須為1至2147483647(作業系統pid_t之上限，大於其者經int轉換會環繞成負值而殺行程群組)之整數，可為十進位數字字串(去頭尾空白後轉為數字使用，如' 12 '為12，'+12'為12，'1.0'為1，'4.2e5'為420000，判定同iseint)；0、負數、小數(如1.5)、超出範圍、'0x10'等非十進位寫法、尾綴雜字、''、null、undefined、布林、陣列、物件、NaN、Infinity、BigInt、Symbol、包裝物件皆無效，無效時於殺任何程序之前reject，不做任何殺程序之動作(POSIX之kill(0)、kill(-1)為殺行程群組或全部可殺之程序，故不得以轉型放行)
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給，預設{}
  * @param {Boolean} [opt.returnDetail=false] 輸入是否改resolve明細物件布林值，須恰為true才生效。為true時殺程序之結果(成功或失敗)一律resolve{ ok, pid, code, notFound, timedOut, msg }：ok為是否成功、pid為數字、code為Windows下taskkill之離開碼(成功0、找不到行程128，其他如拒絕存取1；無法啟動或逾時為null)，其他平台恆為null、notFound為pid是否已不存在(Windows為離開碼128，其他平台為對pid發signal得ESRCH，此時ok為true)、timedOut為是否因逾時而失敗、msg為失敗訊息(同未給本鍵之reject字串，成功為'')；pid無效仍reject，預設false
  * @param {Number} [opt.timeout=null] 輸入子指令之逾時毫秒，有效整數1至2147483647(可為字串型數字)；Windows為taskkill之上限、其他平台為ps之上限(取代預設15秒)，逾時即強制結束該子指令並視為失敗(訊息含'killer command timed out')；非預期視為未給，預設null(Windows不限、其他平台15秒)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'start'時為即將終止程序樹(Windows為taskkill、其餘為ps列舉後逐一發signal；含pid為傳給它之數字，pid無效時不會發出)，'done'時為終止程序樹回報成功而即將resolve(含pid)，'fail'時為終止程序樹回報失敗或pid無效而即將reject(含pid，pid無效者為null；msg為reject訊息中冒號後之錯誤訊息字串，pid無效者為整句固定訊息)；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數；opt或onTrace不可讀(getter拋錯、已撤銷之Proxy)時視同未給回調，預設null
@@ -233,17 +233,13 @@ function execProcessKillPid(pid, opt = {}) {
     //pm
     let pm = genPm()
 
-    //trace, 觀察回調(opt.onTrace), 未給時為null; opt不可讀(getter拋錯、已撤銷之Proxy)時視同未給, 回調屬觀察用途不得改變本函數既有行為
-    let trace = null
-    try {
-        trace = getTrace(opt)
-    }
-    catch (err) {
-        trace = null
-    }
+    //rd, 以getOptReader讀opt(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給; 讀取不拋錯
+    let rd = getOptReader('wsemi execProcessKillPid', opt)
+
+    //trace, 觀察回調(opt.onTrace), 未給時為null; opt不可讀(getter拋錯、已撤銷之Proxy)時視同未給(rd.read於讀取拋錯回undefined), 回調屬觀察用途不得改變本函數既有行為; 以入口讀得之自有屬性組成物件交給getTrace(不讓getTrace讀呼叫端之opt)
+    let trace = getTrace({ onTrace: rd.read('onTrace') })
 
     //returnDetail、timeout(排程第895項B5), K3: 非預期視為未給; 讀取不拋錯
-    let rd = getOptReader('wsemi execProcessKillPid', opt)
     let returnDetail = rd('returnDetail', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
     let timeout = rd.int('timeout', null, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
 

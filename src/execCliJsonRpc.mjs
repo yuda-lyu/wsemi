@@ -6,6 +6,8 @@ import isobj from './isobj.mjs'
 import isestr from './isestr.mjs'
 import isbol from './isbol.mjs'
 import optVal from './_optVal.mjs'
+import getOptReader from './getOptReader.mjs'
+import execOptRead from './_execOptRead.mjs'
 import execCliSession from './execCliSession.mjs'
 import isArrayLengthOk from './_arrayLength.mjs'
 
@@ -30,7 +32,7 @@ let RULE_TIMEOUT_MS = { fn: 'execCliJsonRpc', name: 'opt.timeoutMs', kind: 'eint
  * @param {String} command 輸入執行檔名稱字串
  * @param {Array} [args=[]] 輸入參數字串陣列，預設[]
  * @param {Array} [requests=[]] 輸入請求物件陣列，每項為{ method, params }(請求，等回應)或{ notify, params }(通知，不等回應)，params可省略，陣列於呼叫時讀取為快照(其後對該陣列之增刪不影響本次送出)；非陣列(含null、字串、物件)視為未給而改用預設[]，同args，不報錯；陣列內有元素非含method或notify之物件時errorType為params；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示時errorType為params、error為'invalid requests: must be a readable array'(以ownKeys陷阱隱藏索引鍵者無從偵測)，不啟動子進程，預設[]
- * @param {Object} [opt={}] 輸入設定物件
+ * @param {Object} [opt={}] 輸入設定物件，只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給
  * @param {Number} [opt.timeoutMs=120000] 輸入整體逾時毫秒正整數，須為有效整數且介於1至2147483647(計時器上限；iseint之use:'timer'，可為字串型數字)，涵蓋全部請求與收尾，逾時即樹殺，非預期之輸入(含Infinity、小數、超過2147483647、'0x10'、包裝物件)視為未給而改用預設，不夾至上限、不報錯，預設120000
  * @param {String} [opt.cwd=process.cwd()] 輸入子進程工作目錄字串，預設process.cwd()
  * @param {Object} [opt.env=undefined] 輸入額外注入之環境變數物件，語意同execCli，預設undefined
@@ -153,46 +155,45 @@ async function execCliJsonRpc(command, args = [], requests = [], opt = {}) {
         }
         bad = 'opt: must be a readable object'
 
-        //opt
-        if (!isobj(opt)) {
-            opt = {}
-        }
+        //opt, 以getOptReader讀(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件(陣列、類別實例、已撤銷之Proxy等)一律視為未給(同空物件); 其getter拋錯者(不可讀)經execOptRead拋出, 由下方catch以固定訊息回報
+        //  keys於入口依序預讀全部業務鍵(getOptReader規則3: 順序為keys之各鍵、debug、funLog), 使opt.debug晚於全部業務鍵、各鍵與debug皆只讀一次(V11、排程第437項①)
+        let rd = getOptReader('wsemi execCliJsonRpc', opt, { keys: ['timeoutMs', 'jsonrpc', 'continueOnError', 'onNotify', 'onServerRequest', 'onStderr', 'cwd', 'env', 'exitGraceMs', 'onTrace'] })
 
         //timeoutMs, opt類數值參數以iseint判定(帳本G17、R-OPT-VAL-01): 有效整數且為計時毫秒(1~2147483647)則取Number(v)轉交execCliSession, 非預期(含Infinity、小數、超過計時器上限、'0x10'、包裝物件)改用預設120000, 不夾限
         //判定時只收集, 業務鍵讀完後才讀一次opt.debug(V11)
         let col = optVal.defer()
-        v = get(opt, 'timeoutMs')
+        v = execOptRead(rd, 'timeoutMs')
         timeoutMs = col.take(v, 120000, RULE_TIMEOUT_MS)
 
         //jsonrpc
-        v = get(opt, 'jsonrpc')
+        v = execOptRead(rd, 'jsonrpc')
         if (v === true) {
             v = '2.0'
         }
         jsonrpc = isestr(v) ? v : null
 
         //continueOnError
-        v = get(opt, 'continueOnError')
+        v = execOptRead(rd, 'continueOnError')
         continueOnError = isbol(v) ? v : false
 
         //callbacks, 於此判型一次(非函數者為undefined), onLine內不再觸及呼叫端之值
-        v = get(opt, 'onNotify')
+        v = execOptRead(rd, 'onNotify')
         onNotify = isfun(v) ? v : undefined
-        v = get(opt, 'onServerRequest')
+        v = execOptRead(rd, 'onServerRequest')
         onServerRequest = isfun(v) ? v : undefined
 
         //optSession, onStderr同為回調而於此判型(不可讀為params); cwd、env、exitGraceMs原樣轉交execCliSession判型; onTrace(觀察回調)原樣轉交execCliSession, 事件即其工作階段之事件(本函數自身無計時器亦不另通知)
-        v = get(opt, 'onStderr')
+        v = execOptRead(rd, 'onStderr')
         optSession = {
-            cwd: get(opt, 'cwd'),
-            env: get(opt, 'env'),
-            exitGraceMs: get(opt, 'exitGraceMs'),
+            cwd: execOptRead(rd, 'cwd'),
+            env: execOptRead(rd, 'env'),
+            exitGraceMs: execOptRead(rd, 'exitGraceMs'),
             onStderr: isfun(v) ? v : undefined,
-            onTrace: get(opt, 'onTrace'),
+            onTrace: execOptRead(rd, 'onTrace'),
         }
 
-        //debug、funLog: 業務鍵全部讀完後讀一次(讀取拋錯視為未給, 不改變既有失敗路徑), 本層timeoutMs之非預期於此警告, 並轉交execCliSession使其對原樣轉交之exitGraceMs之非預期亦能警告
-        let dbg = col.flush(opt, true)
+        //debug、funLog: 已由getOptReader於入口讀過(讀取拋錯視為未給, 不改變既有失敗路徑; 不再讀opt), 本層timeoutMs之非預期於此警告, 並轉交execCliSession使其對原樣轉交之exitGraceMs之非預期亦能警告
+        let dbg = col.flush({ debug: rd.debug, funLog: rd.funLog }, true)
         optSession.debug = dbg.debug
         optSession.funLog = dbg.funLog
 

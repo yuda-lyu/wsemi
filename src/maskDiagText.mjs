@@ -1,14 +1,26 @@
-import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, optMode, markDropped } from './_diagKit.mjs'
+import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, maskLine, readLineOpt, normLine, optMode, markDropped } from './_diagKit.mjs'
 
 
 /**
  * 文字遮罩：把字串中之憑證以***取代，供診斷輸出與對外錯誤值使用
+ *
+ * 只遮憑證(已知秘密、網址帳密、憑證鍵值對、Bearer，及opt.patterns所宣告者)，不遮本機路徑、主機名稱、埠號等非憑證之內容：這些照原樣輸出(實測：'open /var/app/a.txt on db1:5432 token=abc'得'open /var/app/a.txt on db1:5432 token=***')。路徑不是憑證，去除路徑不在本函數範圍：Node檔案系統錯誤訊息之路徑尾段可於opt.patterns指定具名樣式fsPathTail(診斷輸出專用，見下)，錯誤物件之摘要則改用getDiagBriefErr(只輸出類型與白名單代碼)
  *
  * 規則見sgud/rule/rulebook_diag.md之R-DIAG-01。全部規則在原文上求命中區間、相交者合併後一次取代(不依序取代，故自訂樣式與已知秘密跨界重疊、長短秘密首尾重疊皆無殘留片段)：
  * ①已知秘密(secrets之全部出現處，含彼此重疊者；百分比編碼之十六進位大小寫不分；各秘密另內建其JSON跳脫形JSON.stringify(秘密).slice(1, -1)與再跳脫一次之兩層形(JSON字串內再嵌JSON，如派工之stream-json夾帶工具結果)，使含引號、反斜線、換行之秘密於JSON文字內(含兩層巢狀)仍被遮，三層以上之巢狀不內建(getDiagSecrets之清單原已含一層形，其項各再增兩層，故涵蓋至三層))；②網址帳密scheme://帳密@(帳密含@時取至最後一個@，不跨空白、/、?、#，引號亦屬帳密段；寧可多遮緊湊JSON之片段)；
  * ③憑證鍵值對(鍵名password、passwd、pwd、secret、token、authorization、api-key、x-api-key、__sysToken__不分大小寫，後接:或=，值可為雙引號、單引號、跳脫之雙引號、陣列或無引號，只遮值)與獨立之Bearer憑證；④opt.patterns所宣告之樣式
  *
  * 長度：超過20000字元者先截至「20000＋最長秘密長度＋1024」再遮(跨截點之秘密在窗內被遮)，只輸出原文位置20000之前之內容(起於截點前之遮罩照輸出；以原文位置計，遮後變短亦不輸出截點後之原文)並接…(len=原長)
+ *
+ * 長度、單行與截長之選項(opt.maxInput、opt.oneline、opt.maxLen；三鍵皆未給或無效時輸出與未有此三鍵前逐位相同)：次序固定為
+ * ①maxInput(遮罩前之輸入上限，碼元，不切開代理對；截去原文者接…(len=原長)，同上段) → ②oneline之壓空白(連續之\s壓成一個空白) → ③oneline之控制字元(Cc、Cf、Zl、Zp各碼位換成?，與maskDiagCtrl為同一實作) → ④遮罩(全部規則於正規化後之文字上求區間、合併、一次取代，同上) → ⑤oneline之trim → ⑥maxLen(以code point計，超過者截斷並接...，不切開代理對，與strTruncate之byCodePoint為同一切分)。
+ * 壓空白與換控制字元在遮罩之前，故遮罩所見即輸出所用之字元；已知秘密(含內建之JSON跳脫形)與標籤以同一函數正規化後比對，含換行、連續空白、Tab或控制字元之秘密於單行化後之文字內照遮(文字內之空白寫法與秘密不同時亦遮：正規化後相同即視為同一秘密，多遮不少遮)；
+ * 標籤須經正規化而不變(不含連續空白、其他空白字元或格式字元)才原樣輸出，否則以***代之，使單行化之輸出不帶回連續空白。opt.patterns之樣式亦作用於正規化後之文字。
+ * 已知秘密經正規化後為純空白者(如'\n\n\n'、' '、'\t'皆成單一空白)於oneline時略過(其標籤一併略過)：留著則正規化後之文字內每個空白皆被當作該秘密而遮('hello a b'成'hello***a***b')，且純空白本身不是可辨識之憑證；同清單之其他秘密照遮，不開oneline者不變(文字內有該空白串者照遮)。純空白秘密之JSON跳脫形(反斜線字樣)正規化後非純空白，行為同不開oneline
+ * maxInput之視窗：截點之後供比對用之原文以正規化後之字數計(至少「最長秘密長度＋1024」)，壓空白使之不足時改以「截點加1048576碼元」之視窗重算，仍不足者縮短輸出(fail-closed，使輸出部分皆有足夠之後文，不使跨越大段空白之秘密之前段露出)；
+ * 截點前之憑證(網址帳密、鍵值對、已知秘密)之結尾位於截點之後者，輸出該遮罩，不輸出殘段。給maxLen者截斷之提示為其...，不另接…(len=原長)
+ * 網址帳密之特例(僅此三鍵生效之路徑；預設路徑之視窗為最長秘密長度＋1024，同其既有行為)：截點之後之視窗內，網址之authority(://之後)掃至視窗尾仍未遇空白、/、?、#而定不了界(其帳密之@在視窗之外)，且其起點在輸出範圍內者，自://之後遮至視窗尾(fail-closed，輸出https://***而非帳密前段)；視窗已含全文者掃至結尾即真實結尾，不遮。scope為'message'之樣式於oneline時，堆疊框架(換行加4空白at )之起點於壓空白之前求得再換算，仍只作用於訊息部分，不吞框架；緊鄰框架之空白連續段(含訊息尾端之空白、CRLF之\r)於壓空白後與框架之換行、縮排併為一個空白，歸框架側而不屬訊息部分(不開oneline者以字串結尾定錨之樣式會把該尾端空白算入訊息，故輸出可差一個收尾之引號，路徑與框架之處置不變)
+ * 成本隨輸入長度線性增加(Node v24實測最壞形態，網址帳密密集之文字加51個秘密：20000字元約1ms、200000字元約5ms、2000000字元約54ms；單行化另增壓空白與換控制字元，控制字元密集時2000000字元約30ms)，故maxInput上限為2000000，超過者視為未給(用預設20000，不夾至2000000：夾至上限會使使用端把數量級寫錯時悄悄輸出兩百萬字元)
  *
  * 秘密項可帶標籤：一般物件{ value, label }(兩鍵皆須為自有資料屬性)之項，其value以***以外之label取代(如label為'<session>')；比對規則(JSON跳脫形、百分比編碼大小寫、串流切塊)與字串項相同。標籤只在一個遮罩區段恰為該秘密(同一起迄)且標籤一致時採用，與其他秘密或樣式部分重疊、同值給不同標籤者仍以***取代整段；label須為1至64字元之字串、不含控制字元與行分隔字元、且不含任何秘密(不分大小寫)，否則以***代之(value照遮)。取代後另以已知秘密再比對一次：標籤與相鄰原文拼出秘密時該部分改為***(串流遮罩器另接上已交出之尾段比對)。標籤是呼叫端指定之字樣、原樣輸出，不另經憑證樣式比對，不得以秘密或憑證充當標籤。value非字串之物件項略過(同非字串之原始值)，value或label為存取器者清單視為無法使用(fail-closed)。其他讀秘密清單之函數(getDiag、maskDiagCopy、maskDiagErr)同此
  *
@@ -27,9 +39,12 @@ import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, 
  * @memberOf wsemi
  * @param {String} s 輸入字串
  * @param {Array|Object} [secrets=[]] 輸入秘密清單陣列(項可為字串，或帶標籤之{ value, label })，或getDiagSecrets回傳之物件(取detail)，預設[]
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；maxInput、oneline、maxLen三鍵僅於opt為一般物件時讀取(陣列、函數、類別實例等視為未給，其上之自有鍵不採用)
  * @param {Array} [opt.patterns=[]] 輸入套件樣式陣列，預設[]
  * @param {Boolean} [opt.credPatterns=true] 輸入是否使用內建之憑證樣式(網址帳密、憑證鍵值對與Bearer)，須恰為false才不用，預設true
+ * @param {Integer|String} [opt.maxInput=20000] 輸入遮罩前之輸入長度上限(UTF-16碼元)，須為正整數(有效整數：安全整數；數字字串依輸入參數檢測規格亦可，去頭尾空白後十進位寫法如'4'、'4.0'、'4e0'、'+4'，轉換後須為精確之整數，精度遺失者如'9007199254740993'、小數、'0x4'無效)，上限2000000(含)，超過2000000者視為未給而用預設20000(不夾至2000000)，無效值(0、負數、小數、非數字、其他型別)亦用預設20000，只讀自有資料屬性，預設20000
+ * @param {Boolean} [opt.oneline=false] 輸入是否單行化(連續空白類字元壓成一個空白、控制字元與格式字元換成?、遮罩後trim)，須恰為true才生效，預設false
+ * @param {Integer|String} [opt.maxLen] 輸入遮罩後(oneline者含trim後)之長度上限(code point)，須為正整數或其十進位數字字串(同maxInput之寫法與精確性)，超過者截斷並接...，未給或無效時不截斷
  * @returns {String} 回傳遮罩後字串，輸入非字串時原樣回傳(清單無法使用時為***)
  * @example
  *
@@ -48,12 +63,23 @@ import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, 
  * console.log(maskDiagText('GET /a?s=abcdef123456 Bearer abcdef123456', [{ value: 'abcdef123456', label: '<session>' }]))
  * // => 'GET /a?s=<session> Bearer <session>'
  *
+ * console.log(maskDiagText('  step1\n\tstep2 token=abc\r\n', [], { oneline: true, maxLen: 200, maxInput: 2000 }))
+ * // => 'step1 step2 token=***'
+ *
+ * console.log(maskDiagText('line1\r\n  line2 is secret', ['line1\nline2'], { oneline: true }))
+ * // => '*** is secret'
+ *
+ * console.log(maskDiagText('abcdefghij', [], { maxLen: 4 }))
+ * // => 'abcd...'
+ *
  */
 function maskDiagText(s, secrets, opt) {
     let ctx
+    let lo = null //maxInput、oneline、maxLen之讀值(三鍵皆未生效為null, 走maskStr, 輸出同未加此三鍵前)
     try {
+        lo = readLineOpt(opt)
         //credPatterns須恰為false才不用內建樣式(②③); 只讀自有資料屬性, 其餘(含未給、非布林)為預設true
-        ctx = getCtx(pickList(secrets, 'detail'), opt, optMode(opt), ownData(opt, 'credPatterns') !== false) //清單無法使用者不論輸入型別皆fail-closed
+        ctx = getCtx(pickList(secrets, 'detail'), opt, optMode(opt), ownData(opt, 'credPatterns') !== false, lo !== null && lo.oneline ? normLine : undefined) //清單無法使用者不論輸入型別皆fail-closed
     }
     catch (err) {
         markDropped(s) //輸入不交出: 原生Promise標記已處理
@@ -70,7 +96,7 @@ function maskDiagText(s, secrets, opt) {
         s = p
     }
     try {
-        return maskStr(s, ctx)
+        return lo === null ? maskStr(s, ctx) : maskLine(s, ctx, lo)
     }
     catch (err) {
         return '***'

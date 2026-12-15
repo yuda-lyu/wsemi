@@ -1241,4 +1241,44 @@ describe(`cache 重入與同步拋錯(R-PM-SETTLE-01規則11)`, function() {
         assert.strict.deepStrictEqual(rs, Array(5).fill('resolve undefined'))
     })
 
+    it(`fun回傳null或undefined視為成功而寫入快取(get與getProxy皆同), 於timeExpired內不重新執行; fun拋錯才不被快取 [第1161項②]`, async function() {
+        //JSDoc cache「fun執行完成而未失敗者，其回傳值一律寫入快取並保留整個timeExpired，含null與undefined；getProxy同」「欲使「查無」不被快取，須於fun內throw」
+        //timeExpired取30000, 全程不依賴時間流逝(各呼叫於同一tick序列內連續發生, 以執行次數斷言)
+        let oc = cache()
+        let n = { nul: 0, und: 0, prx: 0, thr: 0 }
+        oc.set('nul', { fun: () => {
+            n.nul++
+            return null
+        }, timeExpired: 30000 })
+        oc.set('und', { fun: async () => {
+            n.und++
+            return undefined
+        }, timeExpired: 30000 })
+        oc.set('thr', { fun: () => {
+            n.thr++
+            if (n.thr < 3) {
+                throw new Error('not found')
+            }
+            return 'found'
+        }, timeExpired: 30000 })
+        let rNul = [await st(oc.get('nul')), await st(oc.get('nul')), await st(oc.get('nul'))]
+        let rUnd = [await st(oc.get('und')), await st(oc.get('und'))]
+        let fPrx = () => {
+            n.prx++
+            return null
+        }
+        let rPrx = [
+            await st(oc.getProxy('prx', { fun: fPrx, timeExpired: 30000 })),
+            await st(oc.getProxy('prx', { fun: fPrx, timeExpired: 30000 })),
+        ]
+        let rThr = [await st(oc.get('thr')), await st(oc.get('thr')), await st(oc.get('thr')), await st(oc.get('thr'))]
+        assert.strict.deepStrictEqual({ rNul, rUnd, rPrx, rThr, n }, {
+            rNul: ['resolve null', 'resolve null', 'resolve null'],
+            rUnd: ['resolve undefined', 'resolve undefined'],
+            rPrx: ['resolve null', 'resolve null'],
+            rThr: ['reject not found', 'reject not found', 'resolve found', 'resolve found'], //拋錯不寫入快取而每次重新執行, 成功後才快取(第4次不再執行)
+            n: { nul: 1, und: 1, prx: 1, thr: 3 },
+        })
+    })
+
 })

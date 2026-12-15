@@ -1,11 +1,12 @@
 import { spawn } from 'child_process'
-import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import isfun from './isfun.mjs'
 import isarr from './isarr.mjs'
 import isobj from './isobj.mjs'
 import isestr from './isestr.mjs'
 import optVal from './_optVal.mjs'
+import getOptReader from './getOptReader.mjs'
+import execOptRead from './_execOptRead.mjs'
 import execProcessKillPid from './execProcessKillPid.mjs'
 import execCliCore from './execCliCore.mjs'
 import execSpawnError from './_execSpawnError.mjs'
@@ -34,7 +35,7 @@ let RULE_STDERR_KEEP = { fn: 'execCliSession', name: 'opt.stderrKeep', kind: 'ei
  * @memberOf wsemi
  * @param {String} command 輸入執行檔名稱字串，可為註冊系統的全域指令或執行檔路徑
  * @param {Array} [args=[]] 輸入參數字串陣列，預設[]
- * @param {Object} [opt={}] 輸入設定物件
+ * @param {Object} [opt={}] 輸入設定物件，只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給
  * @param {String} [opt.cwd=process.cwd()] 輸入子進程工作目錄字串，預設process.cwd()；不存在或非資料夾時以onExit與stop()之結果回報error為'ENOENT: invalid cwd: must be an existing folder'
  * @param {Object} [opt.env=undefined] 輸入本次額外注入之環境變數物件，語意同execCli，預設undefined
  * @param {Number} [opt.timeoutMs=null] 輸入整體逾時毫秒正整數，須為有效整數且介於1至2147483647(計時器上限；iseint之use:'timer'，可為字串型數字)，逾時即樹殺並於結果標timeout:true，非預期之輸入(含Infinity、小數、超過2147483647、'0x10'、包裝物件)視為未給而改用預設null即不限制，不夾至上限，預設null代表不限制(工作階段為長駐，不沿用execCli之120000)
@@ -115,21 +116,15 @@ function execCliSession(command, args = [], opt = {}) {
         }
     }
 
-    //opt, 不可讀者以空物件續讀(其後各項皆取預設值)
-    try {
-        if (!isobj(opt)) {
-            opt = {}
-        }
-    }
-    catch (err) {
-        setErrInput(err)
-        opt = {}
-    }
+    //opt, 以getOptReader讀(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件(陣列、類別實例、已撤銷之Proxy等)一律視為未給(同空物件); getOptReader本身不拋錯
+    //  各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出, 由各讀取點之try記入errInput(同修前)
+    //  keys於入口依序預讀全部業務鍵(getOptReader規則3: 順序為keys之各鍵、debug、funLog), 使opt.debug晚於全部業務鍵、各鍵與debug皆只讀一次(V11、排程第437項①)
+    let rd = getOptReader('wsemi execCliSession', opt, { keys: ['onLine', 'onStdout', 'onStderr', 'onExit', 'onTrace', 'cwd', 'env', 'timeoutMs', 'exitGraceMs', 'killWaitMs', 'stderrKeep'] })
 
     //callbacks, 先於其餘選項讀取且各自try: 可讀者保留(函數或undefined), 使其餘輸入不可讀時onExit仍可回報結果; 不可讀者為undefined(不被呼叫)
     let readFn = (key) => {
         try {
-            let f = get(opt, key)
+            let f = execOptRead(rd, key)
             return isfun(f) ? f : undefined
         }
         catch (err) {
@@ -169,11 +164,11 @@ function execCliSession(command, args = [], opt = {}) {
         }
 
         //cwd
-        v = get(opt, 'cwd')
+        v = execOptRead(rd, 'cwd')
         cwd = isestr(v) ? v : process.cwd()
 
         //envExtra, 於此展開為快照(讀取拋錯者以'invalid opt.env: must be a readable object'回報)
-        v = get(opt, 'env')
+        v = execOptRead(rd, 'env')
         envExtra = isobj(v) ? snapEnv(v) : undefined
 
         //timeoutMs、exitGraceMs、killWaitMs、stderrKeep: opt類數值參數以iseint判定(帳本G17、R-OPT-VAL-01), 有效則取Number(v), 非預期(含Infinity、小數、超出範圍、'0x10'、包裝物件)視為未給、改用預設, 不夾限
@@ -181,23 +176,23 @@ function execCliSession(command, args = [], opt = {}) {
         let col = optVal.defer()
 
         //timeoutMs, 計時毫秒1~2147483647, 預設null不限制(非預期亦為null)
-        v = get(opt, 'timeoutMs')
+        v = execOptRead(rd, 'timeoutMs')
         timeoutMs = col.take(v, null, RULE_TIMEOUT_MS)
 
         //exitGraceMs, 計時毫秒0~2147483647, 預設2000
-        v = get(opt, 'exitGraceMs')
+        v = execOptRead(rd, 'exitGraceMs')
         exitGraceMs = col.take(v, 2000, RULE_EXIT_GRACE_MS)
 
         //killWaitMs, 計時毫秒0~2147483647, 預設3000
-        v = get(opt, 'killWaitMs')
+        v = execOptRead(rd, 'killWaitMs')
         killWaitMs = col.take(v, 3000, RULE_KILL_WAIT_MS)
 
         //stderrKeep, 個數0~4294967295, 預設4000; 取值為數字(字串型數字轉為數字, 監聽器內之=== 0判定方成立)
-        v = get(opt, 'stderrKeep')
+        v = execOptRead(rd, 'stderrKeep')
         stderrKeep = col.take(v, 4000, RULE_STDERR_KEEP)
 
-        //debug警告, 有非預期者才讀opt.debug/funLog一次(讀取拋錯視為未給, 不改變既有失敗路徑)
-        col.flush(opt)
+        //debug警告, 有非預期者才輸出(debug、funLog已由getOptReader於入口讀過, 讀取拋錯視為未給, 不改變既有失敗路徑; 不再讀opt)
+        col.flush({ debug: rd.debug, funLog: rd.funLog })
 
     }
     catch (err) {

@@ -444,6 +444,9 @@ describe(`execCli`, function() {
         assert.strict.deepStrictEqual([r1.error.includes(SA), r1.error.includes('Received')], [false, false])
         assert.strict.deepStrictEqual([r2.ok, r2.code, r2.error.includes(SA)], [false, null, false])
         assert.strict.deepStrictEqual(r2.error.startsWith(process.platform === 'win32' ? 'ENAMETOOLONG: ' : ''), true)
+        //failReason與errorCode之分流兩端(1215d mutcheck): node之參數檢查拋錯(args含NUL)為params且不帶errorCode; 作業系統層之同步拋錯(命令列過長, win32為ENAMETOOLONG)為error且errorCode同error文字起頭之碼
+        assert.strict.deepStrictEqual([r1.failReason, 'errorCode' in r1], ['params', false])
+        assert.strict.deepStrictEqual([r2.failReason, /^E[A-Z0-9]+$/.test(r2.errorCode), r2.errorCode === r2.error.slice(0, r2.error.indexOf(':'))], ['error', true, true])
         //P04b: 同步錯誤不重試
         assert.strict.deepStrictEqual([r1.attempts, r2.attempts], [1, 1])
     })
@@ -976,7 +979,7 @@ describe(`execCli opt.keepFailOutput, truncated, opt.exitGraceMs (排程第895�
 
     it(`should keep truncating failed output by default, without a truncated key`, async function() {
         let r = await run(fail2000)
-        assert.strict.deepStrictEqual(Object.keys(r).sort(), ['attempts', 'code', 'durationMs', 'error', 'ok', 'pid', 'stderr', 'stdout'])
+        assert.strict.deepStrictEqual(Object.keys(r).sort(), ['attempts', 'code', 'durationMs', 'error', 'failReason', 'ok', 'pid', 'stderr', 'stdout']) //失敗結果帶failReason(R-EXEC-REASON-01)
         assert.strict.ok(r.stdout.startsWith('o'.repeat(500) + '...'))
         assert.strict.ok(r.stderr.startsWith('e'.repeat(1000) + '...'))
         for (let v of [false, 'true', 1]) {

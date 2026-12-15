@@ -84,8 +84,20 @@ describe(`getDiagSecrets`, function() {
         fs.rmSync(dir, { recursive: true, force: true })
         fs.mkdirSync(dir, { recursive: true })
         try {
-            for (let f of ['_diagKit', '_diagCodes', '_pmMarkHandled', 'maskDiagText']) {
+            //複製maskDiagText之全部相對匯入閉包(各檔於夾具資料夾自成另一份模組實例); 不手列清單: src增加匯入時(如_plainKind、iseint)手列者會使本案載入失敗(ws1215d全套首跑紅於此)
+            let todo = ['maskDiagText']
+            let copied = new Set()
+            while (todo.length > 0) {
+                let f = todo.pop()
+                if (copied.has(f)) {
+                    continue
+                }
+                copied.add(f)
                 fs.copyFileSync(path.join(dirThis, '..', 'src', `${f}.mjs`), path.join(dir, `${f}.mjs`))
+                let text = fs.readFileSync(path.join(dirThis, '..', 'src', `${f}.mjs`), 'utf8')
+                for (let m of text.matchAll(/(?:from|import)\s*\(?\s*['"]\.\/([^'"]+)\.mjs['"]/g)) {
+                    todo.push(m[1])
+                }
             }
             let maskB = (await import(pathToFileURL(path.join(dir, 'maskDiagText.mjs')).href)).default
             let src = { values: ['zzTok4455'] }

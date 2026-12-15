@@ -5,7 +5,10 @@ import isarr from './isarr.mjs'
 import isobj from './isobj.mjs'
 import isestr from './isestr.mjs'
 import fsReadText from './fsReadText.mjs'
+import getOptReader from './getOptReader.mjs'
+import execOptRead, { execOptChk } from './_execOptRead.mjs'
 import envLookup from './_envLookup.mjs'
+import execSysRoot from './_execSysRoot.mjs'
 
 
 // ── Windows .cmd/.bat 支援 ──
@@ -279,7 +282,7 @@ function parseJsEntryFromCmd(cmdPath) {
  *
  * @param {String} command 輸入執行檔名稱非空字串，不可含NUL(空字元)，必須給定；非非空字串或含NUL時拋出TypeError，訊息為固定詞彙'invalid command: must be a non-empty string'或'invalid command: must not contain a NUL character'(不帶值)
  * @param {Array} [args=[]] 輸入參數陣列, 預設[]
- * @param {Object} [opt={}] 輸入設定物件, 預設{}
+ * @param {Object} [opt={}] 輸入設定物件, 只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件視為未給; 鍵之getter拋錯時以固定訊息'invalid opt: must be a readable object'拋出; 預設{}
  * @param {String} [opt.cwd=undefined] 輸入子進程工作目錄字串, 用於解析只給檔名或相對路徑之.cmd/.bat並判定其是否存在, 預設undefined代表本進程之工作目錄
  * @param {Object} [opt.env=undefined] 輸入子進程環境變數物件, 用於解析只給檔名之.cmd/.bat(取其PATH與NoDefaultCurrentDirectoryInExePath; 同名不同大小寫並存時取字典序第一個, 即子進程實收者), 預設undefined代表本進程之process.env
  * @returns {Object} 回傳spawn參數物件, 內含file(執行檔), args(參數陣列), opt(spawn額外選項物件); Windows下.cmd/.bat不存在時拋出code為'ENOENT'之錯誤(訊息同node之'spawn <路徑> ENOENT'); .cmd為npm shim(cmd-shim之執行行含"%dp0%\node_modules\...")而其入口檔不存在時亦拋出code為'ENOENT'之錯誤, 訊息為'spawn <入口檔路徑> ENOENT'
@@ -304,14 +307,18 @@ function buildSpawnArgs(command, args = [], opt = {}) {
         return { file: command, args, opt: {} }
     }
 
+    //opt, 以getOptReader讀(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件視為未給; getter拋錯者(不可讀)經execOptRead拋出(固定訊息, 同修前為拋出, 由呼叫端之try承接)
+    let rd = getOptReader('wsemi execCliCore', opt)
+    execOptChk(rd) //opt本身不可讀(已撤銷之Proxy等)拋出(修前讀cwd時即拋TypeError, 現為固定訊息)
+
     //cwd
-    let cwd = get(opt, 'cwd', null)
+    let cwd = execOptRead(rd, 'cwd')
     if (!isestr(cwd)) {
         cwd = undefined
     }
 
     //env
-    let env = get(opt, 'env', null)
+    let env = execOptRead(rd, 'env')
     if (!isobj(env)) {
         env = undefined
     }
@@ -375,7 +382,7 @@ function buildSpawnArgs(command, args = [], opt = {}) {
         //fallback: 透過cmd.exe執行(注意: 不支援多行參數)
         let escaped = args.map((a) => escapeWinArg(a))
         let cmdLine = `${escapeWinCmd(resolved)} ${escaped.join(' ')}`
-        let comspec = process.env.comspec || process.env.COMSPEC || 'cmd.exe'
+        let comspec = process.env.comspec || process.env.COMSPEC || `${execSysRoot()}\\System32\\cmd.exe` //COMSPEC未設時以系統資料夾之絕對路徑, 不以裸名'cmd.exe'(Windows先搜工作目錄, 同名檔案會取代; R-EXEC-ABSPATH-01)
         return {
             file: comspec,
             args: ['/d', '/s', '/c', `"${cmdLine}"`],

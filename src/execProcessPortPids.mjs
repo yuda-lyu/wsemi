@@ -18,7 +18,7 @@ import kit from './_execPortPids.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessPortPids.test.mjs Github}
  * @memberOf wsemi
  * @param {Integer|String} port 輸入埠號，必須參數(無預設)，須為有效整數且在1~65535(依iseint { use: 'port' }判定，數字字串亦可，去頭尾空白後取值)；非預期之輸入(非有效整數、小數、0、超出範圍、Infinity、'0x50'、包裝物件如new Number與new String、其餘物件、非數字)為不合法，reject錯誤訊息`invalid port: must be an integer from 1 to 65535`，不視為未給、不改用預設
- * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給，預設{}
  * @param {Number} [opt.timeout=10000] 輸入每個子指令之逾時毫秒數，須為大於0至2147483647(計時器上限)之內之有效數字，可為字串型數字，小數無條件進位為整數；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設值，不報錯、不夾至上限；逾時即強制結束該子指令並視為失敗。Windows下最多依序執行2個子指令，最久約為2倍timeout，預設10000；opt.debug為true時，非預期之timeout另以固定詞彙警告(不含輸入值，同一行程只警告一次，出口為opt.funLog或console.warn)
  * @param {Boolean} [opt.useBoth=false] 輸入Windows下netstat有查到時是否仍以PowerShell(作業系統API，退回Get-NetTCPConnection)再查並取聯集，為true時PowerShell查詢失敗即reject(不以netstat之部分結果代替；netstat已查得之PID可由opt.returnDetail取得)，預設false
  * @param {Boolean} [opt.returnDetail=false] 輸入是否改resolve各資料來源之明細物件，布林，非布林視為false。為true時查詢之結果(成功或失敗)一律resolve物件{ ok, src, pids, msg, sources }(查詢失敗亦resolve，不reject)：ok為整體判定(同未給本鍵時之成敗，useBoth時PowerShell失敗仍為false)、src為採用之資料來源字串(失敗為null)、pids為PID數字陣列(失敗為null)、msg為失敗訊息字串(同未給本鍵時之reject訊息，成功為空字串)、sources為依執行順序之各資料來源明細陣列，每項{ src, ok, reason, code, pids }(reason、code同opt.onTrace之result事件，pids為該來源查得之PID數字陣列，該來源失敗為null)；據此可區分「全部來源皆失敗」(sources之ok皆為false)與「查到0個」(ok為true且pids為空陣列)，並於整體失敗時取得已成功之來源所查得之PID(如useBoth時netstat查得、PowerShell逾時)。埠號不合法與opt不可讀仍reject(同未給本鍵)，預設false
