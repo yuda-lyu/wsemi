@@ -37,6 +37,7 @@ import fsIsFileCore from '../src/fsIsFileCore.mjs'
 import fsIsSameFileCore from '../src/fsIsSameFileCore.mjs'
 import fsRealPathCore from '../src/fsRealPathCore.mjs'
 import fsGetEntryKindCore from '../src/fsGetEntryKindCore.mjs'
+import fsChkFileTargetCore from '../src/fsChkFileTargetCore.mjs'
 import fsIsFolderCore from '../src/fsIsFolderCore.mjs'
 import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 import fsReadTextCore from '../src/fsReadTextCore.mjs'
@@ -176,6 +177,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsIsSameFileCore', fsIsSameFileCore, [R('a.txt'), R('d')], 'bool', real], //排程第917項
         ['fsRealPathCore', fsRealPathCore, [R('a.txt')], 'thr', real], //排程第920項b輪(R-FS-REALPATH-01): 相依無效同步拋出(不回null)
         ['fsGetEntryKindCore', fsGetEntryKindCore, [R('a.txt')], 'thr', real], //第1081項⑧(R-FS-ENTRYKIND-01): 相依無效同步拋出(不回{ error }, 同fsIsFolderCore之相依錯誤)
+        ['fsChkFileTargetCore', fsChkFileTargetCore, [R('a.txt'), 'fp'], 'thr', real], //R-FS-TARGET-01: 相依無效同步拋出(不回''), 第2參數為name
         ['fsGetFileBasicHashCore', fsGetFileBasicHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileHashCore', fsGetFileHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileXxHashCore', fsGetFileXxHashCore, [R('a.txt')], 'rej', real],
@@ -220,7 +222,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             assert.deepStrictEqual(files.filter((n) => !covered.has(n)), [])
             //列名須為其函數之名稱(外審B 18: 只核對名稱則列名與函數可被填成不同之Core而仍通過); 以wrap3等包裝者之函數無名, 不核對
             assert.deepStrictEqual(cores.filter(([name, f]) => f.name !== '' && f.name !== name.replace(/\(.*\)$/, '')).map((c) => `${c[0]} => ${c[1].name}`), [])
-            assert.strictEqual(files.length, 40, 'R-FS-DEPS-01站點全集為40個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore、第917項之fsIsSameFileCore、第920項b輪之fsRealPathCore與第1081項⑧之fsGetEntryKindCore
+            assert.strictEqual(files.length, 41, 'R-FS-DEPS-01站點全集為41個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore、第917項之fsIsSameFileCore、第920項b輪之fsRealPathCore、第1081項⑧之fsGetEntryKindCore與fsChkFileTargetCore(R-FS-TARGET-01)
         })
 
         for (let [name, f, args, ch, full] of cores) {
@@ -286,6 +288,8 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', 'renameSync'],
             ['fsTreeFolderCore', wrap3(fsTreeFolderCore), [R('d'), 0], 'thr', 'readdirSync'],
             ['fsGetEntryKindCore', fsGetEntryKindCore, [R('a.txt')], 'thr', 'lstatSync'], //第1081項⑧: 唯一必要方法(realpathSync、readdirSync為第二道核對之選配, 缺漏時不核對)
+            ['fsChkFileTargetCore', fsChkFileTargetCore, [R('a.txt'), 'fp'], 'thr', 'statSync'],
+            ['fsChkFileTargetCore', fsChkFileTargetCore, [R('a.txt'), 'fp'], 'thr', 'lstatSync'],
             ['fsGetFilesWithHashInFolderCore', wrap3(fsGetFilesWithHashInFolderCore), [R('d'), 0], 'rej', 'readdirSync'],
             ['fsGetFolderBasicHashCore', fsGetFolderBasicHashCore, [R('d')], 'rej', 'readdirSync'],
             ['fsTreeFolderWithHashCore', wrap3(fsTreeFolderWithHashCore), [R('d'), 0], 'rej', 'readdirSync'],
@@ -1119,7 +1123,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         }
 
         it(`上列推得之(Core, 相依鍵)組數`, function() {
-            assert.strictEqual(pairs, 71) //70加第1081項⑧之fsGetEntryKindCore(fs)
+            assert.strictEqual(pairs, 73) //70加第1081項⑧之fsGetEntryKindCore(fs)與fsChkFileTargetCore(fs、path)
         })
 
         it(`fsCopyFileSafeCore opt.expected時之crypto: getter拋錯同缺漏`, function() {

@@ -25,6 +25,7 @@
 | 資料夾差異同步與複製之路徑與連結處理: 反斜線只在其為分隔字元之平台換成 `/`,刪除與寫入之目標須嚴格位於目標資料夾內且不經過目標內之連結,來源含連結即拒收(排程第 719、722 項,2026-11-29 ws719、ws719b、ws722、ws722b、ws722c);複製函數同理、來源與目標重疊拒收、與來源為同一檔者不覆寫不刪除(含單一檔複製與合併)、覆寫硬連結檔先移除再寫;寫入類 Core 之上層資料夾依平台推導與 `getClearPathName` 系之 UNC、尾端分隔(第 721 項);同一檔判定之對外函數 `fsIsSameFile`(Core)與內部共用之單一實作(排程第 917 項,ws917a) | `sgud/rule/rulebook_fssync.md` | R-FS-SYNC-PATH-01、R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-OVERLAP-01、R-FS-SAMEFILE-01、R-FS-HARDLINK-01、R-FS-PARENT-01 | 約 24 |
 | fs 判定函數之項目種類(存在＝有項目不跟進連結、檔案＝一般檔案本身、資料夾＝實體資料夾本身、Windows 具名管道不取狀態)、lstat 為資料夾而實際位於他處者視同連結(第二道)、任務紀錄檔之讀寫失敗回報與無原型鍵表、共用之單一名稱判定 `isFileName`、基準夾判定 `isPathInside`、結果物件轉拋錯 `chkFsResult`、單一路徑寫入之硬連結與暫存檔(排程第 725、728、731 項,2026-11-29 ws725;收尾輪 ws725b 補 `fsTask`、`fsEvem` 之讀寫回報與 `fsWriteText`、`fsMergeFiles`、原子寫入退回覆寫之硬連結目標);判定函數之 lstat 錯誤一律為否、`opt.followLink`／`opt.minSize`、`fsCreateFolder` 之 `opt.followLink`、`isPathInside` 收 `\\?\` 與 `opt.real`(排程第 917 項,ws917a) ;列舉家族之根資料夾重驗失敗即失敗、子資料夾消失略過、`fsSyncFolderCore` 列舉失敗不刪(排程第 982 項,ws920a) | `sgud/rule/rulebook_fsentry.md` | R-FS-ENTRY-01、R-FS-ROOT-RECHECK-01、R-FS-REALDIR-01、R-FS-RECORD-01、R-FS-NAME-01、R-FS-INSIDE-01、R-FS-RESULT-THROW-01(另擴充 R-FS-HARDLINK-01 之單一路徑寫入) | 約 30 |
 | 結果物件型 fs 函數之診斷出口(淨化原生錯誤之同一處經 `opt.funLog`／`opt.logDetail` 交出原錯誤、預設靜默、回傳值逐字不變;批 1 之 25 站已套、批 2 之 16 站已套〔ws1043c,2026-12-10〕)、建立資料夾之回傳須被處理與內部之 `createFolderRaw`(排程第 1043 項批 1,ws1043b,2026-12-09) | `sgud/rule/rulebook_fsdiag.md` | R-FS-DIAG-01、R-FS-MKDIR-CHK-01 | 約 13 |
+| 輸出檔路徑之事前檢查 `fsChkFileTarget`／`fsChkFileTargetCore`(回傳固定訊息、只依當下狀態、判不出不放行;2026-12-16 ws1272、ws1273) | `sgud/rule/rulebook_fstarget.md` | R-FS-TARGET-01 | 約 5 |
 | 顯式時區時鐘 `genClockTZ` | `sgud/rule/rulebook_clock.md` | R-CLOCK-01 | 約 6 |
 | 結果走 JSON 檔之 CLI 執行 `execCliJsonFile` 與失敗摘要 `execCliFailDetail` | `sgud/rule/rulebook_execfile.md` | R-EXEC-JSONFILE-01 | 約 7 |
 | 帶期望雜湊之下載 | `sgud/rule/rulebook_dl.md` | R-DL-VERIFY-01 | 23.2 |
@@ -44,7 +45,7 @@
 | w-orm 系列字串良構 | `sgud/rule/rulebook_orm-str.md` | R-ORMSTR-01 | 36.9 |
 | SQL 族後端共用之方言中立條件 IR | `sgud/rule/rulebook_orm-lower.md` | R-LOWER-01 | 18.7 |
 | 診斷輸出與遮罩(含規則 14 通報站點經 getDiag、規則 15 形狀摘要 getDiagShape、規則 16～20〔2026-11-24 twsm1: maskDiagCtrl、maskDiagToken、pickDiagOpt、warn 與行內摘要、函數內自行 console 之 AST 盤點;twsm1b: label 與 lowerFind 路徑之控制字元單一規則、常駐路徑 5 函數經 getDiag、除錯殘留〕;規則 21 已知秘密內建 JSON 跳脫形、規則 22 NODE 代碼以內建 undici 核對〔2026-11-27 wsr1,第 650、621 項〕;**2026-11-27 wsr2 依規則類型拆為三檔**: 本檔留依據、單一擁有者與規則 1~12;規則 13~22 與盤點指令、站點全集、刻意與已知限制、實作輪自行決定、X65 見下列 `rulebook_diag_ext.md`;測試與變更紀錄見 `rulebook_diag_log.md`;三檔同為 R-DIAG-01,節號與標題不變) | `sgud/rule/rulebook_diag.md` | R-DIAG-01(規則 1~12) | 22.9 |
-| 診斷輸出與遮罩(續): R-DIAG-01 規則 13~23(通報站點經 getDiag、形狀摘要、控制字元、權杖遮罩、pickDiagOpt、warn 與行內摘要、console 盤點、JSON 跳脫形、NODE 代碼集合限以 Node 或 undici 實證、兩層 JSON 跳脫形與成本上限)、盤點指令與站點全集、刻意與已知限制、實作輪自行決定、X65 之輸出差異 | `sgud/rule/rulebook_diag_ext.md` | R-DIAG-01(規則 13~27;2026-12-15 ws1215b 增規則 25 網址遮罩 `maskDiagHttpUrl`、規則 26 `maskDiagText` 之 `maxInput`／`oneline`／`maxLen`、規則 27 `getDiagBriefErr` 之 `format: 'error'`) | 約 50 |
+| 診斷輸出與遮罩(續): R-DIAG-01 規則 13~23(通報站點經 getDiag、形狀摘要、控制字元、權杖遮罩、pickDiagOpt、warn 與行內摘要、console 盤點、JSON 跳脫形、NODE 代碼集合限以 Node 或 undici 實證、兩層 JSON 跳脫形與成本上限)、盤點指令與站點全集、刻意與已知限制、實作輪自行決定、X65 之輸出差異 | `sgud/rule/rulebook_diag_ext.md` | R-DIAG-01(規則 13~29;2026-12-15 ws1215b 增規則 25 網址遮罩 `maskDiagHttpUrl`、規則 26 `maskDiagText` 之 `maxInput`／`oneline`／`maxLen`、規則 27 `getDiagBriefErr` 之 `format: 'error'`;2026-12-16 ws1271 增規則 28 帳密段原字面與 `opt.queryValues`、規則 29 共用之連線資源) | 約 50 |
 | 診斷輸出與遮罩(續): R-DIAG-01 之測試與變更紀錄 | `sgud/rule/rulebook_diag_log.md` | R-DIAG-01(測試、變更紀錄) | 9.2 |
 | 串流遮罩器 `genDiagStreamMasker`(逐列、長列分段不切開命中、與切塊無關;兩份使用端實作之對照與改用要點;2026-11-24 twsm1 新增) | `sgud/rule/rulebook_diag_stream.md` | R-DIAG-02 | 6.6 |
 | 查詢埠之監聽者 | `sgud/rule/rulebook_port.md` | R-PORT-PIDS-01 | 16.0 |
@@ -106,7 +107,7 @@
 - `R-CLOCK-01` → `rulebook_clock.md`: R-CLOCK-01 需以指定時區取「現在」者一律經 `genClockTZ`:時間欄位取自 Intl、不隨系統時區、不改全域物件、無預設時區
 - `R-CODEC-ERR-01` → `rulebook_exec.md`: R-CODEC-ERR-01 codec 之錯誤值轉換與失敗回報:只轉真 Error、catch 不外拋
 - `R-DIAG-02` → `rulebook_diag_stream.md`: R-DIAG-02 串流文字之遮罩一律經 `genDiagStreamMasker`(逐列、與 maskDiagText 同一套規則、長列分段不切開命中、與塊之切法無關)
-- `R-DIAG-01` → `rulebook_diag.md`(規則 1~12)、`rulebook_diag_ext.md`(規則 13~27、盤點、限制)、`rulebook_diag_log.md`(測試、變更紀錄): R-DIAG-01 診斷輸出與遮罩一律經 wsemi 之共用函數(單一實作、預設不輸出資料值、對外錯誤值不含憑證、永不拋錯且有界、一份共用語料)
+- `R-DIAG-01` → `rulebook_diag.md`(規則 1~12)、`rulebook_diag_ext.md`(規則 13~29、盤點、限制)、`rulebook_diag_log.md`(測試、變更紀錄): R-DIAG-01 診斷輸出與遮罩一律經 wsemi 之共用函數(單一實作、預設不輸出資料值、對外錯誤值不含憑證、永不拋錯且有界、一份共用語料)
 - `R-DEP-MAJOR-01` → `rulebook_deps.md`: R-DEP-MAJOR-01 外部依賴跨主版號升級: 使用處全集、新舊差分、`close()` 後不沿用(每次新建 watcher)、he 具名匯入、UMD 打包驗證
 - `R-DEP-MINOR-01` → `rulebook_deps.md`: R-DEP-MINOR-01 外部依賴次版號升級: 一次一個、前後輸出對拍(含負對照與雙跑穩定)、鎖檔 integrity 證據、冷卻期不繞過(snapdom、diff2html、hucre 已升;ua-parser-js 待冷卻期)
 - `R-DL-VERIFY-01` → `rulebook_dl.md`: R-DL-VERIFY-01 下載執行檔或二進位資產一律經 `fsDownloadFileVerify` 驗證 SHA-256(與大小)
@@ -140,6 +141,7 @@
 - `R-FS-RESULT-THROW-01` → `rulebook_fsentry.md`: R-FS-RESULT-THROW-01 wsemi fs 結果物件之失敗轉拋錯 `chkFsResult`(固定訊息、保留系統錯誤碼、回 `success`)
 - `R-FS-SYNC-LINK-01` → `rulebook_fssync.md`: R-FS-SYNC-LINK-01 資料夾同步之刪除與寫入不經過目標資料夾內之連結(逐段 `lstatSync`,目標資料夾本身除外);整份複製分支另拒收含連結之來源;皆先於任何刪除與寫入,不合即 reject 固定訊息
 - `R-FS-SYNC-PATH-01` → `rulebook_fssync.md`: R-FS-SYNC-PATH-01 差異同步之反斜線只在 `path.sep` 為反斜線時換成 `/`;刪除與寫入之目標以 `path.relative`／`isAbsolute` 核對須嚴格位於目標資料夾內,先於任何刪除與寫入,不合即 reject 固定訊息
+- `R-FS-TARGET-01` → `rulebook_fstarget.md`: R-FS-TARGET-01 輸出檔路徑之事前檢查 `fsChkFileTarget`／`fsChkFileTargetCore`:一個公開判定,回傳固定訊息,只依當下狀態,判不出者不放行(2026-12-16 ws1272、ws1273)
 - `R-FS-REJECT-01` → `rulebook_fs.md`: R-FS-REJECT-01 fs 系回傳 Promise 者: 拒絕值一律為字串、不同步拋出、失敗不偽成功、不懸置、不殘留資源
 - `R-ELEM-LEVEL-01` → `rulebook_elem.md`: R-ELEM-LEVEL-01 結構函數:參數層回空結果、元素層依用途拋錯或佔位、鍵只看自有可列舉字串鍵(`__proto__` 經 `_setOwnKey`)、欄位名經 `_normKey`、函數值視為 null、長度不符之 `opt.debug` 提示(排程第 430 項第二批 14 個函數,ws430b)
 - `R-ELEM-LEVEL-02` → `rulebook_elem_b3.md`: R-ELEM-LEVEL-02 結構函數第三批:列之訊息指出位置、單一空元素不當空陣列、欄位鍵經 `_normKey.field`、只讀自有可列舉同名欄位、中性可設定之預設值(`_cellText.readFill`)、函數值視為 null、長度不符之 `opt.debug`、範圍參數(排程第 430 項第三批 14 個函數,ws430c)

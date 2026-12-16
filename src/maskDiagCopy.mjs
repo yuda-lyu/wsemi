@@ -3,7 +3,7 @@ import {
     MASK, LIM, NONE, ERR_CTORS,
     BL_AB, BL_SAB, BL_TA, BL_DV, SZ_MAP, SZ_SET, DATE_TIME, MAP_ENTRIES, SET_VALUES, MAP_IT_NEXT, SET_IT_NEXT,
     gd, hasOwn, tryCall, ownData, unbox, kindOf, className, readStack, isIndexKey, symDesc, isCredKey, pickList, getMatcher, getCtx, maskStr, optMode, BUDGET_KEY,
-    freeKey, defKey, markDropped
+    freeKey, defKey, markDropped, isSharedConn
 } from './_diagKit.mjs'
 
 
@@ -129,6 +129,9 @@ let cp = (v, c, depth) => {
         }
         if (kind === 'opaque') {
             return '[Object]'
+        }
+        if (kind === 'object' && isSharedConn(v)) {
+            return '[Object]' //共用之連線資源於診斷細節與對外錯誤值(maskDiagErr)之副本皆不攤開(R-DIAG-01規則29)
         }
         c.stack.push(v)
         try {
@@ -349,6 +352,7 @@ let copyWith = (v, list, opt) => {
  * 包裝原始值(含跨realm)解包後依原始值處理；可偵測之Proxy為[Proxy]；二進位資料為[Binary n bytes](以內建getter取長度)；Date另建(無效者[Invalid Date])；Map、Set以內建迭代複製(Map之非字串鍵解包後與既有鍵相同者以其字串形式加序號保留)；Map、Set、Date之額外自有屬性一併複製；
  * RegExp為[RegExp]、Promise為[Promise](原生Promise標記已處理，不產生未處理之rejection)、內容不在自有屬性者(WeakMap、WeakSet、WeakRef、FinalizationRegistry、迭代器與生成器、URL等原型帶自有資料Symbol.toStringTag之物件；含跨realm)為[Object]、
  * 函數為[Function]、存取器屬性為[Getter/Setter](保留鍵與列舉性)；
+ * 行程內共用之連線資源(http.Agent、https.Agent、net.Socket與tls.TLSSocket、http2之Session、undici之分派器；其下含同時進行中之他請求之網址、標頭與查詢值)為[Object]，辨識範圍同maskDiagErr；
  * 錯誤(含跨realm)建同類別之內建錯誤實例(其餘Error)，複製全部自有屬性，message、name非字串者為[Object]，類別名設為不可列舉之name；
  * stack僅於內建存取器且Error.prepareStackTrace為載入時之內建預設、name與message皆為字串資料屬性時才讀取，否則為[Stack unavailable]；無自有stack者副本亦無；錯誤自帶之path、dest併入該錯誤之遮罩清單
  *

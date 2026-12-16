@@ -1,5 +1,5 @@
 import { RE_HOSTPORT } from './_diagCodes.mjs'
-import { NONE, tryCall, isObjLike, isProxy, gd, hasOwn, declOf, isIndexKey, LIST_FAIL_ITEM } from './_diagKit.mjs'
+import { NONE, tryCall, isObjLike, isProxy, gd, hasOwn, declOf, isIndexKey, ownPlain, LIST_FAIL_ITEM } from './_diagKit.mjs'
 
 
 //查詢參數中, 參數名稱含下列字樣者其值視為憑證(不含單獨之key: 如checkKeys為布林選項)
@@ -223,6 +223,68 @@ let addQuery = (add, v, minDetail, minReject) => {
 }
 
 
+//addInfo, 帳密段(帳號:密碼)之秘密: 並列形式、密碼、帳號:密碼之base64(有密碼者)與單獨帳號; 回傳帳號
+let addInfo = (info, add) => {
+    let ci = info.indexOf(':')
+    if (ci >= 0 && ci < info.length - 1) {
+        //有密碼部分才列並列形式(帳號:之空密碼形式屬單獨帳號, reject不列)
+        add(info, 1, 1) //帳號:密碼並列形式
+        add(info.slice(ci + 1), 1, 4) //密碼(變體含解碼形式): detail不設下限, reject至少4字元
+        let dec = (x) => {
+            let d = tryDo(decodeURIComponent, x)
+            return d === null ? x : d
+        }
+        let b = tryDo(b64, `${dec(info.slice(0, ci))}:${dec(info.slice(ci + 1))}`)
+        if (b !== null) {
+            add(b, 1, 1)
+        }
+    }
+    let user = ci >= 0 ? info.slice(0, ci) : info
+    add(user, 3, Infinity) //單獨帳號: detail至少3字元, reject不列
+    return user
+}
+
+
+//RE_URL_HEAD, 網址之首段(前置空白與C0控制字元、協定、斜線與反斜線; 其間之tab、CR、LF一併略過), 其後為帳密段與主機
+// eslint-disable-next-line no-control-regex
+const RE_URL_HEAD = /^[\u0000- ]*(?:[A-Za-z][A-Za-z0-9+.\t\n\r-]*:)?[/\\\t\n\r]*/
+
+
+//addWritten, 帳密段之原字面(含tab、CR、LF): URL解析器讀取前剔除此類字元, 但錯誤值內之config.url等仍可為原字面(解析器另容許反斜線、省略斜線之寫法);
+//帳密段含此類字元者, 原字面與剔除後(實際送出者)兩種寫法各依addInfo衍生; 帳密段之範圍取聯集(只會多遮): 至首個/?#、至首個/\?#(特殊協定之反斜線同斜線)、不設終點(密碼內含未編碼之/?#)
+let addWritten = (u, add) => {
+    let rest = u.slice(RE_URL_HEAD.exec(u)[0].length)
+    for (let auth of [rest.split(/[/?#]/)[0], rest.split(/[/\\?#]/)[0], rest]) {
+        let at = auth.lastIndexOf('@')
+        let info = at >= 0 ? auth.slice(0, at) : ''
+        let sent = info.replace(/[\t\n\r]/g, '')
+        if (sent !== info) {
+            addInfo(info, add)
+            addInfo(sent, add)
+        }
+    }
+}
+
+
+//addAllQuery, opt.queryValues為'all'時: 網址之每個查詢值皆視為秘密(兩份清單皆列, reject至少4字元), 衍生形式同名稱屬憑證者(addQuery), 值為true、false、null者不列;
+//另取URL解析後之查詢字串(空白、引號、非ASCII等之百分比編碼形, 即請求實際送出者); 相對網址以虛擬主機解析
+let addAllQuery = (u, add) => {
+    let o = typeof URL === 'function' ? tryDo((x) => new URL(x, 'http://wsemi.invalid'), u) : null
+    for (let s of [u, o === null ? '' : o.search]) {
+        let qi = s.indexOf('?')
+        if (qi < 0) {
+            continue
+        }
+        for (let part of s.slice(qi + 1).split('#')[0].split('&')) {
+            let v = part.slice(part.indexOf('=') + 1) //無=者整段
+            if (!/^(?:true|false|null)$/i.test(v)) {
+                addQuery(add, v, 3, 4)
+            }
+        }
+    }
+}
+
+
 //fromUrl, 連線字串之秘密(add(s, detail最短長度, reject最短長度), 最短長度為Infinity者不列入該清單)
 let fromUrl = (u, add) => {
     add(u, 1, 1) //整串
@@ -243,26 +305,11 @@ let fromUrl = (u, add) => {
     for (let { info, hostPart } of parses) {
         let reversed = false
         if (info !== null) {
-            let ci = info.indexOf(':')
-            if (ci >= 0 && ci < info.length - 1) {
-                //有密碼部分才列並列形式(帳號:之空密碼形式屬單獨帳號, reject不列)
-                add(info, 1, 1) //帳號:密碼並列形式
-                add(info.slice(ci + 1), 1, 4) //密碼(變體含解碼形式): detail不設下限, reject至少4字元
-                let dec = (x) => {
-                    let d = tryDo(decodeURIComponent, x)
-                    return d === null ? x : d
-                }
-                let b = tryDo(b64, `${dec(info.slice(0, ci))}:${dec(info.slice(ci + 1))}`)
-                if (b !== null) {
-                    add(b, 1, 1)
-                }
-            }
-            let user = ci >= 0 ? info.slice(0, ci) : info
+            let user = addInfo(info, add)
             users.add(user)
             users.add(lenientDecode(user)) //百分比編碼之帳號亦以解碼形比對畸形片段
-            add(user, 3, Infinity) //單獨帳號: detail至少3字元, reject不列
             //帳密段本身形如主機:埠且帳號部分形如主機(含.、localhost或[IPv6]), 疑為反向筆誤(主機:埠@帳號:密碼); 一般帳號配短數字密碼(admin:1234@host)不判
-            reversed = ci >= 0 && RE_HOSTPORT.test(info) && /\.|^localhost$|^\[/i.test(user)
+            reversed = info.indexOf(':') >= 0 && RE_HOSTPORT.test(info) && /\.|^localhost$|^\[/i.test(user)
         }
         //主機項: 無@時全部、有@時不合主機樣式者、疑為反向筆誤時全部(含埠), 皆視為憑證
         for (let h of hostPart.split(',')) {
@@ -364,6 +411,11 @@ let fromUrl = (u, add) => {
  * 查詢參數名稱含pass/pwd/secret/token/credential/user/api-key者之值(原樣、+視為空白、寬鬆解碼、以;分段；值為true/false/null不列)、查詢之帳號與密碼(各取首個)之並列形式與其base64、authMechanismProperties內之秘密屬性值、WHATWG URL解析所得之帳密(有密碼者才列並列形式)；
  * 帳號只列detail(含畸形網址片段等於帳號或其解碼形者)；帳號之後為空密碼(帳號:@)者不列並列形式
  *
+ * 帳密段含tab、CR、LF者: URL解析器讀取前剔除此類字元(請求仍照常送出)，但錯誤值內之config.url等仍可為原字面，故原字面與剔除後兩種寫法之密碼、帳號:密碼與其base64皆列(含反斜線、省略斜線等解析器容許之寫法)
+ *
+ * 查詢參數值依名稱判斷(opt.queryValues預設'named')。簽章網址(sig、s、k等)、一次性下載碼等名稱無從判斷者給'all': urls(與conns之連線字串)之每個查詢值皆視為秘密，
+ * 衍生形式同上，另取URL解析後(請求實際送出)之編碼形，兩份清單皆列(reject至少4字元)，值為true、false、null者不列；'named'以外之其他值、非一般物件之opt、存取器皆視為'named'(任何輸入皆不拋錯)
+ *
  * username、password(單值或陣列，各項皆列): 帳號、密碼、帳號:密碼與其base64(依原索引成對〔空洞與轉不成字串之項不使其後之項錯位〕，一方只有一項者與另一方之每一項成對；密碼為空者不列)；paths: 儲存路徑(由套件以path模組算好之原樣、正規化、絕對、暫存檔路徑)，本函數只加正反斜線、磁碟機代號大小寫、UNC兩式等字串變體，全為路徑符號者不收；values: 原樣(如權杖)；
  * conns: 連線位址(ORM等之設定可為連線字串或檔案型資料庫之位置者)，各項依其字串(包裝字串解包)分類：含'://'或'@'者為連線字串，同urls(帳密為憑證，兩份清單皆列)，其餘為儲存路徑，同paths(只列detail，對外錯誤值不遮儲存路徑，dspec Q3)；
  * 與套件自行分類後分別給urls、paths之結果相同(取代各套件各寫一份之分類，如w-serv-orm之getUrlSecrets)
@@ -387,6 +439,8 @@ let fromUrl = (u, add) => {
  * @param {String|Array} [src.paths] 輸入儲存路徑或其陣列
  * @param {String|Array} [src.values] 輸入其他秘密值(如權杖)或其陣列
  * @param {String|Array} [src.conns] 輸入連線位址(連線字串或檔案型資料庫之位置，依內容自動分類為urls或paths)或其陣列
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {String} [opt.queryValues='named'] 輸入網址查詢參數值之取法，'named'為名稱屬憑證或帳號者之值、'all'為每個值，預設'named'
  * @returns {Object} 回傳秘密清單物件{ detail, reject }，兩者皆為凍結之字串陣列(長者在前；來源無法讀取時最末另含失敗標記字串)
  * @example
  *
@@ -404,10 +458,19 @@ let fromUrl = (u, add) => {
  * console.log(ss3.reject.includes('pw5678'), ss3.detail.includes('C:\\data\\db02'), ss3.reject.includes('C:\\data\\db02'))
  * // => true true false
  *
+ * let u4 = 'https://h.example/a.bin?sig=Zx81qLm&page=2'
+ * let ss4 = getDiagSecrets({ urls: [u4] })
+ * let ss5 = getDiagSecrets({ urls: [u4] }, { queryValues: 'all' })
+ * console.log(ss4.reject.includes('Zx81qLm'), ss5.reject.includes('Zx81qLm'), ss5.reject.includes('2'))
+ * // => false true false
+ *
  */
-function getDiagSecrets(src) {
+function getDiagSecrets(src, opt = {}) {
     let detail = new Set()
     let reject = new Set()
+
+    //allQuery, opt只讀一般物件之自有資料屬性(不執行getter; Proxy不讀); 非'all'者同未給
+    let allQuery = !isProxy(opt) && ownPlain(opt, 'queryValues') === 'all'
 
     //add, 加入一個基底(含全部變體); minDetail、minReject為各清單之最短長度(Infinity為不列入)
     let add = (s, minDetail, minReject) => {
@@ -446,6 +509,10 @@ function getDiagSecrets(src) {
         for (let u of [...each('urls'), ...conns.filter(isConnStr)]) {
             try {
                 fromUrl(u, add)
+                addWritten(u, add)
+                if (allQuery) {
+                    addAllQuery(u, add)
+                }
             }
             catch (err) {
                 //單一網址解析失敗略過(整串已列入)

@@ -49,16 +49,16 @@ describe(`getDiag`, function() {
         assert.strict.deepStrictEqual(seen.has('_diagKit.mjs') && seen.has('_diagCodes.mjs') && seen.has('_pmMarkHandled.mjs'), true)
     })
 
-    it(`should contain 200 corpus cases with unique ids in 13 groups`, function() {
-        //R-DIAG-01 規則6(dspec D5): 共用語料195案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape; 排程第1030項新增3案: R25、R26、O26; 其續新增1案: R27; 第1043項第2批新增1案: O27)
+    it(`should contain 203 corpus cases with unique ids in 13 groups`, function() {
+        //R-DIAG-01 規則6(dspec D5): 共用語料195案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape; 排程第1030項新增3案: R25、R26、O26; 其續新增1案: R27; 第1043項第2批新增1案: O27; 排程第1271項新增3案: U23、U24、R28)
         let ids = corpus.cases.map((c) => c.id)
-        assert.strict.deepStrictEqual(ids.length, 200)
-        assert.strict.deepStrictEqual(new Set(ids).size, 200)
+        assert.strict.deepStrictEqual(ids.length, 203)
+        assert.strict.deepStrictEqual(new Set(ids).size, 203)
         let g = {}
         for (let c of corpus.cases) {
             g[c.group] = (g[c.group] || 0) + 1
         }
-        assert.strict.deepStrictEqual(g, { T: 24, K: 10, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 22, R: 27, O: 27, A: 13, H: 16 })
+        assert.strict.deepStrictEqual(g, { T: 24, K: 10, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 24, R: 28, O: 27, A: 13, H: 16 })
     })
 
     it(`should flag 5-character fragments of case-registered secrets and read cross-realm Maps in the corpus checker (diag-run03 terra #30, #31)`, async function() {

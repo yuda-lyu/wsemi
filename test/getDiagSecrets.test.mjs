@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import getDiagSecrets from '../src/getDiagSecrets.mjs'
+import maskDiagErr from '../src/maskDiagErr.mjs'
 import diagSuite from './tools/diagSuite.mjs'
 
 
@@ -108,6 +109,235 @@ describe(`getDiagSecrets`, function() {
         finally {
             fs.rmSync(dir, { recursive: true, force: true })
         }
+    })
+
+    describe(`userinfo as written with tab, CR or LF (R-DIAG-01規則28)`, function() {
+        //URL解析器讀取前剔除網址中之tab、CR、LF, 請求與錯誤值內之config.url等仍可為原字面; 帳密段含此類字元時, 原字面與剔除後(實際送出者)兩種寫法之密碼、帳號:密碼與其base64皆入清單
+        let b64 = (s) => Buffer.from(s, 'utf8').toString('base64')
+        let cases = [
+            ['backslashes', 'http:\\\\usr:PWD-Ss12\t34Tt-TAIL@h.example/a.bin', 'PWD-Ss12\t34Tt-TAIL'],
+            ['backslashes, LF', 'http:\\\\usr:PWD-Ss12\n34Tt-TAIL@h.example', 'PWD-Ss12\n34Tt-TAIL'],
+            ['no slashes', 'http:usr:PWD-Ss12\r34Tt-TAIL@h.example', 'PWD-Ss12\r34Tt-TAIL'],
+            ['tab inside the slashes', 'http:\t\\\\usr:PWD-Ss12\t34Tt-TAIL@h.example/a', 'PWD-Ss12\t34Tt-TAIL'],
+            ['tab inside the scheme', 'ht\ttp:\\\\usr:PWD-Ss12\t34Tt-TAIL@h.example', 'PWD-Ss12\t34Tt-TAIL'],
+            ['leading blanks', ' \u0001 http:\\\\usr:PWD-Ss12\t34Tt-TAIL@h.example', 'PWD-Ss12\t34Tt-TAIL'],
+            ['special scheme ending at a backslash', 'http:\\\\usr:PWD-Ss12\t34Tt-TAIL@h.example\\p@q', 'PWD-Ss12\t34Tt-TAIL'],
+            ['backslash inside a non-special password', 'postgres:\\\\usr:PWD\\Ss12\t34Tt-TAIL@h.example', 'PWD\\Ss12\t34Tt-TAIL'],
+            ['backslash inside a non-special password, @ again later', 'postgres:\\\\usr:PWD\\Ss12\t34Tt-TAIL@h.example/p?e=a@b.example', 'PWD\\Ss12\t34Tt-TAIL'],
+            ['unencoded slash inside the password', 'http:\\\\usr:PWD/Ss12\t34Tt-TAIL@h.example', 'PWD/Ss12\t34Tt-TAIL'],
+        ]
+        for (let [title, u, pw] of cases) {
+            it(`should list the password as written and as sent (${title})`, function() {
+                let r = getDiagSecrets({ urls: [u] })
+                let sent = pw.replace(/[\t\n\r]/g, '')
+                assert.strict.deepStrictEqual([r.reject.includes(pw), r.reject.includes(sent)], [true, true])
+                assert.strict.deepStrictEqual([r.detail.includes(pw), r.detail.includes(sent)], [true, true])
+                //帳密成對與Basic標頭(以剔除後之帳密組成, 即實際送出者)
+                assert.strict.deepStrictEqual([r.reject.includes(`usr:${pw}`), r.reject.includes(`usr:${sent}`), r.reject.includes(b64(`usr:${sent}`))], [true, true, true])
+                //錯誤值只帶原字面之密碼亦遮(如config.url被另行截取之欄位)
+                let e = Object.assign(new Error('failed'), { config: { url: u, note: `pw=[${pw}]` } })
+                let m = maskDiagErr(e, r)
+                assert.strict.deepStrictEqual([m.config.url.includes(pw), m.config.note], [false, 'pw=[***]'])
+            })
+        }
+
+        it(`should not add a lone username to the reject list when the userinfo has no password (token-like, Q3)`, function() {
+            //帳號(含原字面)只列detail, 同未含tab者
+            let r = getDiagSecrets({ urls: ['http:\\\\TKN-Vv78\t90Ww@h.example'] })
+            assert.strict.deepStrictEqual([r.detail.includes('TKN-Vv78\t90Ww'), r.reject.includes('TKN-Vv78\t90Ww')], [true, false])
+        })
+
+        it(`should not take userinfo from a tab outside the userinfo`, function() {
+            //tab只在帳密段之外者, 清單與未含該分支時相同(本分支只在帳密段含tab、CR、LF時衍生)
+            let r = getDiagSecrets({ urls: ['http:\\\\usr:PWD-Ss12-TAIL@h.example/a\tb'] })
+            assert.strict.deepStrictEqual(r.reject.includes(b64('usr:PWD-Ss12-TAIL')), false)
+        })
+
+    })
+
+    describe(`opt.queryValues (R-DIAG-01規則28)`, function() {
+        let U = 'https://h.example/dl/a.bin?sig=Zx81qLm%2Fab+cd&page=2&flag=TRUE&t=abc&empty=&Qw9eRt7y;Uu5iOp3a&name=user-Jq2&user=uu-Kd8s'
+
+        it(`should keep the default lists when queryValues is not 'all' (預設'named'維持現行; 其他值取預設)`, function() {
+            //任何輸入皆不拋錯(不合者略過): 非'all'之值與讀不到之opt同未給
+            let base = getDiagSecrets({ urls: [U] })
+            let { proxy, revoke } = Proxy.revocable({}, {})
+            revoke()
+            class Opt {
+                constructor() {
+                    this.queryValues = 'all'
+                }
+            }
+            let n = 0
+            let acc = Object.defineProperty({}, 'queryValues', {
+                get() {
+                    n++
+                    return 'all'
+                },
+                enumerable: true,
+            })
+            let opts = [undefined, null, {}, { queryValues: 'named' }, { queryValues: 'ALL' }, { queryValues: true }, { queryValues: ['all'] }, { queryValues: 'all ' }, 'all', ['all'], proxy, acc, new Opt(), Object.create({ queryValues: 'all' })]
+            for (let opt of opts) {
+                assert.strict.deepStrictEqual(getDiagSecrets({ urls: [U] }, opt), base)
+            }
+            assert.strict.deepStrictEqual(n, 0)
+            //預設: 名稱不含pass、secret、token、credential、user、api-key之參數值不列
+            assert.strict.deepStrictEqual([base.reject.includes('Zx81qLm%2Fab+cd'), base.detail.includes('Zx81qLm%2Fab+cd')], [false, false])
+        })
+
+        it(`should treat every query value as a secret in both lists with 'all' (原樣、+視為空白、寬鬆解碼、以;分段)`, function() {
+            let r = getDiagSecrets({ urls: [U] }, { queryValues: 'all' })
+            let both = (s) => [r.detail.includes(s), r.reject.includes(s)]
+            for (let s of ['Zx81qLm%2Fab+cd', 'Zx81qLm%2Fab cd', 'Zx81qLm/ab+cd', 'Zx81qLm/ab cd', 'uu-Kd8s', 'user-Jq2', 'Qw9eRt7y;Uu5iOp3a', 'Qw9eRt7y', 'Uu5iOp3a']) {
+                assert.strict.deepStrictEqual(both(s), [true, true], s)
+            }
+            //reject清單至少4字元; detail至少3字元; 值為true、false、null者不列
+            assert.strict.deepStrictEqual(both('abc'), [true, false])
+            assert.strict.deepStrictEqual(both('2'), [false, false])
+            assert.strict.deepStrictEqual(both('TRUE'), [false, false])
+            for (let s of ['false', 'null', 'sig', 'page']) {
+                assert.strict.deepStrictEqual(r.reject.includes(s), false, s)
+            }
+        })
+
+        it(`should skip true, false and null values in any letter case`, function() {
+            let r = getDiagSecrets({ urls: ['https://h.example/a?x=true&y=False&z=NULL&w=TrUe1'] }, { queryValues: 'all' })
+            assert.strict.deepStrictEqual([r.reject.includes('true'), r.reject.includes('False'), r.reject.includes('NULL'), r.reject.includes('TrUe1')], [false, false, false, true])
+        })
+
+        it(`should list the forms the URL parser serializes (as sent), without changing the default lists`, function() {
+            //WHATWG解析後之寫法(空白、雙引號、單引號、非ASCII百分比編碼)為請求實際送出者(如request.path)
+            let u = 'https://h.example/a?k=Ab"cd/ef+g&n=密碼Zz9&q=it\'s-Ww3\t4Ee'
+            let r = getDiagSecrets({ urls: [u] }, { queryValues: 'all' })
+            let p = new URL(u)
+            assert.strict.deepStrictEqual(p.search, '?k=Ab%22cd/ef+g&n=%E5%AF%86%E7%A2%BCZz9&q=it%27s-Ww34Ee')
+            for (let s of ['Ab%22cd/ef+g', 'Ab%22cd/ef g', '%E5%AF%86%E7%A2%BCZz9', 'it%27s-Ww34Ee', 'it\'s-Ww34Ee', 'it\'s-Ww3\t4Ee']) {
+                assert.strict.deepStrictEqual(r.reject.includes(s), true, s)
+            }
+            let e = Object.assign(new Error(`GET ${p.pathname}${p.search} failed`), { path: p.pathname + p.search })
+            let m = maskDiagErr(e, r)
+            assert.strict.deepStrictEqual([m.path, m.message], ['/a?k=***&n=***&q=***', 'GET /a?k=***&n=***&q=*** failed'])
+            assert.strict.deepStrictEqual(getDiagSecrets({ urls: [u] }).reject.includes('%E5%AF%86%E7%A2%BCZz9'), false)
+        })
+
+        it(`should cover relative urls, conns connection strings and urls the parser rejects`, function() {
+            //相對網址、conns之連線字串同urls; 解析器拒收之網址以原字面; 無查詢字串者不增項
+            let r = getDiagSecrets({ urls: ['dl/a?sig=Rel-Aa1122', 'http://[bad/a?sig=Bad-Bb3344', 'http://h.example/plain'], conns: ['mongodb://h/db?opt=Con-Cc5566'] }, { queryValues: 'all' })
+            for (let s of ['Rel-Aa1122', 'Bad-Bb3344', 'Con-Cc5566']) {
+                assert.strict.deepStrictEqual(r.reject.includes(s), true, s)
+            }
+            assert.strict.deepStrictEqual(getDiagSecrets({ urls: ['http://h.example/plain'] }, { queryValues: 'all' }), getDiagSecrets({ urls: ['http://h.example/plain'] }))
+        })
+
+        it(`should not affect paths, values, username and password, and only reads urls`, function() {
+            //查詢值只自urls(與conns之連線字串)取, 其餘來源不變
+            let src = { paths: ['C:\\data\\x?sig=Pth-Dd7788'], values: ['v?sig=Val-Ee9900'], password: 'p?sig=Pwd-Ff1212' }
+            assert.strict.deepStrictEqual(getDiagSecrets(src, { queryValues: 'all' }), getDiagSecrets(src))
+        })
+
+    })
+
+    describe(`minimum lengths and boundaries of userinfo and query values (R-DIAG-01規則4、28)`, function() {
+        //detail: 密碼不設長度下限、單獨帳號至少3字元; reject: 帳:密各形與其base64、密碼與查詢值至少4字元
+        let b64 = (s) => Buffer.from(s, 'utf8').toString('base64')
+        let get = (u, opt) => getDiagSecrets({ urls: [u] }, opt)
+        let all = (u) => get(u, { queryValues: 'all' })
+        let both = (r, s) => [r.detail.includes(s), r.reject.includes(s)]
+
+        //以下各案另取URL解析器拒收之寫法(埠超出範圍): 解析器之帳密欄位不可得, 只靠字面之帳密段
+        let hosts = ['h.example', 'h.example:99999']
+
+        it(`should list the password of a userinfo without a username (redis之:密)`, function() {
+            for (let h of hosts) {
+                let r = get(`redis://:pw12@${h}/0`)
+                assert.strict.deepStrictEqual(both(r, 'pw12'), [true, true], h)
+                assert.strict.deepStrictEqual(both(r, b64(':pw12')), [true, true], h)
+            }
+        })
+
+        it(`should list a one-character password with its pair and base64 forms, but not reject the bare character`, function() {
+            for (let h of hosts) {
+                let r = get(`http://user1:p@${h}/`)
+                assert.strict.deepStrictEqual(both(r, 'p'), [true, false], h)
+                assert.strict.deepStrictEqual(both(r, 'user1:p'), [true, true], h)
+                assert.strict.deepStrictEqual(both(r, b64('user1:p')), [true, true], h)
+            }
+        })
+
+        it(`should reject a password from four characters on`, function() {
+            for (let h of hosts) {
+                assert.strict.deepStrictEqual(both(get(`http://user1:pw1@${h}/`), 'pw1'), [true, false], h)
+                assert.strict.deepStrictEqual(both(get(`http://user1:pw12@${h}/`), 'pw12'), [true, true], h)
+            }
+        })
+
+        it(`should list a lone username from three characters on, in detail only`, function() {
+            for (let h of hosts) {
+                assert.strict.deepStrictEqual(both(get(`http://abc:Pw1234@${h}/`), 'abc'), [true, false], h)
+                assert.strict.deepStrictEqual(both(get(`http://ab:Pw1234@${h}/`), 'ab'), [false, false], h)
+            }
+        })
+
+        it(`should derive the Basic auth base64 from the percent-decoded username and password`, function() {
+            let r = get('http://user1:p%40ss@h.example/')
+            assert.strict.deepStrictEqual(both(r, b64('user1:p@ss')), [true, true])
+        })
+
+        it(`should derive nothing from an empty userinfo`, function() {
+            //帳號與密碼皆空: 無單獨帳號可列
+            let r = get('http://:@h.example/')
+            assert.strict.deepStrictEqual(both(r, '%3A'), [false, false])
+        })
+
+        it(`should derive no userinfo from a url without '@' even when it holds a tab`, function() {
+            let r = get('http://h.example:8080/a\tb')
+            assert.strict.deepStrictEqual(r.reject.includes('8080/a'), false)
+        })
+
+        it(`should not take a username with a dot as a sign of a reversed host:port@user:password`, function() {
+            //反向筆誤之判定須帳密段本身形如主機:埠; 主機名稱不因此列為秘密
+            assert.strict.deepStrictEqual(get('http://john.doe@h.example/').detail.includes('h.example'), false)
+            assert.strict.deepStrictEqual(get('http://john.doe:S3cr3tPw@h.example/').detail.includes('h.example'), false)
+        })
+
+        it(`should list query values from three characters in detail and four in reject with 'all'`, function() {
+            let r = all('https://h.example/a?a=xy&b=xyz&c=wxyz')
+            assert.strict.deepStrictEqual(both(r, 'xy'), [false, false])
+            assert.strict.deepStrictEqual(both(r, 'xyz'), [true, false])
+            assert.strict.deepStrictEqual(both(r, 'wxyz'), [true, true])
+        })
+
+        it(`should take an item without '=' as a whole value with 'all'`, function() {
+            assert.strict.deepStrictEqual(both(all('https://h.example/a?Abcd1234'), 'Abcd1234'), [true, true])
+        })
+
+        it(`should not take the fragment into a query value of a url the parser rejects with 'all'`, function() {
+            //埠超出範圍, URL解析失敗, 只以原字面取值
+            let r = all('http://h.example:99999/p?sig=Abcd1234#Frag9999')
+            assert.strict.deepStrictEqual(both(r, 'Abcd1234'), [true, true])
+        })
+
+        it(`should list the form the URL parser serializes for a relative url with 'all'`, function() {
+            assert.strict.deepStrictEqual(both(all('/dl/a?sig=é/Tail9'), '%C3%A9/Tail9'), [true, true])
+        })
+
+        it(`should add nothing for a url without a query string with 'all'`, function() {
+            let u = 'https://h.example/dl;k=Abcd1234&Efgh5678'
+            assert.strict.deepStrictEqual(all(u), get(u))
+        })
+
+        it(`should not read a live Proxy opt (不執行使用端程式)`, function() {
+            let n = 0
+            let opt = new Proxy({ queryValues: 'all' }, {
+                getPrototypeOf(t) {
+                    n++
+                    return Reflect.getPrototypeOf(t)
+                },
+            })
+            let r = get('https://h.example/a?sig=Zx81qLm9', opt)
+            assert.strict.deepStrictEqual([n, r.reject.includes('Zx81qLm9')], [0, false])
+        })
+
     })
 
     diagSuite('getDiagSecrets')

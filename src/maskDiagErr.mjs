@@ -2,7 +2,7 @@ import maskDiagCopy from './maskDiagCopy.mjs'
 import {
     MASK, LIM, NONE, STACK_GETTER, RE_SOURCE, MAP_ENTRIES, SET_VALUES, MAP_IT_NEXT, SET_IT_NEXT,
     gd, hasOwn, tryCall, isObjLike, isProxy, ownData, protoChain, unbox, kindOf, className, errCtorOf, stackReadable, readStack, isIndexKey, symDesc, isCredKey, pickList, getCtx, maskStr,
-    MODE_KEY, BUDGET_KEY, isClassProto, defKey, markDropped
+    MODE_KEY, BUDGET_KEY, isClassProto, defKey, markDropped, isSharedConn
 } from './_diagKit.mjs'
 
 
@@ -194,6 +194,9 @@ let dirtyCore = (v, c, depth) => {
     if (kind === 'promise' || kind === 'opaque') {
         return true //內容無法同步檢查(Promise之結果、WeakMap等、迭代器與生成器之後續值, fail-closed; 副本為[Promise]、[Object])
     }
+    if (kind === 'object' && isSharedConn(v)) {
+        return true //共用之連線資源含他請求之資料, 不檢查其內容(副本為[Object]; R-DIAG-01規則29)
+    }
     if ((kind === 'map' || kind === 'set') && collDirty(v, kind, c, depth)) {
         return true
     }
@@ -364,8 +367,8 @@ let fixKey = (k, c, isArr) => {
 let fix = (v, c, depth) => {
     let kind = kindOf(v)
     let isArr = kind === 'array'
-    if ((kind !== 'error' && kind !== 'object' && !isArr) || (isArr && arrLen(v) > LIM.errNodes)) {
-        return copyOf(v, c) //過長之陣列以拷貝之規則(成本與length無關)
+    if ((kind !== 'error' && kind !== 'object' && !isArr) || (isArr && arrLen(v) > LIM.errNodes) || (kind === 'object' && isSharedConn(v))) {
+        return copyOf(v, c) //過長之陣列以拷貝之規則(成本與length無關); 共用之連線資源由拷貝之規則替換為[Object]
     }
     let proto = Object.getPrototypeOf(v)
     let r
@@ -489,6 +492,8 @@ let fix = (v, c, depth) => {
  * 自有屬性逐一定義(字串遮罩、巢狀錯誤與陣列遞迴、其餘需處理之物件以maskDiagCopy同規則複製、不需處理者同參照、循環指向副本、同名鍵以序號保留)，stack為遮罩後字串(不可讀時為「類別名: 遮罩後message」)；
  * 副本之上限：錯誤與陣列之鍵數合計2000(超過加[Truncated]鍵)，其內以maskDiagCopy複製之子物件合計5000節點、各自深度8(故副本總深度至多5+8)；
  * 其餘物件以Object.create(原型)建立副本；只沿用類別之原型(自有constructor之prototype即該原型)或null，資料物件作原型者改用內建原型(其繼承之資料不隨副本交出)；
+ * 行程內共用之連線資源不檢查其內容、副本內為'[Object]'(其下含同時進行中之他請求之網址、標頭與查詢值，本次呼叫之清單遮不到)，故持有該類物件之值一律回副本(該類物件本身回'[Object]')：http.Agent、https.Agent(含子類別之agent)、net.Socket與tls.TLSSocket、http2之Session、
+ * undici之分派器(Agent、Pool、Client、ProxyAgent，含內建fetch之連線池)；依自有屬性之形狀(Agent: sockets、freeSockets、requests皆為原型為null之物件；Socket: connecting、_pendingData、_readableState、_writableState)與類別名(Http2Session、DispatcherBase)判定；maskDiagCopy(診斷細節)之此類物件同為'[Object]'；
  * fail-closed：自有存取器屬性(內建stack存取器除外，其內容視為由已檢查之name、message與程式位置組成)、可偵測之Proxy、Map與Set(檢查其內容)、內容無法同步檢查者(Promise、WeakMap、WeakSet、WeakRef、FinalizationRegistry、迭代器與生成器、URL等原型帶自有資料Symbol.toStringTag之物件；含跨realm)、超過上限、檢查拋錯，皆視為需處理(替換為[Promise]之原生Promise標記已處理)；
  * 自有屬性需處理之函數(頂層或巢狀)為[Function]；頂層為可偵測之Proxy或內部失敗(含秘密清單無法使用：可偵測之Proxy、存取器之項、可偵測之Proxy之項、來源無法讀取之getDiagSecrets結果〔含其複製之副本〕、型別不合)時回傳new Error('***')(字串為***)；其他原始值原樣；永不拋錯
  *
@@ -500,7 +505,8 @@ let fix = (v, c, depth) => {
  * 函數之閉包與回傳值(含自訂迭代器之next)不在檢查範圍(不含清單項之函數原樣交出)；捨棄之原生Promise只在then之species取得不執行使用端程式時標記已處理(本realm與跨realm者、原型為null者皆標記，無util.types時跨realm者與子類別之實例不標記；子類別、constructor或Symbol.species被改寫為使用端程式者不標記，constructor查得資料值undefined者then用內建Promise而標記)，
  * 未走訪而整體捨棄之子樹(憑證鍵名之值整體替換、超過上限之截斷)內之Promise不標記；以defineProperty之預設旗標定義Symbol.toStringTag之一般類別視為不透明(副本為[Object])；
  * 無util.types時Proxy不可偵測(檢查時其陷阱可能被執行)、原型被改為Object.prototype之Map等不可辨識(原型為null者以內建getter辨識)；reject清單之短密碼(少於4字元)不遮；Error.prepareStackTrace之使用端hook所產生之stack不在保證內；
- * 不含憑證之長字串原樣交出(身分不變，不截長)；自我重疊之長秘密(如'aaaa…')於週期性文字之比對成本為文字長度×秘密長度
+ * 不含憑證之長字串原樣交出(身分不變，不截長)；自我重疊之長秘密(如'aaaa…')於週期性文字之比對成本為文字長度×秘密長度；
+ * 共用連線資源之辨識範圍：形狀或類別名不同者(如不繼承http.Agent而自訂結構之agent〔tunnel之TunnelingAgent以陣列存放〕、資料庫等其他連線池、使用端自建之共用快取與佇列)照舊攤開檢查，其下之他請求資料仍可能交出；形狀或類別名相同之使用端物件(自有上述三鍵之無原型物件、名為Http2Session或DispatcherBase之類別)亦視為連線資源(多遮)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/maskDiagErr.test.mjs Github}
  * @memberOf wsemi

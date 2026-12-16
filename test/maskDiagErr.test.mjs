@@ -185,6 +185,21 @@ describe(`maskDiagErr`, function() {
         assert.strict.deepStrictEqual([r.errors[0] === fe, r.errors[1] instanceof DbErr, r.errors[1].message, r.errors[0].path], [true, true, 'auth ***', 'D:\\s\\db02'])
     })
 
+    it(`should keep error classes of array items up to the node limit, and not read an object's length as an array length`, function() {
+        //設計§6.5第5條: 陣列逐項處理保型(巢狀錯誤遞迴); 節點上限2000以內之陣列照此; 只有陣列依length判長度
+        class DbErr extends Error {}
+        let mk = () => new DbErr('auth Pw9xQ!z7')
+        let big = new Array(2000).fill(0)
+        big[0] = mk()
+        let rs = [
+            maskDiagErr([mk(), 'a'], ['Pw9xQ!z7'])[0],
+            maskDiagErr({ list: [mk()] }, ['Pw9xQ!z7']).list[0],
+            maskDiagErr(big, ['Pw9xQ!z7'])[0],
+            maskDiagErr({ length: 5000, e: mk() }, ['Pw9xQ!z7']).e,
+        ]
+        assert.strict.deepStrictEqual(rs.map((x) => [x instanceof DbErr, x.message]), rs.map(() => [true, 'auth ***']))
+    })
+
     it(`should keep the identity of errors with an empty Set or a long clean string (capi #16, #17)`, function() {
         //設計§6.5第4條: 無應處理者回原物件(MongoError之errorLabelSet、批次寫入之長sql)
         let e1 = Object.assign(new Error('E11000 duplicate key'), { code: 11000, errorLabelSet: new Set() })

@@ -6,6 +6,27 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1273(2026-12-16,第 1272 項之收尾〔修正輪最末輪〕;接 ws1272 之工作樹,未提交未發布):
+
+- **已做**: `fsChkFileTarget`／`Core` 依主控裁定收嚴——判不出即拒收(連結跟進之 `stat` 失敗不論錯誤碼、本身或上層取不到狀態);非非空字串之 `name` 取 `'fp'`.指向檔案之 junction 維持拒收.R-FS-TARGET-01 已同步.
+- **驗證**: 新案對改前原始碼 10 紅;受影響三檔 627 passing、1 pending;本輪改動行變異 49 項殺 47、等價 2;全套 `npm test` 38183 passing、12 pending、0 failing;未經外審(本輪未列).
+- **未做/待辦(待主控)**: 同 ws1272(各使用端之改用).
+
+### ws1272(2026-12-16,排程第 1272 項;接 ws1271 之工作樹,未提交未發布):
+
+- **已做**: ①新增對外函數 `fsChkFileTarget`、`fsChkFileTargetCore`(輸出檔路徑之事前檢查;R-FS-TARGET-01,見 `sgud/rule/rulebook_fstarget.md`);②issue #338: `execProcessKillPid`／`Sync` 之 `taskkill` 錯誤輸出解碼同 `execProcess` 之 `codeCmd: 'auto'`(R-EXEC-WINHIDE-01 規則 2),`_execProcessCodec` 增同步版查字碼頁;③`maskDiagCopy` 與診斷細節之共用連線資源亦為 `[Object]`(R-DIAG-01 規則 29,破壞性變更第 131 項之變更 ③).
+- **測試**: 新 `test/fsChkFileTarget.test.mjs`、`test/execProcessKillPidDecode.test.mjs`(子行程 `test/tools/killDecodeRunner.mjs`);`test/maskDiagErrConn.test.mjs` 增診斷細節 3 案;`test/fsDepsFailClosed.test.mjs`、`test/fsInvalidPath.test.mjs` 登錄新函數.
+- **驗證**: 全套 `npm test` 38176 passing、12 pending、0 failing(改前 38110／11／0);變異 276 項殺 263、等價 13;解碼案對改前原始碼 12 failing／5 passing;未經外審(本輪未列外審).
+- **已知缺口**: 指向檔案之 junction 於 Windows 視為懸空(拒收);符號檔案連結案於無建立權限之機器略過.
+- **未做/待辦(待主控)**: 各使用端以 `fsChkFileTarget` 取代自寫之輸出路徑判定(本輪只交對照表,未改任何使用端).
+
+### ws1271(2026-12-16,排程第 1271 項;接 1.9.115,未提交未發布):
+
+- **已做**: R-DIAG-01 規則 28(`getDiagSecrets` 之 `opt.queryValues: 'all'`;網址帳密段含 tab/CR/LF 者原字面與剔除後兩種寫法皆列)、規則 29(`maskDiagErr` 之副本內共用之連線資源為 `[Object]`);破壞性變更第 131 項;語料 203 案.
+- **測試**: `test/getDiagSecrets.test.mjs`(三組新案,含帳密段與查詢值之最短長度邊界)、新 `test/maskDiagErrConn.test.mjs`、`test/maskDiagErr.test.mjs`(陣列保型與物件 `length` 一案)、語料 U23、U24、R28;全套 38110 passing、11 pending、0 failing.
+- **已知缺口**: 規則 28、29 所列之漏判(不繼承 `http.Agent` 之自訂 agent 之佇列、資料庫等其他連線池、使用端自建之共用快取;`'named'` 下含 tab 之查詢值不取剔除形).
+- **未做/待辦(待主控)**: 使用端以 `opt.queryValues` 與原網址取代自寫之查詢值與帳密原字面推導(由主控另排).
+
 ### cvjs(2026-12-15,排程第 1238 項,主控執行;基於 1.9.114,隨 1.9.115 發布):
 
 - **已做**: ①新增對外函數 `cvJsStr`、`cvJsKey`(R-CVJS-01;使用者核可新增與名稱);②`isFileName` 拒收孤立代理碼元(R-FS-NAME-01,破壞性變更第 130 項),`sanitizeFileName`(R-NAME-SANITIZE-01 規則 3)與 `chkPath` 之 `segment`／`file` 連動.

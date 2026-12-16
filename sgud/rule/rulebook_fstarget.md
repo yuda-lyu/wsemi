@@ -1,0 +1,31 @@
+# 規則帳本(輸出檔路徑之事前檢查)
+
+2026-12-16 新建(ws1272);既有 `rulebook_fs*.md` 多已超過 30KB,故另檔.索引見 `sgud/rule/rulebook.md`.
+
+## R-FS-TARGET-01 輸出檔路徑之事前檢查: 一個公開判定,回傳固定訊息,只依當下狀態,判不出者不放行
+
+- **依據**: 多個使用端各自寫「這個路徑能不能寫出輸出檔」之判定(常見缺漏: 只查是否為資料夾、不查上層、不查懸空連結與特殊項目、不查檔名長度),使用者裁示由本套件提供一個公開函數(2026-12-16);長耗時工作(下載、轉檔)之前先拒,免做完才於寫檔時失敗.
+- **對外介面(使用者裁示,不得自行更改)**: `fsChkFileTarget(fp, name = 'fp', opt = {})` 回傳字串,`''` 為可寫入,否則固定訊息(不回顯輸入值).`opt.nameMax` 預設 `true`.
+
+| `fp` 之狀態 | 回傳 |
+|---|---|
+| 字面不合(空白、含 NUL、以分隔字元結尾、最末段非合法檔名、裝置命名空間等) | `chkPath(fp, name, { nonBlank: true, file: true })` 之訊息 |
+| 最末段檔名超過平台上限(Windows 255 個 UTF-16 碼元;其他 255 個 UTF-8 位元組;`opt.nameMax: false` 不檢查) | `invalid <name>: file name too long` |
+| 既存之一般檔,或跟進連結(含 junction)後為一般檔 | `''` |
+| 既存之資料夾、指向資料夾之連結、FIFO、裝置檔、socket;目錄項為連結(含 junction)而跟進之 stat 失敗(不論錯誤碼: ENOENT、ELOOP、EACCES、EPERM…) | `invalid <name>: must be a file or not exist` |
+| 不存在,且最近之既存上層(跟進連結)為資料夾 | `''` |
+| 不存在,且上層為檔案(含間接)、跟進不到之連結(不論錯誤碼)或取不到狀態;或往上到根皆無既存項目 | `invalid <name>: must be under a folder` |
+| 本身取不到狀態(stat 或 lstat 拋 ENOENT、ENOTDIR 以外之錯誤,如權限不足、被占用;或回傳不合);上層為連結循環者依上列 | `invalid <name>: must be a file or not exist` |
+
+- **規則**:
+  1. **單一實作**: 判定只有 `src/fsChkFileTargetCore.mjs` 之 `chkTargetWith`;公開版 `src/fsChkFileTarget.mjs` 固定內建 `fs`、`path`(不讀 `opt.fs`、`opt.path`),Core 取注入者(R-FS-DEPS-01).提供 Core 之理由: FIFO、socket、裝置檔、ELOOP 與權限錯誤須以注入之 fs 驗.
+  2. **順序**: 名稱淨化 → opt(只判定一次)→ 字面(`chkPath`,不查 fs)→ 相依檢查 → 長度 → 狀態.字面不合者不檢查相依;相依缺漏同步拋 `Error`(同 `fsRealPathCore`、`fsGetEntryKindCore`),公開版不拋錯.
+  3. **種類判定以跟進連結之 stat 為主**(`_fsLink` 之 `statFollowOrNull`),跟進不到者再看目錄項本身(`statOrNull`);不用 `_fsSafe` 之 `kindOne`(不跟進連結).上層逐層取所給寫法之 `dirname`(不先正規化),層數以寫法之字元數為上限.
+  4. **判不出即拒收**(主控 2026-12-16 ws1273,原則 1 預設拒絕;取代 ws1272 之「判不出 → `''`」): 唯一由跟進失敗而放行者為「目錄項不存在且 stat 回 ENOENT(ENOTDIR)」,往上查上層.原放行使「連結而跟進遇權限錯誤」比使用端既有之判定寬.注入之 `path` 拋錯或回傳不合者(非狀態查詢之失敗,公開版不可能發生)仍回 `''`.本函數仍非寫入保證: 權限位元、唯讀屬性、占用、磁碟空間、整段路徑長度、上層各段檔名不檢查.
+  5. `opt.nameMax` 依 K3 以 `getOptReader` 讀,只有原始布林 `false` 關閉.`name` 淨化同 `chkPath`(`_safeText`,64 字元),惟非非空字串者取預設 `'fp'`(K3;主控 2026-12-16 ws1273).
+- **平台事實**: Windows 上指向檔案之 junction(目錄連結)跟進不到(stat 得 ENOENT),歸入「懸空連結」之列(拒收),經由它寫入(`writeFileSync`、`openSync('w')`)亦回 ENOENT(2026-12-16 實測);POSIX 上跟進為檔案而可.Windows 連結循環之 stat 為 ELOOP,其下之路徑為 ENOENT(其 junction 本身由上層之 lstat 看出).
+- **盤點指令**: Grep `chkTargetWith` 於 `src/`: 6 列(公開版之匯入與呼叫、Core 之呼叫、宣告之註解、宣告、匯出).新增「可否寫出輸出檔」之判定者改呼叫本函數,不另寫.
+- **站點**: `src/fsChkFileTarget.mjs`(公開版)、`src/fsChkFileTargetCore.mjs`(Core 與單一實作);`src/index.mjs` 匯出二者.本套件內其他寫入函數之自有檢查(`_fsSafe` 等)不改用本函數: 其檢查與寫入為同一流程,且回傳形狀與訊息各有既有契約.
+- **測試**: `test/fsChkFileTarget.test.mjs`(表之每列至少一案、同字面不同狀態之對照案;FIFO、socket、裝置檔與權限錯誤以替身;符號檔案連結案於無建立權限時略過);守門 `test/fsDepsFailClosed.test.mjs`(Core 缺相依)、`test/fsInvalidPath.test.mjs`(列為排除: 本函數即檢查函數).
+- **已知限制**: ①結果只反映呼叫當下(TOCTOU);②指向檔案之 junction 於 Windows 視為懸空(見平台事實);③取不到狀態之系統檔(實測: Windows 之分頁檔 `pagefile.sys` 之 stat、lstat 皆 EPERM)回 `must be a file or not exist`,訊息不區分「權限」.
+- **變更紀錄**: 2026-12-16 ws1272 新增(公開函數 `fsChkFileTarget`、`fsChkFileTargetCore`;非破壞).2026-12-16 ws1273(未發布前): 判不出由放行改拒收;非非空字串之 `name` 取 `'fp'`(原 `'value'`).

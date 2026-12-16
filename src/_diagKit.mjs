@@ -367,6 +367,24 @@ let isOpaque = (v, chain) => {
 }
 
 
+//isSharedConn, 是否為行程內共用之連線資源(R-DIAG-01規則29): 其下含同時進行中之他請求之網址、標頭與查詢值, 非本錯誤之內容, 本次呼叫之秘密清單遮不到.
+//依自有資料屬性之形狀與原型鏈之類別名稱判定(不執行使用端程式, 不import Node內建模組):
+//  http.Agent(含https.Agent及其子類別)之連線池: 自有sockets、freeSockets、requests皆為原型為null之物件
+//  net.Socket(含tls.TLSSocket; 重用之連線掛有他請求): 自有connecting為布林、有自有_pendingData、_readableState與_writableState為物件
+//  http2之Session(其下為共用之各stream)、undici之分派器(Agent、Pool、Client、ProxyAgent, 含內建fetch之連線池): 原型鏈上有類別名Http2Session、DispatcherBase者
+const CONN_CLASSES = ['Http2Session', 'DispatcherBase']
+let isSharedConn = (v) => {
+    let isBareMap = (x) => isObjLike(x) && !isProxy(x) && Object.getPrototypeOf(x) === null
+    if (['sockets', 'freeSockets', 'requests'].every((k) => isBareMap(ownData(v, k)))) {
+        return true
+    }
+    if (typeof ownData(v, 'connecting') === 'boolean' && gd(v, '_pendingData') !== undefined && ['_readableState', '_writableState'].every((k) => isObjLike(ownData(v, k)))) {
+        return true
+    }
+    return protoChain(v).some((x) => CONN_CLASSES.indexOf(ownData(ownData(x, 'constructor'), 'name')) >= 0)
+}
+
+
 //kindOf, 物件之種類(不執行使用端程式): 'proxy'|'boxed'|'binary'|'date'|'map'|'set'|'regexp'|'promise'|'opaque'|'error'|'array'|'object'|'masked'
 //util可用時一律以內部槽位判定(不看原型: 原型被改為null或Object.prototype之Map、Error仍依其槽位; util.types無判定之WeakRef、迭代器等依原型鏈, 見isOpaque);
 //無util時一般物件(原型為Object.prototype)與陣列不試探型別、不產生例外; 其餘以內建getter試探(每個節點至多十餘次例外, 成本為常數倍; 已知限制)
@@ -1809,5 +1827,5 @@ export {
     BL_AB, BL_SAB, BL_TA, BL_DV, SZ_MAP, SZ_SET, RE_SOURCE, DATE_TIME, MAP_ENTRIES, SET_VALUES, MAP_IT_NEXT, SET_IT_NEXT,
     gd, hasOwn, tryCall, isObjLike, isProxy, ownData, declOf, protoChain, isErr, unbox, kindOf, className, ctorName, errCtorOf, stackReadable, readStack,
     isIndexKey, symDesc, isCredKey, pickList, getMatcher, getCtx, maskStr, maskLine, readLineOpt, ownPlain, normLine, INPUT_MAX, maskUrlCred, applyIvs, remaskLabels, addUrlCred, addSecrets, spansOf, ctlToQ, normLabel, normSafe, hasUtil, cutAt, splitsPair,
-    MODE_KEY, BUDGET_KEY, optMode, isClassProto, markHandled, markDropped, freeKey, defKey, arrVals, LIST_FAIL_ITEM
+    MODE_KEY, BUDGET_KEY, optMode, isClassProto, markHandled, markDropped, freeKey, defKey, arrVals, LIST_FAIL_ITEM, isSharedConn
 }

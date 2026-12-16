@@ -1382,6 +1382,27 @@ add('U21', 'getDiagSecrets', '來源陣列之項為可偵測之Proxy(包裝字�
             jeq(r.copies, ['***', '***', '***'])) || JSON.stringify(r),
     },
 })
+add('U23', 'getDiagSecrets', '帳密段含tab、CR、LF之網址(解析器容許之反斜線寫法): 原字面與剔除後(實際送出者)兩種寫法之密碼及其Basic標頭皆可遮', {
+    call: (api, ctx) => {
+        let pw = 'zzTab\t\r\nPw7788'
+        let sent = 'zzTabPw7788'
+        ctx.extra.push(sent)
+        let s = api.getDiagSecrets({ urls: [`http:\\\\usr:${pw}@h.example/a`] })
+        return [api.maskDiagText(`pw=[${pw}] sent=[${sent}]`, s.reject), api.maskDiagText(`x Basic ${b64(`usr:${sent}`)}`, s.reject)]
+    },
+    expect: { noSecret: 'reject', check: (o) => jeq(o, ['pw=[***] sent=[***]', 'x Basic ***']) || JSON.stringify(o) },
+})
+add('U24', 'getDiagSecrets', 'opt.queryValues為all: 名稱無從判斷之查詢值(簽章網址之sig、一次性下載碼)入兩清單, 預設(named)不列', {
+    call: (api, ctx) => {
+        ctx.extra.push('zzSig9a8b7c', 'zzCode6d5e')
+        let u = 'https://h.example/d/a.bin?sig=zzSig9a8b7c&k=zzCode6d5e&page=2'
+        let path = '/d/a.bin?sig=zzSig9a8b7c&k=zzCode6d5e&page=2'
+        let s = api.getDiagSecrets({ urls: [u] }, { queryValues: 'all' })
+        let d = api.getDiagSecrets({ urls: [u] })
+        return [api.maskDiagText(`GET ${path}`, s.reject), d.reject.indexOf('zzSig9a8b7c') >= 0]
+    },
+    expect: { noSecret: 'reject', check: (o) => jeq(o, ['GET /d/a.bin?sig=***&k=***&page=2', false]) || JSON.stringify(o) },
+})
 
 
 //R 對外值
@@ -1923,6 +1944,35 @@ add('R27', 'maskDiagErr', '原生rejected Promise查得之constructor為資料�
             return (jeq(out.outs, ['[Promise]', '[Promise]', '***', '[Promise]']) && out.isErr && out.sub === 'string' && out.unhandled === want) || JSON.stringify(out)
         },
     },
+})
+add('R28', 'maskDiagErr', '錯誤值持有共用之連線資源(agent、socket、http2之Session、undici分派器), 其下含同時進行中之他請求資料(不在本次清單): 副本內為[Object]', {
+    make: (ctx) => {
+        //他請求之查詢值, 本次秘密清單不含
+        ctx.extra.push('zzOtherReq91')
+        let other = { path: '/a?sig=zzOtherReq91' }
+        let bare = (o) => Object.assign(Object.create(null), o)
+        let agent = { keepAlive: true, sockets: bare({ 'h:80:': [other] }), freeSockets: bare({}), requests: bare({}) }
+        let socket = { connecting: false, _pendingData: null, _readableState: {}, _writableState: {}, _httpMessage: other }
+        class Http2Session {
+            constructor() {
+                this.streams = [other]
+            }
+        }
+        class DispatcherBase {
+            constructor() {
+                this.queue = [other]
+            }
+        }
+        class ClientHttp2Session extends Http2Session {}
+        class Pool extends DispatcherBase {}
+        return Object.assign(new Error(`failed ${ctx.sec.password}`), { request: { agent, socket }, session: new ClientHttp2Session(), dispatcher: new Pool() })
+    },
+    call: (api, ctx) => rej(api, ctx, cases.find((c) => c.id === 'R28').make(ctx)),
+    expect: {
+        noSecret: 'reject',
+        check: (r) => jeq([r.message, r.request.agent, r.request.socket, r.session, r.dispatcher], ['failed ***', '[Object]', '[Object]', '[Object]', '[Object]']) || JSON.stringify(r),
+    },
+    wire: true,
 })
 
 

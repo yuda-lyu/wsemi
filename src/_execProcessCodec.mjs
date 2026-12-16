@@ -1,5 +1,6 @@
 import cp from 'child_process'
 import isestr from './isestr.mjs'
+import execSysRoot from './_execSysRoot.mjs'
 
 
 //execProcess之解碼核心, 獨立成模組以便直接餵位元組做單元測試, 不必每案都spawn子程序
@@ -117,16 +118,13 @@ function getSystemCodePage() {
         }
         try {
             cp.exec('chcp', { windowsHide: true, encoding: 'latin1', timeout: 10000 }, (err, stdout) => {
-                let label = null
-                if (!err) {
-                    let m = /(\d+)\s*$/.exec(String(stdout))
-                    if (m !== null) {
-                        label = codePageToLabel(m[1])
-                    }
-                }
+                let label = err ? null : chcpLabel(stdout)
                 if (label === null) {
                     pmSystemLabel = null
                     label = 'utf-8'
+                }
+                else {
+                    syncSystemLabel = label //同步版getSystemCodePageSync共用
                 }
                 resolve(label)
             })
@@ -138,6 +136,50 @@ function getSystemCodePage() {
     })
     pmSystemLabel = pm
     return pm
+}
+
+
+//chcpLabel, chcp輸出結尾之字碼頁編號對應之TextDecoder標籤, 取不到回null
+function chcpLabel(stdout) {
+    let m = /(\d+)\s*$/.exec(String(stdout))
+    return m === null ? null : codePageToLabel(m[1])
+}
+
+
+//getSystemCodePageSync, getSystemCodePage之同步版(供不可非同步之處, 如execProcessKillPidSync), 不拋錯: win32以<SystemRoot>\System32\chcp.com查詢(絕對路徑, 不經shell與PATH), 成功即寫入同一快取(其後兩版皆不再查詢), 失敗回utf-8且不快取; 非win32一律utf-8
+//  timeout為查詢之逾時毫秒
+let syncSystemLabel = null
+function getSystemCodePageSync(timeout = 10000) {
+    if (process.platform !== 'win32') {
+        return 'utf-8'
+    }
+    if (syncSystemLabel !== null) {
+        return syncSystemLabel
+    }
+    let label = null
+    try {
+        let exe = `${execSysRoot()}\\System32\\chcp.com` //絕對路徑之取得為R-EXEC-ABSPATH-01之單一實作
+        let res = cp.spawnSync(exe, [], { windowsHide: true, encoding: 'latin1', timeout }) //以cp.spawnSync屬性取用, 測試可暫換
+        if (!res.error && res.status === 0) {
+            label = chcpLabel(res.stdout)
+        }
+    }
+    catch (err) {}
+    if (label === null) {
+        return 'utf-8'
+    }
+    syncSystemLabel = label
+    pmSystemLabel = Promise.resolve(label)
+    return label
+}
+
+
+//decodeAuto, 以'auto'解碼器解碼整段位元組(同execProcess之codeCmd: 'auto'), 回傳{ text, switched }: switched為true代表遇非utf-8位元組而改用labelSystem
+function decodeAuto(buf, labelSystem) {
+    let dec = createDecoder('auto', { labelSystem })
+    let text = dec.write(buf)
+    text += dec.end()
+    return { text, switched: dec.switched }
 }
 
 
@@ -283,8 +325,10 @@ let codec = {
     normalizeCodeCmd,
     codePageToLabel,
     getSystemCodePage,
+    getSystemCodePageSync,
     utf8TailLen,
     createDecoder,
+    decodeAuto,
 }
 
 

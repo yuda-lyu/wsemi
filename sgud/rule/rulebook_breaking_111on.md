@@ -143,3 +143,11 @@
    - **不變**: 成對之代理碼元(表情符號、擴充漢字)照收;不檢查長度;不拋錯.
    - **下游影響**: 只影響名稱真的含孤立代理碼元者(正常輸入不會出現;來源為被截斷之字串或外部輸入).使用 `isFileName` 之自有套件盤點見主控任務紀錄,皆為「不合即拋錯或略過」之用法,不須改.
    - **新增而非破壞**: `cvJsStr`、`cvJsKey`(R-CVJS-01).
+131. **診斷遮罩: 共用之連線資源於 `maskDiagErr` 與 `maskDiagCopy` 之副本為 `[Object]`(2026-12-16,排程第 1271、1272 項;規則見 `rulebook_diag_ext.md` R-DIAG-01 規則 28、29)**:
+   - **變更 ①(`maskDiagErr`)**: 錯誤值(或其自有屬性所及者)持有 `http.Agent`／`https.Agent`、`net.Socket`／`tls.TLSSocket`、http2 之 Session、undici 分派器者,舊: 檢查其內容,不含清單項即回原物件、含者複製其內容;新: 一律回副本,該類物件為字串 `'[Object]'`(該類物件本身傳入亦回 `'[Object]'`).HTTP 用戶端之錯誤值(帶 `request`、`response`、`config.httpAgent` 者)多屬此類,**即使不含任何秘密也不再是原物件**(`r === e` 為 `false`、私有欄位與以物件身分登記之資料取不到).
+   - **理由**: 連線池內含同時進行中之他請求之網址、標頭與查詢值,本次呼叫之清單遮不到,原樣交出即外洩.
+   - **變更 ②(`getDiagSecrets`,只多遮)**: 網址帳密段含 tab、CR、LF 者,另列原字面與剔除後兩種寫法(舊版於反斜線、省略斜線等寫法漏列密碼).
+   - **新增而非破壞**: `getDiagSecrets(src, opt)` 之 `opt.queryValues`(`'named'` 預設／`'all'`).
+   - **變更 ③(`maskDiagCopy` 與診斷細節,只多遮;1272)**: 同類物件於 `maskDiagCopy` 之副本為 `'[Object]'`(該類物件本身傳入亦同),故經 `opt.logDetail` 輸出或交給 `opt.funLog` 之細節(`getDiag` 與各函數之診斷出口)內之 agent、socket、http2 Session、undici 分派器由攤開其屬性改為 `[Object]`;自細節內讀取此類物件屬性之使用端取不到.
+   - **不變**: 不含連線資源之值,`maskDiagErr`、`maskDiagCopy` 之行為與回傳形狀(`maskDiagErr` 含身分不變);`getDiagSecrets` 不給 `opt` 且網址帳密段不含 tab、CR、LF 時,兩清單逐項同序相同.
+   - **下游影響**: 依「`maskDiagErr` 回傳值與原物件同一」判斷、或自對外錯誤值之 `request`／`response` 下讀取 socket、agent 屬性之使用端須調整(讀 `request.path`、`response.status`、`config.url` 等本請求資料者不受影響);測試以錯誤值持有 agent 或 socket 而斷言同一物件者會轉紅.

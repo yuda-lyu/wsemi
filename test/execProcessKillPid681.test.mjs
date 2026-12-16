@@ -115,7 +115,7 @@ describe(`排程第681項: execProcessKillPid之子行程不開視窗(windowsHid
             //站點數(新增或消失皆須審視): execProcessKillPid於修前不直接呼叫child_process(經tree-kill), 修後1處
             assert.strict.deepStrictEqual(found, {
                 '_execPortPids.mjs': 2,
-                '_execProcessCodec.mjs': 1,
+                '_execProcessCodec.mjs': 2, //查系統字碼頁: 非同步版exec與同步版spawnSync(issue #338)各1處
                 'execCli.mjs': 1,
                 'execCliSession.mjs': 1,
                 'execProcess.mjs': 3,

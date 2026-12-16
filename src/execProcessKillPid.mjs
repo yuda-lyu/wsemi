@@ -4,23 +4,44 @@ import getErrorMessage from './getErrorMessage.mjs'
 import getTrace from './getTrace.mjs'
 import iseint from './iseint.mjs'
 import getOptReader from './getOptReader.mjs'
+import codec from './_execProcessCodec.mjs'
 import { PID_CHK, PID_DESC, PS_ARGS, PS_MAX, PS_TIMEOUT, TASKKILL_NOT_FOUND, taskkillArgs, taskkillExe, taskkillFail, psFail, parsePs, descendantsOf, signalAll, psFailedError } from './_execKillKit.mjs'
+
+
+//decodeStderr, taskkill之stderr解碼(同execProcess之codeCmd: 'auto'): 先以utf-8嚴格解碼, 遇非utf-8位元組才查系統字碼頁(查詢失敗回utf-8)並以之重新解碼整段; 合法utf-8者同步呼叫callback
+let decodeStderr = (buf, callback) => {
+    let r = codec.decodeAuto(buf, 'utf-8')
+    if (!r.switched) {
+        callback(r.text)
+        return
+    }
+    codec.getSystemCodePage()
+        .then((label) => {
+            callback(codec.decodeAuto(buf, label).text)
+        })
+}
 
 
 //taskkillTree, Windows以taskkill終止pid及其子孫程序(/T /F), 自行spawn並帶windowsHide: true(不開視窗), stdin不開啟; 不經shell
 //  失敗之Error訊息同tree-kill(exec)之格式'Command failed: taskkill /pid N /T /F\n<stderr>'(離開碼非0, 如找不到處理程序), 或spawn自身之錯誤(如ENOENT); 只呼叫callback一次: callback(err, { code, notFound, timedOut })
-//  timeout非null時逾時即強制結束taskkill並視為失敗
-//  stderr只取前64KB(taskkill之輸出極短, 上限防異常大量輸出)
+//  timeout非null時逾時即強制結束taskkill並視為失敗; 離開碼取得即定案(清除計時器), 其後之解碼不改變code、notFound、timedOut與成敗
+//  stderr只取前64KB(taskkill之輸出極短, 上限防異常大量輸出), 解碼見decodeStderr
 let taskkillTree = (pid, signal, timeout, callback) => {
     let done = false
     let timer = null
+    let settle = () => {
+        if (done) {
+            return false
+        }
+        done = true
+        if (timer !== null) {
+            clearTimeout(timer)
+            timer = null
+        }
+        return true
+    }
     let fin = (err, code = null, timedOut = false) => {
-        if (!done) {
-            done = true
-            if (timer !== null) {
-                clearTimeout(timer)
-                timer = null
-            }
+        if (settle()) {
             callback(err, { code, notFound: code === TASKKILL_NOT_FOUND, timedOut })
         }
     }
@@ -51,8 +72,10 @@ let taskkillTree = (pid, signal, timeout, callback) => {
         if (code === 0) {
             fin(null, code)
         }
-        else {
-            fin(taskkillFail(pid, Buffer.concat(errBufs).toString()), code)
+        else if (settle()) {
+            decodeStderr(Buffer.concat(errBufs), (text) => {
+                callback(taskkillFail(pid, text), { code, notFound: code === TASKKILL_NOT_FOUND, timedOut: false })
+            })
         }
     })
     if (timeout !== null) {
@@ -194,7 +217,7 @@ let posixTree = (pid, signal, timeout, callback) => {
  * @param {Boolean} [opt.returnDetail=false] 輸入是否改resolve明細物件布林值，須恰為true才生效。為true時殺程序之結果(成功或失敗)一律resolve{ ok, pid, code, notFound, timedOut, msg }：ok為是否成功、pid為數字、code為Windows下taskkill之離開碼(成功0、找不到行程128，其他如拒絕存取1；無法啟動或逾時為null)，其他平台恆為null、notFound為pid是否已不存在(Windows為離開碼128，其他平台為對pid發signal得ESRCH，此時ok為true)、timedOut為是否因逾時而失敗、msg為失敗訊息(同未給本鍵之reject字串，成功為'')；pid無效仍reject，預設false
  * @param {Number} [opt.timeout=null] 輸入子指令之逾時毫秒，有效整數1至2147483647(可為字串型數字)；Windows為taskkill之上限、其他平台為ps之上限(取代預設15秒)，逾時即強制結束該子指令並視為失敗(訊息含'killer command timed out')；非預期視為未給，預設null(Windows不限、其他平台15秒)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'start'時為即將終止程序樹(Windows為taskkill、其餘為ps列舉後逐一發signal；含pid為傳給它之數字，pid無效時不會發出)，'done'時為終止程序樹回報成功而即將resolve(含pid)，'fail'時為終止程序樹回報失敗或pid無效而即將reject(含pid，pid無效者為null；msg為reject訊息中冒號後之錯誤訊息字串，pid無效者為整句固定訊息)；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數；opt或onTrace不可讀(getter拋錯、已撤銷之Proxy)時視同未給回調，預設null
- * @returns {Promise} 回傳Promise，resolve回傳成功訊息`pid[N] killed`(N為轉換後之數字)，reject回傳錯誤訊息字串：pid無效為固定訊息`invalid pid: must be an integer from 1 to 2147483647`(不含pid之值，且不殺任何程序)；殺程序失敗為`pid[N] kill failed: 訊息`(N為轉換後之數字)；Windows下訊息含taskkill之輸出，其為系統字碼頁而可能無法正確顯示；本函數不同步拋錯
+ * @returns {Promise} 回傳Promise，resolve回傳成功訊息`pid[N] killed`(N為轉換後之數字)，reject回傳錯誤訊息字串：pid無效為固定訊息`invalid pid: must be an integer from 1 to 2147483647`(不含pid之值，且不殺任何程序)；殺程序失敗為`pid[N] kill failed: 訊息`(N為轉換後之數字)；Windows下訊息含taskkill之輸出，其解碼同execProcess之codeCmd: 'auto'(先以utf-8嚴格解碼，遇非utf-8位元組改用系統字碼頁；首次須以chcp查詢系統字碼頁，成功即快取，查詢失敗時仍以utf-8解碼)，解碼不影響成敗、code、notFound與timedOut；本函數不同步拋錯
  * @example
  * //need test in nodejs
  *
