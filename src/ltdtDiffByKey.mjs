@@ -3,7 +3,7 @@ import isestr from './isestr.mjs'
 import isarr from './isarr.mjs'
 import isobj from './isobj.mjs'
 import isbol from './isbol.mjs'
-import _setOwnKey from './_setOwnKey.mjs'
+import setOwnKey from './setOwnKey.mjs'
 import _cellText from './_cellText.mjs'
 
 
@@ -174,16 +174,16 @@ function ltdtDiffByKey(ltdtOld, ltdtNew, key, opt = {}) {
     if (withInfor) {
         let infor = {}
         for (let kv of ksDel) {
-            _setOwnKey(infor, kv, 'del') //主鍵值__proto__以一般欄位寫入
+            setOwnKey(infor, String(kv), 'del') //主鍵值__proto__以一般欄位寫入
         }
         for (let kv of ksAdd) {
-            _setOwnKey(infor, kv, 'add')
+            setOwnKey(infor, String(kv), 'add')
         }
         for (let kv of ksDiff) {
-            _setOwnKey(infor, kv, 'diff')
+            setOwnKey(infor, String(kv), 'diff')
         }
         for (let kv of ksSame) {
-            _setOwnKey(infor, kv, 'same')
+            setOwnKey(infor, String(kv), 'same')
         }
         r.infor = infor
     }

@@ -2,7 +2,7 @@ import cloneDeep from 'lodash-es/cloneDeep.js'
 import isobj from './isobj.mjs'
 import isarr from './isarr.mjs'
 import _normKey from './_normKey.mjs'
-import _setOwnKey from './_setOwnKey.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 /**
@@ -74,7 +74,7 @@ function dtmapping(dt, keys, def = '') {
         }
 
         //寫入, 鍵__proto__以一般欄位寫入
-        _setOwnKey(r, key, v)
+        setOwnKey(r, key, v)
     }
 
     return r

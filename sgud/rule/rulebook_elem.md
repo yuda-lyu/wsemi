@@ -10,7 +10,7 @@
 2. **元素層**(陣列內有無效元素):
    - 組樹、比對、轉換類拋錯並指出第幾個(`invalid items[1]: …`、`invalid fps[2].path: …`、`invalid ltdtOld[0]: …`);雙模式函數(`ltdt2vrtsable`)回 error(預設 `[]`、狀態模式 `{ state: 'error', msg }`).
    - 逐列映射與挑選類(`ltdtmapping`、`ltdtpick`)非物件列以 `{}` 佔位、列數不變;`arrFilterByKeywords` 非字串元素為 `{ hasKeyword: false, weight: 0 }`、結果筆數恆等於輸入長度.
-3. **鍵一律只看自有可列舉字串鍵**:取值以 `Object.prototype.propertyIsEnumerable.call(o, k)` 判定後 `o[k]`,不以 lodash `get` 解析路徑(`'a.b'`、`'a[0]'` 為欄位名),不取繼承之鍵;迭代以 `Object.keys`.鍵 `'__proto__'` 為自有欄位時,寫入結果一律經 `src/_setOwnKey.mjs`(defineProperty 為自有資料屬性,不改原型).適用:`dtmapping`、`ltdtmapping`、`dtpick`、`ltdtpick`、`getltdtkeys`、`ltdtmerge`(來源列)、`ltdtDiffByKey`(主鍵與 `infor`)、`ltdt2vrtsable`(欄與 `value`)、`composeToTree`(`id`／`parentId`)、`filepathToTree`(`path`／`type`)、`iseobj`(至少一個自有可列舉字串鍵).
+3. **鍵一律只看自有可列舉字串鍵**:取值以 `Object.prototype.propertyIsEnumerable.call(o, k)` 判定後 `o[k]`,不以 lodash `get` 解析路徑(`'a.b'`、`'a[0]'` 為欄位名),不取繼承之鍵;迭代以 `Object.keys`.鍵 `'__proto__'` 為自有欄位時,寫入結果一律經公開之 `src/setOwnKey.mjs`(2026-12-18 第 1332 項由底線起首之內部同名模組轉公開;只對 `'__proto__'` 以 defineProperty 設為自有資料屬性、不改原型,鍵只收字串與 Symbol,非字串鍵之站點於呼叫端先 `String()`).適用:`dtmapping`、`ltdtmapping`、`dtpick`、`ltdtpick`、`getltdtkeys`、`ltdtmerge`(來源列)、`ltdtDiffByKey`(主鍵與 `infor`)、`ltdt2vrtsable`(欄與 `value`)、`composeToTree`(`id`／`parentId`)、`filepathToTree`(`path`／`type`)、`iseobj`(至少一個自有可列舉字串鍵).
 4. **欄位名之正規化**(`arr2dt`、`dtmapping`、`ltdtmapping` 之 `keys`;單一擁有者 `src/_normKey.mjs`):`''`、`null`、`undefined`(含空洞)、物件(含陣列、包裝物件)、函數、Symbol 略過;數字(與布林、BigInt)以 `String()` 為欄位名(數字依裁定,布林與 BigInt 同修前).`arr2dt` 略過欄位名時連同其對應之值,其餘配對位置不變、重複者後者覆蓋;`dtmapping` 重複只算一次;`ltdtmapping` 之 `keys` 元素全被略過時視同 keys 無效回 `[]`.
 5. **函數值作為填充值或預設值視為 `null`**(不執行、不複製):`arr2dt` 之 `values`(整體為函數,及值陣列之函數元素〔第 492 項 ws492b,2026-11-16 補;非函數之元素原樣〕)、`dtmapping`／`ltdtmapping` 之 `def`;物件之填充值／預設值每個欄位各一份複本(`cloneDeep`).
 6. **長度不符而回空結果者之 `opt.debug` 提示**(`arr2dt` 之 values 與 keys、`ltdtmerge` 之 ltdt2 與 ltdt1):`opt.debug === true` 時經 `optVal.readDbg(opt)` 取 `funLog`,以 `_numOpt.warnOnce` 輸出(出口 `funLog(msg, { fn, reason: 'length', key })` 或 `console.warn`;同原因每行程一次,去重鍵 `<fn>|length|<key>`);訊息固定詞彙,只含兩者長度,不含值;只在長度不符時讀一次 opt(V11).
@@ -37,7 +37,7 @@
 
 ### 站點全集與盤點指令
 
-- 本條之 14 個函數與 2 個內部模組(`_normKey.mjs`、`_setOwnKey.mjs`)如上表.盤點:`Grep pattern="from './_setOwnKey.mjs'|from './_normKey.mjs'" path=src`(應為 `arr2dt`、`dtmapping`、`ltdtmapping`、`dtpick`、`ltdtDiffByKey`、`ltdt2vrtsable`).
+- 本條之 14 個函數、內部模組 `_normKey.mjs` 與寫入函數 `setOwnKey.mjs` 如上表.盤點:`Grep pattern="from './setOwnKey.mjs'|from './_normKey.mjs'" path=src`(應為 `_keysmat2ltdtCore`、`_ltdtkeys2matCore`、`arr2dt`、`dtmapping`、`dtpick`、`ltdt2vrtsable`、`ltdtDiff`、`ltdtDiffByKey`、`ltdtmapping`、`objSortByKeys`).
 - wsemi 內部呼叫端(2026-11-14 逐站確認): `ltdtDiff`／`ltdtkeys2mat`／`ltdtkeysheads2mat`(`getltdtkeys`、`iseobj`;列只有繼承鍵者 `ltdtDiff` 由「回 `{diff:[],dfs:[]}`」改為拋錯,即 2026-11-12 回饋之不一致結案)、`fsTask:332`／`fsTaskCp:399`／`fsSyncFolderCore:134`(`ltdtDiffByKey`;主鍵為 `Object.keys` 之鍵或 `${ftype}|${rpath}`,唯一且非空;紀錄檔被竄改而含 `""` 鍵時 `fsTask` 該輪 reject 後由 `fsTask.mjs:682` 之 `.catch` 記 trace `fail`,`fsTaskCp` 之 `core` reject 後由 `fsTaskCp.mjs:452-453` 之 `.catch` 吞下,皆不使行程崩潰)、`convertToTree:974`(`composeToTree`;節點由內部組出,皆有 id)、`files2data:49`(`ltdtmerge`;兩側皆純物件陣列且等長)、其餘 import `iseobj` 之約 30 檔(只對「只有繼承鍵之物件」改變結果).
 - 下游(其他自有套件)盤點見主控任務 `20261114175457` 之 `agent-out/ws430b-修正報告.md`〈下游盤點〉.
 

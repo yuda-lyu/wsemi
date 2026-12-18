@@ -11,7 +11,7 @@ import isobj from './isobj.mjs'
 import iseobj from './iseobj.mjs'
 import arrHas from './arrHas.mjs'
 import getltdtkeys from './getltdtkeys.mjs'
-import _setOwnKey from './_setOwnKey.mjs'
+import setOwnKey from './setOwnKey.mjs'
 import pickOpt from './_pickOpt.mjs'
 
 
@@ -125,7 +125,7 @@ function ltdt2vrtsable(ltdt, mergerowkeys = [], opt = {}) {
             if (style === undefined) {
                 style = {} //style可省略, 預設{}(每格一個新物件)
             }
-            _setOwnKey(item, key, {
+            setOwnKey(item, key, {
                 value: cell.value, //使用value屬性
                 style, //使用style屬性, 與輸入共用
                 rowspan: 1, //全表儲存格預設1

@@ -6,6 +6,19 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1332b(2026-12-18,主控對 ws1332r 需裁示之裁定〔修正輪最末輪〕;接 ws1332r 之工作樹,未提交未發布):
+
+- **已做**: `fsRenameFileSafe`／`Core` 之覆蓋退路改由 `opt.useBackupFallback` 明確開啟(原始布林 `true`;預設不走,行為同 1.9.116);`opt.backupName` 於檔案版只在開啟時使用(R-FS-SAFE-01 規則 7、15);`dtpick` 之 `keys` JSDoc 改為與實作相符(實作未改);`README` Node 版本說明依裁定不改;`\\?\UNC\` 多分隔字元之修正依裁定保留.
+- **驗證**: 見 ws1332b 報告(全套測試、改動行變異、「預設改為開啟」之自訂變異).
+- **下游**: 未給 `useBackupFallback` 之呼叫端行為不變;需要在目標被開著時覆蓋成功者自行開啟.
+
+### ws1332r(2026-12-18,第 1330、1332、1341、1342、1350 項;接 1.9.116,未提交未發布):
+
+- **已做**: 公開 `setOwnKey`(原內部同名模組,8 檔改用);`fsTreeFolder`／`Core` 之 `opt.useLinkKind`(R-FS-TREE-LINKKIND-01);`fsRenameFileSafe` 覆蓋改名之移開再就位退路(其後 ws1332b 改為 `opt.useBackupFallback` 明確開啟)與 `fsRenameFolderSafe`／`fsRenameFileSafe` 之 `opt.backupName`(R-FS-SAFE-01 規則 7、15;`commitFolder` 改名 `commitReplace`);受保護路徑 `\\.\<磁碟>:` 依內層判定(R-FS-PROTECTED-01);`fsChkFileTarget` 之 `\\?\` 磁碟根誤判(R-FS-TARGET-01 規則 6);`chokidar` 6.0.1(只鎖檔).行為改變見破壞性變更紀錄第 132 項.
+- **外審後修正**: `\\?\UNC\` 之後有多個分隔字元之分享根改受保護(既有缺陷);`fsChkFileTarget` 之 `\\?\C:\.`、`\\?\C:\a\..` 視為磁碟根;覆蓋改名退路之目標識別只取一次(檢查後被換入之檔不刪);`isListedLink` 先比對名稱完全相同者;`opt.backupName` 回 Promise 之拒絕標記已處理.
+- **驗證**: 見 ws1332r 報告(全套測試、改動行變異、外審);各缺陷與行為改變之新案對改前原始碼皆先紅.
+- **未做／待裁示**: `dist/`、`docs/` 為發布產物,由發布流程重產(其內仍有改名前之舊模組名);其他待裁示見 ws1332r 報告〈需裁示〉.
+
 ### ws1273(2026-12-16,第 1272 項之收尾〔修正輪最末輪〕;接 ws1272 之工作樹,未提交未發布):
 
 - **已做**: `fsChkFileTarget`／`Core` 依主控裁定收嚴——判不出即拒收(連結跟進之 `stat` 失敗不論錯誤碼、本身或上層取不到狀態);非非空字串之 `name` 取 `'fp'`.指向檔案之 junction 維持拒收.R-FS-TARGET-01 已同步.

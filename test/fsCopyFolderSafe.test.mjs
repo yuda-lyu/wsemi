@@ -35,6 +35,36 @@ describe(`fsCopyFolderSafe`, function() {
         rmRoot(NAME)
     })
 
+    describe(`暫存資料夾與移開之舊目標之暫存名不得相同(R-FS-SAFE-01)`, function() {
+
+        it(`should give the moved-aside old target a name different from the staging folder even when the name generator repeats itself`, function() {
+            //同一次呼叫內兩個暫存名(暫存資料夾、移開之舊目標)以固定之時間戳與前兩次回同值之亂數重現撞名: 撞名者須另取
+            let d = dir()
+            put(d, { ...SRC, 'tar/old.txt': 'O' })
+            let rand = Math.random
+            let now = Date.now
+            let n = 0
+            let r = null
+            try {
+                Date.now = () => 1700000000000
+                Math.random = () => {
+                    n++
+                    return n <= 2 ? 0.5 : rand()
+                }
+                r = core(path.join(d, 'src'), path.join(d, 'tar'), { overwrite: true, retries: 0 })
+            }
+            finally {
+                Date.now = now
+                Math.random = rand
+            }
+            assert.ok(n >= 3, `name generator called ${n} times`) //前提: 兩名各取一次而撞名一次
+            assert.deepStrictEqual(r, { success: 'done: ' + path.join(d, 'tar') })
+            assert.deepStrictEqual(tree(path.join(d, 'tar')), SRC_TREE)
+            assert.deepStrictEqual(tmpsIn(d), [])
+        })
+
+    })
+
     describe(`正常路徑與目標已存在之選項`, function() {
 
         it(`should copy the whole tree (incl. empty folders) to a missing target with missing parents and leave no staging folder`, function() {

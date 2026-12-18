@@ -4,7 +4,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { isOverlap } from './_fsOverlap.mjs'
 import { rePipe } from './_fsLink.mjs'
-import { trimSep, readCoreOpt, targetKind, commitFolder, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
+import { trimSep, readCoreOpt, targetKind, backupPathOf, commitReplace, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
 //固定訊息(不帶路徑): 新舊路徑相同或互相包含
@@ -20,7 +20,7 @@ let MSG_NEW_KIND = 'invalid fdNew: must be a folder or not exist'
 function work(fdOld, fdNew, opt, st, fixed) {
 
     //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙; fixed為對外函數固定之{ fs, path }, Core為null)
-    let { fs, path, trace, retries, overwrite, dctx } = readCoreOpt('fsRenameFolderSafe', opt, fixed, true)
+    let { fs, path, trace, retries, overwrite, backupName, backupErr, dctx } = readCoreOpt('fsRenameFolderSafe', opt, fixed, true, true, false, true)
     st.fs = fs
     st.join = (a, b) => path.resolve(a, b) //清除移開之舊目標時組其內之路徑(path之resolve已列為相依)
     st.trace = trace
@@ -40,6 +40,11 @@ function work(fdOld, fdNew, opt, st, fixed) {
     })
     if (msgDeps) {
         return { error: msgDeps }
+    }
+
+    //check, opt.backupName給了而非函數(第1342項②, 取代時才判定)
+    if (backupErr) {
+        return { error: backupErr }
     }
 
     //oldId, 原資料夾之識別(dev與ino; 第805項①, 同fsCopyFolderSafeCore之暫存資料夾): 就位(commit)之每次嘗試前比對, 其間被換成連結、他方之資料夾或檔案者不改名而失敗; 取不到為null(不比對: 改名不刪除內容, 同第802項之裁定)
@@ -67,6 +72,16 @@ function work(fdOld, fdNew, opt, st, fixed) {
     //tarId, 判定為實體資料夾之既存目標之識別(dev與ino; 第793項): 移開後之清除只刪與之相同者(其間被換成他項者不刪), 取不到為null(不刪, fail-closed)
     let tarId = kind === 'dir' ? ownedId(tar, fs) : null
 
+    //bakPath, opt.backupName所命名之移開位置(第1342項②; 取代既存目標時才呼叫, 回傳值先於任何寫入檢查), ''為現行之暫存名
+    let bakPath = ''
+    if (kind === 'dir' && backupName) {
+        let b = backupPathOf(backupName, tar, { fs, path })
+        if (b.error) {
+            return b
+        }
+        bakPath = b.bak
+    }
+
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(同R-FS-ATOMIC-01規則1)
     let fd = fsParentDir(tar, { path })
     if (fd !== '') {
@@ -74,7 +89,7 @@ function work(fdOld, fdNew, opt, st, fixed) {
     }
 
     //commit, 原資料夾改名就位(每次嘗試前重判目標之種類〔第805項②〕並比對原資料夾之識別〔第805項①〕, 不符者不就位); 取代既存目標者先移開舊目標, 就位失敗則移回(移回前比對舊目標之識別並重判目標之種類), 成功後刪除舊目標; 原資料夾於任何失敗路徑皆不刪除
-    commitFolder(fdOld, tar, { exists: kind === 'dir', avoid: '', expectId: tarId, fromId: oldId, tarMsg }, st)
+    commitReplace(fdOld, tar, { exists: kind === 'dir', bakPath, expectId: tarId, fromId: oldId, tarMsg }, st)
 
     return { success: 'done: ' + fdNew }
 }
@@ -83,7 +98,7 @@ function work(fdOld, fdNew, opt, st, fixed) {
 /**
  * 後端nodejs重新命名資料夾(rename)，占用類錯誤有上限重試，可選擇整份取代既存之目標資料夾，注入fs版
  *
- * 以rename搬移資料夾，故目標不會是搬移一半之資料夾。新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時，新路徑須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fdNew: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(backup)、原資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)
+ * 以rename搬移資料夾，故目標不會是搬移一半之資料夾。新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時，新路徑須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fdNew: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」或opt.backupName所命名者(backup)、原資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)
  *
  * 新舊路徑相同或互相包含(含經連結、大小寫不同寫法等到達；新路徑尚不存在者以其最近之既存上層判定)回傳error說明字串'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入(不先建立位於原資料夾內之上層)
  *
@@ -103,6 +118,7 @@ function work(fdOld, fdNew, opt, st, fixed) {
  * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)、mkdirSync、renameSync，opt.overwrite為true時另需readdirSync(以上層之列舉核對目標是否為連結)、rmSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
  * @param {Object} opt.path 輸入注入之path模組，必須給定，須提供dirname、resolve；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing dirname, resolve'
  * @param {Boolean} [opt.overwrite=false] 輸入新路徑已存在時是否整份取代布林值，只有原始布林true才啟用('true'、1、new Boolean(true)等皆視為未給)，預設false
+ * @param {Function} [opt.backupName=null] 輸入整份取代時移開舊目標之命名函數(fpTarget)=>備份之檔名，opt.overwrite為true且呼叫時新路徑已是實體資料夾者於任何寫入之前呼叫一次，引數為新路徑(尾端之分隔字元去除)；回傳須為檔名(不含路徑分隔字元，依Windows之嚴格檔名規則，不依執行平台)且該名稱之項目不存在，備份置於目標之同一上層資料夾。非函數者回傳error'invalid opt.backupName: must be a function'，回傳非檔名者(含async函數回傳之Promise，其拒絕標記為已處理)'invalid opt.backupName: must return a file name'，名稱已有項目者'invalid opt.backupName: must return the name of a non-existing entry'，皆不改名；函數拋錯者照錯誤回報；未給(null、undefined)者用現行之暫存名；opt.overwrite非true者不呼叫、不檢查。預設null
  * @param {Number} [opt.retries=3] 輸入各步rename與刪除遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsRenameFolderSafe] can not rename folder'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定、上層資料夾之建立)、'backup'(移開舊目標)、'commit'(就位))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；結果物件之leftovers每一項(其error為Node原生錯誤被改為固定詞彙者)另各呼叫一次，detail為{ step, err }(step為'restore'或'cleanup'，不含殘留之路徑；順序同leftovers，就位失敗而移回亦失敗者，移回之一則先於主錯誤)；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null

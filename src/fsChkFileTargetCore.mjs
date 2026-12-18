@@ -52,6 +52,29 @@ function entryState(fp, fs) {
 }
 
 
+//reNsDrive, '\\?\C:'、'\\.\C:'起首(其後為分隔字元或結尾)之命名空間寫法(第1350項)
+let reNsDrive = /^[\\/]{2}[.?][\\/]+([A-Za-z]:)(?=[\\/]|$)/
+
+
+//queryPath, 查詢狀態所用之寫法: Windows之命名空間寫法經'.'、'..'化簡後為磁碟根者改以不帶前綴之磁碟根查(Node於呼叫作業系統前即化簡, 而statSync對'\\?\C:'回EISDIR, 會被當成取不到狀態而拒收磁碟根下之檔案), 其餘照所給
+function queryPath(fp, path) {
+    let m = path.sep === '\\' ? reNsDrive.exec(fp) : null
+    if (m === null) {
+        return fp
+    }
+    let depth = 0
+    for (let s of fp.slice(m[0].length).split(/[\\/]+/)) {
+        if (s === '..') {
+            depth--
+        }
+        else if (s !== '' && s !== '.') {
+            depth++
+        }
+    }
+    return depth > 0 ? fp : `${m[1]}\\`
+}
+
+
 //chkAncestor, fp不存在時往上找最近之既存上層(跟進連結), 須確認為資料夾, 取不到狀態者不放行; 依所給寫法逐層取dirname(不先正規化: 經連結之'..'由作業系統解讀); 回傳''或'under'
 function chkAncestor(fp, { fs, path }) {
     let cur = fp
@@ -62,14 +85,15 @@ function chkAncestor(fp, { fs, path }) {
             break //到根(或無上層)而皆無既存項目
         }
         cur = up
-        let k = followKind(cur, fs)
+        let q = queryPath(cur, path)
+        let k = followKind(q, fs)
         if (k === 'dir') {
             return ''
         }
         if (k !== 'none') {
             return 'under' //上層為檔案、特殊項目、連結循環, 或取不到狀態
         }
-        if (entryState(cur, fs) !== 'none') {
+        if (entryState(q, fs) !== 'none') {
             return 'under' //上層為懸空連結(目錄項存在而跟進不到)、其上為連結循環, 或取不到狀態
         }
     }

@@ -1,9 +1,15 @@
 import assert from 'assert'
+import fs from 'fs'
+import path from 'path'
 import _ from 'lodash-es'
 import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsWriteText from '../src/fsWriteText.mjs'
 import fsTreeFolder from '../src/fsTreeFolder.mjs'
+import fsTreeFolderCore from '../src/fsTreeFolderCore.mjs'
+import parseNumOpt from '../src/_numOpt.mjs'
+import { isListedLink } from '../src/_fsLink.mjs'
+import { makeLink, makeMountLink, removeSandbox } from './tools/linkSandbox.mjs'
 
 
 describe(`fsTreeFolder`, function() {
@@ -78,6 +84,222 @@ describe(`fsTreeFolder`, function() {
         let r = test()
         let rr = ms
         assert.strict.deepStrictEqual(r, rr)
+    })
+
+})
+
+
+describe(`fsTreeFolder(opt.useLinkKind, 第1330項)`, function() {
+
+    let root = path.resolve('./test/_tmp/fsTreeFolder1330')
+    let fdTree = path.join(root, 'tree')
+    let fdOut = path.join(root, 'out')
+    let fpMtGone = path.join(fdTree, 'mtGone')
+    let hasMtLive = false
+    let hasMtGone = false
+
+    //dropSandbox, 掛載點型懸空目錄連結須先逐一拆除(removeSandbox之走訪遇之即拋錯)
+    let dropSandbox = () => {
+        try {
+            fs.rmdirSync(fpMtGone)
+        }
+        catch (err) {}
+        removeSandbox(root)
+    }
+
+    before(function() {
+        dropSandbox()
+        fs.mkdirSync(path.join(fdTree, 'sub'), { recursive: true })
+        fs.writeFileSync(path.join(fdTree, 'a.txt'), 'a')
+        fs.writeFileSync(path.join(fdTree, 'sub', 'b.txt'), 'b')
+        for (let n of ['dirTar', 'goneTar', 'mtTar', 'mtGoneTar']) {
+            fs.mkdirSync(path.join(fdOut, n), { recursive: true })
+            fs.writeFileSync(path.join(fdOut, n, 'c.txt'), 'c')
+        }
+        makeLink(path.join(fdOut, 'dirTar'), path.join(fdTree, 'lkDir'))
+        makeLink(path.join(fdOut, 'goneTar'), path.join(fdTree, 'lkDangle'))
+        hasMtLive = makeMountLink(path.join(fdOut, 'mtTar'), path.join(fdTree, 'mtLive'))
+        hasMtGone = makeMountLink(path.join(fdOut, 'mtGoneTar'), fpMtGone)
+        for (let n of ['goneTar', 'mtGoneTar']) {
+            fs.unlinkSync(path.join(fdOut, n, 'c.txt'))
+            fs.rmdirSync(path.join(fdOut, n))
+        }
+    })
+
+    after(function() {
+        dropSandbox()
+    })
+
+    //view, 以相對路徑排序(各平台之列舉順序不同), 僅取判定用之欄
+    let view = (rs) => _.sortBy(rs.map((v) => ({ ...v, path: path.relative(fdTree, v.path).replaceAll('\\', '/') })), 'path')
+
+    //expectView, 預期清單: [相對路徑, isFolder, level, linkKind]
+    let expectView = (withKind) => {
+        let rows = [
+            ['a.txt', false, 1, 'none'],
+            ['lkDangle', false, 1, 'dangling'],
+            ['lkDir', true, 1, 'folder'],
+            ...(hasMtGone ? [['mtGone', false, 1, 'dangling']] : []),
+            ...(hasMtLive ? [['mtLive', true, 1, 'folder']] : []),
+            ['sub', true, 1, 'none'],
+            ['sub/b.txt', false, 2, 'none'],
+        ]
+        return rows.map(([p, isFolder, level, linkKind]) => ({
+            isFolder,
+            level,
+            path: p,
+            name: path.basename(p),
+            ...(withKind ? { linkKind } : {}),
+        }))
+    }
+
+    it(`should add linkKind 'none'|'folder'|'dangling' to every item when opt.useLinkKind is true, keeping the traversal unchanged`, function() {
+        if (process.platform === 'win32') {
+            assert.ok(hasMtLive && hasMtGone, '掛載點型目錄連結之夾具建立失敗')
+        }
+        let r = fsTreeFolder(fdTree, { useLinkKind: true })
+        assert.deepStrictEqual(view(r), expectView(true))
+    })
+
+    it(`should keep the output value by value, without a linkKind key, when opt.useLinkKind is not true`, function() {
+        let r0 = fsTreeFolder(fdTree)
+        assert.deepStrictEqual(view(r0), expectView(false))
+        for (let opt of [{}, { useLinkKind: false }, { useLinkKind: null }, { useLinkKind: undefined }, { useLinkKind: 'true' }, { useLinkKind: 1 }]) {
+            let r = fsTreeFolder(fdTree, opt)
+            assert.deepStrictEqual(r, r0)
+            assert.ok(r.every((v) => !('linkKind' in v)))
+        }
+    })
+
+    it(`should warn once for a non-boolean opt.useLinkKind only when opt.debug is true`, function() {
+        parseNumOpt.resetWarned()
+        let logs = []
+        let funLog = (msg, info) => logs.push([msg, info])
+        fsTreeFolder(fdTree, { useLinkKind: 'yes', funLog })
+        fsTreeFolder(fdTree, { useLinkKind: true, debug: true, funLog })
+        fsTreeFolder(fdTree, { useLinkKind: false, debug: true, funLog })
+        assert.deepStrictEqual(logs, [])
+        fsTreeFolder(fdTree, { useLinkKind: 'yes', debug: true, funLog })
+        fsTreeFolder(fdTree, { useLinkKind: 'yes', debug: true, funLog })
+        assert.deepStrictEqual(logs, [[
+            '[wsemi fsTreeFolderCore] invalid opt.useLinkKind: must be a boolean, using default false',
+            { fn: 'fsTreeFolderCore', reason: 'invalid', key: 'opt.useLinkKind' },
+        ]])
+        //去重鍵依本套件之'函數|原因|參數'慣例: 同鍵者不再警告
+        parseNumOpt.warnOnce('fsTreeFolderCore|invalid|opt.useLinkKind', 'again', {}, funLog)
+        assert.strictEqual(logs.length, 1)
+        parseNumOpt.resetWarned()
+    })
+
+    //fakeLink, lstat判為連結之狀態(本機無建立檔案符號連結之權限, 以注入之fs代之)
+    let fakeLink = { isSymbolicLink: () => true, isDirectory: () => false }
+
+    //codeErr, 帶code之錯誤
+    let codeErr = (code) => Object.assign(new Error(code), { code })
+
+    //mkFs, 以實體fs為底, 覆寫指定名稱之lstatSync、statSync、realpathSync
+    let mkFs = ({ lstat = {}, stat = {}, real = {} } = {}) => {
+        let pick = (tb, fn) => (p, ...args) => {
+            let h = tb[path.basename(p)]
+            return h ? h() : fn(p, ...args)
+        }
+        let rp = pick(real, fs.realpathSync.native)
+        rp.native = rp
+        return {
+            lstatSync: pick(lstat, fs.lstatSync),
+            statSync: pick(stat, fs.statSync),
+            readdirSync: fs.readdirSync,
+            realpathSync: rp,
+        }
+    }
+
+    //kinds, 以注入之fs列舉, 回傳{ 相對路徑: linkKind }
+    let kinds = (fsx) => Object.fromEntries(view(fsTreeFolderCore(fdTree, { path, fs: fsx, useLinkKind: true })).map((v) => [v.path, v.linkKind]))
+
+    it(`should report 'file' for a file link, also when the target cannot be checked, and 'dangling' for ELOOP or ENOTDIR targets`, function() {
+        let lk = () => fakeLink
+        assert.strictEqual(kinds(mkFs({ lstat: { 'a.txt': lk } }))['a.txt'], 'file')
+        let thr = (code) => () => {
+            throw codeErr(code)
+        }
+        assert.strictEqual(kinds(mkFs({ lstat: { 'a.txt': lk }, stat: { 'a.txt': thr('EPERM') } }))['a.txt'], 'file')
+        for (let code of ['ENOENT', 'ENOTDIR', 'ELOOP']) {
+            assert.strictEqual(kinds(mkFs({ lstat: { 'a.txt': lk }, stat: { 'a.txt': thr(code) } }))['a.txt'], 'dangling', code)
+        }
+    })
+
+    //區分大小寫之檔案系統上同層可有'FOO'與'foo': 上層列舉須先取完全同名之目錄項, 無完全同名者(如Windows以另一大小寫指定)才不分大小寫比對
+    it(`should match the parent listing entry by its exact name first when two entries differ only in case`, function() {
+        let ent = (name, link) => ({ name, isSymbolicLink: () => link })
+        let fsx = { readdirSync: () => [ent('FOO', true), ent('foo', false)] }
+        assert.strictEqual(isListedLink('/d', 'foo', { fs: fsx }), false)
+        assert.strictEqual(isListedLink('/d', 'FOO', { fs: fsx }), true)
+        assert.strictEqual(isListedLink('/d', 'Foo', { fs: fsx }), true) //無完全同名者退回不分大小寫之第一項
+    })
+
+    it(`should skip listing entries that are not objects with a string name`, function() {
+        let ent = (name, link) => ({ name, isSymbolicLink: () => link })
+        let fsx = { readdirSync: () => [null, undefined, { name: 1 }, ent('a', true)] }
+        assert.strictEqual(isListedLink('/d', 'a', { fs: fsx }), true)
+    })
+
+    //lstat取不到或實際路徑判不出(或在他處)時, 以上層列舉之Dirent核對; asLink令上層列舉把指定名稱回報為連結(null為照實體)
+    let withListing = (fsx, asLink, fail = false) => {
+        fsx.readdirSync = (p, o) => {
+            if (!o || !o.withFileTypes) {
+                return fs.readdirSync(p)
+            }
+            if (fail) {
+                throw codeErr('EPERM')
+            }
+            return fs.readdirSync(p, o).map((e) => (e.name === asLink ? { name: e.name, isSymbolicLink: () => true } : e))
+        }
+        return fsx
+    }
+
+    let enoent = () => {
+        throw codeErr('ENOENT')
+    }
+
+    it(`should report 'none' when lstat fails and the parent listing cannot be read`, function() {
+        assert.strictEqual(kinds(withListing(mkFs({ lstat: { 'b.txt': enoent } }), null, true))['sub/b.txt'], 'none')
+    })
+
+    it(`should report 'folder' for a directory link whose lstat fails but which the parent listing shows as a link`, function() {
+        assert.strictEqual(kinds(mkFs({ lstat: { 'lkDir': enoent } })).lkDir, 'folder')
+    })
+
+    it(`should report 'folder' for an entry lstat calls a folder whose real path is elsewhere, and for one whose real path cannot be resolved but which the parent listing shows as a link`, function() {
+        assert.strictEqual(kinds(mkFs({ real: { 'sub': () => 'Z:\\elsewhere\\sub' } })).sub, 'folder')
+        let thr = () => {
+            throw codeErr('EPERM')
+        }
+        assert.strictEqual(kinds(withListing(mkFs({ real: { 'sub': thr } }), 'sub')).sub, 'folder')
+    })
+
+    it(`should report 'none' for an entry whose lstat fails and which the parent listing does not show as a link`, function() {
+        let thr = () => {
+            throw codeErr('ENOENT')
+        }
+        assert.strictEqual(kinds(mkFs({ lstat: { 'b.txt': thr } }))['sub/b.txt'], 'none')
+    })
+
+    it(`should report 'none' for a real folder whose real path cannot be resolved (not a link)`, function() {
+        let thr = () => {
+            throw codeErr('EPERM')
+        }
+        let r = kinds(mkFs({ real: { 'sub': thr } }))
+        assert.strictEqual(r.sub, 'none')
+        assert.strictEqual(r.lkDir, 'folder')
+    })
+
+    it(`should report 'none' for a plain file whose stat fails, and 'folder' only for links to folders`, function() {
+        let thr = () => {
+            throw codeErr('EPERM')
+        }
+        let r = kinds(mkFs({ stat: { 'a.txt': thr } }))
+        assert.strictEqual(r['a.txt'], 'none')
+        assert.strictEqual(r.lkDir, 'folder')
     })
 
 })

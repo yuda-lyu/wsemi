@@ -6,7 +6,8 @@ import fsRenameFileSafeCore from '../src/fsRenameFileSafeCore.mjs'
 import fsRenameFileCore from '../src/fsRenameFileCore.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { makeLink } from './tools/linkSandbox.mjs'
-import { mkRoot, rmRoot, put, tree, holdOpen, mkErr, thrower, mkRig, evOf } from './tools/fsSafeKit.mjs'
+import { mkRoot, rmRoot, put, tree, holdOpen, holdLocked, mkErr, thrower, mkRig, evOf } from './tools/fsSafeKit.mjs'
+import { collectUnhandled } from './tools/callbackKit.mjs'
 
 
 //規格: src/fsRenameFileSafeCore.mjs、src/fsRenameFileSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-ATOMIC-01規則1、2、R-FS-HARDLINK-01(改名只取代目錄項)、R-FS-ERRMSG-01
@@ -148,14 +149,32 @@ describe(`fsRenameFileSafe`, function() {
             })
         }
 
-        it(`should give up after retries+1 attempts and leave both names unchanged (規格: 用盡即回error)`, function() {
+        it(`should give up after retries+1 attempts and leave the name unchanged when there is no target to move aside (規格: 用盡即回error)`, function() {
             let d = dir()
-            put(d, { 'a.txt': 'A', 'b.txt': 'B' })
+            put(d, { 'a.txt': 'A' })
             let rig = mkRig({ commit: { always: 'EPERM' } })
             let r = core(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { fs: rig.fs, onTrace: rig.onTrace, retries: 1, overwrite: true })
             assert.strictEqual(r.error.message, 'operation failed (code EPERM)')
             assert.strictEqual(rig.events.filter((e) => e.type === 'attempt').length, 2)
             assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:rename')
+            assert.deepStrictEqual(tree(d), ['f a.txt=A'])
+        })
+
+        //第1342項①: 覆蓋改名重試用盡且為占用類者, 開啟退路(opt.useBackupFallback)者目標移開再就位; 就位失敗即還原
+        it(`should move the target aside after the retries and restore it when the commit keeps failing, keeping both files`, function() {
+            let d = dir()
+            put(d, { 'a.txt': 'A', 'b.txt': 'B' })
+            let rig = mkRig({ commit: { always: 'EPERM' } })
+            let r = core(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { fs: rig.fs, onTrace: rig.onTrace, retries: 1, overwrite: true, useBackupFallback: true })
+            assert.strictEqual(r.error.message, 'operation failed (code EPERM)')
+            assert.strictEqual(r.leftovers, undefined)
+            assert.deepStrictEqual(rig.events.map(evOf), [
+                'attempt:commit:1', 'retry:commit:2:50:EPERM', 'attempt:commit:2',
+                'attempt:backup:1',
+                'attempt:commit:1', 'retry:commit:2:50:EPERM', 'attempt:commit:2',
+                'attempt:restore:1',
+                'done:false:rename',
+            ])
             assert.deepStrictEqual(tree(d), ['f a.txt=A', 'f b.txt=B'])
         })
 
@@ -171,15 +190,16 @@ describe(`fsRenameFileSafe`, function() {
             }
         })
 
-        it(`should warn once for unexpected retries and overwrite when debug is true (K3、K9)`, function() {
+        it(`should warn once for unexpected retries, overwrite and useBackupFallback when debug is true (K3、K9)`, function() {
             getOptReader.resetWarned()
             let d = dir()
             put(d, { 'a.txt': 'A' })
             let logs = []
-            fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { retries: -1, overwrite: 'yes', debug: true, funLog: (msg) => logs.push(msg) })
+            fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { retries: -1, overwrite: 'yes', useBackupFallback: 'yes', debug: true, funLog: (msg) => logs.push(msg) })
             assert.deepStrictEqual(logs, [
                 '[wsemi fsRenameFileSafe] invalid opt.retries: must be a non-negative integer, using default 3',
                 '[wsemi fsRenameFileSafe] invalid opt.overwrite: must be a boolean, using default false',
+                '[wsemi fsRenameFileSafe] invalid opt.useBackupFallback: must be a boolean, using default false',
             ])
             getOptReader.resetWarned()
         })
@@ -224,18 +244,665 @@ describe(`fsRenameFileSafe`, function() {
             assert.deepStrictEqual(tree(d), ['f b.txt=A'])
         })
 
-        it(`(win32) should give up while the target stays open and keep both files`, async function() {
+        //未開啟退路(預設, 同1.9.116): 目標被一般方式開著者重試用盡即回error, 目標全程存在, 兩檔不動
+        it(`(win32) should return the error and keep both files while the target stays open in the normal shared way, without opt.useBackupFallback (same as 1.9.116)`, async function() {
             if (process.platform !== 'win32') {
                 this.skip()
             }
             let d = dir()
             put(d, { 'a.txt': 'A', 'b.txt': 'B' })
             let h = await holdOpen(path.join(d, 'b.txt'), path.join(root, `flag${nCase}`))
-            let r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { overwrite: true, retries: 1 })
+            let ev = []
+            let r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { overwrite: true, retries: 1, onTrace: (e) => ev.push(evOf(e)) })
+            let t = tree(d)
             h.release()
             await h.exited
             assert.strictEqual(r.error.code, 'EPERM')
+            assert.strictEqual(r.leftovers, undefined)
+            assert.deepStrictEqual(t, ['f a.txt=A', 'f b.txt=B'])
+            assert.deepStrictEqual(ev, ['attempt:commit:1', 'retry:commit:2:50:EPERM', 'attempt:commit:2', 'done:false:rename'])
+        })
+
+        it(`(win32) should return the error and keep both files for a read-only target without opt.useBackupFallback (same as 1.9.116)`, function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let d = dir()
+            put(d, { 'a.txt': 'A', 'b.txt': 'B' })
+            fs.chmodSync(path.join(d, 'b.txt'), 0o444)
+            let ev = []
+            let r = null
+            let t = null
+            try {
+                r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { overwrite: true, retries: 1, onTrace: (e) => ev.push(evOf(e)) })
+                t = tree(d)
+            }
+            finally {
+                for (let n of fs.readdirSync(d)) {
+                    fs.chmodSync(path.join(d, n), 0o666)
+                }
+            }
+            assert.strictEqual(r.error.code, 'EPERM')
+            assert.strictEqual(r.leftovers, undefined)
+            assert.deepStrictEqual(t, ['f a.txt=A', 'f b.txt=B'])
+            assert.strictEqual(ev.at(-1), 'done:false:rename')
+        })
+
+        //第1342項①: 一般開檔(共用刪除)之目標覆蓋改名回EPERM而重試無用, 開啟退路者移開再就位可成功
+        it(`(win32) should replace a target that stays open in the normal shared way by moving it aside`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let d = dir()
+            put(d, { 'a.txt': 'A', 'b.txt': 'B' })
+            let h = await holdOpen(path.join(d, 'b.txt'), path.join(root, `flag${nCase}`))
+            let ev = []
+            let r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { overwrite: true, useBackupFallback: true, retries: 1, onTrace: (e) => ev.push(evOf(e)) })
+            let t = tree(d)
+            h.release()
+            await h.exited
+            assert.deepStrictEqual(r, { success: 'done: ' + path.join(d, 'b.txt') })
+            assert.deepStrictEqual(t, ['f b.txt=A'])
+            assert.deepStrictEqual(ev.slice(-3), ['attempt:commit:1', 'attempt:cleanup:1', 'done:true:replaced'])
+            assert.ok(ev.includes('attempt:backup:1'))
+        })
+
+        it(`(win32) should replace a read-only target by moving it aside`, function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let d = dir()
+            put(d, { 'a.txt': 'A', 'b.txt': 'B' })
+            fs.chmodSync(path.join(d, 'b.txt'), 0o444)
+            let r = null
+            try {
+                r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { overwrite: true, useBackupFallback: true, retries: 1 })
+            }
+            finally {
+                for (let n of fs.readdirSync(d)) {
+                    fs.chmodSync(path.join(d, n), 0o666)
+                }
+            }
+            assert.deepStrictEqual(r, { success: 'done: ' + path.join(d, 'b.txt') })
+            assert.deepStrictEqual(tree(d), ['f b.txt=A'])
+        })
+
+        //holdLocked不共用刪除: 移開亦不可行, 目標與原檔皆不動
+        it(`(win32) should give up and keep both files while the target is held without delete sharing (backup fails)`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let d = dir()
+            put(d, { 'a.txt': 'A', 'b.txt': 'B' })
+            let h = await holdLocked(path.join(d, 'b.txt'), root)
+            let ev = []
+            let r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { overwrite: true, useBackupFallback: true, retries: 1, onTrace: (e) => ev.push(evOf(e)) })
+            h.release()
+            await h.exited
+            assert.strictEqual(r.error.code, 'EBUSY')
+            assert.strictEqual(ev.at(-1), 'done:false:backup')
             assert.deepStrictEqual(tree(d), ['f a.txt=A', 'f b.txt=B'])
+        })
+
+    })
+
+    describe(`覆蓋改名之退路: 移開再就位(第1342項①, 注入fs)`, function() {
+
+        //mkCase, 夾具: a.txt(原檔)、b.txt(既有目標)
+        let mkCase = () => {
+            let d = dir()
+            put(d, { 'a.txt': 'A', 'b.txt': 'B' })
+            return { d, a: path.join(d, 'a.txt'), b: path.join(d, 'b.txt') }
+        }
+
+        //held, 模擬「目標被占用」: 原檔直接改名蓋掉既有目標時拋code, 其餘改名照常(移開後目標不存在即可就位); hook可另攔指定之改名
+        let held = (c, hook = null, code = 'EPERM') => ({
+            ...fs,
+            renameSync: (from, to) => {
+                if (hook) {
+                    hook(from, to)
+                }
+                if (from === c.a && to === c.b && fs.existsSync(c.b)) {
+                    throw mkErr(code)
+                }
+                return fs.renameSync(from, to)
+            },
+        })
+
+        let run = (c, fsx, o = {}) => {
+            let ev = []
+            let r = core(c.a, c.b, { fs: fsx, overwrite: true, useBackupFallback: true, retries: 1, onTrace: (e) => ev.push(evOf(e)), ...o })
+            return { r, ev }
+        }
+
+        //規格(主控裁定, R-FS-SAFE-01規則7): 只有原始布林true開啟退路; 未給或其他值同1.9.116(重試用盡回error, 兩檔不動, 不移開)
+        it(`should not take the fallback unless opt.useBackupFallback is the primitive true: same error and both files stay`, function() {
+            for (let v of [undefined, null, false, 'true', 1, new Boolean(true), {}]) { // eslint-disable-line no-new-wrappers
+                let c = mkCase()
+                let { r, ev } = run(c, held(c), { useBackupFallback: v })
+                assert.strictEqual(r.error.code, 'EPERM', String(v))
+                assert.strictEqual(r.leftovers, undefined, String(v))
+                assert.deepStrictEqual(ev, ['attempt:commit:1', 'retry:commit:2:50:EPERM', 'attempt:commit:2', 'done:false:rename'], String(v))
+                assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'], String(v))
+            }
+        })
+
+        for (let code of ['EPERM', 'EBUSY', 'EACCES']) {
+            it(`should replace the target through the move-aside path when the direct rename keeps failing with ${code}`, function() {
+                let c = mkCase()
+                let { r, ev } = run(c, held(c, null, code))
+                assert.deepStrictEqual(r, { success: 'done: ' + c.b })
+                assert.deepStrictEqual(ev, [
+                    'attempt:commit:1', `retry:commit:2:50:${code}`, 'attempt:commit:2',
+                    'attempt:backup:1', 'attempt:commit:1', 'attempt:cleanup:1', 'done:true:replaced',
+                ])
+                assert.deepStrictEqual(tree(c.d), ['f b.txt=A'])
+            })
+        }
+
+        it(`should not move the target aside for non-busy errors, without overwrite, or for a target that appeared after the check`, function() {
+            let c = mkCase()
+            let { r, ev } = run(c, held(c, null, 'EXDEV'))
+            assert.strictEqual(r.error.code, 'EXDEV')
+            assert.deepStrictEqual(ev, ['attempt:commit:1', 'done:false:rename'])
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'])
+
+            let d = dir()
+            put(d, { 'a.txt': 'A' })
+            let fpB = path.join(d, 'b.txt')
+            let fsx = {
+                ...fs,
+                renameSync: () => {
+                    fs.writeFileSync(fpB, 'FOREIGN')
+                    throw mkErr('EPERM')
+                },
+            }
+            let ev2 = []
+            let r2 = core(path.join(d, 'a.txt'), fpB, { fs: fsx, overwrite: true, useBackupFallback: true, retries: 0, onTrace: (e) => ev2.push(evOf(e)) })
+            assert.strictEqual(r2.error.code, 'EPERM')
+            assert.deepStrictEqual(ev2, ['attempt:commit:1', 'done:false:rename'])
+            assert.deepStrictEqual(tree(d), ['f a.txt=A', 'f b.txt=FOREIGN'])
+        })
+
+        it(`should not move aside a target that became a folder after the check (rename over a folder also gives EPERM)`, function() {
+            let c = mkCase()
+            let fsx = {
+                ...fs,
+                renameSync: (from, to) => {
+                    if (from === c.a && to === c.b) {
+                        fs.unlinkSync(c.b)
+                        fs.mkdirSync(c.b)
+                        throw mkErr('EPERM')
+                    }
+                    return fs.renameSync(from, to)
+                },
+            }
+            let { r, ev } = run(c, fsx, { retries: 0 })
+            assert.strictEqual(r.error.code, 'EPERM')
+            assert.deepStrictEqual(ev, ['attempt:commit:1', 'done:false:rename'])
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'd b.txt'])
+        })
+
+        it(`should report the rename error and move nothing when the kind of the target cannot be read at the recheck before moving it aside`, function() {
+            //規格(第1342項①): 退路移開前重判目標仍為一般檔案, 取不到狀態者照原錯誤回報(不移開)
+            let c = mkCase()
+            let failed = false
+            let unread = true
+            let fsx = {
+                ...held(c, null),
+                renameSync: (from, to) => {
+                    if (from === c.a && to === c.b && !failed) {
+                        failed = true
+                        throw mkErr('EPERM')
+                    }
+                    return fs.renameSync(from, to)
+                },
+                lstatSync: (fp, o) => {
+                    if (failed && unread && path.resolve(fp) === path.resolve(c.b)) {
+                        unread = false
+                        throw mkErr('EIO')
+                    }
+                    return fs.lstatSync(fp, o)
+                },
+            }
+            let { r, ev } = run(c, fsx, { retries: 0 })
+            assert.strictEqual(unread, false, 'the recheck read the target') //前提: 注入確實發生
+            assert.strictEqual(r.error.code, 'EPERM')
+            assert.deepStrictEqual(ev, ['attempt:commit:1', 'done:false:rename'])
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'])
+        })
+
+        for (let [what, msg] of [['file', 'invalid fpNew: must not already exist'], ['folder', 'invalid fpNew: must be a file or not exist']]) {
+            it(`should not commit onto a ${what} put at the target after it was moved aside: '${msg}', the ${what} is kept and the old target stays in leftovers`, function() {
+                //規格(R-FS-SAFE-01規則10、15): 就位前重判目標, 其間出現之一般檔案回「不得已存在」、他種項目回種類訊息; 不移回蓋掉他方之項目
+                let c = mkCase()
+                let fsx = held(c, null)
+                let base = fsx.renameSync
+                fsx.renameSync = (from, to) => {
+                    base(from, to)
+                    if (from === c.b) {
+                        if (what === 'file') {
+                            fs.writeFileSync(c.b, 'FOREIGN')
+                        }
+                        else {
+                            fs.mkdirSync(c.b)
+                        }
+                    }
+                }
+                let { r, ev } = run(c, fsx)
+                assert.strictEqual(r.error, msg)
+                assert.deepStrictEqual((r.leftovers || []).map((v) => v.error), ['not restored: the target already exists'])
+                assert.strictEqual(rd(r.leftovers[0].fp), 'B') //舊目標留在移開位置
+                assert.strictEqual(rd(c.a), 'A') //原檔未就位
+                assert.strictEqual(fs.statSync(c.b).isDirectory(), what === 'folder')
+                assert.strictEqual(ev.at(-1), 'done:false:restore')
+            })
+        }
+
+        it(`失敗點: 移開失敗 should report the backup error and keep the target (nothing moved)`, function() {
+            let c = mkCase()
+            let fsx = held(c, (from) => {
+                if (from === c.b) {
+                    throw mkErr('EBUSY')
+                }
+            })
+            let { r, ev } = run(c, fsx)
+            assert.strictEqual(r.error.code, 'EBUSY')
+            assert.strictEqual(r.leftovers, undefined)
+            assert.strictEqual(ev.at(-1), 'done:false:backup')
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'])
+        })
+
+        it(`失敗點: 就位失敗 should restore the moved target and report the commit error`, function() {
+            let c = mkCase()
+            let fsx = held(c, (from, to) => {
+                if (from === c.a && to === c.b && !fs.existsSync(c.b)) {
+                    throw mkErr('EXDEV') //移開後之就位失敗
+                }
+            })
+            let { r, ev } = run(c, fsx)
+            assert.strictEqual(r.error.code, 'EXDEV')
+            assert.strictEqual(r.leftovers, undefined)
+            assert.strictEqual(ev.at(-1), 'done:false:rename')
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'])
+        })
+
+        it(`失敗點: 還原失敗 should keep the moved target at its temporary name and report it in leftovers`, function() {
+            let c = mkCase()
+            let fsx = held(c, (from, to) => {
+                if (from === c.a && to === c.b && !fs.existsSync(c.b)) {
+                    throw mkErr('EXDEV')
+                }
+                if (from !== c.a && to === c.b) {
+                    throw mkErr('EIO') //移回失敗
+                }
+            })
+            let { r, ev } = run(c, fsx)
+            assert.strictEqual(r.error.code, 'EXDEV')
+            assert.strictEqual(ev.at(-1), 'done:false:restore')
+            assert.strictEqual(r.leftovers.length, 1)
+            assert.strictEqual(r.leftovers[0].error.code, 'EIO')
+            let fpBak = r.leftovers[0].fp
+            assert.strictEqual(path.dirname(fpBak), c.d)
+            assert.ok(/\.\d+-[0-9a-z]+-[0-9a-z]*\.tmp$/.test(fpBak))
+            assert.strictEqual(rd(fpBak), 'B')
+            assert.strictEqual(rd(c.a), 'A')
+            assert.ok(!fs.existsSync(c.b))
+        })
+
+        it(`失敗點: 刪除移開者失敗 should succeed with the new content and report the moved target in leftovers`, function() {
+            let c = mkCase()
+            let fsx = {
+                ...held(c),
+                unlinkSync: () => {
+                    throw mkErr('EIO')
+                },
+            }
+            let { r, ev } = run(c, fsx)
+            assert.strictEqual(r.success, 'done: ' + c.b)
+            assert.strictEqual(ev.at(-1), 'done:true:replaced')
+            assert.strictEqual(r.leftovers.length, 1)
+            assert.strictEqual(r.leftovers[0].error.code, 'EIO')
+            assert.strictEqual(rd(c.b), 'A')
+            assert.strictEqual(rd(r.leftovers[0].fp), 'B')
+            assert.ok(!fs.existsSync(c.a))
+        })
+
+        it(`should not commit a source replaced by another file after the check, and restore the target`, function() {
+            let c = mkCase()
+            let fsx = held(c, (from) => {
+                if (from === c.b) {
+                    fs.unlinkSync(c.a)
+                    fs.writeFileSync(c.a, 'OTHER')
+                }
+            })
+            let { r } = run(c, fsx)
+            assert.strictEqual(r.error, 'not committed: the file was replaced by another entry')
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=OTHER', 'f b.txt=B'])
+        })
+
+        it(`should not restore a moved target replaced by another file, keeping it in leftovers`, function() {
+            let c = mkCase()
+            let fsx = held(c, (from, to) => {
+                if (from === c.a && to === c.b && !fs.existsSync(c.b)) {
+                    for (let n of fs.readdirSync(c.d).filter((n) => n.endsWith('.tmp'))) {
+                        fs.unlinkSync(path.join(c.d, n))
+                        fs.writeFileSync(path.join(c.d, n), 'OTHER')
+                    }
+                    throw mkErr('EXDEV')
+                }
+            })
+            let { r } = run(c, fsx)
+            assert.strictEqual(r.error.code, 'EXDEV')
+            assert.strictEqual(r.leftovers.length, 1)
+            assert.strictEqual(r.leftovers[0].error, 'not restored: the file was replaced by another entry')
+            assert.strictEqual(rd(r.leftovers[0].fp), 'OTHER')
+            assert.ok(!fs.existsSync(c.b))
+        })
+
+        it(`should not restore over an entry created at the target while it was moved aside`, function() {
+            let c = mkCase()
+            let fsx = held(c, (from, to) => {
+                if (from === c.a && to === c.b && !fs.existsSync(c.b)) {
+                    fs.writeFileSync(c.b, 'FOREIGN')
+                }
+            })
+            let { r } = run(c, fsx, { retries: 0 })
+            assert.ok(r.error)
+            assert.strictEqual(r.leftovers[0].error, 'not restored: the target already exists')
+            assert.strictEqual(rd(c.b), 'FOREIGN')
+            assert.strictEqual(rd(r.leftovers[0].fp), 'B')
+        })
+
+        it(`should keep a foreign file that took the target name before the move aside (not deleted in cleanup)`, function() {
+            let c = mkCase()
+            let swapped = false
+            let fsx = held(c, (from) => {
+                if (from === c.b && !swapped) {
+                    swapped = true
+                    fs.unlinkSync(c.b)
+                    fs.writeFileSync(c.b, 'OTHER')
+                }
+            })
+            let { r } = run(c, fsx)
+            assert.strictEqual(r.success, 'done: ' + c.b)
+            assert.strictEqual(r.leftovers[0].error, 'not removed: the temporary file was replaced by another entry')
+            assert.strictEqual(rd(r.leftovers[0].fp), 'OTHER')
+        })
+
+        it(`should require unlinkSync (for deleting the moved target) only when overwrite and useBackupFallback are both true`, function() {
+            let c = mkCase()
+            let noUnlink = { statSync: fs.statSync, lstatSync: fs.lstatSync, mkdirSync: fs.mkdirSync, renameSync: fs.renameSync }
+            let r = core(c.a, c.b, { fs: noUnlink, overwrite: true, useBackupFallback: true })
+            assert.ok(/^invalid opt\.fs: must be an object providing .*unlinkSync/.test(r.error), r.error)
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'])
+            let r2 = core(c.a, c.b, { fs: noUnlink, overwrite: true }) //退路未開啟: 同1.9.116不需unlinkSync
+            assert.deepStrictEqual(r2, { success: 'done: ' + c.b })
+            let r3 = core(c.b, path.join(c.d, 'c.txt'), { fs: noUnlink, useBackupFallback: true }) //未同意取代: 同不需unlinkSync
+            assert.ok(r3.success)
+        })
+
+    })
+
+    //檢查之值即使用之值: 目標之識別只在同一檔判定時取一次; 其後被換入之他方檔案不得於清除時當成移開之舊目標而刪除
+    it(`should record the identity of the target once and keep a file swapped in right after that check`, function() {
+        let d = dir()
+        put(d, { 'a.txt': 'A', 'b.txt': 'B', 'f.txt': 'FOREIGN' })
+        let a = path.join(d, 'a.txt')
+        let b = path.join(d, 'b.txt')
+        let swapped = false
+        let failed = false
+        let fsx = {
+            ...fs,
+            lstatSync: (p, o) => {
+                let s = fs.lstatSync(p, o)
+                if (!swapped && p === b && o && o.bigint) {
+                    swapped = true
+                    fs.renameSync(path.join(d, 'f.txt'), b)
+                }
+                return s
+            },
+            renameSync: (from, to) => {
+                if (!failed && from === a && to === b) {
+                    failed = true
+                    throw mkErr('EPERM')
+                }
+                return fs.renameSync(from, to)
+            },
+        }
+        let r = core(a, b, { fs: fsx, overwrite: true, useBackupFallback: true, retries: 0 })
+        assert.strictEqual(r.success, 'done: ' + b)
+        assert.strictEqual(rd(b), 'A')
+        assert.ok(Array.isArray(r.leftovers), '換入之他方檔案應留於leftovers而非被刪除')
+        assert.strictEqual(r.leftovers.length, 1)
+        assert.strictEqual(r.leftovers[0].error, 'not removed: the temporary file was replaced by another entry')
+        assert.strictEqual(rd(r.leftovers[0].fp), 'FOREIGN')
+    })
+
+    describe(`opt.backupName(第1342項②)`, function() {
+
+        let mkCase = () => {
+            let d = dir()
+            put(d, { 'a.txt': 'A', 'b.txt': 'B' })
+            return { d, a: path.join(d, 'a.txt'), b: path.join(d, 'b.txt') }
+        }
+
+        //heldKeep, 目標被占用(直接覆蓋拋EPERM)且移開者刪不掉(unlinkSync拋EIO): 移開者留在其備份名而可觀察
+        let heldKeep = (c) => ({
+            ...fs,
+            renameSync: (from, to) => {
+                if (from === c.a && to === c.b && fs.existsSync(c.b)) {
+                    throw mkErr('EPERM')
+                }
+                return fs.renameSync(from, to)
+            },
+            unlinkSync: () => {
+                throw mkErr('EIO')
+            },
+        })
+
+        it(`should move the target aside to the name returned by opt.backupName in the folder of the target, calling it once with fpNew`, function() {
+            let c = mkCase()
+            let args = []
+            let r = core(c.a, c.b, {
+                fs: heldKeep(c),
+                overwrite: true,
+                useBackupFallback: true,
+                retries: 0,
+                backupName: (...a) => {
+                    args.push(a)
+                    return 'b.txt.bak'
+                }
+            })
+            assert.deepStrictEqual(args, [[c.b]])
+            assert.strictEqual(r.success, 'done: ' + c.b)
+            assert.strictEqual(r.leftovers[0].fp, path.join(c.d, 'b.txt.bak'))
+            assert.strictEqual(rd(path.join(c.d, 'b.txt.bak')), 'B')
+            assert.strictEqual(rd(c.b), 'A')
+        })
+
+        it(`should call opt.backupName once even when the direct rename succeeds, and not when the target is missing or overwrite is not true`, function() {
+            let c = mkCase()
+            let n = 0
+            let bn = () => {
+                n++
+                return 'b.bak'
+            }
+            assert.ok(fsRenameFileSafe(c.a, c.b, { overwrite: true, useBackupFallback: true, backupName: bn }).success)
+            assert.strictEqual(n, 1)
+            assert.deepStrictEqual(tree(c.d), ['f b.txt=A'])
+            assert.ok(fsRenameFileSafe(c.b, path.join(c.d, 'c.txt'), { overwrite: true, useBackupFallback: true, backupName: bn }).success)
+            assert.deepStrictEqual(fsRenameFileSafe(path.join(c.d, 'c.txt'), path.join(c.d, 'c2.txt'), { useBackupFallback: true, backupName: 'not a function' }), { success: 'done: ' + path.join(c.d, 'c2.txt') })
+            put(c.d, { 'k.txt': 'K' })
+            assert.deepStrictEqual(fsRenameFileSafe(path.join(c.d, 'k.txt'), path.join(c.d, 'c2.txt'), { useBackupFallback: true, backupName: bn }), { error: 'invalid fpNew: must not already exist' })
+            assert.strictEqual(n, 1)
+        })
+
+        //規格(主控裁定): 退路未開啟者opt.backupName不使用(不呼叫、不檢查, 給了非函數亦忽略, 同1.9.116)
+        it(`should not call or check opt.backupName without opt.useBackupFallback`, function() {
+            let c = mkCase()
+            let n = 0
+            let bn = () => {
+                n++
+                return 'b.bak'
+            }
+            assert.deepStrictEqual(fsRenameFileSafe(c.a, c.b, { overwrite: true, backupName: bn }), { success: 'done: ' + c.b })
+            assert.strictEqual(n, 0)
+            for (let v of ['not a function', 1, () => '..']) {
+                let c2 = mkCase()
+                assert.deepStrictEqual(fsRenameFileSafe(c2.a, c2.b, { overwrite: true, backupName: v }), { success: 'done: ' + c2.b }, String(v))
+            }
+        })
+
+        it(`should reject an opt.backupName that is not a function, or an invalid or existing name, before changing anything`, function() {
+            let c = mkCase()
+            put(c.d, { 'other.txt': 'O' })
+            let before = tree(c.d)
+            let M_FUN = 'invalid opt.backupName: must be a function'
+            let M_NAME = 'invalid opt.backupName: must return a file name'
+            let M_TAKEN = 'invalid opt.backupName: must return the name of a non-existing entry'
+            for (let [bn, msg] of [
+                ['b.bak', M_FUN], [1, M_FUN], [{}, M_FUN],
+                [() => 1, M_NAME], [() => undefined, M_NAME], [() => new String('x.bak'), M_NAME], // eslint-disable-line no-new-wrappers
+                [() => '', M_NAME], [() => '..', M_NAME], [() => 'x/y', M_NAME], [() => 'x\\y', M_NAME], [() => 'a:b', M_NAME], [() => 'nul', M_NAME], [() => 'x.', M_NAME],
+                [() => 'a.txt', M_TAKEN], [() => 'b.txt', M_TAKEN], [() => 'B.TXT', process.platform === 'win32' ? M_TAKEN : null], [() => 'other.txt', M_TAKEN],
+            ]) {
+                if (msg === null) {
+                    continue
+                }
+                let r = fsRenameFileSafe(c.a, c.b, { overwrite: true, useBackupFallback: true, backupName: bn })
+                assert.deepStrictEqual(r, { error: msg }, String(bn))
+                assert.deepStrictEqual(tree(c.d), before, String(bn))
+            }
+            let getter = { overwrite: true, useBackupFallback: true }
+            Object.defineProperty(getter, 'backupName', {
+                enumerable: true,
+                get: () => {
+                    throw new Error('x')
+                },
+            })
+            assert.deepStrictEqual(fsRenameFileSafe(c.a, c.b, getter), { error: M_FUN })
+            assert.deepStrictEqual(tree(c.d), before)
+        })
+
+        it(`should return the error thrown by opt.backupName without changing anything, and treat null as not given`, function() {
+            let c = mkCase()
+            let err = new Error('boom')
+            let r = fsRenameFileSafe(c.a, c.b, {
+                overwrite: true,
+                useBackupFallback: true,
+                backupName: () => {
+                    throw err
+                }
+            })
+            assert.strictEqual(r.error, err)
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'])
+            assert.deepStrictEqual(fsRenameFileSafe(c.a, c.b, { overwrite: true, useBackupFallback: true, backupName: null }), { success: 'done: ' + c.b })
+        })
+
+        it(`should reject a promise returned by opt.backupName and mark its rejection handled`, async function() {
+            //R-CALLBACK-01規則4: 回傳值由本庫消費, 回傳之原生Promise被reject不得成為未處理之拒絕
+            let c = mkCase()
+            for (let bn of [async () => {
+                throw new Error('async boom')
+            }, () => Promise.reject(new Error('rejected'))]) {
+                let { res, unhandled } = await collectUnhandled(() => fsRenameFileSafe(c.a, c.b, { overwrite: true, useBackupFallback: true, backupName: bn }))
+                assert.deepStrictEqual(res, { error: 'invalid opt.backupName: must return a file name' })
+                assert.deepStrictEqual(unhandled, [])
+                assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'])
+            }
+        })
+
+        it(`should not move the target onto a backup name taken after the check`, function() {
+            let c = mkCase()
+            let fsx = {
+                ...heldKeep(c),
+                renameSync: (from, to) => {
+                    if (from === c.a && to === c.b && fs.existsSync(c.b)) {
+                        fs.writeFileSync(path.join(c.d, 'b.bak'), 'FOREIGN')
+                        throw mkErr('EPERM')
+                    }
+                    return fs.renameSync(from, to)
+                },
+            }
+            let r = core(c.a, c.b, { fs: fsx, overwrite: true, useBackupFallback: true, retries: 0, backupName: () => 'b.bak' })
+            assert.strictEqual(r.error, 'invalid opt.backupName: must return the name of a non-existing entry')
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.bak=FOREIGN', 'f b.txt=B'])
+        })
+
+    })
+
+    describe(`opt.backupName所命名之備份位置(分隔字元依注入之path.sep, 取不到者依執行平台)`, function() {
+
+        //虛擬fs: 只有fpOld與fpNew兩個檔, 第1次rename(即直接改名)拋EPERM以走覆蓋退路; 記錄其後之rename, 不碰磁碟
+        let vfs = (files) => {
+            let m = new Map(files.map((f, i) => [f, BigInt(i + 1)]))
+            let log = []
+            let busy = true
+            let st = (fp, o) => {
+                if (!m.has(fp)) {
+                    throw mkErr('ENOENT')
+                }
+                let big = !!(o && o.bigint)
+                return { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false, dev: big ? 1n : 1, ino: big ? m.get(fp) : Number(m.get(fp)) }
+            }
+            return {
+                log,
+                fs: {
+                    statSync: st,
+                    lstatSync: st,
+                    mkdirSync: () => {},
+                    unlinkSync: (fp) => {
+                        m.delete(fp)
+                    },
+                    renameSync: (a, b) => {
+                        if (busy) {
+                            busy = false
+                            throw mkErr('EPERM')
+                        }
+                        log.push([a, b])
+                        m.set(b, m.get(a))
+                        m.delete(a)
+                    },
+                },
+            }
+        }
+
+        let onPlatform = (platform, fn) => {
+            let d = Object.getOwnPropertyDescriptor(process, 'platform')
+            Object.defineProperty(process, 'platform', { ...d, value: platform })
+            try {
+                return fn()
+            }
+            finally {
+                Object.defineProperty(process, 'platform', d)
+            }
+        }
+
+        //[執行平台, 注入之path.sep(undefined為不提供), fpOld, fpNew, 預期之備份路徑]
+        for (let [platform, sep, fpOld, fpNew, bak] of [
+            ['win32', undefined, 'C:\\d\\a.txt', 'C:\\d\\b.txt', 'C:\\d\\bak'],
+            ['win32', '\\', 'C:/d/a.txt', 'C:/d/b.txt', 'C:/d/bak'],
+            ['win32', '\\', 'C:a.txt', 'C:b.txt', 'C:bak'],
+            ['win32', '\\', '\\a.txt', '\\b.txt', '\\bak'],
+            ['win32', '\\', 'a.txt', 'b.txt', 'bak'],
+            ['linux', undefined, '/d/a.txt', '/d/x\\b.txt', '/d/bak'], //posix之反斜線為檔名字元
+            ['win32', '/', '/d/a.txt', '/d/x\\b.txt', '/d/bak'], //注入之path.sep先於執行平台
+            ['linux', '/', '/a.txt', '/b.txt', '/bak'],
+        ]) {
+            it(`should put the backup at ${JSON.stringify(bak)} beside ${JSON.stringify(fpNew)} (platform ${platform}, path.sep ${JSON.stringify(sep)})`, function() {
+                let v = vfs([fpOld, fpNew])
+                let r = onPlatform(platform, () => fsRenameFileSafeCore(fpOld, fpNew, { fs: v.fs, path: sep === undefined ? {} : { sep }, overwrite: true, useBackupFallback: true, retries: 0, backupName: () => 'bak' }))
+                assert.deepStrictEqual(r, { success: 'done: ' + fpNew })
+                assert.deepStrictEqual(v.log, [[fpNew, bak], [fpOld, fpNew]])
+            })
+        }
+
+        it(`should check the backup name by the Windows rules even off Windows`, function() {
+            let v = vfs(['/d/a.txt', '/d/b.txt'])
+            let r = onPlatform('linux', () => fsRenameFileSafeCore('/d/a.txt', '/d/b.txt', { fs: v.fs, path: { sep: '/' }, overwrite: true, useBackupFallback: true, retries: 0, backupName: () => 'a:b' }))
+            assert.deepStrictEqual(r, { error: 'invalid opt.backupName: must return a file name' })
+            assert.deepStrictEqual(v.log, [])
         })
 
     })

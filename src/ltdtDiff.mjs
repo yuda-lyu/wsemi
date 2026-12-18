@@ -9,7 +9,7 @@ import isestr from './isestr.mjs'
 import getltdtkeys from './getltdtkeys.mjs'
 import arrDiff from './arrDiff.mjs'
 import _cellText from './_cellText.mjs'
-import _setOwnKey from './_setOwnKey.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 /**
@@ -1361,7 +1361,7 @@ function ltdtDiff(ltdtOld, ltdtNew, opt = {}) {
 
     r.dfs = map(r.dfs, (r) => {
 
-        //轉換指標k為欄位鍵key; 欄位鍵'__proto__'經_setOwnKey以自有欄位寫入(一般賦值會改結果物件之原型而使該欄消失)
+        //轉換指標k為欄位鍵key; 欄位鍵'__proto__'經setOwnKey以自有欄位寫入(一般賦值會改結果物件之原型而使該欄消失)
         let rt = new Map()
         each(r, (c) => {
             c.k = kp[c.k]
@@ -1372,7 +1372,7 @@ function ltdtDiff(ltdtOld, ltdtNew, opt = {}) {
         //sort keys
         let ro = {}
         each(keys, (key) => {
-            _setOwnKey(ro, key, rt.get(key))
+            setOwnKey(ro, key, rt.get(key))
         })
         // console.log('ro', ro)
 

@@ -806,6 +806,12 @@ describe(`裁定表〈十三〉dtpick`, function() {
         assert.ok(d.indexOf('值為undefined者保留') >= 0)
     })
 
+    it(`〈十三-4〉should write numeric key names by their string form (setOwnKey accepts strings and symbols only)`, function() {
+        let r = dtpick({ 1: 'a', 2: 'b', k: 'c' }, [1, '2', 'k'])
+        assert.strict.deepStrictEqual(r, { 1: 'a', 2: 'b', k: 'c' })
+        assert.strict.deepStrictEqual(Object.keys(r), ['1', '2', 'k'])
+    })
+
 })
 
 

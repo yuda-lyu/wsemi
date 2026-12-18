@@ -309,6 +309,72 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
 
     })
 
+    //第1350項: '\\?\C:\'之類磁碟根之命名空間寫法, Node之statSync回EISDIR, 上層檢查走到磁碟根時不得當成取不到狀態; 寫入判定同不帶前綴之磁碟根
+    //只查狀態而不建立任何檔案或資料夾(磁碟根下之名稱取不存在者)
+    describe(`磁碟根之命名空間寫法(第1350項; Windows)`, function() {
+
+        let drive = path.parse(process.cwd()).root //例: 'C:\'
+        let ns = (pre, p) => `${pre}${p}`
+        let noName = 'fsChkFileTarget-no-such-1350'
+
+        before(function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            assert.ok(!fs.existsSync(path.join(drive, noName)), '磁碟根下之名稱應不存在')
+            assert.ok(!fs.existsSync(path.join(drive, `${noName}.txt`)), '磁碟根下之名稱應不存在')
+        })
+
+        it(`'\\\\?\\'、'//?/'、'\\\\.\\'之磁碟根下之檔名及不存在之夾內: ''`, function() {
+            for (let pre of ['\\\\?\\', '//?/', '\\\\.\\']) {
+                chkBoth(ns(pre, `${drive}${noName}.txt`), '')
+                chkBoth(ns(pre, `${drive}${noName}\\a.txt`), '')
+                chkBoth(ns(pre, `${drive}${noName}\\n2\\a.txt`), '')
+            }
+            assert.ok(!fs.existsSync(path.join(drive, noName)), '不得建立任何資料夾')
+        })
+
+        it(`上層經'.'、'..'化簡後為磁碟根之命名空間寫法: ''(Node於呼叫前先化簡, 不得落入'\\\\?\\C:'之EISDIR)`, function() {
+            for (let pre of ['\\\\?\\', '\\\\.\\']) {
+                chkBoth(ns(pre, `${drive}.\\${noName}.txt`), '')
+                chkBoth(ns(pre, `${drive}${noName}\\..\\${noName}.txt`), '')
+                chkBoth(ns(pre, `${drive}${noName}\\..\\${noName}\\a.txt`), '')
+            }
+            assert.ok(!fs.existsSync(path.join(drive, noName)), '不得建立任何資料夾')
+        })
+
+        it(`上層有既存夾或檔者之結果不變`, function() {
+            chkBoth(ns('\\\\?\\', at('nope-1350.txt')), '')
+            chkBoth(ns('\\\\?\\', at('d', 'n1', 'x.txt')), '')
+            chkBoth(ns('\\\\?\\', at('a.txt', 'x.txt')), MSG_UNDER)
+            chkBoth(ns('\\\\?\\', at('a.txt', 'n1', 'x.txt')), MSG_UNDER)
+        })
+
+        it(`不帶前綴之磁碟根寫法結果不變: ''`, function() {
+            chkBoth(`${drive}${noName}.txt`, '')
+            chkBoth(`${drive}${noName}\\a.txt`, '')
+        })
+
+        it(`不存在之磁碟: 'must be under a folder'(命名空間寫法與一般寫法同)`, function() {
+            let letter = 'ZYXWVUTSRQPONM'.split('').find((c) => !fs.existsSync(`${c}:\\`))
+            assert.ok(letter, '須有未使用之磁碟代號')
+            chkBoth(`${letter}:\\a.txt`, MSG_UNDER)
+            chkBoth(`\\\\?\\${letter}:\\a.txt`, MSG_UNDER)
+        })
+
+    })
+
+    it(`命名空間寫法只有化簡後為磁碟根者改寫查詢: 根下一層之檔仍照所給查而回'must be under a folder'(第1350項)`, function() {
+        let f = fakeFs({ '\\\\?\\C:\\f': 'file', 'C:\\': 'dir' })
+        assert.strict.strictEqual(fsChkFileTargetCore('\\\\?\\C:\\f\\x', 'fp', { fs: f.fs, path: path.win32 }), MSG_UNDER)
+    })
+
+    it(`注入posix語意之path者, 路徑照所給查詢, 不改寫磁碟根寫法(第1350項)`, function() {
+        let f = fakeFs({ '//?/C:': 'dir' })
+        assert.strict.strictEqual(fsChkFileTargetCore('//?/C:/x', 'fp', { fs: f.fs, path: path.posix }), '')
+        assert.strict.deepStrictEqual(f.calls, ['stat //?/C:/x', 'lstat //?/C:/x', 'stat //?/C:'])
+    })
+
     describe(`不存在而上層不合: 'must be under a folder'`, function() {
 
         it(`上層為檔案(直接與間接)`, function() {

@@ -4,9 +4,11 @@ import assert from 'assert'
 import fsRenameFolderSafe from '../src/fsRenameFolderSafe.mjs'
 import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import fsRenameFolderCore from '../src/fsRenameFolderCore.mjs'
+import getOptReader from '../src/getOptReader.mjs'
 import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkRig, evOf } from './tools/fsSafeKit.mjs'
 import { recFs } from './tools/fsDelSafeKit.mjs'
+import { collectUnhandled } from './tools/callbackKit.mjs'
 
 
 //規格: src/fsRenameFolderSafeCore.mjs、src/fsRenameFolderSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-OVERLAP-01之判定、R-FS-REALDIR-01、R-FS-ATOMIC-01規則1、2、R-FS-ERRMSG-01
@@ -255,6 +257,124 @@ describe(`fsRenameFolderSafe`, function() {
             assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE)
             assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), p.proxy), { success: 'done: ' + path.join(d, 'b') })
             assert.deepStrictEqual(tree(path.join(d, 'b')), A_TREE)
+        })
+
+    })
+
+    describe(`opt.backupName(第1342項②)`, function() {
+
+        let setup = () => {
+            let d = dir()
+            put(d, { ...OLDDIR, 'b/old.txt': 'O' })
+            return d
+        }
+
+        it(`should move the old target aside to the name returned by opt.backupName beside the target, calling it once with fdNew without the trailing separator`, function() {
+            let d = setup()
+            let args = []
+            let rig = mkRig({ cleanup: { always: 'EIO' } })
+            let r = core(path.join(d, 'a'), path.join(d, 'b') + path.sep, {
+                fs: rig.fs,
+                onTrace: rig.onTrace,
+                overwrite: true,
+                retries: 0,
+                backupName: (...a) => {
+                    args.push(a)
+                    return 'b.old'
+                }
+            })
+            assert.deepStrictEqual(args, [[path.join(d, 'b')]])
+            assert.strictEqual(r.success, 'done: ' + path.join(d, 'b') + path.sep)
+            assert.strictEqual(r.leftovers[0].fp, path.join(d, 'b.old'))
+            assert.deepStrictEqual(tree(path.join(d, 'b.old')), ['f old.txt=O'])
+            assert.deepStrictEqual(tree(path.join(d, 'b')), A_TREE)
+        })
+
+        it(`should use opt.backupName through the public function and leave nothing behind, and not call it when the target is missing`, function() {
+            let d = setup()
+            let n = 0
+            let bn = () => {
+                n++
+                return 'b.old'
+            }
+            assert.ok(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { overwrite: true, backupName: bn }).success)
+            assert.strictEqual(n, 1)
+            assert.deepStrictEqual(fs.readdirSync(d), ['b'])
+            assert.ok(fsRenameFolderSafe(path.join(d, 'b'), path.join(d, 'c'), { overwrite: true, backupName: bn }).success)
+            assert.strictEqual(n, 1)
+        })
+
+        it(`should reject an invalid opt.backupName before changing anything, and ignore it when overwrite is not true`, function() {
+            let d = setup()
+            put(d, { 'other/k.txt': 'k' })
+            let before = tree(d)
+            for (let [bn, msg] of [
+                [1, 'invalid opt.backupName: must be a function'],
+                [() => 'x/y', 'invalid opt.backupName: must return a file name'],
+                [() => 'con', 'invalid opt.backupName: must return a file name'],
+                [() => 'a', 'invalid opt.backupName: must return the name of a non-existing entry'],
+                [() => 'b', 'invalid opt.backupName: must return the name of a non-existing entry'],
+                [() => 'other', 'invalid opt.backupName: must return the name of a non-existing entry'],
+            ]) {
+                assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { overwrite: true, backupName: bn }), { error: msg }, String(bn))
+                assert.deepStrictEqual(tree(d), before, String(bn))
+            }
+            assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { backupName: 1 }), { error: 'invalid fdNew: must not already exist' })
+        })
+
+        it(`should reject a promise returned by opt.backupName and mark its rejection handled`, async function() {
+            //R-CALLBACK-01規則4: 回傳值由本庫消費, 回傳之原生Promise被reject不得成為未處理之拒絕
+            let d = setup()
+            let before = tree(d)
+            for (let bn of [async () => {
+                throw new Error('async boom')
+            }, () => Promise.reject(new Error('rejected'))]) {
+                let { res, unhandled } = await collectUnhandled(() => fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { overwrite: true, backupName: bn }))
+                assert.deepStrictEqual(res, { error: 'invalid opt.backupName: must return a file name' })
+                assert.deepStrictEqual(unhandled, [])
+                assert.deepStrictEqual(tree(d), before)
+            }
+        })
+
+        it(`should warn with the name of this function when opt.retries or opt.overwrite is unexpected and debug is true`, function() {
+            getOptReader.resetWarned()
+            let d = setup()
+            let logs = []
+            fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { retries: -1, overwrite: 'yes', debug: true, funLog: (msg) => logs.push(msg) })
+            assert.deepStrictEqual(logs.filter((m) => m.includes('invalid opt.')), [
+                '[wsemi fsRenameFolderSafe] invalid opt.retries: must be a non-negative integer, using default 3',
+                '[wsemi fsRenameFolderSafe] invalid opt.overwrite: must be a boolean, using default false',
+            ])
+            getOptReader.resetWarned()
+        })
+
+        it(`should put the backup beside fdNew by the separator of the injected path, not by the platform`, function() {
+            //R-FS-SAFE-01規則15: 備份置於目標之同一上層資料夾; posix之path下反斜線為名稱字元, 備份在'/d'而非'/d/x\'。虛擬fs只有兩個實體資料夾, 不碰磁碟
+            let m = new Map([['/d/a', 1n], ['/d/x\\b', 2n]])
+            let log = []
+            let st = (fp, o) => {
+                if (!m.has(fp)) {
+                    throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+                }
+                let big = !!(o && o.bigint)
+                return { isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false, dev: big ? 1n : 1, ino: big ? m.get(fp) : Number(m.get(fp)) }
+            }
+            let vfs = {
+                statSync: st,
+                lstatSync: st,
+                realpathSync: (fp) => fp,
+                mkdirSync: () => {},
+                readdirSync: () => [],
+                rmSync: (fp) => m.delete(fp),
+                renameSync: (a, b) => {
+                    log.push([a, b])
+                    m.set(b, m.get(a))
+                    m.delete(a)
+                },
+            }
+            let r = fsRenameFolderSafeCore('/d/a', '/d/x\\b', { fs: vfs, path: path.posix, overwrite: true, retries: 0, backupName: () => 'bak' })
+            assert.strictEqual(r.success, 'done: /d/x\\b', String(r.error))
+            assert.deepStrictEqual(log, [['/d/x\\b', '/d/bak'], ['/d/a', '/d/x\\b']])
         })
 
     })

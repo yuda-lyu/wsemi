@@ -92,19 +92,26 @@ function baseWin32(s) {
 }
 
 
-//isListedLink, 目錄項於其上層之列舉中是否為連結(Dirent之isSymbolicLink: libuv對全部重解析點皆是, 含lstat回報為資料夾之掛載點型目錄連結); 名稱以nameKey比對, 列舉中找不到(如以8.3短名指定)者為false; fs未提供readdirSync者不核對回false; 列舉拋錯照拋(由呼叫端視為無法證明位於原處)
+//isListedLink, 目錄項於其上層之列舉中是否為連結(Dirent之isSymbolicLink: libuv對全部重解析點皆是, 含lstat回報為資料夾之掛載點型目錄連結); 先取完全同名之目錄項, 無者以nameKey比對, 列舉中找不到(如以8.3短名指定)者為false; fs未提供readdirSync者不核對回false; 列舉拋錯照拋(由呼叫端視為無法證明位於原處)
 function isListedLink(fd, name, { fs }) {
     let rd = get(fs, 'readdirSync')
     if (typeof rd !== 'function') {
         return false
     }
     let k = nameKey(name)
+    let hit = null
     for (let ent of rd.call(fs, fd, { withFileTypes: true })) {
-        if (ent && typeof ent.name === 'string' && nameKey(ent.name) === k) {
-            return typeof ent.isSymbolicLink === 'function' && ent.isSymbolicLink() === true
+        if (ent && typeof ent.name === 'string') {
+            if (ent.name === name) {
+                hit = ent
+                break
+            }
+            if (hit === null && nameKey(ent.name) === k) {
+                hit = ent //無完全同名者(如Windows以另一大小寫指定)才取不分大小寫之第一項
+            }
         }
     }
-    return false
+    return hit !== null && typeof hit.isSymbolicLink === 'function' && hit.isSymbolicLink() === true
 }
 
 
@@ -489,6 +496,7 @@ export {
     lstatOrFalse,
     statOrFalse,
     realFn,
+    isListedLink,
     isRedirectDir,
     kindByLstat,
     fileId,

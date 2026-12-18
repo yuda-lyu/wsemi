@@ -2,7 +2,7 @@ import isobj from './isobj.mjs'
 import isarr from './isarr.mjs'
 import isestr from './isestr.mjs'
 import isnum from './isnum.mjs'
-import _setOwnKey from './_setOwnKey.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 /**
@@ -14,7 +14,7 @@ import _setOwnKey from './_setOwnKey.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/dtpick.test.mjs Github}
  * @memberOf wsemi
  * @param {Object} dt 輸入資料物件，非物件回傳空物件{}
- * @param {Array} keys 輸入要提取欄位集合的字串陣列，元素須為非空字串(含String包裝物件，以其字串為欄位名)或數字(含數字字串；數字以String()為欄位名，如Infinity為'Infinity')，其餘元素(''、null、布林、物件、Symbol等)略過；keys非陣列或空陣列回傳空物件{}(欄位名之判定同修前，與dtmapping之欄位名正規化不同)
+ * @param {Array} keys 輸入要提取欄位集合的字串陣列，元素須為非空原始字串或原始數字(NaN除外；數字以String()為欄位名，如Infinity為'Infinity')，其餘元素(''、null、布林、物件〔含包裝物件new String('a')、new Number(1)〕、Symbol、NaN等)略過；keys非陣列或空陣列回傳空物件{}(欄位名之判定同修前，與dtmapping之欄位名正規化不同)
  * @returns {Object} 回傳處理後物件
  * @example
  *
@@ -53,7 +53,7 @@ function dtpick(dt, keys) {
         }
 
         //寫入, 鍵__proto__以一般欄位寫入
-        _setOwnKey(r, key, dt[key])
+        setOwnKey(r, String(key), dt[key])
     }
 
     return r

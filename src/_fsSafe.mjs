@@ -1,5 +1,8 @@
 import getOptReader from './getOptReader.mjs'
 import getTrace from './getTrace.mjs'
+import isfun from './isfun.mjs'
+import isFileName from './isFileName.mjs'
+import pmMarkHandled from './_pmMarkHandled.mjs'
 import { fsDiagCtxRd, fsDiagFlush, toResultErrorStep } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
@@ -43,6 +46,17 @@ let MSG_DIR_NOT_RESTORED = 'not restored: the folder was replaced by another ent
 
 //固定訊息(不帶路徑; 非輸入錯誤): 移回(restore)前重判目標之種類(第805項②)——目標已被他方放入項目(檔案、資料夾、連結等)者不移回(Windows之rename可把資料夾改名蓋掉既存之檔案), 移開之舊目標留在其暫存名而記入leftovers
 let MSG_DIR_RESTORE_TAKEN = 'not restored: the target already exists'
+
+
+//固定訊息(不帶路徑; 非輸入錯誤): 檔案版之就位與移回(fsRenameFileSafeCore之覆蓋退路, 第1342項①), 同資料夾版之MSG_DIR_NOT_COMMITTED、MSG_DIR_NOT_RESTORED
+let MSG_FILE_NOT_COMMITTED = 'not committed: the file was replaced by another entry'
+let MSG_FILE_NOT_RESTORED = 'not restored: the file was replaced by another entry'
+
+
+//固定訊息(不帶路徑): opt.backupName回傳值之檢查(第1342項②; 非函數之訊息由rd.strict產生)
+let MSG_BAK_FN = 'invalid opt.backupName: must be a function'
+let MSG_BAK_NAME = 'invalid opt.backupName: must return a file name'
+let MSG_BAK_TAKEN = 'invalid opt.backupName: must return the name of a non-existing entry'
 
 
 //ACT, 診斷之label之動作詞彙(R-FS-DIAG-01規則3): 鍵為readCoreOpt之fn(對外函數名), label為'[wsemi <fn>] can not <動作>'
@@ -134,19 +148,36 @@ function retryBusy(op, { retries, trace, step, codes = BUSY_CODES }) {
 }
 
 
-//trimSep, 去除路徑尾端之分隔字元(資料夾之暫存名與更名以去除後之路徑為準, 否則暫存名會落在目標之內); 分隔字元依path.sep(反斜線者'/'與'\'皆是, 其餘只有'/': posix之反斜線為合法之檔名字元), 取不到sep者依執行平台; 去除後為空或以冒號結尾(根、磁碟根)者原樣
-function trimSep(fp, path) {
+//isWin32Sep, 分隔字元是否依Windows(反斜線者'/'與'\'皆是, 其餘只有'/': posix之反斜線為合法之檔名字元): 依path.sep, 取不到sep者依執行平台
+function isWin32Sep(path) {
     let sep = ''
     try {
         sep = path.sep
     }
     catch (err) {}
-    let win32 = typeof sep === 'string' && sep !== '' ? sep === '\\' : (typeof process !== 'undefined' && process.platform === 'win32')
-    let r = fp.replace(win32 ? /[\\/]+$/ : /\/+$/, '')
+    return typeof sep === 'string' && sep !== '' ? sep === '\\' : (typeof process !== 'undefined' && process.platform === 'win32')
+}
+
+
+//trimSep, 去除路徑尾端之分隔字元(資料夾之暫存名與更名以去除後之路徑為準, 否則暫存名會落在目標之內); 分隔字元同isWin32Sep; 去除後為空或以冒號結尾(根、磁碟根)者原樣
+function trimSep(fp, path) {
+    let r = fp.replace(isWin32Sep(path) ? /[\\/]+$/ : /\/+$/, '')
     if (r === '' || r.endsWith(':')) {
         return fp
     }
     return r
+}
+
+
+//siblingOf, 與fp同一上層資料夾之另一項目之路徑(以name取代fp之最末段; 分隔字元同isWin32Sep, Windows之'C:x'保留磁碟代號)
+function siblingOf(fp, name, path) {
+    let win32 = isWin32Sep(path)
+    let i = win32 ? Math.max(fp.lastIndexOf('/'), fp.lastIndexOf('\\')) : fp.lastIndexOf('/')
+    if (i >= 0) {
+        return fp.slice(0, i + 1) + name
+    }
+    let m = win32 ? /^[A-Za-z]:/.exec(fp) : null
+    return (m ? m[0] : '') + name
 }
 
 
@@ -175,17 +206,25 @@ function readBool(rd, key) {
 }
 
 
-//readCoreOpt, Safe系6個Core與原子寫入家族之opt讀取之單一實作(K3、V4丙、V5、V11、K9): 經同一份getOptReader(只讀一般物件之自有屬性、每鍵只取一次描述子、不拋錯; opt非一般物件或不可讀時各鍵視為未給)於入口依序預讀fs、path、onTrace、retries(與overwrite、createParent)、funLog、logDetail, 其後debug(funLog已讀而不重讀)
+//readCoreOpt, Safe系6個Core與原子寫入家族之opt讀取之單一實作(K3、V4丙、V5、V11、K9): 經同一份getOptReader(只讀一般物件之自有屬性、每鍵只取一次描述子、不拋錯; opt非一般物件或不可讀時各鍵視為未給)於入口依序預讀fs、path、onTrace、retries(與overwrite、backupName、createParent)、funLog、logDetail, 其後debug(funLog已讀而不重讀)
+//  useBackupFallback: withFallback為true(檔案改名版)者才讀, 只有原始布林true才為true(覆蓋退路之開關, 未給或非預期者為false)
+//  backupName: withBackup為true(改名版)且overwrite為true者才判定, 檔案版另須useBackupFallback為true(第1342項②, 決定既有目標移往何處之寫入目標參數: 給了而非函數或讀取拋錯即拒收, K3例外): 回傳backupName(函數或null)與backupErr(訊息字串, 無誤為'')
 //  fixed為對外函數固定之{ fs, path }(Node內建): 給定時不讀opt.fs、opt.path(存取器亦不被呼叫), Core為null(fs、path取自opt; withPath為false者不讀path而為null)
 //  retries: 見readRetries; overwrite: withOverwrite為true者才讀, 只有原始布林true才為true(會取代既有目標); onTrace經getTrace之規則(非函數為null)
 //  createParent: withCreate為true者(原子寫入家族, 排程第917項)才讀, 只有原始布林false才為false(不建立上層資料夾), 未給或非預期者為true(預設自動建立, 同前版)
 //  dctx: 診斷出口之快照(R-FS-DIAG-01規則7, 主控裁示2): funLog、logDetail與opt.debug之警告共用同一次讀取(funLog兼收警告與診斷), label為'[wsemi <fn>] can not <ACT[fn]>'
-//  回傳{ fs, path, trace, retries, overwrite, createParent, dctx }; 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
-function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate = false) {
+//  回傳{ fs, path, trace, retries, overwrite, createParent, dctx }(withBackup者另有backupName、backupErr, withFallback者另有useBackupFallback); 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
+function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate = false, withBackup = false, withFallback = false) {
     let keys = fixed ? [] : (withPath ? ['fs', 'path'] : ['fs'])
     keys.push('onTrace', 'retries')
     if (withOverwrite) {
         keys.push('overwrite')
+    }
+    if (withFallback) {
+        keys.push('useBackupFallback')
+    }
+    if (withBackup) {
+        keys.push('backupName')
     }
     if (withCreate) {
         keys.push('createParent')
@@ -197,9 +236,26 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
     let trace = getTrace({ onTrace: rd.read('onTrace') })
     let retries = readRetries(rd)
     let overwrite = withOverwrite ? readBool(rd, 'overwrite') : false
+    let useBackupFallback = withFallback ? readBool(rd, 'useBackupFallback') : false
     let createParent = withCreate ? rd('createParent', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false : true
     let dctx = fsDiagCtxRd(rd, fn, ACT[fn], true) //延後送出: 收尾(finish、deleteSafe)於結果物件定稿後依序送出(R-FS-DIAG-01規則8, 外審B F05)
-    return { fs, path, trace, retries, overwrite, createParent, dctx }
+    let r = { fs, path, trace, retries, overwrite, createParent, dctx }
+    if (withFallback) {
+        r.useBackupFallback = useBackupFallback
+    }
+    if (withBackup) {
+        r.backupName = null
+        r.backupErr = ''
+        if (overwrite && (!withFallback || useBackupFallback)) {
+            try {
+                r.backupName = rd.strict('backupName', null, isfun, 'a function')
+            }
+            catch (err) {
+                r.backupErr = MSG_BAK_FN //rd.strict之拋錯僅此一種可能(overwrite為true時opt必為可讀之一般物件), 以固定詞彙回傳不取捕捉之文字(R-CATCH-TEXT-01)
+            }
+        }
+    }
+    return r
 }
 
 
@@ -389,25 +445,49 @@ function chkMoveId(fp, id, fs, msg) {
 }
 
 
-//commitFolder, 以資料夾from改名取代資料夾to(fsCopyFolderSafeCore、fsRenameFolderSafeCore共用), 各步之rename與刪除皆經retryBusy:
-//  ①exists(to為既存之實體資料夾且呼叫端已同意取代)時先把to改名移開至同資料夾之暫存名(step 'backup'), 失敗即拋錯(to不動)
-//  ②from改名為to(step 'commit'; 每次嘗試前先以targetKind重判to之種類, 非'none'者拋tarMsg(種類)而不就位〔第805項②, 比照commitTmp: Windows之rename可把資料夾改名蓋掉其間出現之檔案, 其他平台可取代其間出現之空資料夾〕, 再比對fromId, 已被換成他項者拋MSG_DIR_NOT_COMMITTED而不就位); 失敗時把移開者改名移回to(step 'restore'; 每次嘗試前比對bakId, 已被換成他項者不移回; 再重判to之種類, 非'none'者〔他方於其間放入項目〕不移回而記MSG_DIR_RESTORE_TAKEN〔第805項②: 否則移回會蓋掉他方之檔案〕)再拋出commit之錯誤; 移回失敗或不移回者, 移開之位置之項目不刪除, 記入leftovers(step 'restore')
-//  ③成功後刪除移開者(step 'cleanup', 經removeOwned, 不進入其內之連結; 比對expectId, 已被換成他項或識別取不到者不刪), 刪除失敗不視為失敗(新內容已就位), 記入leftovers
+//backupPathOf, opt.backupName之呼叫與檢查(第1342項②): 以fn(to)取備份之檔名, 置於to之同一上層資料夾; 回傳{ bak }或{ error }(固定訊息); 函數拋錯照拋
+//  檔名須為原始字串且過Windows之嚴格檔名規則(同chkPath之segment, 不依執行平台: 不含分隔字元、不為'.'與'..'、不為保留裝置名等), 且該名稱之項目須不存在(含原資料夾、原檔與目標本身)
+//  回傳值由本庫消費: async函數等回傳之原生Promise非字串而拒收, 其拒絕另標記已處理(R-CALLBACK-01規則4)
+function backupPathOf(fn, to, { fs, path }) {
+    let name = fn(to)
+    pmMarkHandled(name)
+    if (typeof name !== 'string' || !isFileName(name, { platform: 'win32', win32Strict: true })) {
+        return { error: MSG_BAK_NAME }
+    }
+    let bak = siblingOf(to, name, path)
+    if (targetKind(bak, { fs }) !== 'none') {
+        return { error: MSG_BAK_TAKEN }
+    }
+    return { bak }
+}
+
+
+//commitReplace, 以from改名取代to(資料夾: fsCopyFolderSafeCore、fsRenameFolderSafeCore; 檔案: fsRenameFileSafeCore之覆蓋退路, 第1342項①; isDir為true者from與to為資料夾, 預設true), 各步之rename與刪除皆經retryBusy:
+//  ①exists(to為既存之實體資料夾或一般檔案且呼叫端已同意取代)時先把to改名移開(step 'backup'): 至bakPath(呼叫端之opt.backupName; 每次嘗試前重判該名稱不存在, 已存在者拋MSG_BAK_TAKEN而不移開), 未給('')則至同資料夾之暫存名; 失敗即拋錯(to不動)
+//  ②from改名為to(step 'commit'; 每次嘗試前先以targetKind重判to之種類, 非'none'者拋tarMsg(種類)而不就位〔第805項②, 比照commitTmp: Windows之rename可把資料夾改名蓋掉其間出現之檔案, 其他平台可取代其間出現之空資料夾〕, 再比對fromId, 已被換成他項者拋「not committed」之訊息而不就位); 失敗時把移開者改名移回to(step 'restore'; 每次嘗試前比對bakId, 已被換成他項者不移回; 再重判to之種類, 非'none'者〔他方於其間放入項目〕不移回而記MSG_DIR_RESTORE_TAKEN〔第805項②: 否則移回會蓋掉他方之檔案〕)再拋出commit之錯誤; 移回失敗或不移回者, 移開之位置之項目不刪除, 記入leftovers(step 'restore')
+//  ③成功後刪除移開者(step 'cleanup', 經removeOwned; 資料夾不進入其內之連結; 比對expectId, 已被換成他項或識別取不到者不刪), 刪除失敗不視為失敗(新內容已就位), 記入leftovers
 //  兩項重判與比對皆為字串之錯誤(錯誤碼為'', retryBusy不重試), 只縮小而不能消除路徑式操作之競態(重判與rename之間)
-//  expectId為呼叫端判定目標種類為實體資料夾時所記之識別(ownedId; 第793項): 判定之後、移回或清除之前(含移開之前, 如複製至暫存資料夾之期間)目標被換成他項者, 移開之物與之不符而不移回(第802項②)、不刪; null為取不到(移回時不比對, 清除時不刪: fail-closed只用於不可回復之刪除)
-//  fromId為from之識別(fsCopyFolderSafeCore之暫存資料夾於建立後所記之st.stageId, 第802項②; fsRenameFolderSafeCore之原資料夾於入口判定為實體資料夾時所記者, 第805項①), null為取不到而不比對(改名不刪除內容)
-//  tarMsg為(種類)=>呼叫端之目標訊息(就位前目標已非'none'時之error; 呼叫端以入口判定同一組訊息: 未同意取代或其間出現之實體資料夾為「不得已存在」, 同意取代而為檔案、連結、特殊項目為種類訊息)
+//  expectId為呼叫端判定目標種類時所記之識別(ownedId; 第793項): 判定之後、移回或清除之前(含移開之前, 如複製至暫存資料夾之期間)目標被換成他項者, 移開之物與之不符而不移回(第802項②)、不刪; null為取不到(移回時不比對, 清除時不刪: fail-closed只用於不可回復之刪除)
+//  fromId為from之識別(fsCopyFolderSafeCore之暫存資料夾於建立後所記之st.stageId, 第802項②; fsRenameFolderSafeCore、fsRenameFileSafeCore之原資料夾、原檔於入口判定種類時所記者, 第805項①), null為取不到而不比對(改名不刪除內容)
+//  tarMsg為(種類)=>呼叫端之目標訊息(就位前目標已非'none'時之error; 呼叫端以入口判定同一組訊息: 未同意取代或其間出現之同種項目為「不得已存在」, 同意取代而為他種項目為種類訊息)
 //  st.why依步驟更新('backup'、'rename'、'restore'), 成功為'replaced'(取代既有)或'renamed'; st.moved於from已成為to時設為true
-function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null, tarMsg }, st) {
+function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '', expectId = null, fromId = null, tarMsg }, st) {
     let { fs, retries, trace } = st
+    let msgNotCommitted = isDir ? MSG_DIR_NOT_COMMITTED : MSG_FILE_NOT_COMMITTED
+    let msgNotRestored = isDir ? MSG_DIR_NOT_RESTORED : MSG_FILE_NOT_RESTORED
 
     //backup, 既有目標先移開; 移回與清除時比對判定種類時所記之識別(檢查之值即使用之值)
     let bak = ''
     let bakId = null
     if (exists) {
         st.why = 'backup'
-        let b = tmpPathOf(to, avoid)
-        retryBusy(() => fs.renameSync(to, b), { retries, trace, step: 'backup' })
+        let b = bakPath !== '' ? bakPath : tmpPathOf(to, avoid)
+        retryBusy(() => {
+            if (bakPath !== '' && targetKind(b, { fs }) !== 'none') {
+                throw MSG_BAK_TAKEN //呼叫端命名之備份名於其間出現項目者不移開(rename會蓋掉之)
+            }
+            fs.renameSync(to, b)
+        }, { retries, trace, step: 'backup' })
         bak = b
         bakId = expectId
     }
@@ -420,7 +500,7 @@ function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null,
             if (k !== 'none') {
                 throw tarMsg(k)
             }
-            chkMoveId(from, fromId, fs, MSG_DIR_NOT_COMMITTED)
+            chkMoveId(from, fromId, fs, msgNotCommitted)
             fs.renameSync(from, to)
         }, { retries, trace, step: 'commit' })
     }
@@ -428,7 +508,7 @@ function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null,
         if (bak !== '') {
             try {
                 retryBusy(() => {
-                    chkMoveId(bak, bakId, fs, MSG_DIR_NOT_RESTORED) //移開者已被他方換掉者不移回(他方之資料夾不得被搬到目標)
+                    chkMoveId(bak, bakId, fs, msgNotRestored) //移開者已被他方換掉者不移回(他方之項目不得被搬到目標)
                     if (targetKind(to, { fs }) !== 'none') {
                         throw MSG_DIR_RESTORE_TAKEN //目標已被他方放入項目者不移回(不蓋掉他方之項目)
                     }
@@ -447,7 +527,7 @@ function commitFolder(from, to, { exists, avoid, expectId = null, fromId = null,
 
     //cleanup, 刪除移開之舊目標(只刪識別與移開時相同者)
     if (bak !== '') {
-        removeOwned(bak, true, st, bakId)
+        removeOwned(bak, isDir, st, bakId)
     }
 }
 
@@ -526,6 +606,7 @@ export {
     BUSY_CODES,
     BUSY_CODES_DIR,
     codeOf,
+    codeOnce,
     retryBusy,
     trimSep,
     tmpPathOf,
@@ -537,7 +618,8 @@ export {
     removeEntry,
     deleteSafe,
     removeOwned,
-    commitFolder,
+    backupPathOf,
+    commitReplace,
     commitTmp,
     finish,
     newState,

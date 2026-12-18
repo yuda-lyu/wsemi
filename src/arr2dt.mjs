@@ -3,7 +3,7 @@ import isarr from './isarr.mjs'
 import optVal from './_optVal.mjs'
 import parseNumOpt from './_numOpt.mjs'
 import _normKey from './_normKey.mjs'
-import _setOwnKey from './_setOwnKey.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 /**
@@ -85,7 +85,7 @@ function arr2dt(keys, values = '', opt = {}) {
                 continue //略過該欄位名連同其對應之值
             }
             let v = values[i]
-            _setOwnKey(r, key, typeof v === 'function' ? null : v) //元素為函數時視為null(不執行、不複製; 同values為函數)
+            setOwnKey(r, key, typeof v === 'function' ? null : v) //元素為函數時視為null(不執行、不複製; 同values為函數)
         }
         return r
     }
@@ -100,7 +100,7 @@ function arr2dt(keys, values = '', opt = {}) {
         if (key === null) {
             continue
         }
-        _setOwnKey(r, key, vIsObj ? cloneDeep(values) : values)
+        setOwnKey(r, key, vIsObj ? cloneDeep(values) : values)
     }
 
     return r

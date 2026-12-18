@@ -5,7 +5,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, chkCopyTree } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
-import { trimSep, tmpPathOf, readCoreOpt, targetKind, commitFolder, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
+import { trimSep, tmpPathOf, readCoreOpt, targetKind, commitReplace, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
 //固定訊息(不帶路徑): 目標已存在而未同意取代(或就位前其間出現實體資料夾, 第805項②)、目標之種類不合(同意取代而為檔案、連結、特殊項目; 入口與就位前之重判共用)
@@ -99,7 +99,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
     }
 
     //commit, 暫存資料夾改名就位(每次嘗試前重判目標之種類〔第805項②〕並比對暫存資料夾之識別〔第802項②〕, 不符者不就位); 取代既存目標者先移開舊目標, 就位失敗則移回(移回前比對舊目標之識別並重判目標之種類), 成功後刪除舊目標
-    commitFolder(stage, tar, { exists: kind === 'dir', avoid: stage, expectId: tarId, fromId: st.stageId, tarMsg }, st)
+    commitReplace(stage, tar, { exists: kind === 'dir', avoid: stage, expectId: tarId, fromId: st.stageId, tarMsg }, st)
 
     return { success: 'done: ' + fpTar }
 }

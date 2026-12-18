@@ -254,7 +254,7 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
     let MSG = 'invalid fp: must be a file path'
     let accept = [
         'C:\\x\\a.txt', 'a.txt', './a.txt', '..\\a.txt', 'x/y/a.txt', '/abs/a.txt', 'C:a.txt', '.hidden', 'a.b.c',
-        '\\\\?\\C:\\x\\a.txt', '\\\\srv\\share\\a.txt', '\\\\?\\UNC\\srv\\share\\a.txt', 'C:/x/a.txt', '\\x\\a.txt',
+        '\\\\?\\C:\\x\\a.txt', '\\\\.\\C:\\x\\a.txt', '\\\\srv\\share\\a.txt', '\\\\?\\UNC\\srv\\share\\a.txt', 'C:/x/a.txt', '\\x\\a.txt', //\\.\<磁碟>:比照\\?\依內層判定(第1342項③)
     ]
     let reject = [
         //尾端分隔字元
@@ -266,7 +266,7 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
         //\\?\UNC\之伺服器與分享根(去除前綴後同UNC根判定)
         '\\\\?\\UNC\\srv\\share', '\\\\?\\UNC\\srv', '//?/UNC/srv/share',
         //裝置命名空間、具名管道、\\?\其他形式
-        '\\\\.\\C:\\x\\a.txt', '\\\\.\\pipe\\x', '//./pipe/x', '\\\\?\\GLOBALROOT\\Device\\x\\a.txt', '\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\a.txt', '\\\\srv\\pipe\\x',
+        '\\\\.\\C:\\', '\\\\.\\C:\\..\\NUL', '\\\\?\\C:\\..\\C:\\x\\a.txt', '\\\\.\\pipe\\x', '//./pipe/x', '\\\\?\\GLOBALROOT\\Device\\x\\a.txt', '\\\\?\\Volume{01234567-89ab-cdef-0123-456789abcdef}\\a.txt', '\\\\srv\\pipe\\x',
         //最末段非單一檔名: 保留裝置名、尾端點或空白、<>:"|?*、控制字元
         'x\\nul', 'x\\con.txt', 'NUL', 'com1', 'x\\a.txt.', 'x\\a.txt ', 'x\\a<b', 'x\\a:b', 'C:\\x\\a:stream', 'x\\a|b', 'x\\a?b', 'x\\a*b', 'x\\a"b', 'x\\a\x01b',
         //磁碟相對而其後為保留裝置名(去除'X:'後判定)

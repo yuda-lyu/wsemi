@@ -2,7 +2,7 @@ import isarr from './isarr.mjs'
 import optVal from './_optVal.mjs'
 import parseNumOpt from './_numOpt.mjs'
 import _normKey from './_normKey.mjs'
-import _setOwnKey from './_setOwnKey.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 //本檔為內部使用, 不由index匯出
@@ -92,7 +92,7 @@ function _keysmat2ltdtCore(keys, mat, opt, ctx) {
             else if (typeof v === 'function') {
                 v = null //函數視為null
             }
-            _setOwnKey(o, k, v)
+            setOwnKey(o, k, v)
         }
         ltdt.push(o)
     }

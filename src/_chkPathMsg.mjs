@@ -8,7 +8,7 @@ import { isProtectedFilePath } from './_fsProtected.mjs'
 let SEGMENT_OPT = Object.freeze({ platform: 'win32', win32Strict: true })
 
 
-//isWritableFilePath, opt.file之判定(排程第917項, dp916回饋#11): 與寫入類fs函數之入口拒收同一判定(R-FS-PROTECTED-01之isProtectedFilePath: 以'/'或反斜線結尾、最末段為'.'或'..'、空根、磁碟根與'C:'、UNC之\\srv與分享根、\\.\起首之裝置命名空間〔含具名管道〕、\\?\起首而其後非磁碟亦非UNC者〔\\?\GLOBALROOT\…、\\?\Volume{…}\…〕、遠端具名管道), 另須最末段(以'/'與反斜線切分; 僅一段而以磁碟代號'X:'起首者去除之)為單一檔名(isFileName之Windows嚴格規則: 非Windows保留裝置名、無控制字元與<>:"|?*、尾端非點或空白)
+//isWritableFilePath, opt.file之判定(排程第917項, dp916回饋#11): 與寫入類fs函數之入口拒收同一判定(R-FS-PROTECTED-01之isProtectedFilePath: 以'/'或反斜線結尾、最末段為'.'或'..'、空根、磁碟根與'C:'、UNC之\\srv與分享根、\\.\起首之裝置命名空間〔含具名管道; \\.\<磁碟>:\…依內層路徑判定〕、\\?\與\\.\以'..'退到磁碟或分享根之上者、\\?\起首而其後非磁碟亦非UNC者〔\\?\GLOBALROOT\…、\\?\Volume{…}\…〕、遠端具名管道), 另須最末段(以'/'與反斜線切分; 僅一段而以磁碟代號'X:'起首者去除之)為單一檔名(isFileName之Windows嚴格規則: 非Windows保留裝置名、無控制字元與<>:"|?*、尾端非點或空白)
 function isWritableFilePath(v) {
     if (isProtectedFilePath(v)) {
         return false

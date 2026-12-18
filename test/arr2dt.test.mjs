@@ -136,4 +136,13 @@ describe(`arr2dt`, function() {
         assert.strict.deepStrictEqual(r, rr)
     })
 
+    it(`should give each field its own copy when values is an object`, function() {
+        let v = { p: { q: 1 } }
+        let r = arr2dt(['a', 'b'], v)
+        assert.strict.deepStrictEqual(r, { a: { p: { q: 1 } }, b: { p: { q: 1 } } })
+        assert.strict.notStrictEqual(r.a, v)
+        assert.strict.notStrictEqual(r.a, r.b)
+        assert.strict.notStrictEqual(r.a.p, r.b.p)
+    })
+
 })

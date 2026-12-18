@@ -3,6 +3,10 @@ import path from 'path'
 import assert from 'assert'
 import fsWriteTextAtomic from '../src/fsWriteTextAtomic.mjs'
 import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
+import fsCopyFileSafeCore from '../src/fsCopyFileSafeCore.mjs'
+import fsCopyFolderSafeCore from '../src/fsCopyFolderSafeCore.mjs'
+import fsRenameFileSafeCore from '../src/fsRenameFileSafeCore.mjs'
+import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { isProtectedPath, isProtectedFilePath } from '../src/_fsLink.mjs'
 import { scanSafeRule, countKinds, countCalls } from './tools/safeRuleScan.mjs'
@@ -74,7 +78,7 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         assert.strictEqual(scanned, 7) //掃描範圍: 7檔(範圍壞了即紅)
     })
 
-    it(`should import the shared retry from _fsSafe in every family Core (retryBusy, commitFolder or deleteSafe; opt via readCoreOpt, or inside deleteSafe)`, function() {
+    it(`should import the shared retry from _fsSafe in every family Core (retryBusy, commitReplace or deleteSafe; opt via readCoreOpt, or inside deleteSafe)`, function() {
         for (let n of FAMILY) {
             let code = src(n)
             let m = /import \{([^}]*)\} from '\.\/_fsSafe\.mjs'/.exec(code)
@@ -84,7 +88,7 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
                 assert.deepStrictEqual(names, ['deleteSafe'], `${n}: the delete Cores delegate entirely to deleteSafe`)
                 continue
             }
-            assert.ok(names.includes('retryBusy') || names.includes('commitFolder') || names.includes('commitTmp'), `${n}: retryBusy, commitFolder or commitTmp`) //774b: 暫存檔之就位經commitTmp(原子寫入家族、fsCopyFileSafeCore)
+            assert.ok(names.includes('retryBusy') || names.includes('commitReplace') || names.includes('commitTmp'), `${n}: retryBusy, commitReplace or commitTmp`) //774b: 暫存檔之就位經commitTmp(原子寫入家族、fsCopyFileSafeCore)
             assert.ok(names.includes('readCoreOpt'), `${n}: readCoreOpt`)
         }
     })
@@ -236,6 +240,49 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
             assert.strictEqual(isProtectedFilePath(p), true, JSON.stringify(p))
         }
         assert.strictEqual(isProtectedPath('\\\\?\\C:\\a\nb\\c'), false) //對照: \\?\磁碟路徑依內層判定(最末段為一般名稱)
+    })
+
+    //規格(R-FS-PROTECTED-01, 第1342項③): \\.\<磁碟>:\…比照\\?\<磁碟>:\…依內層路徑判定; 不含磁碟代號之\\.\與\\?\形式(UNC、Volume、GLOBALROOT、裝置名、管道)及磁碟代號後直接接名稱者仍受保護
+    it(`should judge \\\\.\\<drive>: paths by their inner path like \\\\?\\ paths, keeping the other namespace forms protected`, function() {
+        let ps = ['\\\\.\\C:\\w', '\\\\.\\c:\\w\\a.b', '//./C:/w', '\\\\.\\C:\\w\\', '\\\\?\\C:\\w']
+        for (let p of ps) {
+            assert.strictEqual(isProtectedPath(p), false, JSON.stringify(p))
+        }
+        let bads = ['\\\\.\\C:', '\\\\.\\C:\\', '//./C:/', '\\\\.\\C:.', '\\\\.\\C:..', '\\\\.\\C:\\w\\..', '\\\\.\\C:\\w\\.', '\\\\.\\C:w',
+            '\\\\.\\UNC\\localhost\\C$\\w', '\\\\.\\Volume{00000000-0000-0000-0000-000000000000}\\w', '\\\\.\\GLOBALROOT\\w', '\\\\.\\NUL', '\\\\.\\PhysicalDrive0',
+            '\\\\?\\Volume{00000000-0000-0000-0000-000000000000}\\w']
+        for (let p of bads) {
+            assert.strictEqual(isProtectedPath(p), true, JSON.stringify(p))
+        }
+    })
+
+    //規格(R-FS-PROTECTED-01): Node對\\?\、\\.\起首之路徑化簡'..'而可退出磁碟或分享(\\?\C:\..\NUL即\\?\NUL、\\?\C:\..\C:\即C:之磁碟根), '..'退到根之上者受保護
+    it(`should protect namespace paths whose '..' segments climb above the drive or share root, and keep ones that stay below it`, function() {
+        let bads = [
+            '\\\\?\\C:\\..\\NUL', '\\\\.\\C:\\..\\NUL', '\\\\?\\C:\\..\\C:\\', '\\\\.\\C:\\..\\C:\\w', '\\\\?\\C:\\w\\..\\..\\x', '//?/C:/../x', '\\\\?\\C:\\.\\..\\x',
+            '\\\\?\\UNC\\localhost\\C$\\..\\..\\..\\C:\\w', '\\\\?\\UNC\\localhost\\C$\\..\\x', '\\\\?\\UNC\\..\\C:\\x', '\\\\?\\UNC\\localhost\\..\\x', '\\\\?\\UNC\\.\\C$\\x', '\\\\?\\UNC\\localhost\\.\\x',
+        ]
+        for (let p of bads) {
+            assert.strictEqual(isProtectedPath(p), true, JSON.stringify(p))
+        }
+        let ps = ['\\\\?\\C:\\w\\..\\x', '\\\\.\\C:\\w\\.\\..\\x', '\\\\?\\C:\\w\\\\..\\x', '\\\\?\\UNC\\localhost\\C$\\w\\..\\x', '\\\\?\\C:\\..w\\x', '\\\\?\\UNC\\\\localhost\\C$\\w', 'C:\\..\\x', '\\\\localhost\\C$\\w\\..\\x', '\\\\?\\UNC\\localhost\\C$\\.\\w']
+        for (let p of ps) {
+            assert.strictEqual(isProtectedPath(p), false, JSON.stringify(p))
+        }
+    })
+
+    //規格(R-FS-PROTECTED-01): Node於呼叫作業系統前把'\\?\UNC\\伺服器\分享'之連續分隔字元收斂為分享根, 'UNC'後多於一個分隔字元者不得使分享根、只有伺服器名、管道或內層命名空間漏判
+    it(`should still protect UNC share roots, bare servers, pipes and nested prefixes written with doubled separators after UNC`, function() {
+        let bads = [
+            '\\\\?\\UNC\\\\localhost\\C$', '\\\\?\\UNC\\\\localhost\\C$\\', '//?/UNC//localhost/C$', '\\\\?\\UNC\\\\\\localhost\\C$', '\\\\?\\UNC\\\\localhost', '\\\\?\\UNC\\\\localhost\\pipe\\x',
+            '\\\\?\\UNC\\\\?\\Volume{00000000-0000-0000-0000-000000000000}\\x', '\\\\?\\UNC\\\\?\\C:\\x', '\\\\?\\UNC\\\\.\\C$\\x',
+        ]
+        for (let p of bads) {
+            assert.strictEqual(isProtectedPath(p), true, JSON.stringify(p))
+        }
+        for (let p of ['\\\\?\\UNC\\\\localhost\\C$\\w', '//?/UNC//localhost/C$/w']) {
+            assert.strictEqual(isProtectedPath(p), false, JSON.stringify(p))
+        }
     })
 
     it(`should delete in fsDeleteFolderCore only through rmTree imported from _fsLink (no own rmSync, rmdirSync or unlinkSync; R-FS-REALDIR-01)`, function() {
@@ -407,5 +454,41 @@ describe(`fsWriteTextAtomic: opt.debug(固定詞彙之警告)與未給時不變`
         assert.ok(r.error)
         assert.ok(reads >= 2)
     })
+
+})
+
+
+describe(`Safe系Core之opt鍵: 只讀所支援者且依序預讀(readCoreOpt)`, function() {
+
+    //各鍵以存取器記錄讀取順序; 路徑給''使各Core讀完opt即回錯, 不碰磁碟
+    let readsOf = (core) => {
+        let reads = []
+        let o = {}
+        for (let [k, v] of Object.entries({ fs, path, onTrace: null, retries: 0, overwrite: false, useBackupFallback: false, backupName: null, createParent: true, funLog: null, logDetail: false })) {
+            Object.defineProperty(o, k, {
+                enumerable: true,
+                get() {
+                    reads.push(k)
+                    return v
+                },
+            })
+        }
+        assert.ok(core('', '', o).error)
+        return reads
+    }
+
+    let HEAD_KEYS = ['fs', 'path', 'onTrace', 'retries']
+    let TAIL_KEYS = ['funLog', 'logDetail']
+
+    for (let [name, core, mid] of [
+        ['fsCopyFileSafeCore', fsCopyFileSafeCore, []],
+        ['fsCopyFolderSafeCore', fsCopyFolderSafeCore, ['overwrite']],
+        ['fsRenameFileSafeCore', fsRenameFileSafeCore, ['overwrite', 'useBackupFallback', 'backupName']],
+        ['fsRenameFolderSafeCore', fsRenameFolderSafeCore, ['overwrite', 'backupName']],
+    ]) {
+        it(`should read the supported opt keys of ${name} once each in order, and no others`, function() {
+            assert.deepStrictEqual(readsOf(core), [...HEAD_KEYS, ...mid, ...TAIL_KEYS])
+        })
+    }
 
 })

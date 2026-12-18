@@ -1,5 +1,5 @@
 import isobj from './isobj.mjs'
-import _setOwnKey from './_setOwnKey.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 /**
@@ -107,7 +107,7 @@ function objSortByKeys(obj, keys, opt = {}) {
     //r, 以自有資料屬性寫入(鍵'__proto__'不改原型)
     let r = {}
     for (let k of rks) {
-        _setOwnKey(r, k, obj[k])
+        setOwnKey(r, k, obj[k])
     }
 
     return r
