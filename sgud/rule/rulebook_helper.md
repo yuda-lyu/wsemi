@@ -78,7 +78,7 @@
 - **已知限制**: 「不拋錯」不含超過引擎字串長度上限者(V8 約 5.4 億碼元;如整串即達上限之裝置名再加 `_`),由引擎拋 `RangeError`.
 - **效能**: 去尾端以迴圈,不用 `/[. ]+$/`(大量空格後接其他字元時為平方時間).
 - **測試**: `test/sanitizeFileName.test.mjs`(各列 + 固定種子 4000 筆不變式性質測試 + 60 萬字元線性時間).
-- **盤點指令**: `git grep -n "_winDevName" -- src`(應只有 `isFileName.mjs`、`sanitizeFileName.mjs` 匯入).
+- **盤點指令**: `git grep -n "_winDevName" -- src`(應只有 `isFileName.mjs`、`sanitizeFileName.mjs`、`_fsSafe.mjs` 匯入;後者供 `guardDevName`,見 R-FS-SAFE-01 規則 17).
 
 ## R-URL-HTTP-01 `isHttpUrl(v, opt)` 只判字面完整之 http／https 絕對網址
 

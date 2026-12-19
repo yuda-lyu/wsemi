@@ -18,13 +18,14 @@ let getGetter = (obj, key) => {
 }
 
 //abLen, ArrayBuffer.prototype.byteLength之存取器(非共用之ArrayBuffer才有內部槽, SharedArrayBuffer拋TypeError)
-let abLen = getGetter(ArrayBuffer.prototype, 'byteLength')
+//以下載入時取得者以PURE註記標示(只讀內建之屬性描述、新建空白實例, 無可觀察副作用), 未用到時打包可剔除(排程第1369項⓪之五)
+let abLen = /*#__PURE__*/getGetter(ArrayBuffer.prototype, 'byteLength')
 
 //taName, %TypedArray%.prototype[Symbol.toStringTag]之存取器: 型別陣列回傳其內部槽之名稱(如'Uint8Array'), 非型別陣列回傳undefined
-let taName = getGetter(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)
+let taName = /*#__PURE__*/getGetter(/*#__PURE__*/Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)
 
 //toStr, Object.prototype.toString(載入時取得), 僅供缺存取器時之退路
-let toStr = Function.prototype.call.bind(Object.prototype.toString)
+let toStr = /*#__PURE__*/Function.prototype.call.bind(Object.prototype.toString)
 
 //readGlobal, 讀全域之值一次(全域為拋錯之存取器者回undefined)
 let readGlobal = (name) => {
@@ -86,12 +87,12 @@ let slotGetter = (name, key, mk, isOk) => {
 
 //getBlobSize, Blob.prototype.size之存取器: 真Blob(含File與其子類)回傳數字, 其他拋TypeError(瀏覽器依內部槽; Node依內部屬性, 見isBlobSlot之已知限制)
 //getFileName, File.prototype.name之存取器: 真File回傳字串, 其他拋TypeError(同上)
-let getBlobSize = slotGetter('Blob', 'size', (C) => new C([]), (x) => typeof x === 'number')
-let getFileName = slotGetter('File', 'name', (C) => new C([], 'f'), (x) => typeof x === 'string')
+let getBlobSize = /*#__PURE__*/slotGetter('Blob', 'size', (C) => new C([]), (x) => typeof x === 'number')
+let getFileName = /*#__PURE__*/slotGetter('File', 'name', (C) => new C([], 'f'), (x) => typeof x === 'string')
 
 
 //getAborted, AbortSignal.prototype.aborted之存取器: 真AbortSignal回傳布林, 其他拋錯(瀏覽器依內部槽; Node依內部屬性, 見isAbortSignalSlot)
-let getAborted = slotGetter('AbortSignal', 'aborted', () => new (readGlobal('AbortController'))().signal, (x) => typeof x === 'boolean')
+let getAborted = /*#__PURE__*/slotGetter('AbortSignal', 'aborted', () => new (readGlobal('AbortController'))().signal, (x) => typeof x === 'boolean')
 
 //isArrayBuffer, 是否為ArrayBuffer(不含SharedArrayBuffer)
 function isArrayBuffer(v) {

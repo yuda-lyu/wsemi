@@ -5,7 +5,7 @@ import http from 'http'
 import { spawnSync } from 'child_process'
 import { pathToFileURL } from 'url'
 import { tmpPathOf } from '../src/_fsSafe.mjs'
-import { tmpNameOf } from '../src/_tmpName.mjs'
+import { tmpNameOf, headBytes } from '../src/_tmpName.mjs'
 import crypto from 'crypto'
 import fsDownloadFile from '../src/fsDownloadFile.mjs'
 import fsDownloadFileVerify from '../src/fsDownloadFileVerify.mjs'
@@ -38,6 +38,16 @@ describe(`暫存名之長度上限(R-FS-SAFE-01, 排程第917項第4項)`, funct
         let r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 15000, windowsHide: true })
         assert.strict.strictEqual(r.error, undefined, String(r.error))
         assert.strict.strictEqual(String(r.stdout).trim(), 'OK', String(r.stderr))
+    })
+
+    it(`規則2: 截短函數headBytes之上限不足1者回空字串, 小數取整數部分, 依碼位自頭保留(規則14之單一實作)`, function() {
+        for (let n of [-1, 0, 0.5]) {
+            assert.strict.strictEqual(headBytes('ab中', n), '', String(n))
+        }
+        assert.strict.strictEqual(headBytes('ab中', 1), 'a')
+        assert.strict.strictEqual(headBytes('ab中', 1.9), 'a')
+        assert.strict.strictEqual(headBytes('ab中', 4), 'ab')
+        assert.strict.strictEqual(headBytes('ab中', 5), 'ab中')
     })
 
     it(`規則2: 不含分隔字元之目標名(純檔名、'C:'起首之磁碟相對)整段即最末段, 超過者截短至恰為上限`, function() {

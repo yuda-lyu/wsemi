@@ -33,7 +33,8 @@ let KEYS = {
 }
 
 //TYPES, 載入時取得之util.types(Node; 須有isProxy與isBoxedPrimitive), 取不到(瀏覽器、Node<20.16)為null
-let TYPES = (() => {
+//本檔與_slotKind之載入時取得者以PURE註記標示(無可觀察副作用), 未用到時打包可剔除(排程第1369項⓪之五)
+let TYPES = /*#__PURE__*/(() => {
     try {
         let p = globalThis.process
         let gb = p !== null && typeof p === 'object' ? p.getBuiltinModule : undefined
@@ -50,7 +51,7 @@ let TYPES = (() => {
 })()
 
 //BOX_VALUE_OF, 載入時取得之各包裝類別之內建valueOf(其品牌檢查只看內部槽, 不讀被檢測值之屬性; 跨realm者亦通過)
-let BOX_VALUE_OF = [Number, String, Boolean, Symbol, BigInt].filter((C) => typeof C === 'function').map((C) => C.prototype.valueOf)
+let BOX_VALUE_OF = /*#__PURE__*/[Number, String, Boolean, Symbol, BigInt].filter((C) => typeof C === 'function').map((C) => C.prototype.valueOf)
 
 //isBoxed, 是否為包裝物件(new Number、new String、new Boolean、Object(Symbol)、Object(BigInt); 含改過原型者與跨realm者): 有util.types者以isBoxedPrimitive, 否則以各內建valueOf之品牌檢查(對非包裝物件拋TypeError)
 function isBoxed(v, types = TYPES) {
@@ -75,6 +76,11 @@ function isProxyKnown(v) {
     return TYPES !== null && TYPES.isProxy(v)
 }
 
+//isKnownNonProxy, 確知非Proxy(有util.types且其isProxy回false); 取不到util.types者(瀏覽器、Node<20.16)不可偵測而為false, chkValues之快路徑僅於true時啟用
+function isKnownNonProxy(v) {
+    return TYPES !== null && !TYPES.isProxy(v)
+}
+
 //U1之型別
 let U1_TYPES = ['Uint8Array', 'ArrayBuffer', 'Blob']
 let U1_JUDGE = {
@@ -87,7 +93,7 @@ let U1_JUDGE = {
 let T2_MODES = ['none', 'opt', 'req']
 
 //trim, 載入時取得之String.prototype.trim(其後被覆寫不影響; 只用於原始字串)
-let trim = Function.prototype.call.bind(String.prototype.trim)
+let trim = /*#__PURE__*/Function.prototype.call.bind(String.prototype.trim)
 
 //N1無效時之描述(規格§7.2)
 let DESC_N1 = 'a number, numeric string or marker string'
@@ -354,15 +360,17 @@ function isRealDay(y, m, d) {
 /**
  * 判定(不拋錯版之核心, 由kindJudge包try)
  *
+ * 分支以參數kind之if鏈撰寫(不用switch, 亦不讀d.kind): 打包時呼叫端只以單一字面種類呼叫(如chkValue(v, 'N2', ...))者, rollup可剔除其他種類之分支與其相依(排程第1369項⓪之五; 帳本R-CHK-VALUE-01)
+ *
  * @param {*} v 輸入被檢測值
+ * @param {String} kind 輸入種類代碼(須同d.kind)
  * @param {Object} d 輸入宣告
  * @param {Object} st 輸入狀態物件, 有效時寫入st.v(轉換值)、st.keep(是否為保留之標記), 無效時寫入st.desc(種類描述)
  * @returns {Boolean} 回傳是否有效
  */
-function judgeCore(v, d, st) {
+function judgeCore(v, kind, d, st) {
     st.keep = false
-    switch (d.kind) {
-    case 'N1': {
+    if (kind === 'N1') {
         let n = numJudge(v, d.num)
         if (!Number.isNaN(n)) {
             st.v = n
@@ -389,8 +397,7 @@ function judgeCore(v, d, st) {
         st.desc = DESC_N1
         return false
     }
-    case 'N2':
-    case 'N3': {
+    if (kind === 'N2' || kind === 'N3') {
         let n = numJudge(v, d.num)
         if (Number.isNaN(n)) {
             st.desc = d.desc
@@ -399,13 +406,13 @@ function judgeCore(v, d, st) {
         st.v = n
         return true
     }
-    case 'B1':
+    if (kind === 'B1') {
         if (v === true || v === false) {
             st.v = v
             return true
         }
-        break
-    case 'B2': {
+    }
+    if (kind === 'B2') {
         if (v === true || v === false) {
             st.v = v
             return true
@@ -417,33 +424,32 @@ function judgeCore(v, d, st) {
                 return true
             }
         }
-        break
     }
-    case 'B3':
+    if (kind === 'B3') {
         if (v === 'y' || v === 'n') {
             st.v = v
             return true
         }
-        break
-    case 'S1':
+    }
+    if (kind === 'S1') {
         if (typeof v === 'string' && v.length > 0) {
             st.v = v
             return true
         }
-        break
-    case 'S2':
+    }
+    if (kind === 'S2') {
         if (typeof v === 'string') {
             st.v = v
             return true
         }
-        break
-    case 'S3':
+    }
+    if (kind === 'S3') {
         if (typeof v === 'string' && d.list.indexOf(v) >= 0) {
             st.v = v
             return true
         }
-        break
-    case 'T1': {
+    }
+    if (kind === 'T1') {
         if (typeof v === 'string') {
             let m = RE_DAY.exec(v)
             if (m !== null && isRealDay(Number(m[1]), Number(m[2]), Number(m[3]))) {
@@ -451,9 +457,8 @@ function judgeCore(v, d, st) {
                 return true
             }
         }
-        break
     }
-    case 'T2': {
+    if (kind === 'T2') {
         if (typeof v === 'string') {
             let m = RE_TIME.exec(v)
             if (m !== null && isRealDay(Number(m[1]), Number(m[2]), Number(m[3])) && Number(m[4]) <= 23 && Number(m[5]) <= 59 && Number(m[6]) <= 59) {
@@ -468,31 +473,27 @@ function judgeCore(v, d, st) {
                 }
             }
         }
-        break
     }
-    case 'F1':
+    if (kind === 'F1') {
         if (typeof v === 'function') {
             st.v = v
             return true
         }
-        break
-    case 'O1':
+    }
+    if (kind === 'O1') {
         //原型為Object.prototype或null, 且非陣列、非包裝物件(含改過原型者; 規格§3.6 O1、§7; 外審sol #06)
         if (isPlain(v) && !Array.isArray(v) && !isBoxed(v)) {
             st.v = v
             return true
         }
-        break
-    case 'U1':
+    }
+    if (kind === 'U1') {
         for (let t of d.types) {
             if (U1_JUDGE[t](v)) {
                 st.v = v
                 return true
             }
         }
-        break
-    default:
-        break
     }
     st.desc = d.desc
     return false
@@ -500,9 +501,9 @@ function judgeCore(v, d, st) {
 
 
 //kindJudge, 判定; 判定中拋錯(Proxy之陷阱等)視為無效, 對任何輸入皆不拋錯
-function kindJudge(v, d, st) {
+function kindJudge(v, kind, d, st) {
     try {
-        return judgeCore(v, d, st)
+        return judgeCore(v, kind, d, st)
     }
     catch (err) {
         st.keep = false
@@ -518,4 +519,4 @@ function nameOf(name) {
 }
 
 
-export { kindDecl, kindJudge, nameOf, isBoxed }
+export { kindDecl, kindJudge, nameOf, isBoxed, isKnownNonProxy }

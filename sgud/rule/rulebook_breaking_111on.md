@@ -159,3 +159,7 @@
    - **④`fsChkFileTarget(Core)` 之磁碟根命名空間寫法(修正)**: `\\?\<磁碟>:\<檔名>`、`\\?\<磁碟>:\<不存在之夾>\…` 舊: `'invalid <name>: must be under a folder'`;新: `''`(與 `<磁碟>:\…` 寫法一致);`\\?\<磁碟>:\.\<檔名>` 等化簡後在磁碟根者同;不存在之磁碟照舊.
    - **非破壞,新增**: 公開 `setOwnKey(o, k, v)`(原為底線起首之內部同名模組);`fsTreeFolder`／`fsTreeFolderCore` 之 `opt.useLinkKind`(預設 `false`,輸出不變).**相依**: `chokidar` 6.0.0 → 6.0.1(只鎖檔).
    - **下游影響**: ①不影響(未給新開關者行為不變);③以 `\\.\<磁碟>:` 寫法並依賴被拒收者改得依內層判定.自有套件之呼叫站點見 ws1332r 報告〈下游受影響站點〉.本套件之測試已同步: `test/fsRenameFileSafe.test.mjs`、`test/fsRenameFolderSafe.test.mjs`、`test/fsSafeSharedRule.test.mjs`、`test/chkPath.test.mjs`、`test/fsChkFileTarget.test.mjs`、`test/fsTreeFolder.test.mjs`、`test/tools/fsDelSafeKit.mjs`;新增 `test/setOwnKey.test.mjs`.
+
+133.(2026-12-19,ws1369b,排程第 1369 項;規則見 `rulebook_random.md` R-RAND-COUNT-01;晚於 1.9.117)舊 → 新:
+   - **亂數族之 `n=0`(行為變更)**: `randomIntsNdpRange`、`randomIntsRange`、`randomsRange`、`pseudoRandomIntsNdpRange`、`pseudoRandomIntsRange`、`pseudoRandomsRange` 之 `n` 為 0(含 `'0'`、`-0`)舊: 視為未給,回 1 個;新: 回 `[]` 且不取亂數.其他非預期值照舊取 1;範圍與 seed 之檢測照舊.
+   - **下游影響**: 依賴 `n=0` 回 1 個者;自有套件盤點無傳 0 者(見 R-RAND-COUNT-01〈下游〉).本套件之測試已同步: 新增 `test/randomCountZero.test.mjs`,改 `test/optValG4randRandom.test.mjs`、`test/randomOptRandom.test.mjs`.

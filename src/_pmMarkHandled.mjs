@@ -11,7 +11,7 @@ const DEL_PROP = Reflect.deleteProperty
 
 //IS_PROMISE, util.types.isPromise(Node 20.16、22.3起經process.getBuiltinModule取得; 以內部槽位判定, 含跨realm, 對Proxy為false且不觸發陷阱); 取不到(瀏覽器、Node<20.16)為null
 //只作預檢以省去非Promise之物件於then之品牌檢查所建之例外(成本約數微秒); 取不到時全由then之品牌檢查判定, 結果相同
-const IS_PROMISE = (() => {
+const IS_PROMISE = /*#__PURE__*/(() => {
     try {
         let p = globalThis.process
         let gb = p !== null && typeof p === 'object' ? p.getBuiltinModule : undefined

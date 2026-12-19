@@ -2,7 +2,7 @@ import fsParentDir from './_fsParentDir.mjs'
 import fsExistsCore from './fsExistsCore.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import { createFolderRaw } from './fsCreateFolderCore.mjs'
-import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
+import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -78,9 +78,9 @@ function fsRenameFolderCore(fdOld, fdNew, opt = {}) {
 
     }
     catch (err) {
-        return {
+        return withCause({
             error: toResultErrorDiag(err, dctx) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
-        }
+        })
     }
 
     return {

@@ -98,12 +98,19 @@ function domCompareText(ele, title, strOld, strNew, opt = {}) {
     // console.log('diff', diff)
 
     //html, 繪製前移除「\ No newline at end of file」標記列(diff2html 3.4.66起會將其繪為一列, 之前版本不繪), 使繪製結果不隨diff2html版本而變(同strDiffToHtml, 使用端Gitea #263); 回傳之diff維持完整之unified diff(含標記列)
-    let diffHtml = Diff2Html.html(rmNoNewlineMark(diff), {
+    let cfg = {
         drawFileList: true,
         matching: 'lines',
         outputFormat,
         ...opt,
-    })
+    }
+    //maxEditLengthHighlight、highlightBudget: diff2html 3.8.16起行內標示預設有上限(編輯距離逾1000、字詞比對成本超出預算者整列不標del、ins), 未給者設Infinity維持原輸出(opt有給同名鍵者以opt為準; 給undefined、null者視為未給, K3)
+    for (let k of ['maxEditLengthHighlight', 'highlightBudget']) {
+        if (cfg[k] === undefined || cfg[k] === null) {
+            cfg[k] = Infinity
+        }
+    }
+    let diffHtml = Diff2Html.html(rmNoNewlineMark(diff), cfg)
     // console.log('diffHtml', diffHtml)
 
     //replace

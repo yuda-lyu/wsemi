@@ -1,5 +1,10 @@
 import { readLength } from './_arrayLength.mjs'
-import { kindDecl, kindJudge, nameOf } from './_chkKind.mjs'
+import { kindDecl, kindJudge, nameOf, isKnownNonProxy } from './_chkKind.mjs'
+
+
+//快路徑所用之內建函數, 載入時取得(其後被覆寫不影響); 取不到__lookupGetter__者不啟用快路徑
+let hasOwn = Function.prototype.call.bind(Object.prototype.hasOwnProperty)
+let lookupGetter = typeof Object.prototype.__lookupGetter__ === 'function' ? Function.prototype.call.bind(Object.prototype.__lookupGetter__) : null
 
 
 /**
@@ -19,7 +24,10 @@ import { kindDecl, kindJudge, nameOf } from './_chkKind.mjs'
  * 無效時ok為false、vs為undefined、keepIdx為[]、msg為訊息字串。宣告錯誤(kind、opt不合)之msg以'chkValues: '為前綴。
  *
  * 【效能】
- * 宣告只解析一次，逐元素判定不另配置物件；讀length時以_arrayLength檢核自有索引鍵(Object.keys)，100萬筆之量測見帳本R-CHK-VALUE-01。
+ * 宣告只解析一次，逐元素判定不另配置物件。
+ * 可確知非Proxy之真陣列(需util.types.isProxy，故僅Node)，元素為自有且非存取器之原始數值時直接取值，免列索引鍵與建屬性描述；
+ * 遇第一個空洞、存取器或非原始數值起改走原路徑。瀏覽器等無法確知者全程走原路徑(讀length時以_arrayLength檢核自有索引鍵(Object.keys))。
+ * 兩路徑之回傳相同；量測見帳本R-CHK-VALUE-01。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/chkValues.test.mjs Github}
  * @memberOf wsemi
@@ -91,7 +99,9 @@ function judge(vs, kind, name, opt) {
     if (!isArr) {
         return fail(`invalid ${nm}: must be ${nonEmpty ? 'a non-empty array' : 'an array'}`) //nonEmpty時同空陣列(呼叫端宣告須為非空陣列)
     }
-    let n = readLength(vs)
+    //快路徑(排程第1369項①): 確知非Proxy之真陣列, length即資料屬性而恆可信(免readLength之Object.keys), 自有資料屬性之原始數值元素直接取值(免建立屬性描述物件); 遇第一個非此類元素(空洞、存取器、非原始數值)起改走原路徑
+    let fast = lookupGetter !== null && isKnownNonProxy(vs)
+    let n = fast ? vs.length : readLength(vs)
     if (n === null) {
         return fail(`invalid ${nm}: must be a readable array`)
     }
@@ -105,22 +115,28 @@ function judge(vs, kind, name, opt) {
     let st = { v: undefined, keep: false, desc: '' }
     for (let i = 0; i < n; i++) {
         let e
-        try {
-            let pd = Object.getOwnPropertyDescriptor(vs, i)
-            if (pd === undefined) {
-                e = undefined //空洞
+        if (fast) {
+            //先確認為自有且非存取器, 才讀vs[i](不呼叫getter); 只有setter或存取器未給get者讀出undefined而非數值, 改走原路徑
+            fast = hasOwn(vs, i) && lookupGetter(vs, i) === undefined && typeof (e = vs[i]) === 'number'
+        }
+        if (!fast) {
+            try {
+                let pd = Object.getOwnPropertyDescriptor(vs, i)
+                if (pd === undefined) {
+                    e = undefined //空洞
+                }
+                else if (!('value' in pd)) {
+                    return fail(`invalid ${nm}[${i}]: must be a readable value`) //存取器
+                }
+                else {
+                    e = pd.value
+                }
             }
-            else if (!('value' in pd)) {
-                return fail(`invalid ${nm}[${i}]: must be a readable value`) //存取器
-            }
-            else {
-                e = pd.value
+            catch (err) {
+                return fail(`invalid ${nm}[${i}]: must be a readable value`)
             }
         }
-        catch (err) {
-            return fail(`invalid ${nm}[${i}]: must be a readable value`)
-        }
-        if (!kindJudge(e, d, st)) {
+        if (!kindJudge(e, kind, d, st)) {
             return fail(`invalid ${nm}[${i}]: must be ${st.desc}`)
         }
         out.push(st.v)

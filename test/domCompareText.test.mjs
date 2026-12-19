@@ -117,4 +117,42 @@ describe(`domCompareText`, function() {
         }
     })
 
+    //diff2html 3.8.16起整份差異另有行內標示之總預算(至少1e7), 用盡後其後之列不標del、ins; 本函數設為不限, opt有給同名鍵者以opt為準(第1369項依賴升版)
+    it(`should still mark every changed line when the highlighting work exceeds the default budget of diff2html, and let opt.highlightBudget override it`, function() {
+        let mk = (p) => Array.from({ length: 1200 }, (_, i) => `${p}${i}`).join(' ')
+        let a = `${mk('a')}\n${mk('c')}`
+        let b = `${mk('b')}\n${mk('d')}`
+        let count = (h) => (h.match(/<(del|ins)\b/g) || []).length
+        for (let format of ['side', 'line']) {
+            assert.strict.strictEqual(count(domCompareText(ele, 't', a, b, { format }).html), 4800, format)
+            assert.strict.strictEqual(count(domCompareText(ele, 't', a, b, { format, highlightBudget: 1e7 }).html), 2400, format)
+        }
+    })
+
+    //diff2html 3.8.16起行內標示預設有上限(編輯距離逾1000整列不標del、ins); 本函數設為不限, 輸出維持前版; opt有給同名鍵者以opt為準(第1369項依賴升版)
+    it(`should still mark long lines whose edit distance exceeds 1000, and let opt.maxEditLengthHighlight override it`, function() {
+        let a = Array.from({ length: 600 }, (_, i) => `a${i}`).join(' ')
+        let b = Array.from({ length: 600 }, (_, i) => `b${i}`).join(' ')
+        let count = (h) => (h.match(/<(del|ins)\b/g) || []).length
+        for (let format of ['side', 'line']) {
+            assert.ok(count(domCompareText(ele, 't', a, b, { format }).html) > 0, format)
+            assert.strict.strictEqual(count(domCompareText(ele, 't', a, b, { format, maxEditLengthHighlight: 1000 }).html), 0, format)
+        }
+    })
+
+    //opt之兩個上限鍵給undefined、null視為未給(K3): 整份展開傳入會覆蓋掉本函數之Infinity, 使diff2html之預設上限生效(highlightBudget為null時整份不標del、ins)
+    it(`should treat undefined or null opt.highlightBudget and opt.maxEditLengthHighlight as not given`, function() {
+        let mk = (p) => Array.from({ length: 1200 }, (_, i) => `${p}${i}`).join(' ')
+        let a = `${mk('a')}\n${mk('c')}`
+        let b = `${mk('b')}\n${mk('d')}`
+        let count = (h) => (h.match(/<(del|ins)\b/g) || []).length
+        for (let format of ['side', 'line']) {
+            for (let k of ['highlightBudget', 'maxEditLengthHighlight']) {
+                for (let v of [undefined, null]) {
+                    assert.strict.strictEqual(count(domCompareText(ele, 't', a, b, { format, [k]: v }).html), 4800, `${format} ${k} ${v}`)
+                }
+            }
+        }
+    })
+
 })

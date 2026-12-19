@@ -146,12 +146,15 @@ function strDiffToHtml(strOld, strNew, opt = {}) {
     diff = rmNoNewlineMark(diff)
 
     //html
+    //maxEditLengthHighlight、highlightBudget: diff2html 3.8.16起行內標示預設有上限(編輯距離逾1000、字詞比對成本超出預算者整列不標del、ins), 設Infinity維持原輸出
     let h = Diff2Html.html(diff,
         {
             drawFileList: false,
             matching: 'none',
             diffStyle: 'char',
             outputFormat: 'line-by-line',
+            maxEditLengthHighlight: Infinity,
+            highlightBudget: Infinity,
         }
     )
 

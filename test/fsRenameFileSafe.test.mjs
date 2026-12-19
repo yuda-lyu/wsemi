@@ -898,11 +898,227 @@ describe(`fsRenameFileSafe`, function() {
             })
         }
 
+        it(`should take the last segment of the target by opt.path.sep: a backslash in a posix name is part of the name, so no '_' is added`, function() {
+            let v = vfs(['/d/a.txt', '/d/x\\con.zip'])
+            let r = fsRenameFileSafeCore('/d/a.txt', '/d/x\\con.zip', { fs: v.fs, path: { sep: '/' }, overwrite: true, useBackupFallback: true, retries: 0, backupName: () => 'con.zip.bak' })
+            assert.deepStrictEqual(r, { error: 'invalid opt.backupName: must return a file name' })
+            assert.deepStrictEqual(v.log, [])
+        })
+
         it(`should check the backup name by the Windows rules even off Windows`, function() {
             let v = vfs(['/d/a.txt', '/d/b.txt'])
             let r = onPlatform('linux', () => fsRenameFileSafeCore('/d/a.txt', '/d/b.txt', { fs: v.fs, path: { sep: '/' }, overwrite: true, useBackupFallback: true, retries: 0, backupName: () => 'a:b' }))
             assert.deepStrictEqual(r, { error: 'invalid opt.backupName: must return a file name' })
             assert.deepStrictEqual(v.log, [])
+        })
+
+    })
+
+    //第1369項⓪-4①: opt.backupFallbackCodes擴大覆蓋退路之錯誤碼(與預設之EPERM、EBUSY、EACCES聯集), 預設不變
+    describe(`opt.backupFallbackCodes`, function() {
+
+        let mkCase = () => {
+            let d = dir()
+            put(d, { 'a.txt': 'A', 'b.txt': 'B' })
+            return { d, a: path.join(d, 'a.txt'), b: path.join(d, 'b.txt') }
+        }
+
+        //busy, 直接覆蓋(b存在時a改名為b)拋code之注入fs
+        let busy = (c, code) => ({
+            ...fs,
+            renameSync: (from, to) => {
+                if (from === c.a && to === c.b && fs.existsSync(c.b)) {
+                    throw mkErr(code)
+                }
+                return fs.renameSync(from, to)
+            },
+        })
+
+        let run = (code, o) => {
+            let c = mkCase()
+            let r = core(c.a, c.b, { fs: busy(c, code), overwrite: true, useBackupFallback: true, retries: 0, ...o })
+            return { r, c, t: tree(c.d) }
+        }
+
+        it(`should not take the fallback for a code outside the default ones when not given (預設不變)`, function() {
+            let { r, t } = run('EEXIST')
+            assert.strictEqual(r.error.code, 'EEXIST')
+            assert.deepStrictEqual(t, ['f a.txt=A', 'f b.txt=B'])
+        })
+
+        it(`should take the fallback for the listed codes in addition to the default busy codes`, function() {
+            for (let code of ['EEXIST', 'UNKNOWN', 'EPERM', 'EBUSY', 'EACCES']) {
+                let { r, c, t } = run(code, { backupFallbackCodes: ['EEXIST', 'UNKNOWN'] })
+                assert.deepStrictEqual(r, { success: 'done: ' + c.b }, code)
+                assert.deepStrictEqual(t, ['f b.txt=A'], code)
+            }
+        })
+
+        it(`should not take the fallback for a code not listed, and ignore the list without opt.useBackupFallback`, function() {
+            let a = run('EIO', { backupFallbackCodes: ['EEXIST'] })
+            assert.strictEqual(a.r.error.code, 'EIO')
+            assert.deepStrictEqual(a.t, ['f a.txt=A', 'f b.txt=B'])
+            let b = run('EEXIST', { backupFallbackCodes: ['EEXIST'], useBackupFallback: false })
+            assert.strictEqual(b.r.error.code, 'EEXIST')
+            assert.deepStrictEqual(b.t, ['f a.txt=A', 'f b.txt=B'])
+        })
+
+        //R-FS-SAFE-01規則16: 清單內之非占用類錯誤碼不參與重試, 直接走覆蓋退路
+        it(`should not retry a listed non-busy code: the backup fallback is taken after one rename attempt`, function() {
+            let c = mkCase()
+            let n = 0
+            let fsx = {
+                ...fs,
+                renameSync: (from, to) => {
+                    if (from === c.a && to === c.b && fs.existsSync(c.b)) {
+                        n++
+                        throw mkErr('EEXIST')
+                    }
+                    return fs.renameSync(from, to)
+                },
+            }
+            let r = core(c.a, c.b, { fs: fsx, overwrite: true, useBackupFallback: true, retries: 3, backupFallbackCodes: ['EEXIST'] })
+            assert.deepStrictEqual(r, { success: 'done: ' + c.b })
+            assert.strictEqual(n, 1)
+            assert.deepStrictEqual(tree(c.d), ['f b.txt=A'])
+        })
+
+        it(`should treat a value that is not an array of non-empty strings as not given, warning only when opt.debug is true`, function() {
+            for (let v of ['EEXIST', 1, {}, ['EEXIST', 1], ['']]) {
+                let a = run('EEXIST', { backupFallbackCodes: v })
+                assert.strictEqual(a.r.error.code, 'EEXIST', JSON.stringify(v))
+                assert.deepStrictEqual(a.t, ['f a.txt=A', 'f b.txt=B'], JSON.stringify(v))
+            }
+            //同一鍵每行程只警告一次, 逐值各自重設; 有效之陣列不警告
+            let warned = (v) => {
+                getOptReader.resetWarned()
+                let ms = []
+                run('EEXIST', { backupFallbackCodes: v, debug: true, funLog: (msg) => typeof msg === 'string' && msg.includes('backupFallbackCodes') && ms.push(msg) })
+                getOptReader.resetWarned()
+                return ms
+            }
+            let msg = '[wsemi fsRenameFileSafe] invalid opt.backupFallbackCodes: must be an array of non-empty strings, using default []'
+            for (let v of ['EEXIST', ['EEXIST', 1], ['']]) {
+                assert.deepStrictEqual(warned(v), [msg], JSON.stringify(v))
+            }
+            assert.deepStrictEqual(warned(['EEXIST']), [])
+        })
+
+        it(`should snapshot opt.useBackupFallback and opt.backupFallbackCodes at entry, before opt.debug is read`, function() {
+            let c = mkCase()
+            let o = { fs: busy(c, 'EEXIST'), path, overwrite: true, useBackupFallback: true, retries: 0, backupFallbackCodes: ['EEXIST'] }
+            Object.defineProperty(o, 'debug', {
+                enumerable: true,
+                get: () => {
+                    o.useBackupFallback = false
+                    o.backupFallbackCodes = []
+                    return false
+                },
+            })
+            assert.deepStrictEqual(fsRenameFileSafeCore(c.a, c.b, o), { success: 'done: ' + c.b })
+            assert.deepStrictEqual(tree(c.d), ['f b.txt=A'])
+        })
+
+        it(`should read the list once at entry: a change made during the call has no effect`, function() {
+            let c = mkCase()
+            let codes = []
+            let r = core(c.a, c.b, { fs: busy(c, 'EEXIST'), overwrite: true, useBackupFallback: true, retries: 0, backupFallbackCodes: codes, onTrace: () => codes.push('EEXIST') })
+            assert.strictEqual(r.error.code, 'EEXIST')
+            assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'])
+        })
+
+    })
+
+    //第1369項⓪-4②: 目標為Windows保留裝置名者, 由目標名衍生之備份名亦為保留名而使整個操作被拒; 改加前綴'_'
+    //  本庫守則: 磁碟上不建保留裝置名之項目, 以注入之fs將邏輯路徑之保留名段對應到加'__dev__'前綴之實體名(回傳之realpath與readdir結果再還原)
+    describe(`opt.backupName與保留裝置名之目標`, function() {
+
+        let reDevSeg = /(^|[\\/])(con|prn|aux|nul|com\d|lpt\d)(?=$|[.\\/])/gi
+        let toPhys = (p) => (typeof p === 'string' ? p.replace(reDevSeg, '$1__dev__$2') : p)
+        let toLogic = (s) => s.replaceAll('__dev__', '')
+        let devFs = (over = {}) => {
+            let one = (name) => (p, ...args) => fs[name](toPhys(p), ...args)
+            let real = (p, ...args) => toLogic(fs.realpathSync.native(toPhys(p), ...args))
+            real.native = real
+            return {
+                statSync: one('statSync'),
+                lstatSync: one('lstatSync'),
+                mkdirSync: one('mkdirSync'),
+                unlinkSync: one('unlinkSync'),
+                rmSync: one('rmSync'),
+                rmdirSync: one('rmdirSync'),
+                realpathSync: real,
+                renameSync: (a, b) => fs.renameSync(toPhys(a), toPhys(b)),
+                readdirSync: (p, o) => fs.readdirSync(toPhys(p), o).map((e) => (typeof e === 'string' ? toLogic(e) : Object.assign(e, { name: toLogic(e.name) }))),
+                ...over,
+            }
+        }
+
+        let mkCase = (tar, files = {}) => {
+            let d = dir()
+            put(d, Object.fromEntries(Object.entries({ 'a.txt': 'A', [tar]: 'B', ...files }).map(([k, v]) => [toPhys(k), v])))
+            return { d, a: path.join(d, 'a.txt'), b: path.join(d, tar) }
+        }
+        let list = (c) => fs.readdirSync(c.d).map(toLogic).sort()
+
+        //kept, 直接覆蓋拋EPERM且移開者刪不掉: 移開者留在備份名而可由leftovers觀察
+        let kept = (c) => {
+            let fsx = devFs()
+            fsx.renameSync = (from, to) => {
+                if (from === c.a && to === c.b && fs.existsSync(toPhys(c.b))) {
+                    throw mkErr('EPERM')
+                }
+                return fs.renameSync(toPhys(from), toPhys(to))
+            }
+            fsx.unlinkSync = () => {
+                throw mkErr('EIO')
+            }
+            return fsx
+        }
+
+        let ren = (c, fsx, bn) => fsRenameFileSafeCore(c.a, c.b, { fs: fsx, path, overwrite: true, useBackupFallback: true, retries: 0, backupName: bn })
+        let M_NAME = 'invalid opt.backupName: must return a file name'
+        let M_TAKEN = 'invalid opt.backupName: must return the name of a non-existing entry'
+
+        for (let tar of ['con.zip', 'aux', 'nul.zip', 'com1.zip', 'CON.tar.gz']) {
+            it(`should replace the target ${tar} with a backup name derived from it, prefixed with '_'`, function() {
+                let c = mkCase(tar)
+                assert.deepStrictEqual(ren(c, devFs(), (fp) => path.basename(fp) + '.bak'), { success: 'done: ' + c.b })
+                assert.deepStrictEqual(list(c), [tar])
+                let c2 = mkCase(tar)
+                let r = ren(c2, kept(c2), (fp) => path.basename(fp) + '.bak')
+                assert.strictEqual(r.success, 'done: ' + c2.b)
+                assert.strictEqual(r.leftovers[0].fp, path.join(c2.d, `_${tar}.bak`))
+                assert.strictEqual(rd(path.join(c2.d, `_${tar}.bak`)), 'B')
+                assert.strictEqual(rd(toPhys(c2.b)), 'A')
+            })
+        }
+
+        it(`should use a returned non-reserved name as is, and still reject other invalid or taken names`, function() {
+            let c = mkCase('con.zip')
+            let r = ren(c, kept(c), () => 'bak-con.zip')
+            assert.strictEqual(r.leftovers[0].fp, path.join(c.d, 'bak-con.zip'))
+            for (let [bn, msg] of [
+                [() => 'con.zip', M_NAME], //目標本身之名稱: 照舊拒收(不因前綴而改移到別處)
+                [() => 'CON.ZIP', M_NAME],
+                [() => 'con.', M_NAME],
+                [() => 'nul ', M_NAME],
+                [() => 'con/x', M_NAME],
+                [() => 'a.txt', M_TAKEN],
+            ]) {
+                let c2 = mkCase('con.zip')
+                assert.deepStrictEqual(ren(c2, devFs(), bn), { error: msg }, String(bn))
+                assert.deepStrictEqual(list(c2), ['a.txt', 'con.zip'], String(bn))
+            }
+            let c3 = mkCase('con.zip', { '_con.zip.bak': 'X' })
+            assert.deepStrictEqual(ren(c3, devFs(), () => 'con.zip.bak'), { error: M_TAKEN })
+            assert.deepStrictEqual(list(c3), ['_con.zip.bak', 'a.txt', 'con.zip'])
+        })
+
+        it(`should keep rejecting a reserved backup name when the target name is not reserved`, function() {
+            let c = mkCase('b.txt')
+            assert.deepStrictEqual(ren(c, devFs(), () => 'nul.bak'), { error: M_NAME })
+            assert.deepStrictEqual(list(c), ['a.txt', 'b.txt'])
         })
 
     })

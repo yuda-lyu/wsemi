@@ -1,7 +1,7 @@
 import fsExistsCore from './fsExistsCore.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsCreateFolderCore from './fsCreateFolderCore.mjs'
-import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
+import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -67,9 +67,9 @@ function fsCleanFolderCore(fd, opt = {}) {
 
             //check, 建立失敗之結果同修前(說明字串原樣, 如判定後同名檔案出現之'invalid fd: must be a folder or not exist'; 原生錯誤為同訊息同code之Error); 原生錯誤以內層記下之原錯誤出診斷(R-FS-DIAG-01規則6)
             if (r.error) {
-                return {
+                return withCause({
                     error: toResultErrorDiag(r.error, dctx),
-                }
+                })
             }
 
             return {
@@ -115,9 +115,9 @@ function fsCleanFolderCore(fd, opt = {}) {
 
     }
     catch (err) {
-        return {
+        return withCause({
             error: toResultErrorDiag(err, dctx) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
-        }
+        })
     }
 
     return {

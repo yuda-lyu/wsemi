@@ -38,7 +38,7 @@
 | XSS 偵測與清洗 | `sgud/rule/rulebook_xss.md` | R-XSS-01、R-XSS-WALK-01 | 19.7 |
 | 物件迭代與鍵表 | `sgud/rule/rulebook_obj.md` | R-KEYMAP-01、R-OBJ-ITER-01 | 24.1 |
 | 事件派發: `evem` 只回裸 eventemitter3、計時器／串流／監視器回呼內之派發經 `evEmit`／`evEmitDelay`(使用者原則 2026-09-13;2026-11-22 自自動記憶提取) | `sgud/rule/rulebook_evem.md` | R-EVEM-RAW-01(2026-11-27 wsr2: 規則 2 明文涵蓋 Promise 鏈與 microtask 回呼、21 站逐站處置已落實;2026-12-09: `evEmit` 逐一呼叫監聽器、`opt.funError`、回覆型須給 `funSettle`、行為表 14 列;同日 ft1209: 回覆型二邊界、`fsTask` 無 `change` 監聽器不上鎖) | 約 14 |
-| 資料與型別判定、字串編碼、環境判斷(2026-11-27 wsr1 依類型拆檔,原約 35.6KB: R-EXCEL-READ-01 移至 `rulebook_excel.md`、R-FILETYPE-01 移至 `rulebook_filetype.md`) | `sgud/rule/rulebook_data.md` | R-UTF8-01、R-ENV-01、R-WRAPPER-01(ws492i 起: 判斷函數只收原始值、轉型函數照舊拆包)、R-NUM-INPUT-01(數值輸入支援字串型數字、isnum 照字面、排序非數字放最末;使用者 2026-09-27)、R-JUDGE-SOURCE-01(布林與函數之判斷單一出處 isbol／isfun;使用者 2026-09-22;後二者 2026-11-22 自自動記憶提取;2026-11-27 wsr1 補 AST 守門測試) | 約 16 |
+| 資料與型別判定、字串編碼、環境判斷(2026-11-27 wsr1 依類型拆檔,原約 35.6KB: R-EXCEL-READ-01 移至 `rulebook_excel.md`、R-FILETYPE-01 移至 `rulebook_filetype.md`) | `sgud/rule/rulebook_data.md` | R-UTF8-01、R-STR-BYTES-01、R-ENV-01、R-WRAPPER-01(ws492i 起: 判斷函數只收原始值、轉型函數照舊拆包)、R-NUM-INPUT-01(數值輸入支援字串型數字、isnum 照字面、排序非數字放最末;使用者 2026-09-27)、R-JUDGE-SOURCE-01(布林與函數之判斷單一出處 isbol／isfun;使用者 2026-09-22;後二者 2026-11-22 自自動記憶提取;2026-11-27 wsr1 補 AST 守門測試) | 約 16 |
 | 讀取 Excel 之值(提取原值轉字串、`keepEmptyHeader`) | `sgud/rule/rulebook_excel.md` | R-EXCEL-READ-01 | 約 7 |
 | `getFileType` 副檔名對照表 | `sgud/rule/rulebook_filetype.md` | R-FILETYPE-01 | 約 14 |
 | w-orm 系列條件(find)之形狀檢核 | `sgud/rule/rulebook_orm-find.md` | R-FIND-01 | 38.5 |
@@ -84,7 +84,7 @@
 | 選填回呼之呼叫錯誤承接: 觀察／串流／政策／消費／述詞／資料各類回呼之處置、站點全集(排程第 843、845 項;2026-12-04 ws867 新增) | `sgud/rule/rulebook_callback.md` | R-CALLBACK-01 | 約 7 |
 | 陣列 Proxy 之 `length`: 收陣列而照 `length` 走訪之非同步流程先確認可信(排程第 845 項②、第 867 項;2026-12-04 ws867b 新增) | `sgud/rule/rulebook_arraylength.md` | R-ARRAY-LENGTH-01 | 約 3 |
 | 重試與退避 `pmRetry`、程序存活 `isPidAlive`、程序清單 `execProcessList`／`execProcessListSync`、注入環境變數物件之鍵名大小寫(排程第 907、903 項;2026-12-04 ws907 新增) | `sgud/rule/rulebook_proc.md` | R-PM-RETRY-01、R-PROC-ALIVE-01、R-PROC-LIST-01、R-ENV-CASE-01 | 約 6 |
-| 偽隨機數: `pseudoRandom` 為 MT19937(公開參考值與獨立實作驗;缺 `MATRIX_A` 時約第 12,050 個起週期 7,264)、`pseudoRandom*`／`random*` 之亂數單一出處、逐值產生器 `pseudoRandom(seed, true)`、種子只收 `'start1'`／有限數字／字串(排程第 885 項,Gitea #287、#294;2026-12-04 ws885、ws885b) | `sgud/rule/rulebook_random.md` | R-PRNG-01 | 約 5 |
+| 偽隨機數: `pseudoRandom` 為 MT19937(公開參考值與獨立實作驗;缺 `MATRIX_A` 時約第 12,050 個起週期 7,264)、`pseudoRandom*`／`random*` 之亂數單一出處、逐值產生器 `pseudoRandom(seed, true)`、種子只收 `'start1'`／有限數字／字串(排程第 885 項,Gitea #287、#294;2026-12-04 ws885、ws885b);亂數族之 `n` 為個數、0 回 `[]` 且不取亂數(排程第 1369 項,2026-12-19 ws1369b) | `sgud/rule/rulebook_random.md` | R-PRNG-01、R-RAND-COUNT-01 | 約 8 |
 | 依使用端收斂需求以 opt 擴充既有函數(17 組: 站點全集、嚴格鍵與一般鍵之分、重疊例外與標籤遮罩之指引;2026-12-04 ws895,排程第 895 項) | `sgud/rule/rulebook_optext.md` | R-OPT-EXT-01 | 約 4 |
 
 ## R-SCOPE-01 收錄判準:函數須符合其一才收進 wsemi(使用者 2026-11-01)
@@ -188,6 +188,7 @@
 - `R-ARRAY-LENGTH-01` → `rulebook_arraylength.md`: 收陣列而照 `length` 走訪之非同步流程,須先確認 `length` 為合法陣列長度且不小於自有索引鍵所示(2026-12-04 ws867b)
 - `R-CALLBACK-01` → `rulebook_callback.md`: 選填回呼之呼叫錯誤依其契約承接;函式庫自行消費之回傳值不得留下未處理之拒絕;述詞回呼回傳 generator 物件視為失敗(2026-12-04 ws867)
 - `R-PRNG-01` → `rulebook_random.md`: 偽隨機數一律經 `pseudoRandom` 之 MT19937(`genrand_real2`),輸出以公開參考值與獨立實作驗;逐值產生器用 `pseudoRandom(seed, true)`;種子非 `'start1'`／有限數字／字串即拋錯(2026-12-04 ws885、ws885b,排程第 885 項)
+- `R-RAND-COUNT-01` → `rulebook_random.md`: 亂數族(`random*`／`pseudoRandom*` 之 `…Range` 批次函數 6 個)之 `n` 是個數,0 回 `[]` 且不取亂數;非預期值取 1(2026-12-19 ws1369b,排程第 1369 項)
 - `R-OPT-EXT-01` → `rulebook_optext.md`: 既有函數加 opt 時不給新鍵之呼叫逐位不變;影響判定、列舉或寫入之鍵給了而無效即失敗,其餘依 K3(2026-12-04 ws895,排程第 895 項)
 - `R-EXEC-RETRY-SEAM-01` → `rulebook_execseam.md`: `execCli` 之 `opt.stopRetryIf`(失敗而將重試時判定中止,可回 Promise)、`opt.beforeRetry`(每次重試前給逾時或中止,可回 Promise),`done` 之 `reason` `'stopped'`;未給時逐位元同修前(2026-12-03 ws835)
 - `R-EXEC-KILLTREE-01` → `rulebook_execseam.md`: `execProcessKillPid` 於 Linux/macOS 以 `ps -A -o pid=,ppid=` 一次列舉、由深至淺發 SIGKILL,ps 不可用時仍對 pid 發出後 reject,不經 tree-kill(已自相依移除)(2026-12-03 ws835)
@@ -200,6 +201,7 @@
 - `R-TIMER-RELEASE-01` → `rulebook_timer.md`: R-TIMER-RELEASE-01 回傳事件物件且持有重複計時器者須可釋放
 - `R-TRACE-01` → `rulebook_trace.md`: R-TRACE-01 計時器相關函數之觀察回調(opt.onTrace)與其測試: 以事件同步、斷言語意,不以延時偵測
 - `R-UTF8-01` → `rulebook_data.md`: R-UTF8-01 字串與 Uint8Array 之 UTF-8 互轉:原生、失敗不失真
+- `R-STR-BYTES-01` → `rulebook_data.md`: R-STR-BYTES-01 依 UTF-8 位元組數截取字串前段:`strleft(c, n, { byUtf8Bytes: true })` 單一實作(第 1370 項,2026-12-19)
 - `R-WRAPPER-01` → `rulebook_data.md`: R-WRAPPER-01 包裝物件(new String/Number/Boolean)之處理: 判斷函數只收原始值(包裝物件為 false)、轉型函數(cdbl/cint/cstr/cbol)照舊拆包、直接判型之入口依同原則(2026-11-19 ws492i 改寫,取代 A-lite)
 - `R-JUDGE-NOTHROW-01` → `rulebook_judge_nothrow.md`: R-JUDGE-NOTHROW-01 判斷函數(`is*`)對任何輸入皆不拋錯(型別無法判定回 false、內容檢查拋錯回 false);內部 `_isFunSafe` 已移除(ws492i)
 - `R-C1C2-DEF-01` → `rulebook_judge_nothrow.md`: R-C1C2-DEF-01 C1／C2 之定義: `cbol` 依 B2、`isDate` 收嚴、`cint` 行為不改而 JSDoc 寫明失真(ws492i)

@@ -3,7 +3,7 @@ import fs from 'fs'
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import fsCopyFileCore from './fsCopyFileCore.mjs'
-import { fsDiagCtx, toResultErrorDiag, fsDiagSnapInto } from './_fsDiag.mjs'
+import { fsDiagCtx, toResultErrorDiag, fsDiagSnapInto, withCause } from './_fsDiag.mjs'
 import mergeInject from './_mergeInject.mjs'
 
 
@@ -119,9 +119,9 @@ function fsCopyFile(fpSrc, fpTar, opt = {}) {
         if (!isbol(useSync)) {
             useSync = true
         }
-        let r = {
+        let r = withCause({
             error: toResultErrorDiag(err, dctx), //Error原樣, 其餘轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
-        }
+        })
         return useSync ? r : Promise.resolve(r)
 
     }

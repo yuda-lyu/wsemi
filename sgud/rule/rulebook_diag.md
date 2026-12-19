@@ -16,6 +16,7 @@
   - 憑證鍵名 `password|passwd|pwd|secret|token|authorization|api[_-]?key|x-api-key|__sysToken__`(不分大小寫)只定義於 `_diagKit.mjs` 之 `CRED_KEY_SRC`,文字之鍵值對與拷貝之鍵名共用.
   - wsemi 內部之網址帳密遮罩(`fsDownloadFileVerifyCore`、`fsEnsureBinsCore` 之 `maskUrl`)委派 `_diagKit.mjs` 之 `maskUrlCred`(設計 §6.10 X65).
   - 回傳值之已處理標記用 R-PM-SETTLE-01 之單一擁有者 `_pmMarkHandled`,診斷側只在其外加「可偵測之 Proxy 不交付」之守門(`_diagKit.mjs` 之 `markHandled`).
+  - (2026-12-19 ws1369b,排程第 1369 項⓪之一)**發送核心**: opt.logDetail／opt.funLog 之快照、label／safe 正規化、遮罩與 console／funLog 兩出口之單一實作在內部 `src/_getDiagEmit.mjs`(含 `UNREADABLE`、`toLists`、`mergeLists`、`readSnap`、`buildEmit`、`getDiagEmit`);`getDiag.mjs` 只在其上掛 `shape`／`mask`／`copy`／`err`／`with`.只需發送之內部使用者(`_diagIfAsked`,即各 fs 函數之診斷出口)用 `getDiagEmit`,打包時不帶入後者之相依(`maskDiagText`、`maskDiagErr`、`getDiagShape`、`getDiagSecrets`).**兩者行為逐位相同**;改發送之行為只改 `_getDiagEmit.mjs` 一處.守門測試:`test/getDiag.test.mjs`〈_diagIfAsked之相依閉包只含發送核心〉.
 - 規則:
   1. **單一實作(D1)**: 遮罩、摘要、診斷出口、伺服端轉接器只在上列檔案;他自有套件只宣告秘密來源、代碼集合名、具名樣式、`safeKeys` 與呼叫點,不得另寫等價實作.wsemi 內新增需遮罩帳密之處亦用此處之函數或 `maskUrlCred`.
   2. **依賴閉包不靜態 import 任何 Node 內建模組**(瀏覽器亦可載入);`util.types` 於載入時以 `globalThis.process.getBuiltinModule('util')` 探測一次.util 可用時**一律以內部槽位判型**(不看原型: 原型被改為 null 或 Object.prototype 之 Map、Error、TypedArray 仍依槽位);取不到(瀏覽器、Node<20.16)走退路: 有界原型鏈(≤32 層)比對、內建 getter 之 `.call` 試探(只對非一般物件)、自有不可列舉 `length` 之非陣列物件先試 `String.prototype.valueOf.call`,失敗整節點 `'[Object]'`.

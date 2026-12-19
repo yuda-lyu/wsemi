@@ -26,7 +26,7 @@ function isFileTarget(fp, fs) {
 function work(fpOld, fpNew, opt, st, fixed) {
 
     //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙; fixed為對外函數固定之{ fs, path }, Core為null)
-    let { fs, path, trace, retries, overwrite, useBackupFallback, backupName, backupErr, dctx } = readCoreOpt('fsRenameFileSafe', opt, fixed, true, true, false, true, true)
+    let { fs, path, trace, retries, overwrite, useBackupFallback, backupFallbackCodes, backupName, backupErr, dctx } = readCoreOpt('fsRenameFileSafe', opt, fixed, true, true, false, true, true)
     st.fs = fs
     st.trace = trace
     st.retries = retries
@@ -102,8 +102,9 @@ function work(fpOld, fpNew, opt, st, fixed) {
     }
     catch (err) {
         //覆蓋退路(第1342項①, 只有opt.useBackupFallback為true才走; 未開啟者照原錯誤回報, 目標全程存在): 取代既存之目標檔而重試用盡且為占用類者(Windows上目標被以一般方式開著〔共用刪除〕或唯讀時rename回EPERM, 重試無用), 移開目標→原檔就位→刪除移開者, 就位失敗即移回(同fsRenameFolderSafeCore之commitReplace)
-        //  kind為'file'即已同意取代(未同意者入口已回錯); 目標於其間換成他種項目者不移開
-        if (!(useBackupFallback && kind === 'file' && BUSY_CODES.includes(codeOnce(err)) && isFileTarget(fpNew, fs))) {
+        //  opt.backupFallbackCodes之錯誤碼亦走退路(只擴大不取代占用類; 非占用類不經重試即到此); kind為'file'即已同意取代(未同意者入口已回錯); 目標於其間換成他種項目者不移開
+        let code = codeOnce(err)
+        if (!(useBackupFallback && kind === 'file' && (BUSY_CODES.includes(code) || backupFallbackCodes.includes(code)) && isFileTarget(fpNew, fs))) {
             throw err
         }
         commitReplace(fpOld, fpNew, { isDir: false, exists: true, bakPath, expectId: idTar, fromId: idOld, tarMsg: (k) => (k === 'file' ? MSG_NEW_EXISTS : MSG_NEW_KIND) }, st)
@@ -122,7 +123,7 @@ function work(fpOld, fpNew, opt, st, fixed) {
  *
  * Windows下目標檔或原檔被其他行程以不允許更名之方式開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒)；非占用類錯誤(含跨磁碟之EXDEV，不退回複製加刪除)立即停止不重試。重試用盡即回傳error，原檔與目標檔皆不動(下述覆蓋退路開啟者除外)
  *
- * 覆蓋退路(預設關閉，只有opt.useBackupFallback為原始布林true才走；關閉時以rename原子取代，目標全程存在，重試用盡即回傳error)：opt.overwrite為true、呼叫時fpNew已是一般檔案、重試用盡且為占用類錯誤(Windows上目標被其他行程以一般方式〔允許刪除共用〕開著、或目標為唯讀時，rename回EPERM而重試無用)、且目標仍為一般檔案者，依序：目標改名移開至同層之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(或opt.backupName所命名者，backup)、原檔改名就位(commit)、刪除移開之舊目標(cleanup)；commit失敗時把舊目標改名移回(restore)。同fsRenameFolderSafeCore之取代機制，各步皆重試至多opt.retries次。backup與commit之間約一次rename之時間目標不存在。目標被以不允許更名之方式開著(獨占)者backup即失敗，兩檔皆不動
+ * 覆蓋退路(預設關閉，只有opt.useBackupFallback為原始布林true才走；關閉時以rename原子取代，目標全程存在，重試用盡即回傳error)：opt.overwrite為true、呼叫時fpNew已是一般檔案、重試用盡且為占用類錯誤(Windows上目標被其他行程以一般方式〔允許刪除共用〕開著、或目標為唯讀時，rename回EPERM而重試無用；或錯誤碼在opt.backupFallbackCodes內)、且目標仍為一般檔案者，依序：目標改名移開至同層之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(或opt.backupName所命名者，backup)、原檔改名就位(commit)、刪除移開之舊目標(cleanup)；commit失敗時把舊目標改名移回(restore)。同fsRenameFolderSafeCore之取代機制，各步皆重試至多opt.retries次。backup與commit之間約一次rename之時間目標不存在。目標被以不允許更名之方式開著(獨占)者backup即失敗，兩檔皆不動
  *
  * 覆蓋退路之任何失敗路徑皆不遺失目標：backup失敗時兩檔皆不動；commit失敗時舊目標移回原名；移回失敗、或因識別不符、新路徑已被他方放入項目而不移回時，舊目標留在移開之位置(不刪除)，結果物件之leftovers記其路徑；cleanup失敗時新內容已就位而結果為成功，舊目標留在移開之位置，結果物件之leftovers記其路徑。移開之舊目標於清除與移回前比對判定種類時所記之dev與ino，原檔於就位前亦比對，已被他方換掉者不刪除、不移回、不就位(訊息'not committed: the file was replaced by another entry'、'not restored: the file was replaced by another entry'；清除時不刪者記入leftovers，訊息'not removed: the temporary file was replaced by another entry'，取不到識別者'not removed: the temporary file identity is unavailable')；就位前與移回前另重判目標之種類，目標於其間被他方放入項目者不就位、不移回(移回者記'not restored: the target already exists')
  *
@@ -137,9 +138,10 @@ function work(fpOld, fpNew, opt, st, fixed) {
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(同fsWriteTextAtomicCore)
  * @param {Boolean} [opt.overwrite=false] 輸入fpNew已存在時是否取代布林值，只有原始布林true才啟用('true'、1、new Boolean(true)等皆視為未給)，預設false
  * @param {Boolean} [opt.useBackupFallback=false] 輸入是否開啟覆蓋退路布林值(目標移開→原檔就位→刪除移開者，見上述覆蓋退路)，只有原始布林true才開啟('true'、1、new Boolean(true)等皆視為未給)，僅於opt.overwrite為true時有作用，預設false(維持rename之原子取代：目標全程存在，重試用盡即回傳error，原檔與目標檔皆不動)
- * @param {Function} [opt.backupName=null] 輸入覆蓋退路移開舊目標時之命名函數(fpTarget)=>備份之檔名，opt.overwrite與opt.useBackupFallback皆為true且呼叫時fpNew已是一般檔案者於任何寫入之前呼叫一次(直接改名成功而未用到亦同)，引數為fpNew；回傳須為檔名(不含路徑分隔字元，依Windows之嚴格檔名規則，不依執行平台)且該名稱之項目不存在，備份置於fpNew之同一上層資料夾。非函數者回傳error'invalid opt.backupName: must be a function'，回傳非檔名者(含async函數回傳之Promise，其拒絕標記為已處理)'invalid opt.backupName: must return a file name'，名稱已有項目者'invalid opt.backupName: must return the name of a non-existing entry'，皆不改名；函數拋錯者照錯誤回報；未給(null、undefined)者用現行之暫存名；opt.overwrite或opt.useBackupFallback非true者不呼叫、不檢查(給了亦忽略)。預設null
+ * @param {Array} [opt.backupFallbackCodes=[]] 輸入覆蓋退路另容許之錯誤碼非空字串陣列(如['EEXIST'])：rename失敗之錯誤碼屬占用類(EPERM、EBUSY、EACCES)或在此清單內者才走覆蓋退路(其餘條件不變)；清單內之非占用類錯誤不重試即走退路。只擴大不取代占用類，僅於opt.useBackupFallback開啟時有作用；陣列於入口取副本；非陣列或含非非空字串元素者視為未給(opt.debug為true時警告)，預設[]
+ * @param {Function} [opt.backupName=null] 輸入覆蓋退路移開舊目標時之命名函數(fpTarget)=>備份之檔名，opt.overwrite與opt.useBackupFallback皆為true且呼叫時fpNew已是一般檔案者於任何寫入之前呼叫一次(直接改名成功而未用到亦同)，引數為fpNew；回傳須為檔名(不含路徑分隔字元，依Windows之嚴格檔名規則，不依執行平台)且該名稱之項目不存在，備份置於fpNew之同一上層資料夾；目標之檔名為Windows保留裝置名(如con.zip、aux)而回傳名亦屬保留裝置名且與目標名不同者，備份名前加'_'(如'con.zip.bak'實際用'_con.zip.bak')。非函數者回傳error'invalid opt.backupName: must be a function'，回傳非檔名者(含async函數回傳之Promise，其拒絕標記為已處理)'invalid opt.backupName: must return a file name'，名稱已有項目者'invalid opt.backupName: must return the name of a non-existing entry'，皆不改名；函數拋錯者照錯誤回報；未給(null、undefined)者用現行之暫存名；opt.overwrite或opt.useBackupFallback非true者不呼叫、不檢查(給了亦忽略)。預設null
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite、opt.useBackupFallback為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite、opt.useBackupFallback、opt.backupFallbackCodes為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsRenameFileSafe] can not rename file'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定、上層資料夾之建立)、'backup'(覆蓋退路移開舊目標)、'commit'(改名、覆蓋退路就位))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；結果物件之leftovers每一項(其error為Node原生錯誤被改為固定詞彙者)另各呼叫一次，detail為{ step, err }(step為'restore'或'cleanup'，不含殘留之路徑；順序同leftovers，就位失敗而移回亦失敗者，移回之一則先於主錯誤)；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之診斷細節布林值(經getDiag之出口，label與detail同opt.funLog之診斷)，須為true才生效(給了opt.funLog者只交給opt.funLog)，入口取快照，預設false(未給opt.funLog時靜默)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'commit'(改名、覆蓋退路就位)、'backup'(移開舊目標)、'restore'(移回舊目標)、'cleanup'(刪除舊目標))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(直接改名)或'replaced'(經覆蓋退路取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、原檔非檔案、目標已存在或種類不合、上層資料夾無法建立)、'backup'(舊目標無法移開)、'rename'(非占用類錯誤、占用類用盡，或覆蓋退路就位失敗而舊目標已移回)、'restore'(覆蓋退路就位失敗而舊目標無法移回))

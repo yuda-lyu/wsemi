@@ -6,6 +6,21 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1369b(2026-12-19,第 1369 項之效能與打包體積部分及亂數族 `n=0`;接 ws1369a 之工作樹,晚於 1.9.117 之版本起生效,未提交):
+
+- **已做**: ①`chkValues` 稠密原始數值陣列之快路徑(僅 Node;R-CHK-VALUE-01 規則 9);②`chkValue`／`chkValues` 之種類判定可由打包器消除未用者(同上規則 10);③診斷之發送核心拆至 `_getDiagEmit.mjs`,fs 函數不再帶入遮罩與形狀摘要(R-DIAG-01 單一擁有者;守門 `test/getDiag.test.mjs`);④亂數區間批次函數 6 個之 `n=0` 回 `[]` 且不取亂數(R-RAND-COUNT-01;破壞性變更第 133 項).
+- **預設行為**: ①～③回傳與拒收逐值不變(新舊對拍 0 差);④為行為變更.
+- **測試**: `test/randomCountZero.test.mjs`(新)、`test/chkValues.test.mjs`、`test/getDiag.test.mjs`;驗證結果見 ws1369b 報告.
+- **未做／待裁示**: 診斷代碼集合再拆(另省約 6 KB,須改公開 `getDiagBriefErr` 之本體)未做,見 ws1369b 報告〈需裁示〉.
+
+### ws1369a(2026-12-19,第 1369、1370、1360 項之功能部分;接 1.9.117,晚於 1.9.117 之版本起生效,未提交):
+
+- **已做**: `strleft` 之 `opt.byUtf8Bytes`(R-STR-BYTES-01;`_tmpName.headBytes` 改呼叫之);`fsTreeFolder`／`Core` 之 `opt.useLinkKindUnknown`(R-FS-TREE-LINKKIND-01 規則 4);結果物件型 fs 寫入／刪除函數失敗時附不列舉之 `cause`(R-FS-DIAG-01 規則 10);`fsRenameFileSafe` 之 `opt.backupFallbackCodes`、保留裝置名目標之備份名加 `_`(R-FS-SAFE-01 規則 16、17);`diff2html` 3.8.16(R-DEP-MINOR-01,兩呼叫端維持原輸出);測試工具 `test/tools/linkSandbox.mjs` 辨識懸空之掛載點型 junction.
+- **預設行為**: 不變(唯一例外:原因保留裝置名備份名而拒收之呼叫改為成功).
+- **下游**: 見 ws1369a 報告〈下游受影響站點〉;未開新 opt 者不受影響.
+- **驗證**: 全套 38312 passing／12 pending／0 failing(Windows,2026-12-19);改動行變異全數處置;外審(go-deepseek)之屬實項已處理.
+- **裁定**(2026-12-19): `diff2html` 維持原輸出;亂數族 `n=0` 改回空陣列(ws1369b 落實).
+
 ### ws1332b(2026-12-18,主控對 ws1332r 需裁示之裁定〔修正輪最末輪〕;接 ws1332r 之工作樹,未提交未發布):
 
 - **已做**: `fsRenameFileSafe`／`Core` 之覆蓋退路改由 `opt.useBackupFallback` 明確開啟(原始布林 `true`;預設不走,行為同 1.9.116);`opt.backupName` 於檔案版只在開啟時使用(R-FS-SAFE-01 規則 7、15);`dtpick` 之 `keys` JSDoc 改為與實作相符(實作未改);`README` Node 版本說明依裁定不改;`\\?\UNC\` 多分隔字元之修正依裁定保留.

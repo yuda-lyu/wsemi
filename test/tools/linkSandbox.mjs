@@ -40,9 +40,23 @@ function makeMountLink(to, fp) {
 }
 
 
-//isLinkEnt, 目錄項是否為連結: Dirent之isSymbolicLink(libuv對全部重解析點皆是, 含lstat回報為資料夾之掛載點型目錄連結)或lstat之isSymbolicLink
+//isLinkEnt, 目錄項是否為連結: Dirent之isSymbolicLink(libuv對全部重解析點皆是, 含lstat回報為資料夾之掛載點型目錄連結)或lstat之isSymbolicLink(s為null即lstat取不到)
 function isLinkEnt(ent, s) {
-    return ent.isSymbolicLink() || s.isSymbolicLink()
+    return ent.isSymbolicLink() || (s !== null && s.isSymbolicLink())
+}
+
+
+//lstatEnt, 取lstat; 掛載點型目錄連結之目標刪除後Windows之lstat拋ENOENT(上層列舉之Dirent仍為連結), 此情形回null(第1360項)
+function lstatEnt(fp, ent) {
+    try {
+        return fs.lstatSync(fp)
+    }
+    catch (err) {
+        if (err.code === 'ENOENT' && ent.isSymbolicLink()) {
+            return null
+        }
+        throw err
+    }
 }
 
 
@@ -51,7 +65,7 @@ function walk(root, fn) {
     let ents = fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : (a.name > b.name ? 1 : 0)))
     for (let ent of ents) {
         let fp = path.join(root, ent.name)
-        let s = fs.lstatSync(fp)
+        let s = lstatEnt(fp, ent)
         let link = isLinkEnt(ent, s)
         fn(fp, s, link)
         if (!link && s.isDirectory()) {

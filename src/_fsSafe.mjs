@@ -2,8 +2,9 @@ import getOptReader from './getOptReader.mjs'
 import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
 import isFileName from './isFileName.mjs'
+import isWinDevName from './_winDevName.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
-import { fsDiagCtxRd, fsDiagFlush, toResultErrorStep } from './_fsDiag.mjs'
+import { fsDiagCtxRd, fsDiagFlush, toResultErrorStep, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { rePipe, statOrNull, isRedirectDir, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
@@ -206,8 +207,26 @@ function readBool(rd, key) {
 }
 
 
+//readCodes, 以getOptReader之讀取函數取opt.backupFallbackCodes(第1369項⓪之四): 非空字串之陣列(檢測當下即取副本, 其後改寫原陣列無效), 未給為空陣列, 非預期取空陣列(K3)
+function readCodes(rd) {
+    let codes = []
+    rd('backupFallbackCodes', null, (v) => {
+        if (!Array.isArray(v)) {
+            return false
+        }
+        let c = [...v]
+        if (!c.every((e) => typeof e === 'string' && e !== '')) {
+            return false
+        }
+        codes = c
+        return true
+    }, 'an array of non-empty strings', '[]')
+    return codes
+}
+
+
 //readCoreOpt, Safe系6個Core與原子寫入家族之opt讀取之單一實作(K3、V4丙、V5、V11、K9): 經同一份getOptReader(只讀一般物件之自有屬性、每鍵只取一次描述子、不拋錯; opt非一般物件或不可讀時各鍵視為未給)於入口依序預讀fs、path、onTrace、retries(與overwrite、backupName、createParent)、funLog、logDetail, 其後debug(funLog已讀而不重讀)
-//  useBackupFallback: withFallback為true(檔案改名版)者才讀, 只有原始布林true才為true(覆蓋退路之開關, 未給或非預期者為false)
+//  useBackupFallback: withFallback為true(檔案改名版)者才讀, 只有原始布林true才為true(覆蓋退路之開關, 未給或非預期者為false); 同時讀backupFallbackCodes(退路另容許之錯誤碼, 見readCodes)
 //  backupName: withBackup為true(改名版)且overwrite為true者才判定, 檔案版另須useBackupFallback為true(第1342項②, 決定既有目標移往何處之寫入目標參數: 給了而非函數或讀取拋錯即拒收, K3例外): 回傳backupName(函數或null)與backupErr(訊息字串, 無誤為'')
 //  fixed為對外函數固定之{ fs, path }(Node內建): 給定時不讀opt.fs、opt.path(存取器亦不被呼叫), Core為null(fs、path取自opt; withPath為false者不讀path而為null)
 //  retries: 見readRetries; overwrite: withOverwrite為true者才讀, 只有原始布林true才為true(會取代既有目標); onTrace經getTrace之規則(非函數為null)
@@ -221,7 +240,7 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
         keys.push('overwrite')
     }
     if (withFallback) {
-        keys.push('useBackupFallback')
+        keys.push('useBackupFallback', 'backupFallbackCodes')
     }
     if (withBackup) {
         keys.push('backupName')
@@ -237,11 +256,13 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
     let retries = readRetries(rd)
     let overwrite = withOverwrite ? readBool(rd, 'overwrite') : false
     let useBackupFallback = withFallback ? readBool(rd, 'useBackupFallback') : false
+    let backupFallbackCodes = withFallback ? readCodes(rd) : []
     let createParent = withCreate ? rd('createParent', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false : true
     let dctx = fsDiagCtxRd(rd, fn, ACT[fn], true) //延後送出: 收尾(finish、deleteSafe)於結果物件定稿後依序送出(R-FS-DIAG-01規則8, 外審B F05)
     let r = { fs, path, trace, retries, overwrite, createParent, dctx }
     if (withFallback) {
         r.useBackupFallback = useBackupFallback
+        r.backupFallbackCodes = backupFallbackCodes
     }
     if (withBackup) {
         r.backupName = null
@@ -399,7 +420,7 @@ function deleteSafe(p, opt, isDir, fixed) {
     if (trace) {
         trace('done', { ok: res.error === undefined, reason: why })
     }
-    return res
+    return withCause(res)
 }
 
 
@@ -445,12 +466,29 @@ function chkMoveId(fp, id, fs, msg) {
 }
 
 
+//guardDevName, 目標之最末段與opt.backupName回傳之名稱皆為Windows保留裝置名(如目標'con.zip'之備份名'con.zip.bak')而名稱與目標不同者, 前加'_'(第1369項⓪之四): 目標名本身即為保留名者, 以目標名衍生之備份名本不通過嚴格檔名檢查而整筆拒收
+//  與目標同名(不分大小寫)者、目標非保留名者原樣交下一步檢查
+function guardDevName(name, to, path) {
+    if (!isWinDevName(name)) {
+        return name
+    }
+    let base = to.slice(siblingOf(to, '', path).length)
+    if (!isWinDevName(base) || name.toLowerCase() === base.toLowerCase()) {
+        return name
+    }
+    return `_${name}`
+}
+
+
 //backupPathOf, opt.backupName之呼叫與檢查(第1342項②): 以fn(to)取備份之檔名, 置於to之同一上層資料夾; 回傳{ bak }或{ error }(固定訊息); 函數拋錯照拋
-//  檔名須為原始字串且過Windows之嚴格檔名規則(同chkPath之segment, 不依執行平台: 不含分隔字元、不為'.'與'..'、不為保留裝置名等), 且該名稱之項目須不存在(含原資料夾、原檔與目標本身)
+//  檔名須為原始字串且過Windows之嚴格檔名規則(同chkPath之segment, 不依執行平台: 不含分隔字元、不為'.'與'..'、不為保留裝置名等; 目標名為保留裝置名者先經guardDevName), 且該名稱之項目須不存在(含原資料夾、原檔與目標本身)
 //  回傳值由本庫消費: async函數等回傳之原生Promise非字串而拒收, 其拒絕另標記已處理(R-CALLBACK-01規則4)
 function backupPathOf(fn, to, { fs, path }) {
     let name = fn(to)
     pmMarkHandled(name)
+    if (typeof name === 'string') {
+        name = guardDevName(name, to, path)
+    }
     if (typeof name !== 'string' || !isFileName(name, { platform: 'win32', win32Strict: true })) {
         return { error: MSG_BAK_NAME }
     }
@@ -573,7 +611,7 @@ function finish(res, st) {
     if (st.trace) {
         st.trace('done', { ok: res.error === undefined, reason: st.why })
     }
-    return res
+    return withCause(res) //置於展開leftovers之後(展開不帶不列舉屬性)
 }
 
 

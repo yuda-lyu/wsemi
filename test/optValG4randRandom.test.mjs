@@ -19,7 +19,7 @@ import { BOUND_MSG, probeVstart, probeVend } from './tools/randBounds.mjs'
 //隨機系7函數(第一級發布A; 完整為10函數)之vstart、vend、n
 //  vstart、vend(ws426改): 範圍參數, 未給(undefined、null)用預設0與1或100; 有給而無效即throw(使用者2026-11-12, dspec §11 Q1-b: 隨機範圍無效即同步拋錯, 原為opt類而改用預設)
 //    實數系(randomRange、randomsRange、pseudoRandomRange、pseudoRandomsRange)須為有效數字(isenum, 無範圍限制), 訊息'invalid vstart: must be a valid number'; 整數系須為有效整數(iseint, use: 'safe'), 訊息'invalid vstart: must be an integer'
-//  n: opt類位置參數(JSDoc [n=1]或程式碼有回退, 函數無opt物件故不帶debug, noDebug), 有效整數且為個數1~4294967295(iseint, use: 'count', min: 1), 非預期之輸入視為未給、改用預設1, 不報錯
+//  n: opt類位置參數(JSDoc [n=1]或程式碼有回退, 函數無opt物件故不帶debug, noDebug), 有效整數且為個數0~4294967295(iseint, use: 'count'; 排程第1369項起0回[], 見randomCountZero.test.mjs), 非預期之輸入視為未給、改用預設1, 不報錯
 //  vstart > vend 之throw維持
 //  可觀察值: 隨機值本身不可預期, 故以「vstart <= vend 才不拋錯」之性質驗證實際採用之邊界(test/tools/randBounds.mjs; 訊息為固定詞彙'invalid vstart: must be <= vend', 不帶值), n以回傳陣列長度
 let runner = path.join(path.dirname(fileURLToPath(import.meta.url)), 'tools', 'optValG4randHugeNRunner.mjs')
@@ -104,9 +104,11 @@ for (let { name, fn, kind, arr, ndp } of FNS) {
         })
 
         if (arr) {
-            //n: 個數1~4294967295; 實際採用之n以回傳陣列長度觀察(Ndp系長度為min(n, 101)), 非Ndp系之有效n取小值(迴圈)
+            //n: 個數0~4294967295; 實際採用之n以回傳陣列長度觀察(Ndp系長度為min(n, 101)), 非Ndp系之有效n取小值(迴圈)
             let validN = [
                 ...EINT_STR,
+                ['0', 0, 0],
+                [`'0'`, '0', 0],
                 ['1', 1, 1],
                 ['3', 3, 3],
                 [`' 7 '`, ' 7 ', 7],
@@ -115,8 +117,6 @@ for (let { name, fn, kind, arr, ndp } of FNS) {
                 validN.push(['100', 100, 100], ['101 (all)', 101, 101], ['102 (more than all)', 102, 101], ['4294967295 (upper bound)', 4294967295, 101], [`'4294967295'`, '4294967295', 101])
             }
             let extraN = [
-                ['0', 0],
-                [`'0'`, '0'],
                 ['-1', -1],
                 [`'-1'`, '-1'],
                 ['4294967296', 4294967296],
@@ -209,12 +209,13 @@ for (let { name, fn, kind, arr, ndp } of FNS) {
         })
 
         if (arr) {
-            it('should return n values for a valid n (numeric string too) and 1 value otherwise', function() {
-                // K4: n去頭尾空白後取值; 非預期之n(0、小數、'abc')用預設1
+            it('should return n values for a valid n (numeric string too, 0 returns []) and 1 value otherwise', function() {
+                // K4: n去頭尾空白後取值; 0回[](排程第1369項); 非預期之n(負數、小數、'abc')用預設1
                 let args = kind === 'real' ? [0, 1] : [0, 100]
                 assert.strict.deepStrictEqual(fn(...args, ' 5 ').length, 5)
                 assert.strict.deepStrictEqual(fn(...args, 5).length, 5)
-                for (let n of [0, -1, 1.5, '1.5', 'abc', '0x10', null, undefined, NaN]) {
+                assert.strict.deepStrictEqual(fn(...args, 0), [])
+                for (let n of [-1, 1.5, '1.5', 'abc', '0x10', null, undefined, NaN]) {
                     assert.strict.deepStrictEqual(fn(...args, n).length, 1, String(n))
                 }
             })
@@ -249,7 +250,8 @@ describe('optVal pseudoRandom* with a fixed seed (deterministic)', function() {
     })
 
     it('pseudoRandomsRange: not given vstart/vend (null) and unexpected n equal the defaults 0/1/1, invalid bounds throw', function() {
-        assert.strict.deepStrictEqual(pseudoRandomsRange(null, null, 0, 123), pseudoRandomsRange(0, 1, 1, 123))
+        assert.strict.deepStrictEqual(pseudoRandomsRange(null, null, -1, 123), pseudoRandomsRange(0, 1, 1, 123))
+        assert.strict.deepStrictEqual(pseudoRandomsRange(null, null, 0, 123), [])
         assert.strict.deepStrictEqual(pseudoRandomsRange(' 2 ', '5', ' 3 ', 123), pseudoRandomsRange(2, 5, 3, 123))
         assert.throws(() => pseudoRandomsRange('abc', Infinity, 0, 123), { message: 'invalid vstart: must be a valid number' })
     })

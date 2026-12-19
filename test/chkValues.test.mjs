@@ -147,6 +147,96 @@ describe('chkValues', function() {
         assert.deepStrictEqual(chkValues(gp, 'N2', 'data'), FAIL('invalid data[2]: must be a readable value'))
     })
 
+    //排程第1369項①之快路徑(帳本R-CHK-VALUE-01): 原生陣列之原始數值元素免建立屬性描述物件; 透明Proxy走原路徑, 兩路徑之回傳須逐值相同
+    let samples = () => {
+        let protoData = [1, , 3] // eslint-disable-line no-sparse-arrays
+        Object.setPrototypeOf(protoData, Object.create(Array.prototype, { 1: { value: 9, enumerable: true } }))
+        let nonEnum = [1, 2, 3]
+        Object.defineProperty(nonEnum, 1, { value: 7, enumerable: false })
+        let extra = [1, 2]
+        extra.foo = 1
+        extra['1e10'] = 1
+        extra['4294967295'] = 1
+        let tail = [1, 2, 3]
+        tail.length = 5
+        return [[1, 2, 3], [-0, 0.5, -2.25, 1e308], [1, NaN, 3], [1, Infinity], [-Infinity], [1, '2', 3], ['1', 2, 3], [1, '-', 2.5, 'NP'],
+            [1, null], [1, undefined], [true, false], [1, , 3], new Array(3), tail, protoData, nonEnum, extra, Object.freeze([1, 2]), Object.seal([1, 2]), // eslint-disable-line no-sparse-arrays
+            [], Array.from({ length: 3000 }, (_, i) => i - 100), [1, 2, NaN, 'x', 4], [new Number(1)], [1n, 2], ['a', 'y']]
+    }
+
+    it('快路徑與原路徑(透明Proxy)之回傳逐值相同', function() {
+        for (let [k, opt] of [['N1'], ['N2'], ['N3'], ['N2', { int: true }], ['N2', { min: 0, max: 2 }], ['N1', { markers: { '-': 40 } }], ['B1'], ['S1'], ['S3', { list: ['a', 'y'] }]]) {
+            samples().forEach((a, i) => {
+                let fast = chkValues(a, k, 'data', opt)
+                let slow = chkValues(new Proxy(a, {}), k, 'data', opt)
+                assert.deepStrictEqual(fast, slow, `${k} ${JSON.stringify(opt)} #${i}`)
+                if (fast.ok) {
+                    assert.strictEqual(fast.vs.length, a.length, `${k} #${i}`)
+                }
+            })
+        }
+    })
+
+    it('快路徑: 繼承之資料索引不讀(空洞仍視為undefined), 中途之存取器不呼叫', function() {
+        let sp = [1, , 3] // eslint-disable-line no-sparse-arrays
+        Object.setPrototypeOf(sp, Object.create(Array.prototype, { 1: { value: 9, enumerable: true } }))
+        assert.strictEqual(sp[1], 9)
+        assert.deepStrictEqual(chkValues(sp, 'N2', 'data'), FAIL('invalid data[1]: must be a valid number'))
+        let n = 0
+        let get = () => {
+            n++; return 1
+        }
+        for (let at of [0, 1, 700]) {
+            let a = Array.from({ length: 1000 }, (_, i) => i)
+            Object.defineProperty(a, at, { get, configurable: true })
+            assert.deepStrictEqual(chkValues(a, 'N2', 'data'), FAIL(`invalid data[${at}]: must be a readable value`), `at ${at}`)
+        }
+        for (let d of [{ set: () => {} }, { get: undefined, set: undefined }]) {
+            let a = [1, 2, 3]
+            Object.defineProperty(a, 1, { ...d, configurable: true })
+            assert.deepStrictEqual(chkValues(a, 'N2', 'data'), FAIL('invalid data[1]: must be a readable value'))
+        }
+        assert.strictEqual(n, 0)
+    })
+
+    it('陣列Proxy走原路徑: 元素取自屬性描述(不經get陷阱)', function() {
+        let p = new Proxy([1, 2], {
+            get(t, k, r) {
+                return k === '0' || k === '1' ? 'pw1234zz' : Reflect.get(t, k, r)
+            }
+        })
+        assert.deepStrictEqual(chkValues(p, 'N2', 'data'), { ok: true, vs: [1, 2], keepIdx: [], msg: '' })
+    })
+
+    it('快路徑確有作用: 原生數值陣列不逐元素建立屬性描述物件, 亦不以Object.keys核對length', function() {
+        let a = Array.from({ length: 100 }, (_, i) => i)
+        let gopd = Object.getOwnPropertyDescriptor
+        let keys = Object.keys
+        let seen = []
+        Object.getOwnPropertyDescriptor = (o, k) => {
+            if (o === a) {
+                seen.push('gopd')
+            }
+            return gopd(o, k)
+        }
+        Object.keys = (o) => {
+            if (o === a) {
+                seen.push('keys')
+            }
+            return keys(o)
+        }
+        let r
+        try {
+            r = chkValues(a, 'N2', 'data')
+        }
+        finally {
+            Object.getOwnPropertyDescriptor = gopd
+            Object.keys = keys
+        }
+        assert.strictEqual(r.ok, true)
+        assert.deepStrictEqual(seen, [])
+    })
+
     it('不呼叫元素之方法、訊息不帶值', function() {
         let n = 0
         let spy = {

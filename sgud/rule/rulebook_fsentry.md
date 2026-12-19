@@ -61,8 +61,9 @@
   1. 列舉行為不變(本規則只記錄現況並增欄位): 目錄連結(含 junction、掛載點型目錄連結)列入(`isFolder: true`)而不走入;懸空連結(含掛載點型目錄連結之指向已刪除)列入且 `isFolder: false`;載於 `fsTreeFolder`／`fsTreeFolderCore` 之 `@returns`.
   2. `opt.useLinkKind`(只認原始布林 `true`,非布林而給了者發 debug 警告,預設 `false`;未給時輸出逐位不變)開啟時每一項多 `linkKind`: `'none'`(非連結)、`'folder'`(目錄連結,列入未走入)、`'file'`(指向檔案之連結)、`'dangling'`(跟進不到: `ENOENT`／`ENOTDIR`／`ELOOP`,含指向已刪除之掛載點型目錄連結).判定單一實作 `fsTreeFolderCore.linkKindOf`:以項目之 `lstatSync` 與 `_fsLink.isRedirectDir`;`lstat` 失敗(指向已刪除之掛載點型 junction 回 `ENOENT`)時以其上層之 Dirent(`_fsLink.isListedLink`: 先取名稱完全相同者,無之才以不分大小寫之第一個相符者)判為連結;跟進之狀態依列舉時之 `statSync` 結果與錯誤碼.
   3. 種類以呼叫當下之狀態判定,非列舉原子快照.
-- **站點**: `src/fsTreeFolderCore.mjs`、`src/fsTreeFolder.mjs`(公開版把 `useLinkKind` 傳入);經 `fsTreeFolderCore` 之兄弟函數(`fsGetFilesInFolderCore` 等)不傳,輸出不變.
-- **測試**: `test/fsTreeFolder.test.mjs`〈fsTreeFolder(opt.useLinkKind, 第1330項)〉(每種一案、關閉時輸出不變、無法建立之檔案符號連結以注入 fs 代替).
+  4. **判不出之連結**(2026-12-19 ws1369a,第 1369 項):跟進連結取狀態失敗而非 `ENOENT`／`ENOTDIR`／`ELOOP`(例:指向拒絕存取之資料夾之 junction、`stat` 拋 `EPERM`／`EACCES`)者,預設列 `'file'`(同前版);`opt.useLinkKindUnknown`(只認原始布林 `true`,且須同時開 `opt.useLinkKind`;非布林而給了者與 `useLinkKind` 同樣於 `opt.debug` 發警告)開啟時列 `'unknown'`,`isFolder` 仍為 `false`,其他種類不變.
+- **站點**: `src/fsTreeFolderCore.mjs`、`src/fsTreeFolder.mjs`(公開版把 `useLinkKind`、`useLinkKindUnknown` 傳入);經 `fsTreeFolderCore` 之兄弟函數(`fsGetFilesInFolderCore` 等)不傳,輸出不變.
+- **測試**: `test/fsTreeFolder.test.mjs`〈fsTreeFolder(opt.useLinkKind, 第1330項)〉(每種一案、關閉時輸出不變、無法建立之檔案符號連結以注入 fs 代替);判不出者 3 案(注入 fs 拋 `EACCES`、未開 `useLinkKind` 時忽略、`(win32)` 以 `icacls` 拒絕存取之實體 junction).
 
 ## R-FS-REALDIR-01 lstat 為資料夾而實際位於他處者視同連結(第二道)
 

@@ -443,7 +443,7 @@ describe('chkOrmStr 與 cvOrmFind 單一出處(規則5)', function() {
             '_ormPathCut.mjs', //路徑尾端截斷時切點避開代理對(僅比對碼元範圍, 字串良構判定一律委派chkOrmStr; cvOrmFind與chkOrmData共用)
             '_safeText.mjs', //訊息內程式常數之淨化(孤立者換成?, 帶u旗標之字元範圍), 非檢核(2026-12-15守門補認花括號寫法後補登)
             '_strCp.mjs', //strTruncate之opt.byCodePoint以code point切取(僅比對碼元範圍), 非檢核(排程第895項B1)
-            '_tmpName.mjs', //暫存名截短: codePointAt只用於計UTF-8位元組數並依碼位截短(不拆代理對), 不判定良構, 非檢核(排程第917項b輪, R-FS-SAFE-01規則14)
+            '_utf8Len.mjs', //UTF-8位元組數: codePointAt只用於計位元組數(strleft之opt.byUtf8Bytes與暫存名截短共用, 第1370項), 不判定良構, 非檢核(R-FS-SAFE-01規則14)
             'chkOrmStr.mjs', //唯一擁有者
             'cvJsStr.mjs', //轉為JS字串字面值: 逐碼元改寫(孤立者寫成跳脫, 成對者原樣), 不判定良構, 非檢核(R-CVJS-01)
             'sanitizeFileName.mjs', //孤立者換為底線(帶u旗標之字元範圍), 輸出由isFileName(委派chkOrmStr)判定, 非檢核(R-NAME-SANITIZE-01規則3)

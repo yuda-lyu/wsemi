@@ -26,3 +26,15 @@
 - **下游之效度(模擬,2026-12-04)**:w-statistic `makeShifts` 每次自種子重起、只取數百個,不及週期化之起點;以修前、修後之產生器經 `opt.rng` 對照:①種子 0～19999 各自 1,000 個候選抽 5 個,20 格卡方 修前 23.0、修後 21.6(自由度 19,0.1% 臨界值 43.8);②段長 1,000、分數 AR(1)(φ = 0.95)對獨立之伯努利標記(p = 0.3)、位移 100 個、3,000 次、雙尾名目 5%,拒絕率 修前 4.57%、修後 4.03%.兩項皆未見偏寬鬆.逐次抽取逾約 1.2 萬個之用法不在此結論內.
 - **已知限制**:MT19937 非密碼學安全;統計粗查(|z| < 4)只能擋明顯缺陷,不代替完整之隨機性檢定;`returnFun` 以真假值判定(非布林亦視為其真假值).範圍函數之換算式未改(2026-12-04 外審記下,屬既有):實數系於相鄰浮點之極窄或極寬範圍可回上界或 `Infinity`;整數系於安全整數邊界因浮點捨入而分佈不均(只以鉗制保證值域);`*IntsNdpRange` 依跨度配置整個陣列,極大跨度即拋 `RangeError` 或耗盡記憶體(`randomIntsNdpRange` 給了 `opt.random` 者除外,規則 5(d)).規則 5 之 `opt.random`(外審 ws917b-sol#4、#6 記下,皆不改):①換算 `floor(r * 個數 + vstart)` 不另求精確之均勻,`r` 之解析度(`pseudoRandom` 為 2^-32)與浮點捨入使個數甚大(超過 2^32)或 `vstart` 之絕對值甚大時各值(各排列)之機率不完全相等、部分值取不到——未給時之換算須逐位同前版,給了時共用同一式;②`opt` 為一般物件時經 `getOptReader` 讀取(`debug`、`funLog`、`random` 皆讀,R-OPT-READER-01 之通例),存取器或 Proxy 之副作用(例:`debug` 之 getter 耗用同一亂數來源)會改變未給時之序列;「未給時逐位不變」以資料屬性為準.
 - **測試(規則 5)**:`test/randomOptRandom.test.mjs`(S1～S6:給了而非函數與 opt 非一般物件之固定訊息、未給之各寫法於子行程〔載入前換掉 `Math.random` 與時鐘,執行器 `test/tools/randomDefaultRunner.mjs`〕與 lodash／`random` 之參考逐位相同且耗用次數相同、給了時二者皆不耗用、與部分 Fisher–Yates 之參考實作逐位相同〔m ≤ 2n 與 m > 2n 兩路〕、鉗制、32MB 堆積之子行程取 1e15 範圍、取出數 8388609 之改存全部候選、拋錯原樣傳出、`SPARSE_MAX` 之界線〔以小門檻於子行程:恰為門檻者可取、超過者因陣列長度上限拋 `RangeError`〕、兩路同值〔300 組,強制陣列對照預設選路〕、2^53 個數之界線、`randomIntRange` 個數非安全整數拋錯〔外審 ws917b-sol#5,修前紅〕).新舊對拍(ws917b,一次性):6300 筆未給之呼叫(含無效之 n、字串範圍、拋錯者、安全整數邊界)之輸出與 `Math.random` 耗用,修前修後之雜湊相同;工具以 4 種變異(鉗制、sampleSize 順序、多取一次、換算式)驗過皆判為不同.
+
+## R-RAND-COUNT-01 亂數族之 `n` 是個數,給 0 回空陣列且不取亂數(2026-12-19 ws1369b,排程第 1369 項;晚於 1.9.117;主控裁定)
+
+- **站點全集**(6):`randomIntsNdpRange`、`randomIntsRange`、`randomsRange`、`pseudoRandomIntsNdpRange`、`pseudoRandomIntsRange`、`pseudoRandomsRange`.
+- **規則**:
+  1. `n` 依 `iseint { use:'count' }`(0~4294967295,數字字串與 `-0` 亦可).非預期之輸入(負數、小數、非數字、未給)視為未給而取預設 1(K3).
+  2. `n` 為 0 回 `[]`,且**不取亂數**:不呼叫 `Math.random`、`random()`、`opt.random`,不讓 `'start1'` 之自增種子前進(`pseudoRandom*` 三個仍照常檢測 `seed`,無效者 `throw`).
+  3. `n` 為 0 時範圍(`vstart`、`vend`)之檢測照舊;`randomIntsNdpRange`／`pseudoRandomIntsNdpRange` 不建立全範圍陣列(大範圍亦立即返回).給了 `opt.random` 之安全整數檢查(R-PRNG-01 規則 5(b))仍照常.
+- **盤點指令(可重跑)**:`Grep pattern="use: 'count'" path=src glob="*andom*"` 應只有上列 6 站;`Grep pattern="use: 'count', min: 1" path=src glob="*andom*"` 應為 0 命中.
+- **測試**:`test/randomCountZero.test.mjs`(6 函數:`0`／`'0'`／`' 0 '`／`-0` 回 `[]`;其他非預期值回 1 個;範圍與 seed 照常檢測;不取亂數〔子行程固定時鐘與換掉 `Math.random` 比對其後序列,含以 `n=1` 驗工具可辨識取用〕;大範圍立即返回);`test/optValG4randRandom.test.mjs`、`test/randomOptRandom.test.mjs` 之 `n` 列同步.對改前原始碼:`randomCountZero` 18 紅 9 綠(紅者皆 `n=0` 各案).
+- **下游**(盤點 2026-12-19,使用端原始碼含 `.vue`):兩處使用端呼叫之個數皆有下限(一處入口檢測下限 2,一處僅於個數 ≥ 1 時呼叫),不會傳 0.
+- **變更紀錄**:2026-12-19(ws1369b):舊 `use: 'count', min: 1`(0 視為未給,回 1 個)→ 0 回 `[]`;見破壞性變更第 133 項.

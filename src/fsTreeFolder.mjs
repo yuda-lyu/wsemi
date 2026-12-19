@@ -13,8 +13,9 @@ import pickOpt from './_pickOpt.mjs'
  * @param {String} fd 輸入欲列舉的資料夾字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；本參數原為levelLimit(列舉層數，預設1)，現改為設定物件，遷移期給了而非物件者(含舊寫法之數字如1、4294967295，以及陣列、函數、包裝物件)同步拋出Error(訊息為'invalid opt: must be an object'，不帶輸入值；fd無效者先報fd)，undefined、null視為未給，第3個引數有給(非undefined，如舊3參數形之opt)亦同步拋出Error(訊息為'invalid arguments: must be fd and opt only')；fs、path固定使用Node內建(opt.fs、opt.path不採用)
  * @param {Integer} [opt.levelLimit=null] 輸入列舉層數限制正整數，設定1為列舉資料夾下第一層的檔案或資料夾，須為有效整數且介於1至4294967295(iseint之use:'count'，可為字串型數字)才限定層數；未給或非預期之輸入(含null、0、負數、小數、超過4294967295、Infinity、'0x10'、包裝物件，以及讀取拋錯之存取器或Proxy陷阱)視為未給而改用預設，即不限層數而窮舉全部層級，預設null
- * @param {Boolean} [opt.useLinkKind=false] 輸入是否於每個列舉項目附加連結種類欄位linkKind布林值，只有原始true生效，未給以外之非布林值視為未給(opt.debug為true時警告)，預設false(回傳與不給時逐值相同，項目不含linkKind鍵)；linkKind之值：'none'為非連結(一般檔案與實體資料夾)，'folder'為指向資料夾之目錄連結(Windows之junction、指向磁碟區GUID路徑之掛載點型junction、符號連結；列出而不走入)，'file'為指向非資料夾之檔案連結，'dangling'為指向之目標不存在之懸空連結(含目標已刪除之掛載點型junction)；目標是否存在判不出者(如無權限)歸'file'(同其isFolder為false)；開啟時每個項目另取一次lstatSync，取不到者另讀上層列舉判定
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit或opt.useLinkKind為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
+ * @param {Boolean} [opt.useLinkKind=false] 輸入是否於每個列舉項目附加連結種類欄位linkKind布林值，只有原始true生效，未給以外之非布林值視為未給(opt.debug為true時警告)，預設false(回傳與不給時逐值相同，項目不含linkKind鍵)；linkKind之值：'none'為非連結(一般檔案與實體資料夾)，'folder'為指向資料夾之目錄連結(Windows之junction、指向磁碟區GUID路徑之掛載點型junction、符號連結；列出而不走入)，'file'為指向非資料夾之檔案連結，'dangling'為指向之目標不存在之懸空連結(含目標已刪除之掛載點型junction)；目標是否存在判不出者(如無權限)歸'file'(同其isFolder為false；opt.useLinkKindUnknown為true者改歸'unknown')；開啟時每個項目另取一次lstatSync，取不到者另讀上層列舉判定
+ * @param {Boolean} [opt.useLinkKindUnknown=false] 輸入opt.useLinkKind為true時，「是連結但目標是否存在判不出」(statSync之錯誤碼不是ENOENT、ENOTDIR、ELOOP，如無權限之EPERM)之項目其linkKind是否改報'unknown'布林值，只有原始true生效，未給以外之非布林值視為未給(opt.debug為true時警告)，預設false(歸'file')；useLinkKind未開啟時本參數不作用
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit、opt.useLinkKind或opt.useLinkKindUnknown為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @returns {Array} 回傳列舉檔案或資料夾陣列，若fd不是資料夾則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值)，列舉時讀取資料夾失敗(如無讀取權限之EPERM)亦同步拋出其Error，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；連結之列法：目錄連結(含junction、掛載點型junction與指向資料夾之符號連結)列為資料夾(isFolder為true)但不走入其內容，指向檔案之連結與懸空連結(指向之目標不存在)列為檔案(isFolder為false)，目標已刪除之掛載點型junction亦同列為檔案；欲區分連結與否者用opt.useLinkKind
  * @example
@@ -95,9 +96,9 @@ function fsTreeFolder(fd, opt = {}) {
         throw new Error(msgOpt)
     }
 
-    //以Node內建之fs、path注入(不採用呼叫端之opt.fs、opt.path); opt.levelLimit、opt.useLinkKind各讀一次(讀取拋錯之存取器、陷阱視為未給, K3; 第663項), opt本身轉交為optDbg(debug、funLog由fsTreeFolderCore於該二鍵非預期時才讀, V11)
-    let optSnap = pickOpt(opt, ['levelLimit', 'useLinkKind'], [])
-    return fsTreeFolderCore(fd, { path, fs, levelLimit: optSnap.levelLimit, useLinkKind: optSnap.useLinkKind, optDbg: opt })
+    //以Node內建之fs、path注入(不採用呼叫端之opt.fs、opt.path); opt.levelLimit、opt.useLinkKind、opt.useLinkKindUnknown各讀一次(讀取拋錯之存取器、陷阱視為未給, K3; 第663項), opt本身轉交為optDbg(debug、funLog由fsTreeFolderCore於該三鍵非預期時才讀, V11)
+    let optSnap = pickOpt(opt, ['levelLimit', 'useLinkKind', 'useLinkKindUnknown'], [])
+    return fsTreeFolderCore(fd, { path, fs, levelLimit: optSnap.levelLimit, useLinkKind: optSnap.useLinkKind, useLinkKindUnknown: optSnap.useLinkKindUnknown, optDbg: opt })
 }
 
 

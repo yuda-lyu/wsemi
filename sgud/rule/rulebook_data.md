@@ -58,6 +58,17 @@
 - 現況(2026-11-22 實跑 src): `isnum('   ')`、`isnum('')`、`isnum('\t\n')`、`isnum('　')`、`isnum(NaN)` 為 false;`isnum(' 5 ')`、`isnum('12.34')` 為 true;`cdbl(' 5 ')` 為 5.
 - 變更紀錄: 2026-09-27 裁示並落實(`isnum` 純空白為 false、`arrSort` 非數字放最末、`objSortBy` 改用 `arrSort`);2026-11-16 W-20 起判斷函數只收原始值(R-WRAPPER-01),本規則對原始值之語意不變.
 
+## R-STR-BYTES-01 依 UTF-8 位元組數截取字串前段:`strleft(c, n, { byUtf8Bytes: true })` 單一實作
+
+- **依據**: 第 1370 項(使用者 2026-12-19 裁示:應基於 `strleft` 之 opt 擴充,不另增公開函數);命名比照 `strTruncate` 之 `opt.byCodePoint`.
+- **規則**:
+  1. `opt.byUtf8Bytes` 只認原始布林 `true`(另收 `opt.debug`、`opt.funLog`,經 `getOptReader`);未給或非 `true` 時行為同前版(n 以 UTF-16 碼元計).
+  2. 開啟且 n 有效(同未開啟之 n 判定)時,回傳自頭起、UTF-8 位元組數不超過 n 之最長前段;依碼位切分、不拆代理對;孤立代理碼元以 3 位元組計.n 無效或未給回整串;n 為 0 回 `''`;c 非字串回 `''`.
+  3. UTF-8 位元組數之單一實作為內部 `src/_utf8Len.mjs`(`strleft` 與 `_tmpName` 共用);暫存名之截短 `_tmpName.headBytes` 改呼叫 `strleft`(R-FS-SAFE-01 規則 14 之輸出不變).
+- **站點**: `src/strleft.mjs`、`src/_tmpName.mjs`.盤點指令: `Grep "byUtf8Bytes|utf8Len" src`.
+- **測試**: `test/strleft.test.mjs`(5 案)、`test/fsSafeTmpName.test.mjs`(暫存名長度,既有)、`test/chkOrmStr.test.mjs`(代理對判定之站點清單含 `_utf8Len.mjs`).
+- **變更紀錄**: 2026-12-19 ws1369a 新增.
+
 ## R-JUDGE-SOURCE-01 布林與函數之判斷單一出處: 只經 isbol／isfun
 
 - 依據: 使用者 2026-09-22 明示(2026-11-22 自本套件之 Claude Code 自動記憶提取): `src/` 內判斷布林與函數一律用自有 `isbol`／`isfun`,不得自行 import lodash 之 `isBoolean`／`isFunction`.理由: 同一判斷只有一個出處,之後要換實作(如 `isfun` 由 toString 標籤改委派 lodash)只改一檔.當日已把 `pmQueue`、`treeObj`、`domDragPointer`、`domDragBarAndScroll` 改齊.

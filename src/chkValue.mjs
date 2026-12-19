@@ -115,7 +115,7 @@ function judge(v, kind, name, opt) {
         return { ok: false, v: undefined, keep: false, msg: `chkValue: ${d.err}` }
     }
     let st = { v: undefined, keep: false, desc: '' }
-    if (kindJudge(v, d, st)) {
+    if (kindJudge(v, kind, d, st)) {
         return { ok: true, v: st.v, keep: st.keep, msg: '' }
     }
     return { ok: false, v: undefined, keep: false, msg: `invalid ${nameOf(name)}: must be ${st.desc}` }

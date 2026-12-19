@@ -93,6 +93,24 @@ function toResultErrorStep(err, dctx, step, rel) {
 }
 
 
+/**
+ * 寫入、刪除類結果物件函數之失敗結果附原錯誤，內部共用不對外(第1369項⓪之二)
+ *
+ * res.error為fsErrSan淨化所得之Error(原生錯誤)者，於res加不列舉之cause(最內層之原錯誤)供呼叫端併入自家之診斷出口；列舉屬性、JSON.stringify與error之訊息不變；
+ * 其餘(本套件之固定訊息、無code之Error、字串)及成功之結果不加。cause含路徑等原生屬性，只供程式內使用，不可原樣寫入記錄或回應(R-FS-ERRMSG-01)
+ *
+ * @param {Object} res 輸入結果物件
+ * @returns {Object} 回傳res本身
+ */
+function withCause(res) {
+    let o = fsErrOrig(res.error)
+    if (o !== res.error) {
+        Object.defineProperty(res, 'cause', { value: o, enumerable: false, writable: true, configurable: true })
+    }
+    return res
+}
+
+
 //sanitize, toResultErrorDiag與toResultErrorStep之單一實作: 先組回傳值, 回傳為新建之Error(原生錯誤被淨化)者以mkDetail(原錯誤)為細節出診斷(dctx帶佇列者先存入, 由fsDiagFlush送出)
 //  原錯誤取fsErrSan所登記者(r為toResultError經fsErrSan所建; 內層已淨化而再拋出者為其最內層之原錯誤, 如fsCopyFolderCore之prepareGuard、fsCleanFolderCore經fsCreateFolderCore建立、fsCopyFileSafe之sha256驗證經fsGetFileHashSyncCore; R-FS-DIAG-01規則5、6)
 function sanitize(err, dctx, mkDetail) {
@@ -126,4 +144,4 @@ function fsDiagSnapInto(o, dctx) {
 }
 
 
-export { fsDiagCtx, fsDiagCtxRd, fsDiagFlush, toResultErrorDiag, toResultErrorStep, fsDiagSnapInto }
+export { fsDiagCtx, fsDiagCtxRd, fsDiagFlush, toResultErrorDiag, toResultErrorStep, withCause, fsDiagSnapInto }

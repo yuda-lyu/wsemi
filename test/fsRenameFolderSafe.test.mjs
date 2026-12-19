@@ -977,4 +977,49 @@ describe(`fsRenameFolderSafe`, function() {
 
     })
 
+    //第1369項⓪-4②: 目標資料夾為Windows保留裝置名者, 由目標名衍生之備份名加前綴'_'(不建保留名之實體項目: 邏輯路徑之保留名段對應到加'__dev__'前綴之實體名)
+    describe(`opt.backupName與保留裝置名之目標資料夾`, function() {
+
+        let toPhys = (p) => (typeof p === 'string' ? p.replace(/(^|[\\/])(prn)(?=$|[.\\/])/gi, '$1__dev__$2') : p)
+        let toLogic = (s) => s.replaceAll('__dev__', '')
+        let devFs = (over = {}) => {
+            let one = (name) => (p, ...args) => fs[name](toPhys(p), ...args)
+            let real = (p, ...args) => toLogic(fs.realpathSync.native(toPhys(p), ...args))
+            real.native = real
+            return {
+                statSync: one('statSync'),
+                lstatSync: one('lstatSync'),
+                mkdirSync: one('mkdirSync'),
+                unlinkSync: one('unlinkSync'),
+                rmSync: one('rmSync'),
+                rmdirSync: one('rmdirSync'),
+                realpathSync: real,
+                renameSync: (a, b) => fs.renameSync(toPhys(a), toPhys(b)),
+                readdirSync: (p, o) => fs.readdirSync(toPhys(p), o).map((e) => (typeof e === 'string' ? toLogic(e) : Object.assign(e, { name: toLogic(e.name) }))),
+                ...over,
+            }
+        }
+
+        it(`should replace the folder target prn with a backup name derived from it, prefixed with '_', keeping it in leftovers when it cannot be removed`, function() {
+            let d = dir()
+            put(d, { 'a/x.txt': 'X', [`${toPhys('prn')}/old.txt`]: 'O' })
+            let rmFail = () => {
+                throw Object.assign(new Error('EIO'), { code: 'EIO' })
+            }
+            let r = fsRenameFolderSafeCore(path.join(d, 'a'), path.join(d, 'prn'), { fs: devFs({ rmSync: rmFail }), path, overwrite: true, retries: 0, backupName: (fp) => path.basename(fp) + '.bak' })
+            assert.strictEqual(r.success, 'done: ' + path.join(d, 'prn'), String(r.error))
+            assert.strictEqual(r.leftovers[0].fp, path.join(d, '_prn.bak'))
+            assert.deepStrictEqual(tree(path.join(d, '_prn.bak')), ['f old.txt=O'])
+            assert.deepStrictEqual(tree(path.join(d, toPhys('prn'))), ['f x.txt=X'])
+        })
+
+        it(`should keep rejecting a reserved backup name for a non-reserved folder target`, function() {
+            let d = dir()
+            put(d, { 'a/x.txt': 'X', 'b/old.txt': 'O' })
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { overwrite: true, retries: 0, backupName: () => 'prn' })
+            assert.deepStrictEqual(r, { error: 'invalid opt.backupName: must return a file name' })
+        })
+
+    })
+
 })

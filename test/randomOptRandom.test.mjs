@@ -179,12 +179,16 @@ describe(`randomIntRange、randomIntsNdpRange之opt.random(排程第917項b輪)`
     })
 
     it(`S5: n非預期之輸入改用預設1(同前版之n規則), 給了opt.random時亦同`, function() {
-        for (let n of [undefined, null, 'abc', 0, -2, 1.5, Infinity]) {
+        for (let n of [undefined, null, 'abc', -2, 1.5, Infinity]) {
             let f = seq([0.5])
             let got = randomIntsNdpRange(0, 10, n, { random: f })
             assert.strict.deepStrictEqual(got, [5], String(n))
             assert.strict.strictEqual(f.calls, 1)
         }
+        //n為0回[]且不呼叫opt.random(排程第1369項)
+        let f0 = seq([0.5])
+        assert.strict.deepStrictEqual(randomIntsNdpRange(0, 10, 0, { random: f0 }), [])
+        assert.strict.strictEqual(f0.calls, 0)
         assert.strict.strictEqual(randomIntsNdpRange(0, 10, '3', { random: seq([0.5]) }).length, 3)
     })
 

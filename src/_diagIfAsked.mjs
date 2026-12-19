@@ -1,9 +1,9 @@
-import getDiag from './getDiag.mjs'
+import { getDiagEmit } from './_getDiagEmit.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 /**
- * 將失敗之診斷經getDiag(opt)之出口輸出(內部共用不對外)，供「回傳值已改為固定訊息、不帶輸入值(V20)」之函數保留診斷細節
+ * 將失敗之診斷經getDiag(opt)之出口輸出(內部共用不對外; 取其發送核心getDiagEmit，不帶入getDiag所附方法之相依)，供「回傳值已改為固定訊息、不帶輸入值(V20)」之函數保留診斷細節
  *
  * 原生錯誤之訊息會帶出輸入內容(循環參照之構造器名與屬性名、寫檔器之分頁名稱、呼叫端toJSON所拋之文字等)，故不得出現於回傳值；
  * 診斷經getDiag(opt)之出口(R-DIAG-01)：opt.logDetail為true時輸出遮罩後之細節，opt.funLog為函數時只交給它；
@@ -21,7 +21,7 @@ function diagIfAsked(opt, label, err, bAlways = false, detail = err) {
     try {
         let o = pickDiagOpt(opt)
         if (bAlways || o.funLog !== null || o.logDetail) {
-            let diag = getDiag(o)
+            let diag = getDiagEmit(o)
             diag(label, diag.brief(err), () => detail)
         }
     }

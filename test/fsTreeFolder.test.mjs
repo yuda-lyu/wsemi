@@ -1,6 +1,7 @@
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
+import { spawnSync } from 'child_process'
 import _ from 'lodash-es'
 import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
@@ -213,8 +214,98 @@ describe(`fsTreeFolder(opt.useLinkKind, 第1330項)`, function() {
         }
     }
 
-    //kinds, 以注入之fs列舉, 回傳{ 相對路徑: linkKind }
-    let kinds = (fsx) => Object.fromEntries(view(fsTreeFolderCore(fdTree, { path, fs: fsx, useLinkKind: true })).map((v) => [v.path, v.linkKind]))
+    //kinds, 以注入之fs列舉, 回傳{ 相對路徑: linkKind }; o為另給之opt
+    let kinds = (fsx, o = {}) => Object.fromEntries(view(fsTreeFolderCore(fdTree, { path, fs: fsx, useLinkKind: true, ...o })).map((v) => [v.path, v.linkKind]))
+
+    //第1369項⓪-4: opt.useLinkKindUnknown, 「是連結但判不出目標」(stat取不到且非ENOENT、ENOTDIR、ELOOP)回'unknown'; 預設仍'file'
+    it(`should report 'unknown' for a link whose target cannot be determined when opt.useLinkKindUnknown is true, keeping the other kinds`, function() {
+        let lk = () => fakeLink
+        let thr = (code) => () => {
+            throw codeErr(code)
+        }
+        let U = { useLinkKindUnknown: true }
+        for (let code of ['EPERM', 'EACCES', 'UNKNOWN', 'EIO']) {
+            assert.strictEqual(kinds(mkFs({ lstat: { 'a.txt': lk }, stat: { 'a.txt': thr(code) } }), U)['a.txt'], 'unknown', code)
+            assert.strictEqual(kinds(mkFs({ lstat: { 'a.txt': lk }, stat: { 'a.txt': thr(code) } }))['a.txt'], 'file', code)
+        }
+        for (let code of ['ENOENT', 'ENOTDIR', 'ELOOP']) {
+            assert.strictEqual(kinds(mkFs({ lstat: { 'a.txt': lk }, stat: { 'a.txt': thr(code) } }), U)['a.txt'], 'dangling', code)
+        }
+        assert.strictEqual(kinds(mkFs({ lstat: { 'a.txt': lk } }), U)['a.txt'], 'file') //判得出為檔案之連結照舊
+        assert.strictEqual(kinds(mkFs({ stat: { 'a.txt': thr('EPERM') } }), U)['a.txt'], 'none') //非連結照舊
+        let r = kinds(fs, U)
+        assert.strictEqual(r.lkDir, 'folder')
+        assert.strictEqual(r.lkDangle, 'dangling')
+    })
+
+    it(`should apply opt.useLinkKindUnknown only for the primitive true together with useLinkKind, warning for a non-boolean only when opt.debug is true`, function() {
+        let lk = () => fakeLink
+        let fsx = mkFs({
+            lstat: { 'a.txt': lk },
+            stat: {
+                'a.txt': () => {
+                    throw codeErr('EPERM')
+                }
+            }
+        })
+        for (let v of [false, null, undefined, 'true', 1, {}]) {
+            assert.strictEqual(kinds(fsx, { useLinkKindUnknown: v })['a.txt'], 'file', String(v))
+        }
+        let r = fsTreeFolderCore(fdTree, { path, fs: fsx, useLinkKindUnknown: true })
+        assert.ok(r.every((v) => !('linkKind' in v)))
+        parseNumOpt.resetWarned()
+        let logs = []
+        let funLog = (msg) => logs.push(msg)
+        kinds(fsx, { useLinkKindUnknown: 'yes', funLog })
+        assert.deepStrictEqual(logs, [])
+        kinds(fsx, { useLinkKindUnknown: 'yes', debug: true, funLog })
+        kinds(fsx, { useLinkKindUnknown: 'yes', debug: true, funLog })
+        assert.deepStrictEqual(logs, ['[wsemi fsTreeFolderCore] invalid opt.useLinkKindUnknown: must be a boolean, using default false'])
+        parseNumOpt.resetWarned()
+    })
+
+    it(`should read opt.debug only when an option value is unexpected`, function() {
+        let n = 0
+        let mk = (o) => Object.defineProperty(o, 'debug', {
+            enumerable: true,
+            get: () => {
+                n++
+                return false
+            },
+        })
+        fsTreeFolder(fdTree, mk({ useLinkKind: true, useLinkKindUnknown: false, levelLimit: 1 }))
+        fsTreeFolder(fdTree, mk({}))
+        assert.strictEqual(n, 0)
+        fsTreeFolder(fdTree, mk({ useLinkKindUnknown: 'yes' }))
+        assert.strictEqual(n, 1)
+    })
+
+    //真實環境: junction指向被拒絕存取之資料夾, stat回EPERM(只win32; 結束前還原ACL並拆除連結)
+    it(`(win32) should report 'unknown' through fsTreeFolder for a junction to a folder that denies access`, function() {
+        if (process.platform !== 'win32') {
+            this.skip()
+        }
+        let fdBase = path.join(root, 'acl')
+        let fdDeny = path.join(fdBase, 'denied')
+        let fdRoot = path.join(fdBase, 'tree')
+        let fpLk = path.join(fdRoot, 'lk')
+        let user = process.env.USERNAME
+        let icacls = (...a) => spawnSync('icacls', a, { windowsHide: true }).status
+        fs.mkdirSync(fdDeny, { recursive: true })
+        fs.mkdirSync(fdRoot, { recursive: true })
+        makeLink(fdDeny, fpLk)
+        try {
+            assert.strictEqual(icacls(fdDeny, '/deny', `${user}:(R)`), 0)
+            assert.throws(() => fs.statSync(fpLk), { code: 'EPERM' }) //夾具前提
+            let pick = (opt) => fsTreeFolder(fdRoot, opt).map((v) => [v.name, v.isFolder, v.linkKind])
+            assert.deepStrictEqual(pick({ useLinkKind: true }), [['lk', false, 'file']])
+            assert.deepStrictEqual(pick({ useLinkKind: true, useLinkKindUnknown: true }), [['lk', false, 'unknown']])
+        }
+        finally {
+            icacls(fdDeny, '/reset')
+            fs.rmdirSync(fpLk)
+        }
+    })
 
     it(`should report 'file' for a file link, also when the target cannot be checked, and 'dangling' for ELOOP or ENOTDIR targets`, function() {
         let lk = () => fakeLink

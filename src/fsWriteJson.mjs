@@ -4,7 +4,7 @@ import isobj from './isobj.mjs'
 import isarr from './isarr.mjs'
 import isbol from './isbol.mjs'
 import { writeTextWith } from './fsWriteTextCore.mjs'
-import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
+import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import { isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
@@ -131,9 +131,9 @@ function fsWriteJson(fp, inp, opt = {}) {
     }
 
     if (bErr) {
-        return {
+        return withCause({
             error: toResultErrorDiag(errTemp, dctx), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
-        }
+        })
     }
 
     //r, 寫檔失敗之診斷以本函數之label出一次(R-FS-DIAG-01規則6)

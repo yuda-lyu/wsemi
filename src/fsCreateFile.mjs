@@ -1,6 +1,6 @@
 import fs from 'fs'
 import fsCreateFileCore from './fsCreateFileCore.mjs'
-import { fsDiagCtx, toResultErrorDiag, fsDiagSnapInto } from './_fsDiag.mjs'
+import { fsDiagCtx, toResultErrorDiag, fsDiagSnapInto, withCause } from './_fsDiag.mjs'
 import mergeInject from './_mergeInject.mjs'
 
 
@@ -69,9 +69,9 @@ function fsCreateFile(fp, data, opt = {}) {
         return fsCreateFileCore(fp, data, fsDiagSnapInto(mergeInject({ fs }, opt), dctx)) //opt.fs給undefined視為未給取Node內建fs(V5)
     }
     catch (err) {
-        return {
+        return withCause({
             error: toResultErrorDiag(err, dctx) //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出; Error原樣, 其餘轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
-        }
+        })
     }
 }
 

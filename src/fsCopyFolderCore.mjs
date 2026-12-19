@@ -4,7 +4,7 @@ import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsCreateFolderCore, { createFolderRaw } from './fsCreateFolderCore.mjs'
-import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
+import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -260,9 +260,9 @@ function fsCopyFolderCoreSync(fpSrc, fpTar, opt, dctx) {
 
     }
     catch (err) {
-        return {
+        return withCause({
             error: toResultErrorDiag(err, dctx, at.rel) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
-        }
+        })
     }
 
     return {
@@ -304,9 +304,9 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt, dctx) {
         }
     }
     catch (err) {
-        return {
+        return withCause({
             error: toResultErrorDiag(err, dctx, at.rel) //原生錯誤先經診斷出口(R-FS-DIAG-01), 於resolve之前
-        }
+        })
     }
 
     //fsCopyFolderCoreAsyncCore, chain為fpTar以下至本層之目標資料夾, rel為自來源起之相對路徑; at.rel記錄目前處理之項目; 任何錯誤原樣拋出, 由下方之單一淨化點處理
@@ -439,9 +439,9 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt, dctx) {
             }
         })
         .catch((err) => {
-            r = {
+            r = withCause({
                 error: toResultErrorDiag(err, dctx, at.rel) //Error或非空字串原樣, 其餘(如串流以null出錯)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01), 於resolve之前
-            }
+            })
         })
 
     return r
@@ -501,9 +501,9 @@ function fsCopyFolderCore(fpSrc, fpTar, opt = {}) {
         funSkip = get(o, 'funSkip')
     }
     catch (err) {
-        let rErr = {
+        let rErr = withCause({
             error: toResultErrorDiag(err, dctx, ''), //Error原樣, 其餘轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
-        }
+        })
         return useSync ? rErr : Promise.resolve(rErr)
     }
 

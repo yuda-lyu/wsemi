@@ -3,6 +3,7 @@ import assert from 'assert'
 import { spawnSync } from 'child_process'
 import getDiag from '../src/getDiag.mjs'
 import getDiagSecrets from '../src/getDiagSecrets.mjs'
+import { getDiagEmit } from '../src/_getDiagEmit.mjs'
 import corpus from '../src/_diagCases.mjs'
 import diagSuite from './tools/diagSuite.mjs'
 import { names } from './tools/diagCaseRunner.mjs'
@@ -47,6 +48,24 @@ describe(`getDiag`, function() {
         }
         assert.strict.deepStrictEqual(bad, [])
         assert.strict.deepStrictEqual(seen.has('_diagKit.mjs') && seen.has('_diagCodes.mjs') && seen.has('_pmMarkHandled.mjs'), true)
+    })
+
+    it(`_diagIfAsked之相依閉包只含發送核心, 不帶入getDiag所附方法之相依(打包體積, 排程第1369項⓪之一)`, function() {
+        //R-DIAG-01 規則1: 只需輸出診斷者取_getDiagEmit(與getDiag共用之單一實作); 帶入getDiag、maskDiagErr、maskDiagText或getDiagShape即約65個函數之打包變大
+        let seen = new Set()
+        let walk = (fn) => {
+            if (seen.has(fn)) {
+                return
+            }
+            seen.add(fn)
+            let c = fs.readFileSync(new URL(`../src/${fn}`, import.meta.url), 'utf8')
+            for (let m of c.matchAll(/^import\s(?:[^'"]|\n)*?from\s+['"]\.\/([^'"]+)['"]/gm)) {
+                walk(m[1])
+            }
+        }
+        walk('_diagIfAsked.mjs')
+        assert.strict.deepStrictEqual(seen.has('_getDiagEmit.mjs') && seen.has('maskDiagCopy.mjs') && seen.has('getDiagBriefErr.mjs'), true)
+        assert.strict.deepStrictEqual(['getDiag.mjs', 'maskDiagErr.mjs', 'maskDiagText.mjs', 'getDiagShape.mjs'].filter((n) => seen.has(n)), [])
     })
 
     it(`should contain 203 corpus cases with unique ids in 13 groups`, function() {
@@ -531,6 +550,170 @@ describe(`getDiag console出口寫出後才拋錯者只輸出一次(ws1043c B07)
     it(`只有label之出口: console.warn記錄後拋錯, 只記錄一次(label)`, function() {
         let got = rec('warn', () => getDiag()('lb', undefined, undefined, 'warn'))
         assert.strict.deepStrictEqual(got, [['lb']])
+    })
+
+})
+
+
+//排程第1369項⓪之一: 發送核心(diag與brief)自getDiag分出至_getDiagEmit, 由getDiag與_diagIfAsked共用; 下列固定其行為(R-DIAG-01)
+describe(`getDiag emit core`, function() {
+
+    //funCap, 收funLog之引數
+    let funCap = (props) => {
+        let calls = []
+        let funLog = (...a) => {
+            calls.push(a)
+        }
+        Object.assign(funLog, props)
+        return { calls, funLog }
+    }
+
+    //seq, 依序回傳各次之清單(最後一組之後持續回傳最後一組)
+    let seq = (lists) => {
+        let i = 0
+        return () => lists[Math.min(i++, lists.length - 1)]
+    }
+
+    it(`should pass (label, safe) without calling getDetail only when funLog.noDetail is true`, function() {
+        //設計§6.7第5條: funLog帶noDetail===true(恰為true)者不呼叫getDetail; 無getDetail者為2引數
+        let n = 0
+        let getDetail = () => {
+            n++
+            return 'd'
+        }
+        let a = funCap({ noDetail: true })
+        getDiag({ funLog: a.funLog })('lbA', { errCode: 'E1' }, getDetail)
+        let b = funCap({ noDetail: 'yes' })
+        getDiag({ funLog: b.funLog })('lbB', { errCode: 'E1' }, getDetail)
+        let c = funCap()
+        getDiag({ funLog: c.funLog })('lbC', { errCode: 'E1' })
+        assert.strict.deepStrictEqual([n, a.calls, b.calls, c.calls], [1, [['lbA', { errCode: 'E1' }]], [['lbB', { errCode: 'E1' }, 'd']], [['lbC', { errCode: 'E1' }]]])
+    })
+
+    it(`should not run traps of a Proxy given as diag.brief options`, function() {
+        //diag.brief之第2引數只讀其自有資料屬性format, 可偵測之Proxy不讀(不觸發陷阱)
+        let n = 0
+        let handler = new Proxy({}, {
+            get(t, trap) {
+                return (...a) => {
+                    n++
+                    return Reflect[trap](...a)
+                }
+            },
+        })
+        let r = getDiag().brief(new TypeError('x'), new Proxy({ format: 'text' }, handler))
+        assert.strict.deepStrictEqual([n, r], [0, { errType: 'TypeError' }])
+    })
+
+    it(`should mark a rejected promise returned by getDetail as handled when the lists are unreadable`, async function() {
+        //getDetail回傳之原生Promise(含rejected)標記已處理; 秘密取不到時細節為'(unprintable)'而不經maskDiagCopy
+        let seen = []
+        let onRej = (e) => {
+            seen.push(e)
+        }
+        let a = funCap()
+        process.on('unhandledRejection', onRej)
+        try {
+            getDiag({ funLog: a.funLog }, { secrets: () => undefined })('lb', {}, () => Promise.reject(new Error('probe-detail')))
+            await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        finally {
+            process.removeListener('unhandledRejection', onRej)
+        }
+        assert.strict.deepStrictEqual([seen, a.calls], [[], [['lb', {}, '(unprintable)']]])
+    })
+
+    it(`should apply the package patterns to details and to copy, mask and err`, function() {
+        //cfg.patterns(同maskDiagText)用於診斷細節與各遮罩方法
+        let a = funCap()
+        let diag = getDiag({ funLog: a.funLog }, { patterns: [{ src: 'SESS-[0-9]+' }] })
+        diag('lb', {}, () => 'id SESS-123')
+        assert.strict.deepStrictEqual([a.calls[0][2], diag.copy('SESS-9'), diag.mask('SESS-9'), diag.err(new Error('SESS-9')).message], ['id ***', '***', '***', '***'])
+    })
+
+    it(`should reuse the merged list of diag.with only for the very same frozen lists`, function() {
+        //併入額外來源(diag.with)且secrets為函數: 兩清單皆與前次為同一份時沿用合併結果, 任一份換新即重新合併
+        let A = Object.freeze(['tokAAA111'])
+        let B = Object.freeze(['tokBBB222'])
+        let R = Object.freeze(['tokRRR333'])
+        let S = Object.freeze(['tokSSS444'])
+        let s = 'tokAAA111 tokBBB222 tokRRR333 tokSSS444 extraPw77'
+        let secrets = seq([{ detail: A, reject: R }, { detail: A, reject: R }, { detail: B, reject: R }, { detail: B, reject: S }])
+        let diag = getDiag({}, { secrets }).with({ password: 'extraPw77' })
+        let out = [diag.copy(s), diag.copy(s), diag.copy(s), diag.mask(s)]
+        assert.strict.deepStrictEqual(out, [
+            '*** tokBBB222 tokRRR333 tokSSS444 ***',
+            '*** tokBBB222 tokRRR333 tokSSS444 ***',
+            'tokAAA111 *** tokRRR333 tokSSS444 ***',
+            'tokAAA111 tokBBB222 tokRRR333 *** ***',
+        ])
+    })
+
+    it(`should not reuse the merged list when one of the lists is not frozen`, function() {
+        //未凍結之清單(如權杖簿)可被原地修改, 每次重新合併
+        let detail = ['tokAAA111']
+        let reject1 = Object.freeze(['tokRRR333'])
+        let d1 = getDiag({}, { secrets: () => ({ detail, reject: reject1 }) }).with({ password: 'extraPw77' })
+        let r1 = [d1.copy('tokAAA111 tokBBB222')]
+        detail.push('tokBBB222')
+        r1.push(d1.copy('tokAAA111 tokBBB222'))
+        let detail2 = Object.freeze(['tokAAA111'])
+        let reject2 = ['tokRRR333']
+        let d2 = getDiag({}, { secrets: () => ({ detail: detail2, reject: reject2 }) }).with({ password: 'extraPw77' })
+        let r2 = [d2.mask('tokRRR333 tokSSS444')]
+        reject2.push('tokSSS444')
+        r2.push(d2.mask('tokRRR333 tokSSS444'))
+        assert.strict.deepStrictEqual([r1, r2], [['*** tokBBB222', '*** ***'], ['*** tokSSS444', '*** ***']])
+    })
+
+    it(`should stay fail-closed for inconsistent Proxy lists when util.types is unavailable`, function() {
+        //無util.types(瀏覽器退路)時Proxy不可偵測: 併入時清單以嚴格方式讀取(改回報存取器之項即取不到), isFrozen拋錯之清單視為未凍結而不沿用合併結果
+        let code = `
+            process.getBuiltinModule = undefined
+            let { default: getDiag } = await import(${JSON.stringify(new URL('../src/getDiag.mjs', import.meta.url).href)})
+            //flip, 索引0第1次回報資料屬性, 第2次起回報存取器屬性
+            let flip = () => {
+                let n = 0
+                return new Proxy(['tokAAA111'], {
+                    getOwnPropertyDescriptor(t, k) {
+                        if (k === '0' && ++n > 1) {
+                            return { get: () => 'tokAAA111', configurable: true, enumerable: true }
+                        }
+                        return Reflect.getOwnPropertyDescriptor(t, k)
+                    },
+                })
+            }
+            let plain = () => Object.freeze(['tokRRR333'])
+            let run = (detail, reject) => getDiag({}, { secrets: () => ({ detail, reject }) }).with({ password: 'extraPw77' })
+            let out = []
+            out.push(run(flip(), plain()).copy('tokAAA111'))
+            out.push(run(plain(), flip()).mask('tokAAA111'))
+            let list = ['tokAAA111']
+            let odd = new Proxy(list, {
+                isExtensible() {
+                    throw new Error('x')
+                },
+            })
+            let d = run(odd, odd)
+            out.push(d.copy('tokAAA111 tokBBB222'))
+            list.push('tokBBB222')
+            out.push(d.copy('tokAAA111 tokBBB222'))
+            console.log(JSON.stringify(out))
+        `
+        let r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', windowsHide: true, timeout: 60000 })
+        assert.strict.deepStrictEqual([r.status, r.stdout.trim()], [0, JSON.stringify(['[Uncopyable]', '***', '*** tokBBB222', '*** ***'])], r.stderr)
+    })
+
+    it(`should keep getDiagEmit equal to getDiag(opt) without package declarations`, function() {
+        //_diagIfAsked用之只輸出版: diag與brief同getDiag(opt)(safe只留errType、errCode), 不附其餘方法
+        let a = funCap()
+        let b = funCap()
+        let safe = { errType: 'E', errCode: 'C', user: 'u1' }
+        getDiagEmit({ funLog: a.funLog })('lb', safe)
+        getDiag({ funLog: b.funLog })('lb', safe)
+        let e = getDiagEmit({})
+        assert.strict.deepStrictEqual([a.calls, b.calls], [[['lb', { errType: 'E', errCode: 'C' }]], [['lb', { errType: 'E', errCode: 'C' }]]])
+        assert.strict.deepStrictEqual([e.brief(new TypeError('x')), Object.keys(e)], [{ errType: 'TypeError' }, ['brief']])
     })
 
 })

@@ -2,7 +2,7 @@ import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
 import { createFolderRaw } from './fsCreateFolderCore.mjs'
-import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
+import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -38,9 +38,9 @@ function fsCopyFileCoreSync(fpSrc, fpTar, opt, dctx) {
 
     }
     catch (err) {
-        return {
+        return withCause({
             error: toResultErrorDiag(err, dctx) //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
-        }
+        })
     }
 
     return {
@@ -132,9 +132,9 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt, dctx) {
             }
         })
         .catch((err) => {
-            r = {
+            r = withCause({
                 error: toResultErrorDiag(err, dctx) //Error或非空字串原樣, 其餘(如串流以null出錯)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01), 於resolve之前
-            }
+            })
         })
 
     return r

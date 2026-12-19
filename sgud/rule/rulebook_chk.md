@@ -15,6 +15,8 @@
   6. **數字類取值**: 非 N3 者以 `isenum`(整數以 `iseint`)判定後 `Number(v)`;N3 只收原始 number.`-0` 原樣回傳.範圍比較不加容差.
   7. **資料陣列**: 容器須 `Array.isArray`(已撤銷之 Proxy 為 `must be a readable array`),非陣列之訊息 `must be an array`(`opt.nonEmpty` 為 `true` 時同空陣列為 `must be a non-empty array`),`length` 經 `_arrayLength.readLength`(R-ARRAY-LENGTH-01);元素以自有屬性描述讀取,存取器為 `must be a readable value`(不呼叫 getter),空洞視為 `undefined`,不讀繼承之索引.空陣列預設有效,`opt.nonEmpty` 為 `true` 時無效.已知限制(外審 sol #04): 長度之核對以 `Object.keys` 列自有可列舉之索引——陣列 Proxy 之 `getOwnPropertyDescriptor` 陷阱於後方索引拋錯者,先報容器 `must be a readable array`(不報第一個無效元素之索引);以不可列舉之索引配合謊報較短之 `length` 者,該索引不檢測(同 R-ARRAY-LENGTH-01 之「Proxy 隱藏索引鍵無從偵測」;改以 `Reflect.ownKeys` 核對可補,影響 `_arrayLength` 之 12 個使用檔,列待辦).
   8. **宣告之防呆**(外審 sol #05、#07、#08): `S3` 之描述超過 1000 字元者改為 `one of the values in opt.list`(描述於宣告時組字,不因允許值過長而拋錯);`N1` 之 `opt.markers` 之鍵有頭尾空白(`String.prototype.trim` 所去者)為宣告錯誤 `invalid opt.markers: must be a plain object of valid numbers whose keys have no leading or trailing whitespace`(輸入去頭尾空白後比對,帶空白之鍵永遠比不中;空字串之鍵合法);只有一端而無任何有限數可滿足(不含端點之下界為 `Number.MAX_VALUE`、上界為 `-Number.MAX_VALUE`)者同範圍為空.
+  9. **快路徑(效能,行為不變;2026-12-19 ws1369b)**: 容器可確知非 Proxy(`_chkKind.isKnownNonProxy`,需 `util.types.isProxy`;瀏覽器無此法,恆走原路徑)者,`length` 取資料屬性(不列 `Object.keys`);逐元素以 `hasOwn`、`__lookupGetter__`(載入時取得;取不到者整個不啟用)確認為自有且非存取器、值為原始 `number` 才直接取值,遇第一個不合者起**該次呼叫改走原路徑**(以屬性描述讀取,規則 7).只改取值方式,判定仍經 `kindJudge`.測試:`test/chkValues.test.mjs`(快路徑與原路徑以透明 Proxy 對照、繼承之資料屬性與存取器、Proxy 走原路徑、快路徑確實啟用〔`getOwnPropertyDescriptor`、`Object.keys` 呼叫 0 次〕).
+  10. **打包消除(2026-12-19 ws1369b)**: `_chkKind.judgeCore` 為 if 鏈(非 `switch`)、內部 `kindJudge(v, kind, d, st)` 傳字面種類,Rollup(4.69.1,字面參數最佳化)於全打包只用單一字面種類時刪除他種類之分支;模組層之呼叫加 `/*#__PURE__*/`(`TYPES`、`BOX_VALUE_OF`、`trim`、`_slotKind`、`_pmMarkHandled`).full wsemi UMD 因有多種種類使用者,保留全部.
 
 ### 種類表(kind → 判定、轉換、訊息;對照 dspec §3)
 
@@ -61,5 +63,6 @@
 
 ### 變更紀錄
 
+- 2026-12-19(ws1369b,排程第 1369 項①、⓪之五;晚於 1.9.117): ①`chkValues` 增快路徑(規則 9);②判定改為 if 鏈並加 `/*#__PURE__*/`,使打包器(Rollup)於單一字面種類時可消除未用之種類(規則 10);回傳與拒收之行為逐位不變(新舊對拍 40320 組、純量 98112 組,0 差).
 - 2026-12-08(ws920a): 新增本條;`verifyValue` 移除(破壞性變更第 116 項),替代用法見 README〈Next release〉.
 - 2026-12-08(ws920a 外審後): 規則 2 增組訊息失敗之固定訊息;規則 3 之 O1 排除陣列與包裝物件(含改過原型者)、U1 之 Blob 先拒可偵測之 Proxy;規則 7 增 `nonEmpty` 時非陣列之訊息與兩項已知限制;新增規則 8(S3 描述上限、標記之鍵、單端之空範圍).

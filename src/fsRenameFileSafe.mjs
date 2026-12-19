@@ -10,7 +10,7 @@ import { runCore } from './fsRenameFileSafeCore.mjs'
  *
  * Windows下rename遇占用類錯誤(EPERM、EBUSY、EACCES)時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原檔與目標檔皆不動(下述覆蓋退路開啟者除外)。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFileSafeCore
  *
- * 覆蓋退路(預設關閉，只有opt.useBackupFallback為原始布林true才走；關閉時以rename原子取代，目標全程存在)：opt.overwrite為true而fpNew已是一般檔案、重試用盡且為占用類錯誤(目標被其他行程以一般方式開著或為唯讀)者，目標改名移開(暫存名或opt.backupName所命名者)、原檔改名就位、刪除移開之舊目標，就位失敗即移回；任何失敗路徑皆不遺失目標(舊目標留在原名或移開之位置，後者記於結果物件之leftovers)。其間目標短暫不存在
+ * 覆蓋退路(預設關閉，只有opt.useBackupFallback為原始布林true才走；關閉時以rename原子取代，目標全程存在)：opt.overwrite為true而fpNew已是一般檔案、重試用盡且為占用類錯誤(目標被其他行程以一般方式開著或為唯讀；或錯誤碼在opt.backupFallbackCodes內)者，目標改名移開(暫存名或opt.backupName所命名者)、原檔改名就位、刪除移開之舊目標，就位失敗即移回；任何失敗路徑皆不遺失目標(舊目標留在原名或移開之位置，後者記於結果物件之leftovers)。其間目標短暫不存在
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFileSafe.test.mjs Github}
  * @memberOf wsemi
@@ -19,9 +19,10 @@ import { runCore } from './fsRenameFileSafeCore.mjs'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.overwrite=false] 輸入fpNew已存在時是否取代布林值，只有原始布林true才啟用，預設false
  * @param {Boolean} [opt.useBackupFallback=false] 輸入是否開啟上述覆蓋退路布林值，只有原始布林true才開啟，僅於opt.overwrite為true時有作用，預設false(重試用盡即回傳error，原檔與目標檔皆不動)
- * @param {Function} [opt.backupName=null] 輸入覆蓋退路移開舊目標時之命名函數(fpTarget)=>備份之檔名(不含路徑，置於fpNew之同一上層資料夾)，opt.overwrite與opt.useBackupFallback皆為true且fpNew已是一般檔案者於任何寫入之前呼叫；回傳非檔名或該名稱已有項目者回傳error說明字串'invalid opt.backupName: …'而不改名，細節見fsRenameFileSafeCore，預設null
+ * @param {Array} [opt.backupFallbackCodes=[]] 輸入覆蓋退路另容許之錯誤碼非空字串陣列(如['EEXIST'])，只擴大不取代占用類(EPERM、EBUSY、EACCES)，僅於opt.useBackupFallback開啟時有作用，非陣列或含非非空字串元素者視為未給，預設[]，細節見fsRenameFileSafeCore
+ * @param {Function} [opt.backupName=null] 輸入覆蓋退路移開舊目標時之命名函數(fpTarget)=>備份之檔名(不含路徑，置於fpNew之同一上層資料夾)，opt.overwrite與opt.useBackupFallback皆為true且fpNew已是一般檔案者於任何寫入之前呼叫；回傳非檔名或該名稱已有項目者回傳error說明字串'invalid opt.backupName: …'而不改名(目標檔名為Windows保留裝置名而回傳名亦屬保留名且與目標名不同者前加'_')，細節見fsRenameFileSafeCore，預設null
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite、opt.useBackupFallback為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite、opt.useBackupFallback、opt.backupFallbackCodes為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsRenameFileSafe] can not rename file'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定、上層資料夾之建立)、'backup'(覆蓋退路移開舊目標)、'commit'(改名、覆蓋退路就位))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；結果物件之leftovers每一項另各呼叫一次(step為'restore'或'cleanup')；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之診斷細節布林值(經getDiag之出口，label與detail同opt.funLog之診斷)，須為true才生效(給了opt.funLog者只交給opt.funLog)，入口取快照，預設false(未給opt.funLog時靜默)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsRenameFileSafeCore，預設null

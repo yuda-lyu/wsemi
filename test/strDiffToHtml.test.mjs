@@ -274,4 +274,19 @@ This section has been replaced completely.`,
         }
     })
 
+    //diff2html 3.8.16起整份差異另有行內標示之總預算(至少1e7), 用盡後其後之列不標del、ins; 本函數設為不限, 輸出維持前版(第1369項依賴升版)
+    it(`should still mark every changed line when the highlighting work exceeds the default budget of diff2html`, function() {
+        let mk = (p) => Array.from({ length: 1200 }, (_, i) => `${p}${i}`).join(' ')
+        let h = strDiffToHtml(`${mk('a')}\n${mk('c')}`, `${mk('b')}\n${mk('d')}`)
+        assert.strict.strictEqual((h.match(/<del\b/g) || []).length, 2400)
+        assert.strict.strictEqual((h.match(/<ins\b/g) || []).length, 2400)
+    })
+
+    //diff2html 3.8.16起行內標示預設有上限(編輯距離逾1000整列不標del、ins); 本函數設為不限, 輸出維持前版(第1369項依賴升版)
+    it(`should still mark the differing characters of long lines whose edit distance exceeds 1000`, function() {
+        let h = strDiffToHtml('a'.repeat(600), 'b'.repeat(600))
+        assert.strict.strictEqual(h.includes(`<del style="color:#f26; background:#ffefd5;">${'a'.repeat(600)}</del>`), true)
+        assert.strict.strictEqual(h.includes(`<ins style="color:#090; background:#e4fed1;">${'b'.repeat(600)}</ins>`), true)
+    })
+
 })

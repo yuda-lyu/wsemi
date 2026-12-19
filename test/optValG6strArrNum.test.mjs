@@ -237,21 +237,24 @@ for (let [name, fn] of [['randomIntsNdpRange', randomIntsNdpRange], ['pseudoRand
             extraInvalid: EXTRA_SAFE.filter(notHuge),
         })
 
-        //n: 個數1~4294967295, 實際採用之n以回傳陣列長度觀察(長度為min(n, vend - vstart + 1)), 取vend 100故最長101
+        //n: 個數0~4294967295(0回[], 排程第1369項, 晚於1.9.117), 實際採用之n以回傳陣列長度觀察(長度為min(n, vend - vstart + 1)), 取vend 100故最長101
         defineOptParam({
             fn: name,
             name: 'n',
             def: 1,
             probe: (v) => fn(0, 100, v).length,
             valid: [
-                ...EINT_STR.filter(([, , n]) => n >= 1),
+                ...EINT_STR.filter(([, , n]) => n >= 0),
+                ['0', 0, 0],
+                [`'0'`, '0', 0],
                 ['1', 1, 1],
                 ['3', 3, 3],
                 [`' 7 '`, ' 7 ', 7],
                 ['101', 101, 101],
                 ['4294967295 (count max, capped by the range size)', 4294967295, 101],
             ],
-            extraInvalid: [...EXTRA_COUNT_MIN1, ['4294967296', 4294967296], [`'4294967296'`, '4294967296']],
+            //0與'0'為有效個數(見上), 其餘同EXTRA_COUNT_MIN1
+            extraInvalid: [...EXTRA_COUNT_MIN1.filter(([, v]) => v !== 0 && v !== '0'), ['4294967296', 4294967296], [`'4294967296'`, '4294967296']],
             noDebug: true,
         })
 

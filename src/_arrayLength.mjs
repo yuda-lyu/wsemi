@@ -18,7 +18,8 @@ function isArrayLengthOk(arr, n) {
     if (!(typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= INDEX_END)) {
         return false
     }
-    return !Object.keys(arr).some((k) => RE_INDEX.test(k) && Number(k) >= n && Number(k) < INDEX_END)
+    //先比數值(廉價)再比格式: 三者皆為字串上之純運算, 次序不影響結果(排程第1369項①: 百萬元素之陣列多數鍵小於n, 免逐鍵跑正規式)
+    return !Object.keys(arr).some((k) => Number(k) >= n && Number(k) < INDEX_END && RE_INDEX.test(k))
 }
 
 

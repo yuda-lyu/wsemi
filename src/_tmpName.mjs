@@ -1,36 +1,23 @@
 //本檔為內部使用, 不由index匯出: 暫存名之最末段長度上限(R-FS-SAFE-01規則14)之單一實作, 供_fsSafe(Safe系與原子寫入家族之暫存名)與fsDownloadFileVerifyCore(下載之.part暫存名)共用(排程第917項); 截短(headBytes)另供genTmpFilePath之prefix(排程第920項b輪)
-//只依賴字串運算, 不帶入其他模組(下載函數之打包不因此增加相依)
+//截短依碼位之單一實作在strleft之opt.byUtf8Bytes(第1370項), 位元組數在_utf8Len; 本檔之headBytes只是其呼叫端
+
+
+import utf8Len from './_utf8Len.mjs'
+import strleft from './strleft.mjs'
 
 
 //TMP_NAME_MAX, 暫存名最末段之上限(UTF-8位元組): NTFS之一段上限為255個UTF-16碼元、ext4等為255位元組; 每個字元之UTF-8位元組數不小於其UTF-16碼元數, 取255位元組則兩者皆合
 let TMP_NAME_MAX = 255
 
 
-//utf8Len, 字串之UTF-8位元組數(依碼位; 孤立代理碼元以替代字元計3位元組), 不依賴Buffer
-function utf8Len(s) {
-    let n = 0
-    for (let ch of s) {
-        let c = ch.codePointAt(0)
-        n += c < 0x80 ? 1 : (c < 0x800 ? 2 : (c < 0x10000 ? 3 : 4))
-    }
-    return n
-}
-
-
 //headBytes, 字串自頭保留之最長前段, 其UTF-8位元組數不超過maxBytes(依碼位, 不拆代理對; 孤立代理碼元以3位元組計); maxBytes不大於0者回空字串
 //  暫存名截短之單一實作: tmpNameOf(最末段與suffix合計不超過TMP_NAME_MAX)與genTmpFilePath(prefix不超過150位元組, 排程第920項b輪)共用
+//  strleft之n為非預期(負數、小數)者取整串, 故不足1者先回空字串、小數先取整數部分(位元組數為整數, 結果與比較小數上限者同)
 function headBytes(s, maxBytes) {
-    let keep = ''
-    let n = 0
-    for (let ch of s) {
-        let k = utf8Len(ch)
-        if (n + k > maxBytes) {
-            break
-        }
-        keep += ch
-        n += k
+    if (maxBytes < 1) {
+        return ''
     }
-    return keep
+    return strleft(s, Math.floor(maxBytes), { byUtf8Bytes: true })
 }
 
 
