@@ -6,6 +6,13 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1375(2026-12-20,第 1393、1385、1375 項;接 1.9.118,晚於 1.9.118 之版本起生效,未提交):
+
+- **已做**: ①`getOptReader` 第 3 參數增 `name`(訊息中之設定物件名稱,預設 `'opt'`;R-OPT-READER-01 規則 19);②`chkValues` 輸出陣列預配置與預設宣告快取(R-CHK-VALUE-01 變更紀錄);③`src`、`test`、`toolg` 既有 eslint 錯誤清除(只改不影響行為者),全庫僅餘 `src/index.mjs` 之 `eol-last` 1 條(生成檔,`toolg/gPackageIndex.mjs` 不加結尾換行,未改生成腳本).
+- **預設行為**: ②回傳與拒收逐值不變(新舊對拍 0 差);①未給 `name` 者訊息逐字同前.
+- **測試**: `test/getOptReader.test.mjs`(〈ropt.name (第1393項)〉9 案);驗證結果見 ws1375 報告.
+- **已知限制**: 瀏覽器端 `chkValues` 無快路徑(頁面腳本無法安全判定 Proxy).
+
 ### ws1369b(2026-12-19,第 1369 項之效能與打包體積部分及亂數族 `n=0`;接 ws1369a 之工作樹,晚於 1.9.117 之版本起生效,未提交):
 
 - **已做**: ①`chkValues` 稠密原始數值陣列之快路徑(僅 Node;R-CHK-VALUE-01 規則 9);②`chkValue`／`chkValues` 之種類判定可由打包器消除未用者(同上規則 10);③診斷之發送核心拆至 `_getDiagEmit.mjs`,fs 函數不再帶入遮罩與形狀摘要(R-DIAG-01 單一擁有者;守門 `test/getDiag.test.mjs`);④亂數區間批次函數 6 個之 `n=0` 回 `[]` 且不取亂數(R-RAND-COUNT-01;破壞性變更第 133 項).

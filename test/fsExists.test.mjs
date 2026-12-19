@@ -2,8 +2,6 @@ import assert from 'assert'
 import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsCreateFile from '../src/fsCreateFile.mjs'
-import fsDeleteFile from '../src/fsDeleteFile.mjs'
-import fsIsFolder from '../src/fsIsFolder.mjs'
 import fsExists from '../src/fsExists.mjs'
 
 

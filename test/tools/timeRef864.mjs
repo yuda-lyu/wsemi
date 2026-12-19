@@ -186,5 +186,5 @@ export {
     fmtOffRef,
     roundMinRef,
     zoneIsoRef,
-    time2msRef,
+    time2msRef
 }

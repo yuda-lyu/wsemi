@@ -53,6 +53,7 @@ describe(`date2strTZ`, function() {
     })
 
     it(`should return '' for an invalid timeZone (not a string, empty, unknown name, wrapper object)`, function() {
+        // eslint-disable-next-line no-new-wrappers
         badValues().concat(['Asia/Taipeii', 'Mars/Base', ' Asia/Taipei', new String('Asia/Taipei')]).forEach((v, i) => {
             assert.ok(date2strTZ(0, v) === '', `timeZone #${i}`)
         })

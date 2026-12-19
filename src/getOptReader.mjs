@@ -14,10 +14,6 @@ let rApply = Reflect.apply
 let isArray = Array.isArray
 
 
-//MSG_OPT, rd.strict遇opt非一般物件或判型即拋錯時之訊息(V19、dspec §4 V4)
-let MSG_OPT = 'invalid opt: must be a readable object'
-
-
 //MSG_CHECK, rd與rd.strict遇check非函數(程式誤用)時於呼叫當下拋出之訊息(第1081項④)
 let MSG_CHECK = 'invalid check: must be a function'
 
@@ -108,6 +104,21 @@ function readKeys(ropt, name) {
         //略過其餘
     }
     return out
+}
+
+
+//readName, 讀第3參數之name(訊息中代表設定物件之名稱, 第1393項): 須為一般物件之自有資料屬性且為非空字串, 淨化後至多64字元; 其餘與讀取拋錯皆用'opt', 不拋錯
+function readName(ropt) {
+    if (plainKind(ropt) !== 'plain') {
+        return 'opt'
+    }
+    try {
+        let d = getOwnDesc(ropt, 'name')
+        return safeText(d !== undefined && hasOwn.call(d, 'value') ? d.value : undefined, 64, 'opt')
+    }
+    catch (err) {
+        return 'opt'
+    }
 }
 
 
@@ -265,6 +276,7 @@ function enumDefDesc(def) {
  * 16. rd.enum(key, def, list, desc)寬鬆之列舉讀取：未給(undefined、null)取def；給了且等於list之某元素(===)原樣回傳；給了而不在list，以及讀取拋錯，取def並於debug時警告同規則7(desc同規則15；defDesc由def自動組：字串以規則15之元素寫法加單引號，數字、布林、bigint、null、undefined以String轉，其餘種類以', using the default'結尾)；opt為'invalid'或'unreadable'時一般之鍵視為未給而取def(同rd)；除list誤用(規則15)外永不拋錯
  * 17. rd.strictEnum(key, def, list, desc)嚴格版之列舉讀取(K3例外之鍵)：list誤用同規則15拋錯，先於其餘；其餘拋錯之條件與訊息同規則5(經rd.strict，不另寫一份)：opt為'invalid'或'unreadable'拋Error('invalid opt: must be a readable object')；key非字串拋Error('invalid opt.?: must be <desc>')；未給(undefined、null)原樣回傳def(不檢測，def不要求在list內)；給了而不在list或讀取拋錯拋Error('invalid opt.<key>: must be <desc>')，訊息不含傳入之值，不警告。例：invalid opt.mode: must be one of 'a', 'b'
  * 18. rd.strictPath(key, def, spec)嚴格版之路徑讀取(K3例外之路徑鍵：寫入目標、資料夾、檔案路徑，第1081項⑫)：spec為chkPath之opt(segment、nonBlank、file，意義同chkPath；非一般物件視為{}，不拋錯)；拋錯之條件經rd.strict(不另寫一份)：opt為'invalid'或'unreadable'拋Error('invalid opt: must be a readable object')；key非字串拋Error('invalid opt.?: must be a non-empty string')；未給(undefined、null)原樣回傳def(不檢查def)；給了則以chkPath(v, 'opt.<key>', spec)判定(key經淨化，至多64字元)：回''原樣回傳(不轉換、不trim)，否則拋Error(chkPath之說明字串)，如'invalid opt.fdData: must be a non-empty string'、'invalid opt.fdData: must not contain a NUL character'、'invalid opt.name: must be a single file or folder name (...)'、'invalid opt.fp: must be a file path'(V19，不含傳入之值)；讀取拋錯者拋chkPath(undefined, 'opt.<key>', spec)之說明字串(同'invalid opt.<key>: must be a non-empty string')；本讀取不警告(spec之debug與funLog為chkPath之設定，spec之鍵非預期時之警告其tag為'wsemi chkPath')。給了''(空字串)即拋錯，要把''視為未給者不適用本函數(另以rd.strict自訂check)；不提供寬鬆版rd.path
+ * 19. ropt.name(訊息中代表設定物件之名稱，預設'opt')：上列規則訊息中之'opt'一律改為name，含嚴格讀取之'invalid <name>.<key>: …'、'invalid <name>.?: …'、'invalid <name>: must be a readable object'，警告之'[tag] invalid <name>.<key>: …'與未宣告鍵之'<name>.<鍵>'／'<name>'，以及rd.strictPath(<name>.<key>整串至多64字元)；呼叫端之設定不是opt本身時用之(如設定檔之區段'cfg.claims'，訊息即'invalid cfg.claims.staleMs: …')。讀法同keys、known(一般物件之自有資料屬性，存取器不呼叫，讀取拋錯不拋)；非非空字串者用'opt'；控制字元與零寬字元換成?，至多64字元；建立時讀一次。未給或給'opt'者訊息與警告之去重識別皆與原本相同；不同name之同tag、同鍵之警告各自成立(各警告一次)；funLog收到之資訊({ fn, reason, key })不因name改變。不提供逐次呼叫之改名：一個讀取器對應一個設定物件，多個區段各建一個讀取器(見範例)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getOptReader.test.mjs Github}
  * @memberOf wsemi
@@ -275,6 +287,7 @@ function enumDefDesc(def) {
  * @param {Object} [ropt={}] 輸入讀取設定物件(程式常數)，預設{}
  * @param {Array} [ropt.keys=[]] 輸入於本函數呼叫時依序預讀之鍵名字串陣列(至多1024個，非字串之元素略過)，預設[]
  * @param {Array} [ropt.known=null] 輸入宣告過之鍵名字串陣列，有給且debug為true時對opt之其餘鍵提示(規則13)，預設null代表不提示
+ * @param {String} [ropt.name='opt'] 輸入訊息中代表設定物件之名稱字串，非非空字串者用'opt'，至多64字元(規則19)，預設'opt'
  * @returns {Function} 回傳讀取函數rd(key, def, check, desc, defDesc)：key為鍵名字串，def為未給或非預期時回傳之預設值，check為檢測函數(v)=>布林值(回傳須恰為true才算有效；非函數於呼叫當下拋錯，規則4)，desc為種類描述字串(如'a boolean')，defDesc為預設值描述字串(如'false')；rd帶有屬性rd.strict(key, def, check, desc)(嚴格讀取，規則5)、rd.int(key, def, spec, desc)(整數類，規則6)、rd.strictInt(key, def, spec, desc)(嚴格版之整數讀取，規則10)、rd.num(key, def, spec, desc)(非整數數值類，規則11)、rd.strictNum(key, def, spec, desc)(嚴格版之非整數數值讀取，規則14)、rd.enum(key, def, list, desc)(列舉類，規則15、16)、rd.strictEnum(key, def, list, desc)(嚴格版之列舉讀取，規則15、17)、rd.strictPath(key, def, spec)(嚴格版之路徑讀取，規則18)、rd.warn(key, desc, defDesc)(自訂警告，規則12)、rd.status(key)(回傳'absent'、'given'或'unreadable'，opt非一般物件時一律'absent')、rd.read(key)(快照之原值，不檢測不警告，讀取拋錯為undefined，供轉傳之鍵使用)、rd.opt(opt本身之狀態字串'absent'、'object'、'invalid'或'unreadable')、rd.debug(布林值)與rd.funLog(函數或null，僅debug為true時才有值，供轉傳給下層函數之呼叫端沿用而不再讀opt)；另有getOptReader.resetWarned()重設已警告之紀錄，僅供測試使用
  * @example
  *
@@ -392,6 +405,19 @@ function enumDefDesc(def) {
  * }
  * // => invalid opt: must be a readable object
  *
+ * //呼叫端之設定不是opt本身時以ropt.name指定訊息中之名稱(規則19), 多個區段各建一個讀取器
+ * let isobj = (v) => typeof v === 'object' && !Array.isArray(v)
+ * let rdc = getOptReader('w-demo run', { claims: { staleMs: 'x' } }, { name: 'cfg' })
+ * let claims = rdc.strict('claims', {}, isobj, 'a readable object')
+ * let rdcl = getOptReader('w-demo run', claims, { name: 'cfg.claims' })
+ * try {
+ *     rdcl.strictInt('staleMs', 1000, { min: 0 }, 'a non-negative integer')
+ * }
+ * catch (err) {
+ *     console.log(err.message)
+ * }
+ * // => invalid cfg.claims.staleMs: must be a non-negative integer
+ *
  * //陣列型之鍵取「檢測當下之副本」: 於check內複製並檢測副本, 通過才採用副本
  * let names = []
  * let okNames = (v) => {
@@ -413,6 +439,10 @@ function getOptReader(tag, opt, ropt) {
 
     //tg
     let tg = safeText(tag, 64, 'opt')
+
+    //nm, 訊息中之名稱(ropt.name); idNm為去重識別之附加段, nm為'opt'者不附加(識別與未給name時相同)
+    let nm = readName(ropt)
+    let idNm = nm === 'opt' ? [] : [nm]
 
     //st, opt本身之狀態
     let st = optState(opt)
@@ -456,8 +486,8 @@ function getOptReader(tag, opt, ropt) {
         let d = safeText(desc, 200, 'a valid value')
         let dd = safeText(defDesc, 200, '')
         let tail = dd !== '' ? `using default ${dd}` : 'using the default' //未給defDesc(非非空字串)時為'using the default'(第1081項①, 原為'using default the default')
-        let msg = `[${tg}] invalid opt.${k}: must be ${d}, ${tail}`
-        parseNumOpt.warnOnce(`reader|${JSON.stringify([tg, k])}`, msg, { fn: tg, reason, key: k }, funLog) //id以JSON編碼, tag或key含分隔字元亦不碰撞
+        let msg = `[${tg}] invalid ${nm}.${k}: must be ${d}, ${tail}`
+        parseNumOpt.warnOnce(`reader|${JSON.stringify([tg, k, ...idNm])}`, msg, { fn: tg, reason, key: k }, funLog) //id以JSON編碼, tag或key含分隔字元亦不碰撞
     }
 
     //known, ropt.known(宣告過之鍵名)有給且debug為true時, 對opt之其餘自有鍵提示(排程第895項B3; debug與funLog視為宣告過); 只列鍵名不取值, 同一tag、鍵每行程一次
@@ -467,8 +497,8 @@ function getOptReader(tag, opt, ropt) {
             let set = new Set([...known, 'debug', 'funLog'])
             for (let k of ownKeyNames(opt, set)) {
                 let kn = IDENT.test(k) ? k : ''
-                let msg = kn !== '' ? `[${tg}] invalid opt.${kn}: unknown option, ignored` : `[${tg}] invalid opt: unknown option, ignored`
-                parseNumOpt.warnOnce(`reader-unknown|${JSON.stringify([tg, kn])}`, msg, { fn: tg, reason: 'unknown', key: kn }, funLog)
+                let msg = kn !== '' ? `[${tg}] invalid ${nm}.${kn}: unknown option, ignored` : `[${tg}] invalid ${nm}: unknown option, ignored`
+                parseNumOpt.warnOnce(`reader-unknown|${JSON.stringify([tg, kn, ...idNm])}`, msg, { fn: tg, reason: 'unknown', key: kn }, funLog)
             }
         }
     }
@@ -489,17 +519,17 @@ function getOptReader(tag, opt, ropt) {
         return def
     }
 
-    //strictRead, 嚴格讀取之單一實作(rd.strict與其衍生之strictInt、strictNum、strictEnum、strictPath皆經之, 不另寫一份): 判斷順序為check非函數、opt非一般物件、key非字串、未給取def、通過check回傳、其餘拋錯; failMsg(選配)為(淨化後之key, 讀取結果)=>訊息字串, 未給時為'invalid opt.<key>: must be <desc>'
+    //strictRead, 嚴格讀取之單一實作(rd.strict與其衍生之strictInt、strictNum、strictEnum、strictPath皆經之, 不另寫一份): 判斷順序為check非函數、opt非一般物件、key非字串、未給取def、通過check回傳、其餘拋錯; failMsg(選配)為(淨化後之key, 讀取結果)=>訊息字串, 未給時為'invalid <name>.<key>: must be <desc>'
     let strictRead = (key, def, check, desc, failMsg) => {
         if (typeof check !== 'function') {
             throw new Error(MSG_CHECK)
         }
         if (st === 'invalid' || st === 'unreadable') {
-            throw new Error(MSG_OPT)
+            throw new Error(`invalid ${nm}: must be a readable object`) //V19、dspec §4 V4
         }
         let d = safeText(desc, 200, 'a valid value')
         if (typeof key !== 'string') {
-            throw new Error(`invalid opt.?: must be ${d}`)
+            throw new Error(`invalid ${nm}.?: must be ${d}`)
         }
         let e = entry(key)
         if (e.s === 'absent') {
@@ -509,7 +539,7 @@ function getOptReader(tag, opt, ropt) {
             return e.v
         }
         let k = safeText(key, 64, '?')
-        throw new Error(failMsg === undefined ? `invalid opt.${k}: must be ${d}` : failMsg(k, e))
+        throw new Error(failMsg === undefined ? `invalid ${nm}.${k}: must be ${d}` : failMsg(k, e))
     }
 
     //strict, 嚴格讀取(K3例外之鍵)
@@ -558,7 +588,7 @@ function getOptReader(tag, opt, ropt) {
             if (rs === null) {
                 rs = getOptReader('wsemi chkPath', spec)
             }
-            return chkPathMsg(v, `opt.${k}`, rs)
+            return chkPathMsg(v, `${nm}.${k}`, rs)
         }
         let check = (x) => msgOf(x, safeText(key, 64, '?')) === '' //strictRead於key為字串時才呼叫check
         let failMsg = (k, e) => msgOf(e.s === 'given' ? e.v : undefined, k) //讀取拋錯者以undefined判定, 得'must be a non-empty string'
@@ -574,8 +604,8 @@ function getOptReader(tag, opt, ropt) {
         let d = safeText(desc, 200, 'a valid value')
         let dd = safeText(defDesc, 200, '')
         let tail = dd !== '' ? `, using default ${dd}` : ', ignored'
-        let msg = `[${tg}] invalid opt.${k}: must be ${d}${tail}`
-        parseNumOpt.warnOnce(`reader-warn|${JSON.stringify([tg, k, d, dd])}`, msg, { fn: tg, reason: 'invalid', key: k }, funLog)
+        let msg = `[${tg}] invalid ${nm}.${k}: must be ${d}${tail}`
+        parseNumOpt.warnOnce(`reader-warn|${JSON.stringify([tg, k, d, dd, ...idNm])}`, msg, { fn: tg, reason: 'invalid', key: k }, funLog)
     }
 
     //status, 鍵之狀態

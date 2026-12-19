@@ -52,7 +52,13 @@ describe(`getDiagBriefErr format error`, function() {
             [mk('x', 2627), { codes: ['mongoServer'] }],
             [mk('x', 'ENOENT'), { codes: ['nope', 'toString'] }, 'ENOENT'], //集合名不存在不影響SYS(此列有code)
             [new Error('no code'), {}],
-            [Object.assign(new Error('x'), { code: { toString() { return 'ENOENT' } } }), {}],
+            [Object.assign(new Error('x'), {
+                code: {
+                    toString() {
+                        return 'ENOENT'
+                    }
+                }
+            }), {}],
             [{ code: 'alice' }, {}],
             ['plain string', {}],
             [null, {}],
@@ -110,10 +116,31 @@ describe(`getDiagBriefErr format error`, function() {
         let hits = 0
         let rev = Proxy.revocable(mk('x', 'ENOENT'), {})
         rev.revoke()
-        let acc = Object.defineProperty(new Error('x'), 'code', { get() { hits++; return 'ENOENT' }, enumerable: true })
-        let poisoned = Object.create({ get code() { hits++; return 'ENOENT' } })
-        let px = new Proxy(mk('x', 'ENOENT'), { get() { hits++; return 'ENOENT' }, getOwnPropertyDescriptor() { hits++; return undefined } })
-        let thrower = Object.defineProperty({}, 'code', { get() { throw new Error('boom') }, enumerable: true })
+        let acc = Object.defineProperty(new Error('x'), 'code', {
+            get() {
+                hits++; return 'ENOENT'
+            },
+            enumerable: true
+        })
+        let poisoned = Object.create({
+            get code() {
+                hits++; return 'ENOENT'
+            }
+        })
+        let px = new Proxy(mk('x', 'ENOENT'), {
+            get() {
+                hits++; return 'ENOENT'
+            },
+            getOwnPropertyDescriptor() {
+                hits++; return undefined
+            }
+        })
+        let thrower = Object.defineProperty({}, 'code', {
+            get() {
+                throw new Error('boom')
+            },
+            enumerable: true
+        })
         for (let e of [rev.proxy, acc, poisoned, px, thrower]) {
             let r = fe(e)
             assert.ok(r instanceof Error)
@@ -132,7 +159,12 @@ describe(`getDiagBriefErr format error`, function() {
         let rs = []
         let errs = []
         for (let proto of [Object.prototype, Error.prototype]) {
-            for (let desc of [{ value: 'POLLUTED', writable: false, configurable: true }, { set() { throw new Error('setter') }, configurable: true }]) {
+            for (let desc of [{ value: 'POLLUTED', writable: false, configurable: true }, {
+                set() {
+                    throw new Error('setter')
+                },
+                configurable: true
+            }]) {
                 Object.defineProperty(proto, 'code', desc)
                 try {
                     rs.push([fe(e), opFailedErr('EPERM')])
@@ -146,6 +178,7 @@ describe(`getDiagBriefErr format error`, function() {
             }
         }
         assert.strict.deepStrictEqual(errs, [])
+        // eslint-disable-next-line no-useless-call
         assert.strict.deepStrictEqual(Object.prototype.hasOwnProperty.call(Object.prototype, 'code') || Object.prototype.hasOwnProperty.call(Error.prototype, 'code'), false) //已還原
         assert.strict.deepStrictEqual(rs.length, 4)
         for (let [a, b] of rs) {
@@ -198,7 +231,12 @@ describe(`getDiagBriefErr format error`, function() {
         let e = mk('no such file /home/u/secret.txt', 'ENOENT')
         let n = 0
         let acc = {}
-        Object.defineProperty(acc, 'format', { get: () => { n++; return 'error' }, enumerable: true })
+        Object.defineProperty(acc, 'format', {
+            get: () => {
+                n++; return 'error'
+            },
+            enumerable: true
+        })
         for (let o of [undefined, null, {}, { format: 'ERROR' }, { format: 'Error' }, { format: 'error ' }, { format: ' error' }, { format: true }, { format: ['error'] }, { format: 'object' }, acc, Object.create({ format: 'error' }), new Proxy({ format: 'error' }, {}), 'error']) {
             assert.strict.deepStrictEqual(getDiagBriefErr(e, o), { errType: 'Error', errCode: 'ENOENT' }, String(o))
         }

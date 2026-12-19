@@ -26,7 +26,6 @@ let hardKill = (pid) => {
     }
     catch (err) {}
 }
-let wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 let NOFOLDER = path.join(fx, 'no-such-folder-zz') //不存在之資料夾(毒值用)
 
 
@@ -95,9 +94,6 @@ function mkHelper() {
     return h
 }
 
-//pick, 取物件之指定鍵(不含不存在者)
-let pick = (o, keys) => Object.fromEntries(keys.filter((k) => o && k in o).map((k) => [k, o[k]]))
-
 //evMs, 事件陣列中指定type者之ms欄位
 let evMs = (h, type) => h.trace.filter((e) => e.type === type).map((e) => e.ms)
 
@@ -148,22 +144,57 @@ let B = {}
                 return { ok: r.ok, error: r.error, failReason: r.failReason === undefined ? null : r.failReason, hasGpid: m !== null }
             },
         },
-        { key: 'keepFailOutput', poison: () => true, go: async () => { let r = await ex({}, 'process.stdout.write("o".repeat(2000));process.exitCode=1'); return { ok: r.ok, error: r.error, outLen: r.stdout.length } } },
+        {
+            key: 'keepFailOutput',
+            poison: () => true,
+            go: async () => {
+                let r = await ex({}, 'process.stdout.write("o".repeat(2000));process.exitCode=1'); return { ok: r.ok, error: r.error, outLen: r.stdout.length }
+            }
+        },
         { key: 'failOnTruncated', poison: () => true, go: async () => sum(await ex({ maxBuffer: 10 }, SC_TWO)) },
         { key: 'maxRetries', poison: () => 2, go: async () => sum(await ex({ retryDelayMs: 1 }, 'process.exit(3)')) },
         {
             key: 'retryDelayMs',
             poison: () => 7,
             go: async (h) => {
-                let r = await ex({ maxRetries: 1, stopRetryIf: (res, info) => { h.leak.push(`delayMs:${info.delayMs}`); return true } }, 'process.exit(3)')
+                let r = await ex({
+                    maxRetries: 1,
+                    stopRetryIf: (res, info) => {
+                        h.leak.push(`delayMs:${info.delayMs}`); return true
+                    }
+                }, 'process.exit(3)')
                 return sum(r)
             },
         },
-        { key: 'stopRetryIf', poison: (h) => (r, info) => { h.leak.push('stopRetryIf'); return true }, go: async () => sum(await ex({ maxRetries: 1, retryDelayMs: 1 }, 'process.exit(3)')) },
-        { key: 'beforeRetry', poison: (h) => () => { h.leak.push('beforeRetry'); return { stop: true } }, go: async () => sum(await ex({ maxRetries: 1, retryDelayMs: 1 }, 'process.exit(3)')) },
-        { key: 'onTrace', poison: (h) => (e) => { h.leak.push(e.type) }, go: async () => sum(await ex({})) },
+        {
+            key: 'stopRetryIf',
+            poison: (h) => (r, info) => {
+                h.leak.push('stopRetryIf'); return true
+            },
+            go: async () => sum(await ex({ maxRetries: 1, retryDelayMs: 1 }, 'process.exit(3)'))
+        },
+        {
+            key: 'beforeRetry',
+            poison: (h) => () => {
+                h.leak.push('beforeRetry'); return { stop: true }
+            },
+            go: async () => sum(await ex({ maxRetries: 1, retryDelayMs: 1 }, 'process.exit(3)'))
+        },
+        {
+            key: 'onTrace',
+            poison: (h) => (e) => {
+                h.leak.push(e.type)
+            },
+            go: async () => sum(await ex({}))
+        },
         { key: 'debug', poison: () => true, go: async () => sum(await ex({ timeoutMs: 'abc' })) },
-        { key: 'funLog', poison: (h) => (msg) => { h.leak.push('funLog') }, go: async () => sum(await ex({ debug: true, timeoutMs: 'abc' })) },
+        {
+            key: 'funLog',
+            poison: (h) => (msg) => {
+                h.leak.push('funLog')
+            },
+            go: async () => sum(await ex({ debug: true, timeoutMs: 'abc' }))
+        },
 
         //V4之其他面向(不以毒值): 非一般物件視為未給; 未知鍵之getter不被呼叫
         {
@@ -183,7 +214,12 @@ let B = {}
             poison: null,
             go: async (h) => {
                 let opt = { zzUnknown: 1 }
-                Object.defineProperty(opt, 'zzGetter', { enumerable: true, get() { h.leak.push('zzGetter'); return 1 } })
+                Object.defineProperty(opt, 'zzGetter', {
+                    enumerable: true,
+                    get() {
+                        h.leak.push('zzGetter'); return 1
+                    }
+                })
                 return sum(await ex(opt))
             },
         },
@@ -203,16 +239,39 @@ let B = {}
     let sumS = (r, lines) => ({ lines, exited: r.exited, timeout: r.timeout, killed: r.killed, error: String(r.error).slice(0, 40), code: r.code })
     let linesGo = (extra = {}) => async (h) => {
         let lines = []
-        let r = await ses(SC_SESSION, { onLine: (l) => { lines.push(l) }, ...extra })
+        let r = await ses(SC_SESSION, {
+            onLine: (l) => {
+                lines.push(l)
+            },
+            ...extra
+        })
         return sumS(r, lines)
     }
     B.execCliSession = [
         { key: 'cwd', poison: () => NOFOLDER, go: linesGo() },
         { key: 'env', poison: () => ({ WSEMI_OWNOPT_POISON: 'p' }), go: linesGo() },
         { key: 'timeoutMs', poison: () => 1, go: async () => sumS(await ses(SC_SESSION, {}), null) },
-        { key: 'exitGraceMs', poison: () => 1234, go: async (h) => { let r = await ses(SC_SESSION, { onTrace: h.onTrace }); return { ...sumS(r, null), stopMs: evMs(h, 'stop') } } },
-        { key: 'killWaitMs', poison: () => 1234, go: async (h) => { let r = await ses(SC_HANG, { timeoutMs: 300, onTrace: h.onTrace }); return { ...sumS(r, null), killMs: evMs(h, 'kill') } } },
-        { key: 'stderrKeep', poison: () => 10, go: async () => { let r = await ses(SC_SESSION, {}); return { ...sumS(r, null), stderrLen: r.stderr.length } } },
+        {
+            key: 'exitGraceMs',
+            poison: () => 1234,
+            go: async (h) => {
+                let r = await ses(SC_SESSION, { onTrace: h.onTrace }); return { ...sumS(r, null), stopMs: evMs(h, 'stop') }
+            }
+        },
+        {
+            key: 'killWaitMs',
+            poison: () => 1234,
+            go: async (h) => {
+                let r = await ses(SC_HANG, { timeoutMs: 300, onTrace: h.onTrace }); return { ...sumS(r, null), killMs: evMs(h, 'kill') }
+            }
+        },
+        {
+            key: 'stderrKeep',
+            poison: () => 10,
+            go: async () => {
+                let r = await ses(SC_SESSION, {}); return { ...sumS(r, null), stderrLen: r.stderr.length }
+            }
+        },
         { key: 'onLine', poison: (h) => h.rec('onLine'), go: async () => sumS(await ses(SC_SESSION, {}), null) },
         { key: 'onStdout', poison: (h) => h.rec('onStdout'), go: async () => sumS(await ses(SC_SESSION, {}), null) },
         { key: 'onStderr', poison: (h) => h.rec('onStderr'), go: async () => sumS(await ses(SC_SESSION, {}), null) },
@@ -266,16 +325,54 @@ let B = {}
         { key: 'args', poison: () => ['POISON'], go: async () => await jf('args', {}) },
         { key: 'exe', poison: () => 'no-such-exe-zz', go: async () => await jf('exe', { exe: undefined }) },
         { key: 'onProgress', poison: (h) => h.rec('onProgress'), go: async () => await jf('onProgress', {}) },
-        { key: 'progressPrefix', poison: () => 'zzz', go: async (h) => await jf('progressPrefix', { onProgress: (l) => { h.leak.push(`line:${l}`) } }) },
+        {
+            key: 'progressPrefix',
+            poison: () => 'zzz',
+            go: async (h) => await jf('progressPrefix', {
+                onProgress: (l) => {
+                    h.leak.push(`line:${l}`)
+                }
+            })
+        },
         { key: 'onTrace', poison: (h) => h.rec('onTrace'), go: async () => await jf('onTrace', {}) },
         { key: 'timeoutMs', poison: () => 1, go: async () => await jf('timeoutMs', {}) },
         { key: 'cwd', poison: () => NOFOLDER, go: async () => await jf('cwd', {}) },
         { key: 'env', poison: () => ({ WSEMI_OWNOPT_POISON: 'p' }), go: async () => await jf('env', {}) },
-        { key: 'maxRetries', poison: () => 2, go: async (h) => { let s = await jf('maxRetries', { script: path.join(fx, 'fail.mjs'), retryDelayMs: 1, onTrace: h.onTrace }); return { s, attempts: h.trace.filter((e) => e.type === 'attempt').length } } },
-        { key: 'retryDelayMs', poison: () => 7, go: async (h) => { let s = await jf('retryDelayMs', { script: path.join(fx, 'fail.mjs'), maxRetries: 1, stopRetryIf: (res, info) => { h.leak.push(`delayMs:${info.delayMs}`); return true } }); return { s } } },
+        {
+            key: 'maxRetries',
+            poison: () => 2,
+            go: async (h) => {
+                let s = await jf('maxRetries', { script: path.join(fx, 'fail.mjs'), retryDelayMs: 1, onTrace: h.onTrace }); return { s, attempts: h.trace.filter((e) => e.type === 'attempt').length }
+            }
+        },
+        {
+            key: 'retryDelayMs',
+            poison: () => 7,
+            go: async (h) => {
+                let s = await jf('retryDelayMs', {
+                    script: path.join(fx, 'fail.mjs'),
+                    maxRetries: 1,
+                    stopRetryIf: (res, info) => {
+                        h.leak.push(`delayMs:${info.delayMs}`); return true
+                    }
+                }); return { s }
+            }
+        },
         { key: 'validate', poison: () => () => false, go: async () => await jf('validate', {}) },
-        { key: 'stopRetryIf', poison: (h) => () => { h.leak.push('stopRetryIf'); return true }, go: async () => await jf('stopRetryIf', { script: path.join(fx, 'fail.mjs'), maxRetries: 1, retryDelayMs: 1 }) },
-        { key: 'beforeRetry', poison: (h) => () => { h.leak.push('beforeRetry'); return { stop: true } }, go: async () => await jf('beforeRetry', { script: path.join(fx, 'fail.mjs'), maxRetries: 1, retryDelayMs: 1 }) },
+        {
+            key: 'stopRetryIf',
+            poison: (h) => () => {
+                h.leak.push('stopRetryIf'); return true
+            },
+            go: async () => await jf('stopRetryIf', { script: path.join(fx, 'fail.mjs'), maxRetries: 1, retryDelayMs: 1 })
+        },
+        {
+            key: 'beforeRetry',
+            poison: (h) => () => {
+                h.leak.push('beforeRetry'); return { stop: true }
+            },
+            go: async () => await jf('beforeRetry', { script: path.join(fx, 'fail.mjs'), maxRetries: 1, retryDelayMs: 1 })
+        },
         { key: 'debug', poison: () => true, go: async () => await jf('debug', { timeoutMs: 'abc' }) },
         { key: 'funLog', poison: (h) => h.rec('funLog'), go: async () => await jf('funLog', { debug: true, timeoutMs: 'abc' }) },
     ]
@@ -391,15 +488,50 @@ for (let [name, file, isSync] of [['execProcessList', 'execProcessList.mjs', fal
 let S = {}
 {
     let KEYS_CLI = ['cwd', 'input', 'env', 'validate', 'onStdout', 'onStderr', 'timeoutMs', 'maxBuffer', 'exitGraceMs', 'keepFailOutput', 'failOnTruncated', 'maxRetries', 'retryDelayMs', 'stopRetryIf', 'beforeRetry', 'onTrace', 'funLog']
-    S.execCli = [{ name: 'all', keys: KEYS_CLI, own: { debug: true }, go: async (own) => { let f = await imp('execCli.mjs'); await f(node, ['-e', '1'], own) } }]
+    S.execCli = [{
+        name: 'all',
+        keys: KEYS_CLI,
+        own: { debug: true },
+        go: async (own) => {
+            let f = await imp('execCli.mjs'); await f(node, ['-e', '1'], own)
+        }
+    }]
     let KEYS_SES = ['cwd', 'env', 'timeoutMs', 'exitGraceMs', 'killWaitMs', 'stderrKeep', 'funLog', 'onLine', 'onStdout', 'onStderr', 'onExit', 'onTrace']
-    S.execCliSession = [{ name: 'all', keys: KEYS_SES, own: { debug: true }, go: async (own) => { let f = await imp('execCliSession.mjs'); let s = f(node, ['-e', SC_SESSION], own); await s.stop() } }]
+    S.execCliSession = [{
+        name: 'all',
+        keys: KEYS_SES,
+        own: { debug: true },
+        go: async (own) => {
+            let f = await imp('execCliSession.mjs'); let s = f(node, ['-e', SC_SESSION], own); await s.stop()
+        }
+    }]
     let KEYS_RPC = ['timeoutMs', 'cwd', 'env', 'exitGraceMs', 'funLog', 'jsonrpc', 'continueOnError', 'onNotify', 'onServerRequest', 'onStderr', 'onTrace']
-    S.execCliJsonRpc = [{ name: 'all', keys: KEYS_RPC, own: { debug: true }, go: async (own) => { let f = await imp('execCliJsonRpc.mjs'); await f(node, ['-e', SC_RPC], [{ method: 'a' }], own) } }]
+    S.execCliJsonRpc = [{
+        name: 'all',
+        keys: KEYS_RPC,
+        own: { debug: true },
+        go: async (own) => {
+            let f = await imp('execCliJsonRpc.mjs'); await f(node, ['-e', SC_RPC], [{ method: 'a' }], own)
+        }
+    }]
     let KEYS_JF = ['script', 'outputPath', 'args', 'exe', 'onProgress', 'progressPrefix', 'onTrace', 'timeoutMs', 'cwd', 'maxRetries', 'retryDelayMs', 'env', 'validate', 'stopRetryIf', 'beforeRetry', 'funLog', 'input', 'maxBuffer', 'keepFailOutput', 'failOnTruncated', 'onStdout', 'onStderr']
-    S.execCliJsonFile = [{ name: 'all', keys: KEYS_JF, own: { debug: true }, go: async (own) => { let f = await imp('execCliJsonFile.mjs'); await f(own) } }] //script未給: 回報缺漏之失敗物件, 讀取在檢查之前
+    S.execCliJsonFile = [{
+        name: 'all',
+        keys: KEYS_JF,
+        own: { debug: true },
+        go: async (own) => {
+            let f = await imp('execCliJsonFile.mjs'); await f(own)
+        }
+    }] //script未給: 回報缺漏之失敗物件, 讀取在檢查之前
     let KEYS_EP = ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'onTrace', 'funLog']
-    S.execProcess = [{ name: 'all', keys: KEYS_EP, own: { debug: true }, go: async (own) => { let f = await imp('execProcess.mjs'); await f(node, ['-e', '1'], own) } }]
+    S.execProcess = [{
+        name: 'all',
+        keys: KEYS_EP,
+        own: { debug: true },
+        go: async (own) => {
+            let f = await imp('execProcess.mjs'); await f(node, ['-e', '1'], own)
+        }
+    }]
     for (let [name, file, isSync] of [['execProcessKillPid', 'execProcessKillPid.mjs', false], ['execProcessKillPidSync', 'execProcessKillPidSync.mjs', true]]) {
         S[name] = [{
             name: 'all',
@@ -418,19 +550,60 @@ let S = {}
     for (let [name, file, isSync] of [['execProcessPortPids', 'execProcessPortPids.mjs', false], ['execProcessPortPidsSync', 'execProcessPortPidsSync.mjs', true]]) {
         let fakeExec = (prog, args, o) => (isSync ? { status: 0, stdout: '' } : Promise.resolve({ status: 0, stdout: '' }))
         S[name] = [
-            { name: 'all-but-exec', keys: ['timeout', 'useBoth', 'returnDetail', 'platform', 'onTrace', 'funLog'], own: { debug: true, exec: fakeExec }, go: async (own) => { let f = await imp(file); await f(8080, own) } },
-            { name: 'exec', keys: ['exec'], own: { debug: true, platform: 'linux' }, go: async (own) => { let f = await imp(file); await f(0, own) } }, //埠號不合法: 不起真實子指令, 讀取在檢查之前
+            {
+                name: 'all-but-exec',
+                keys: ['timeout', 'useBoth', 'returnDetail', 'platform', 'onTrace', 'funLog'],
+                own: { debug: true, exec: fakeExec },
+                go: async (own) => {
+                    let f = await imp(file); await f(8080, own)
+                }
+            },
+            {
+                name: 'exec',
+                keys: ['exec'],
+                own: { debug: true, platform: 'linux' },
+                go: async (own) => {
+                    let f = await imp(file); await f(0, own)
+                }
+            }, //埠號不合法: 不起真實子指令, 讀取在檢查之前
         ]
     }
     for (let [name, file, isSync] of [['execProcessList', 'execProcessList.mjs', false], ['execProcessListSync', 'execProcessListSync.mjs', true]]) {
         let fakeExec = (prog, args, o) => (isSync ? { status: 0, stdout: 'garbage' } : Promise.resolve({ status: 0, stdout: 'garbage' }))
         S[name] = [
-            { name: 'all-but-exec', keys: ['timeout', 'platform', 'onTrace', 'funLog'], own: { debug: true, exec: fakeExec }, go: async (own) => { let f = await imp(file); try { await f(own) } catch (err) {} } },
-            { name: 'exec', keys: ['exec'], own: { debug: true, platform: 'linux' }, go: async (own) => { let f = await imp(file); try { await f(own) } catch (err) {} } }, //linux走ps: Windows上無ps而立即失敗, 有ps者為無害之查詢
+            {
+                name: 'all-but-exec',
+                keys: ['timeout', 'platform', 'onTrace', 'funLog'],
+                own: { debug: true, exec: fakeExec },
+                go: async (own) => {
+                    let f = await imp(file); try {
+                        await f(own)
+                    }
+                    catch (err) {}
+                }
+            },
+            {
+                name: 'exec',
+                keys: ['exec'],
+                own: { debug: true, platform: 'linux' },
+                go: async (own) => {
+                    let f = await imp(file); try {
+                        await f(own)
+                    }
+                    catch (err) {}
+                }
+            }, //linux走ps: Windows上無ps而立即失敗, 有ps者為無害之查詢
         ]
     }
     //buildSpawnArgs(只在win32路徑讀opt.cwd與opt.env)
-    S.buildSpawnArgs = [{ name: 'all', keys: ['cwd', 'env'], own: {}, go: async (own) => { let core = await imp('execCliCore.mjs'); core.buildSpawnArgs('echo', [], own) } }]
+    S.buildSpawnArgs = [{
+        name: 'all',
+        keys: ['cwd', 'env'],
+        own: {},
+        go: async (own) => {
+            let core = await imp('execCliCore.mjs'); core.buildSpawnArgs('echo', [], own)
+        }
+    }]
 }
 
 
@@ -438,6 +611,7 @@ let S = {}
 function installSpies(keys) {
     let hits = []
     for (let k of keys) {
+        // eslint-disable-next-line no-extend-native
         Object.defineProperty(Object.prototype, k, {
             configurable: true,
             enumerable: false,
@@ -454,7 +628,12 @@ function installSpies(keys) {
             },
         })
     }
-    return { hits, remove: () => keys.forEach((k) => { delete Object.prototype[k] }) }
+    return {
+        hits,
+        remove: () => keys.forEach((k) => {
+            delete Object.prototype[k]
+        })
+    }
 }
 
 
@@ -469,6 +648,7 @@ async function runBehavior(row, resetWarned) {
             h.warns.push(String(m))
         }
         if (mode === 'dirty') {
+            // eslint-disable-next-line no-extend-native
             Object.defineProperty(Object.prototype, row.key, { value: row.poison(h), writable: true, configurable: true, enumerable: false })
         }
         let summary

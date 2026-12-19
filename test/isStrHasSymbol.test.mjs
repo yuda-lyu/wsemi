@@ -140,7 +140,7 @@ describe(`isStrHasSymbol`, function() {
     })
 
     it(`should return true when input "a'b" (single quote)`, function() {
-        let r = isStrHasSymbol("a'b")
+        let r = isStrHasSymbol('a\'b')
         assert.strict.deepStrictEqual(r, true)
     })
 

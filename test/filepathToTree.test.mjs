@@ -1,7 +1,4 @@
 import assert from 'assert'
-import fs from 'fs'
-import _ from 'lodash-es'
-import strleft from '../src/strleft.mjs'
 import filepathToTree from '../src/filepathToTree.mjs'
 import arrSort from '../src/arrSort.mjs'
 

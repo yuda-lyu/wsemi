@@ -240,6 +240,19 @@ for (let k of Object.keys(BARE)) {
     Object.freeze(BARE[k])
 }
 
+//BARE_EXTRA, 未給opt而呼叫端另讀鍵者(chkValues之nonEmpty)之宣告快取: 首次用到時建立並凍結, 免每次呼叫展開複製(排程第1385項); 無原型
+let BARE_EXTRA = { __proto__: null }
+
+//bareExtra, 無opt之宣告附空之extra(extra讀鍵走原型鏈, 同逐次建立之{}); 僅供extra非空者
+function bareExtra(kind) {
+    let c = BARE_EXTRA[kind]
+    if (c === undefined) {
+        c = Object.freeze({ ...BARE[kind], extra: Object.freeze({}) })
+        BARE_EXTRA[kind] = c
+    }
+    return c
+}
+
 
 /**
  * 解析種類宣告
@@ -263,7 +276,7 @@ function kindDecl(kind, opt, extra = []) {
         if (kind === 'U1') {
             return { err: `invalid opt.type: must be one of ${U1_TYPES.map((s) => `'${s}'`).join(', ')} or a non-empty array of them` }
         }
-        return extra.length === 0 ? BARE[kind] : { ...BARE[kind], extra: {} }
+        return extra.length === 0 ? BARE[kind] : bareExtra(kind)
     }
 
     if (!isPlain(opt)) {

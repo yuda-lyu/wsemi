@@ -247,9 +247,11 @@ describe(`execCli failReason與errorCode (第1186項③, R-EXEC-REASON-01)`, fun
         ['command含NUL', () => ev('a\u0000b', []), 'params', null, null],
         ['非零離開碼', () => ev(nodeBin, ['-e', 'process.exit(3)']), 'exit', null, 'exit'],
         ['驗證失敗', () => ev(nodeBin, ['-e', 'process.stdout.write("  ")'], { validate: 'nonempty' }), 'validate', null, 'validate'],
-        ['驗證函數拋錯', () => ev(nodeBin, ['-e', '1'], { validate: () => {
-            throw new Error('v')
-        } }), 'validate', null, 'validate'],
+        ['驗證函數拋錯', () => ev(nodeBin, ['-e', '1'], {
+            validate: () => {
+                throw new Error('v')
+            }
+        }), 'validate', null, 'validate'],
         ['截斷(failOnTruncated)', () => ev(nodeBin, ['-e', two], { maxBuffer: 10, failOnTruncated: true }), 'truncated', null, 'truncated'],
     ]
     function fdFixBase() {

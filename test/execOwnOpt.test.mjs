@@ -61,7 +61,7 @@ let SPY_ERR = {
     execCliJsonFile: { all: /^invalid opt\.script: must be a non-empty string$/ }, //script未給: 回報缺漏之失敗, 讀取在檢查之前
     execProcessPortPids: { //非同步版以字串拒絕; 同步版回null而不拋錯
         'all-but-exec': /^port\[8080\] listener query failed: /,
-        exec: /^invalid port: must be an integer from 1 to 65535$/,
+        'exec': /^invalid port: must be an integer from 1 to 65535$/,
     },
 }
 

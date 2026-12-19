@@ -1538,3 +1538,211 @@ describe(`getOptReader 第1081項①警告結尾與④check非函數`, function(
     })
 
 })
+
+
+//第1393項: 訊息名稱由ropt.name指定(呼叫端之設定物件非opt時, 如cfg.claims.staleMs; 預設'opt', 既有訊息逐位不變)
+//  需求(斷言註解以此編號對應):
+//  N1 ropt.name取代訊息中之'opt': 嚴格讀取之'invalid <name>.<key>: …'、'invalid <name>.?: …'、'invalid <name>: must be a readable object', 警告之'[tag] invalid <name>.<key>: …'與未宣告鍵之'<name>.<鍵>'／'<name>', 含rd.strictPath
+//  N2 ropt.name讀法同keys、known(一般物件之自有資料屬性; 存取器不呼叫; 讀取拋錯不拋); 非非空字串者用'opt'; 淨化(控制字元等換成?)、至多64字元; 建立時讀一次
+//  N3 未給name或給'opt'者訊息與去重識別與原本相同; 警告之funLog資訊({ fn, reason, key })不因name改變
+//  N4 不同name之同tag、同鍵之警告各自成立(去重識別含name)
+describe(`getOptReader ropt.name (第1393項)`, function() {
+
+    beforeEach(function() {
+        getOptReader.resetWarned()
+    })
+
+    afterEach(function() {
+        getOptReader.resetWarned()
+    })
+
+    let isStr = (v) => typeof v === 'string' && v !== ''
+    let msgOf = (f) => {
+        try {
+            f()
+        }
+        catch (err) {
+            return err.message
+        }
+        return '(未拋錯)'
+    }
+
+    //同一組呼叫(每個訊息出處各一), 回傳[拋錯訊息陣列, 警告陣列]
+    let runAll = (ropt) => {
+        getOptReader.resetWarned()
+        let warns = []
+        let funLog = (m, info) => warns.push([m, info])
+        let opt = { 'a': 5, 'i': 'x', 'n': 'x', 'e': 'z', 'p': '', 'p2': 'a/b', 'bad key': 1, 'zz': 1, 'debug': true, funLog }
+        let rd = getOptReader('t', opt, ropt === undefined ? { known: ['a', 'i', 'n', 'e', 'p', 'p2'] } : { ...ropt, known: ['a', 'i', 'n', 'e', 'p', 'p2'] })
+        let errs = [
+            msgOf(() => rd.strict('a', '', isStr, 'a string')),
+            msgOf(() => rd.strict(Symbol('k'), '', isStr, 'a string')),
+            msgOf(() => rd.strictInt('i', 0, {}, 'an integer')),
+            msgOf(() => rd.strictNum('n', 0, {}, 'a number')),
+            msgOf(() => rd.strictEnum('e', 'x', ['x', 'y'])),
+            msgOf(() => rd.strictPath('p', './d')),
+            msgOf(() => rd.strictPath('p2', './d', { segment: true })),
+        ]
+        rd('a', 1, isStr, 'a string', '\'\'')
+        rd.int('i', 0, {}, 'an integer')
+        rd.num('n', 0, {}, 'a number')
+        rd.enum('e', 'x', ['x', 'y'])
+        rd.warn('w', 'a thing', 'built-in')
+        rd.warn('w', 'a thing')
+        return { errs, warns: warns.map((x) => x[0]), infos: warns.map((x) => x[1]) }
+    }
+
+    //各訊息出處之預期(name為訊息中之名稱)
+    let expErrs = (nm) => [
+        `invalid ${nm}.a: must be a string`,
+        `invalid ${nm}.?: must be a string`,
+        `invalid ${nm}.i: must be an integer`,
+        `invalid ${nm}.n: must be a number`,
+        `invalid ${nm}.e: must be one of 'x', 'y'`,
+        `invalid ${nm}.p: must be a non-empty string`,
+        `invalid ${nm}.p2: must be a single file or folder name (no path separators, not '.' or '..', no control characters or <>:"|?*, no trailing dot or space, not a Windows reserved device name)`,
+    ]
+    let expWarns = (nm) => [
+        `[t] invalid ${nm}: unknown option, ignored`,
+        `[t] invalid ${nm}.zz: unknown option, ignored`,
+        `[t] invalid ${nm}.a: must be a string, using default ''`,
+        `[t] invalid ${nm}.i: must be an integer, using default 0`,
+        `[t] invalid ${nm}.n: must be a number, using default 0`,
+        `[t] invalid ${nm}.e: must be one of 'x', 'y', using default 'x'`,
+        `[t] invalid ${nm}.w: must be a thing, using default built-in`,
+        `[t] invalid ${nm}.w: must be a thing, ignored`,
+    ]
+
+    it(`N1 各訊息出處(嚴格6種、警告4類)皆以name取代'opt'`, function() {
+        let r = runAll({ name: 'cfg.claims' })
+        assert.strict.deepStrictEqual(r.errs, expErrs('cfg.claims'))
+        assert.strict.deepStrictEqual(r.warns, expWarns('cfg.claims'))
+    })
+
+    it(`N3 未給name與name為'opt'者訊息逐位同原本, 且funLog資訊不因name改變`, function() {
+        let a = runAll(undefined)
+        assert.strict.deepStrictEqual(a.errs, expErrs('opt'))
+        assert.strict.deepStrictEqual(a.warns, expWarns('opt'))
+        let b = runAll({ name: 'opt' })
+        assert.strict.deepStrictEqual(b, a)
+        let c = runAll({ name: 'cfg' })
+        assert.strict.deepStrictEqual(c.infos, a.infos)
+        //未宣告鍵之資訊: fn為tag, key為鍵名(鍵名非短識別字者為'')
+        assert.strict.deepStrictEqual(a.infos.filter((x) => x.reason === 'unknown'), [{ fn: 't', reason: 'unknown', key: '' }, { fn: 't', reason: 'unknown', key: 'zz' }])
+    })
+
+    it(`N1 opt非一般物件或不可讀: rd.strict之訊息為'invalid <name>: must be a readable object'`, function() {
+        for (let o of ['x', 5, [], () => 1, new Map(), revoked({})]) {
+            let rd = getOptReader('t', o, { name: 'cfg.claims' })
+            assert.strict.deepStrictEqual(msgOf(() => rd.strict('staleMs', 1, isStr, 'a string')), 'invalid cfg.claims: must be a readable object')
+            assert.strict.deepStrictEqual(msgOf(() => rd.strictPath('fd', './d')), 'invalid cfg.claims: must be a readable object')
+        }
+        assert.strict.deepStrictEqual(msgOf(() => getOptReader('t', 'x').strict('staleMs', 1, isStr, 'a string')), 'invalid opt: must be a readable object')
+    })
+
+    it(`N1 使用端之情境: 區段讀取器組出'cfg.<區段>'與'cfg.<區段>.<鍵>'`, function() {
+        let cfg = { claims: { staleMs: 'x' }, generation: 'bad' }
+        let isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+        let rdCfg = getOptReader('w-demo run', cfg, { name: 'cfg' })
+        let claims = rdCfg.strict('claims', {}, isObj, 'a readable object')
+        let rdClaims = getOptReader('w-demo run', claims, { name: 'cfg.claims' })
+        assert.strict.deepStrictEqual(msgOf(() => rdClaims.strictInt('staleMs', 1, { min: 0 }, 'a non-negative integer')), 'invalid cfg.claims.staleMs: must be a non-negative integer')
+        assert.strict.deepStrictEqual(msgOf(() => rdCfg.strict('generation', {}, isObj, 'a readable object')), 'invalid cfg.generation: must be a readable object')
+    })
+
+    it(`N2 name非非空字串、ropt非一般物件、讀取拋錯者用'opt', 皆不拋錯`, function() {
+        let trapThrow = new Proxy({}, {
+            getOwnPropertyDescriptor: () => {
+                throw new Error('boom')
+            },
+        })
+        let inherited = Object.create({ name: 'cfg' })
+        class C {
+            constructor() {
+                this.name = 'cfg'
+            }
+        }
+        // eslint-disable-next-line no-new-wrappers
+        let cases = [undefined, null, 'cfg', 5, [], ['name'], new C(), inherited, revoked({}), trapThrow, {}, { name: '' }, { name: 5 }, { name: null }, { name: undefined }, { name: {} }, { name: Symbol('s') }, { name: ['cfg'] }, { name: new String('cfg') }, { name: true }]
+        cases.forEach((ropt, i) => {
+            let rd = getOptReader('t', { a: 5 }, ropt)
+            assert.strict.deepStrictEqual(msgOf(() => rd.strict('a', '', isStr, 'a string')), 'invalid opt.a: must be a string', `第${i}個ropt`)
+        })
+    })
+
+    it(`N2 name為存取器者不呼叫getter而用'opt'; null原型之ropt之自有name採用`, function() {
+        let n = 0
+        let ropt = {}
+        Object.defineProperty(ropt, 'name', {
+            get: () => {
+                n++
+                return 'cfg'
+            },
+            enumerable: true,
+        })
+        let rd = getOptReader('t', { a: 5 }, ropt)
+        assert.strict.deepStrictEqual(msgOf(() => rd.strict('a', '', isStr, 'a string')), 'invalid opt.a: must be a string')
+        assert.strict.deepStrictEqual(n, 0)
+        //存取器之描述子沒有自有之value: 不得取到Object.prototype上之同名屬性
+        let rdPoison
+        // eslint-disable-next-line no-extend-native
+        Object.defineProperty(Object.prototype, 'value', { value: 'poison', configurable: true, writable: true })
+        try {
+            rdPoison = getOptReader('t', { a: 5 }, ropt)
+        }
+        finally {
+            delete Object.prototype.value
+        }
+        assert.strict.deepStrictEqual(msgOf(() => rdPoison.strict('a', '', isStr, 'a string')), 'invalid opt.a: must be a string')
+        let bare = Object.create(null)
+        bare.name = 'cfg'
+        let rd2 = getOptReader('t', { a: 5 }, bare)
+        assert.strict.deepStrictEqual(msgOf(() => rd2.strict('a', '', isStr, 'a string')), 'invalid cfg.a: must be a string')
+    })
+
+    it(`N2 name經淨化且至多64字元(64原樣、65截斷); 建立後改ropt.name不影響`, function() {
+        let cases = [
+            ['a\nb', 'a?b'], ['a\u200Bb', 'a?b'], ['\uD800', '?'],
+            ['x'.repeat(64), 'x'.repeat(64)], ['x'.repeat(65), 'x'.repeat(64)],
+        ]
+        for (let [name, shown] of cases) {
+            let rd = getOptReader('t', { a: 5 }, { name })
+            assert.strict.deepStrictEqual(msgOf(() => rd.strict('a', '', isStr, 'a string')), `invalid ${shown}.a: must be a string`)
+        }
+        let ropt = { name: 'cfg' }
+        let rd = getOptReader('t', { a: 5 }, ropt)
+        ropt.name = 'zzz'
+        assert.strict.deepStrictEqual(msgOf(() => rd.strict('a', '', isStr, 'a string')), 'invalid cfg.a: must be a string')
+    })
+
+    it(`N1 rd.strictPath之<name>.<key>整串至多64字元(同chkPath之名稱上限)`, function() {
+        let key = 'k'.repeat(64)
+        let rd = getOptReader('t', { [key]: '' }, { name: 'cfg' })
+        assert.strict.deepStrictEqual(msgOf(() => rd.strictPath(key, './d')), `invalid ${`cfg.${key}`.slice(0, 64)}: must be a non-empty string`)
+        let rd2 = getOptReader('t', { [key]: '' })
+        assert.strict.deepStrictEqual(msgOf(() => rd2.strictPath(key, './d')), `invalid ${`opt.${key}`.slice(0, 64)}: must be a non-empty string`)
+    })
+
+    it(`N4 同tag同鍵而name不同者各警告一次(含rd.warn與未宣告鍵); 同name只一次; 'opt'與未給共用去重`, function() {
+        let out = []
+        let funLog = (m) => out.push(m)
+        let mk = (ropt) => getOptReader('t', { a: 5, zz: 1, debug: true, funLog }, ropt)
+        for (let ropt of [undefined, { name: 'opt' }, { name: 'cfg.a' }, { name: 'cfg.a' }, { name: 'cfg.b' }]) {
+            let rd = mk(ropt === undefined ? { known: ['a'] } : { ...ropt, known: ['a'] })
+            rd('a', 1, isStr, 'a string')
+            rd.warn('w', 'a thing')
+        }
+        assert.strict.deepStrictEqual(out, [
+            '[t] invalid opt.zz: unknown option, ignored',
+            '[t] invalid opt.a: must be a string, using the default',
+            '[t] invalid opt.w: must be a thing, ignored',
+            '[t] invalid cfg.a.zz: unknown option, ignored',
+            '[t] invalid cfg.a.a: must be a string, using the default',
+            '[t] invalid cfg.a.w: must be a thing, ignored',
+            '[t] invalid cfg.b.zz: unknown option, ignored',
+            '[t] invalid cfg.b.a: must be a string, using the default',
+            '[t] invalid cfg.b.w: must be a thing, ignored',
+        ])
+    })
+
+})

@@ -59,10 +59,11 @@
 
 - `test/chkValue.test.mjs`(數字類矩陣 42 列 × 4 種宣告、K4、範圍與描述、標記對應、布林類 V24-2、字串類、日期時間類、F1／O1／U1〔含他 realm〕、不呼叫方法與 Proxy 陷阱、不帶值、name、宣告錯誤、opt 為 Proxy、回新物件;載入時取得 util.types 之探測以子行程換 `globalThis.process` 重新載入〔`test/tools/chkKindProbeRunner.mjs`〕;S3 多值描述之 1000／1001 字元邊界)、`test/chkValues.test.mjs`(轉換、索引訊息、N1 保留與 keepIdx、與 chkValue 一致、容器、空陣列、元素之存取器／空洞／繼承索引／陷阱拋錯、不呼叫方法、宣告錯誤).
 - 收斂之對拍: `tmp` 一次性腳本(HEAD 鏡像),結果見本輪報告;收斂後既有測試(`arrGroupByMaxmin`、`arrLookupByMaxmin`、`random*`、`pseudoRandom*`、`optValG4randRandom`、`randomOptRandom` 共 16 檔)照綠.
-- 效能(Node v24,本機,2026-12-08): `chkValues` 100 萬筆 N2 約 190 ms、N1(含 10% 標記)約 170 ms;`chkValue` 逐筆 100 萬次(無 opt)約 30 ms、(帶 `{ int: true, min: 0 }`,每次解析宣告)約 340 ms——大量逐筆呼叫者宜改用 `chkValues` 或於迴圈外不重建 opt 物件(宣告解析每次執行).
+- 效能(現值見〈變更紀錄〉2026-12-20;以下為 Node v24,本機,2026-12-08): `chkValues` 100 萬筆 N2 約 190 ms、N1(含 10% 標記)約 170 ms;`chkValue` 逐筆 100 萬次(無 opt)約 30 ms、(帶 `{ int: true, min: 0 }`,每次解析宣告)約 340 ms——大量逐筆呼叫者宜改用 `chkValues` 或於迴圈外不重建 opt 物件(宣告解析每次執行).
 
 ### 變更紀錄
 
+- 2026-12-20(ws1375,排程第 1385 項;晚於 1.9.118): 一般路徑之輸出陣列依已核對之 `length` 預配置(`out[i] = st.v`,不 `push`;任一元素無效即回失敗而不交出);未給 `opt` 而帶 `nonEmpty` 之宣告快取凍結(`_chkKind.bareExtra`,免每呼叫展開複製).回傳與拒收逐位不變(對拍 45296 組＋污染 `Object.prototype.nonEmpty` 150 組＋隨機 4000 組,Node 0 差;瀏覽器 45296 組 0 差;植入變異可偵出).效能(5 輪中位數,N2;改前→改後;Node v24.22.1／headless shell Chromium 159.0.8154.6): Node 1024 點 0.0303→0.0293 ms、65536 點 2.35→1.90 ms、1048576 點 36.2→31.2 ms;瀏覽器 0.0537→0.0522、4.78→4.64、86.6→81.2 ms;n=0／1／8(Node)0.034→0.024、0.082→0.066、0.298→0.285 µs.每呼叫固定成本約 25～37 ns,其餘為每元素成本(Node 每元素約 29 ns,其中讀存取器之判定約 15 ns).**瀏覽器不設快路徑**: 頁面腳本無法判定 Proxy(對 Proxy 透明;`Array.isArray` 穿透;`structuredClone` 拋錯於 Proxy 但對真陣列呼叫 getter,不可用),而 `length` 核對與逐元素自有屬性讀取為 R-ARRAY-LENGTH-01 與本條之語意所需.
 - 2026-12-19(ws1369b,排程第 1369 項①、⓪之五;晚於 1.9.117): ①`chkValues` 增快路徑(規則 9);②判定改為 if 鏈並加 `/*#__PURE__*/`,使打包器(Rollup)於單一字面種類時可消除未用之種類(規則 10);回傳與拒收之行為逐位不變(新舊對拍 40320 組、純量 98112 組,0 差).
 - 2026-12-08(ws920a): 新增本條;`verifyValue` 移除(破壞性變更第 116 項),替代用法見 README〈Next release〉.
 - 2026-12-08(ws920a 外審後): 規則 2 增組訊息失敗之固定訊息;規則 3 之 O1 排除陣列與包裝物件(含改過原型者)、U1 之 Blob 先拒可偵測之 Proxy;規則 7 增 `nonEmpty` 時非陣列之訊息與兩項已知限制;新增規則 8(S3 描述上限、標記之鍵、單端之空範圍).

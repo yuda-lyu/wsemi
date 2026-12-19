@@ -1,3 +1,4 @@
+/* global WorkerGlobalScope */
 import isWindow from './isWindow.mjs'
 
 

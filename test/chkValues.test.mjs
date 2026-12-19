@@ -290,4 +290,19 @@ describe('chkValues', function() {
         assert.strictEqual(chkValues([1], 'N2', nm).ok, true)
     })
 
+    it('預設宣告快取不受Object.prototype上同名屬性影響(排程第1385項)', async function() {
+        //新實例: 快取尚未建立時, 繼承之屬性不得被當成快取值
+        let { kindDecl } = await import(`../src/_chkKind.mjs?bareExtra=${Date.now()}`)
+        let d
+        // eslint-disable-next-line no-extend-native
+        Object.defineProperty(Object.prototype, 'N2', { value: { kind: 'poison' }, configurable: true, writable: true })
+        try {
+            d = kindDecl('N2', undefined, ['nonEmpty'])
+        }
+        finally {
+            delete Object.prototype.N2
+        }
+        assert.strictEqual(d.kind, 'N2')
+    })
+
 })

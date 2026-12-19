@@ -1,4 +1,3 @@
-import fs from 'fs'
 import _ from 'lodash-es'
 import getFiles from 'w-package-tools/src/getFiles.mjs'
 

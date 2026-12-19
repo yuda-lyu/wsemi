@@ -186,9 +186,12 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
                     this.nameMax = false
                 }
             }
-            let thrown = Object.defineProperty({}, 'nameMax', { enumerable: true, get: () => {
-                throw new Error('x')
-            } })
+            let thrown = Object.defineProperty({}, 'nameMax', {
+                enumerable: true,
+                get: () => {
+                    throw new Error('x')
+                }
+            })
             let rv = Proxy.revocable({}, {})
             rv.revoke()
             for (let opt of [arr, new O(), thrown, rv.proxy, 1, 'x', null, undefined, Object.create({ nameMax: false })]) {
@@ -422,13 +425,16 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
         it(`注入之path之dirname不收斂或回非字串時亦停止(視同到根)`, function() {
             let f = fakeFs({})
             let n = 0
-            let p = { ...path.posix, dirname: (c) => {
-                n++
-                if (n > 1000) {
-                    throw new Error('not terminating')
+            let p = {
+                ...path.posix,
+                dirname: (c) => {
+                    n++
+                    if (n > 1000) {
+                        throw new Error('not terminating')
+                    }
+                    return c === '/a' ? '/b' : '/a'
                 }
-                return c === '/a' ? '/b' : '/a'
-            } }
+            }
             assert.strict.strictEqual(fsChkFileTargetCore('/x/y', 'fp', { fs: f.fs, path: p }), MSG_UNDER)
             assert.ok(n <= '/x/y'.length + 1, String(n))
             assert.strict.strictEqual(fsChkFileTargetCore('/x/y', 'fp', { fs: f.fs, path: { ...path.posix, dirname: () => null } }), MSG_UNDER)
@@ -586,10 +592,13 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
             let n = 0
             let opt = {}
             for (let k of ['fs', 'path']) {
-                Object.defineProperty(opt, k, { enumerable: true, get: () => {
-                    n++
-                    return fakeFs({}).fs
-                } })
+                Object.defineProperty(opt, k, {
+                    enumerable: true,
+                    get: () => {
+                        n++
+                        return fakeFs({}).fs
+                    }
+                })
             }
             assert.strict.strictEqual(fsChkFileTarget(at('d'), 'fp', opt), MSG_FILE)
             assert.strict.strictEqual(n, 0)

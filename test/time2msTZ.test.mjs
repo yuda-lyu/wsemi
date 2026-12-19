@@ -102,9 +102,11 @@ describe(`time2msTZ`, function() {
         let { proxy, revoke } = Proxy.revocable({}, {})
         revoke()
         let want = time2msTZ('2026-11-01T01:30:00', 'America/New_York')
-        for (let opt of [{ disambiguation: 'LATER' }, { disambiguation: 1 }, { disambiguation: null }, {}, null, 'later', proxy, { get disambiguation() {
-            throw new Error('x')
-        } }]) {
+        for (let opt of [{ disambiguation: 'LATER' }, { disambiguation: 1 }, { disambiguation: null }, {}, null, 'later', proxy, {
+            get disambiguation() {
+                throw new Error('x')
+            }
+        }]) {
             assert.ok(time2msTZ('2026-11-01T01:30:00', 'America/New_York', opt) === want)
         }
     })

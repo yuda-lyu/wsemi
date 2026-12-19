@@ -12,6 +12,7 @@ function badValues() {
     })
     return [
         undefined, null, true, false, 0, 1, -1, NaN, Infinity, -Infinity, 1n, Symbol('s'),
+        // eslint-disable-next-line no-new-wrappers
         '', ' ', 'abc', [], [1], {}, () => {}, new String('2019-01-01'), new Number(1), new Date(NaN),
         proxy, getterThrow,
     ]

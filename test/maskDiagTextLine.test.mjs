@@ -100,11 +100,33 @@ describe(`maskDiagText opt.maxInput/oneline/maxLen`, function() {
         it(`should not read inherited, accessor or Proxy-trapped keys (own data properties only)`, function() {
             let hits = 0
             let o = {}
-            Object.defineProperty(o, 'oneline', { get() { hits++; return true }, enumerable: true })
-            Object.defineProperty(o, 'maxLen', { get() { hits++; return 2 }, enumerable: true })
-            Object.defineProperty(o, 'maxInput', { get() { hits++; return 3 }, enumerable: true })
+            Object.defineProperty(o, 'oneline', {
+                get() {
+                    hits++; return true
+                },
+                enumerable: true
+            })
+            Object.defineProperty(o, 'maxLen', {
+                get() {
+                    hits++; return 2
+                },
+                enumerable: true
+            })
+            Object.defineProperty(o, 'maxInput', {
+                get() {
+                    hits++; return 3
+                },
+                enumerable: true
+            })
             assert.strict.deepStrictEqual(maskDiagText('a  b\nc', [], o), 'a  b\nc')
-            let p = new Proxy({ oneline: true }, { get() { hits++; return true }, getOwnPropertyDescriptor() { hits++; return undefined } })
+            let p = new Proxy({ oneline: true }, {
+                get() {
+                    hits++; return true
+                },
+                getOwnPropertyDescriptor() {
+                    hits++; return undefined
+                }
+            })
             assert.strict.deepStrictEqual(typeof maskDiagText('a  b\nc', [], p), 'string')
             let r = Proxy.revocable({}, {})
             r.revoke()
@@ -204,7 +226,7 @@ describe(`maskDiagText opt.maxInput/oneline/maxLen`, function() {
             //規則26: 輸出不含連續空白、\n等其他空白字元、Cc/Cf/Zl/Zp、首尾空白; 含已知秘密、標籤、樣式、截長之各組合
             let rnd = mkRnd(9)
             let sec = ['pw  with\nspace', { value: 'tokenvalue1', label: '<s>' }, { value: 'v2', label: '<a  b>' }, 'q\u0001r']
-            let bad = /[^\S ]|  |[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|^ | $/u
+            let bad = /[^\S ]| {2}|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|^ | $/u
             for (let k = 0; k < 800; k++) {
                 let s = gen(rnd, [20, 200, 1000, 3000][k % 4]) + (k % 5 === 0 ? ' pw  with\nspace tokenvalue1 v2 q\u0001r' : '')
                 for (let o of [{ oneline: true }, { oneline: true, maxLen: 50 }, { oneline: true, maxInput: 100 }, { oneline: true, maxInput: 300, maxLen: 120 }]) {
@@ -273,6 +295,7 @@ describe(`maskDiagText opt.maxInput/oneline/maxLen`, function() {
             for (let [text, sec] of cases) {
                 let r = maskDiagText(text, [sec], { oneline: true })
                 assert.ok(r.includes('***'), `${JSON.stringify(text)} → ${JSON.stringify(r)}`)
+                // eslint-disable-next-line no-control-regex
                 assert.ok(!/line1|line2|pa\u0001ss|pa\?ss|pass/.test(r.replace(/\*\*\*/g, '')), `${JSON.stringify(text)} → ${JSON.stringify(r)}`)
             }
             assert.strict.deepStrictEqual(maskDiagText('x line1\n\n  line2 y', ['line1\nline2'], { oneline: true }), 'x *** y')
@@ -654,7 +677,14 @@ describe(`maskDiagText opt.maxInput/oneline/maxLen`, function() {
     describe(`never throws and fails closed`, function() {
 
         it(`should return *** for unusable secrets lists in every combination of the three keys`, function() {
-            let bad = [new Proxy([], {}), (() => { let r = Proxy.revocable([], {}); r.revoke(); return r.proxy })(), { notDetail: 1 }, 5, [() => 1].concat([{ get value() { return 'x' }, label: 'l' }])]
+            let bad = [new Proxy([], {}), (() => {
+                let r = Proxy.revocable([], {}); r.revoke(); return r.proxy
+            })(), { notDetail: 1 }, 5, [() => 1].concat([{
+                get value() {
+                    return 'x'
+                },
+                label: 'l'
+            }])]
             for (let sec of bad) {
                 for (let o of [{ oneline: true }, { maxLen: 3 }, { maxInput: 4 }, { oneline: true, maxLen: 3, maxInput: 4 }]) {
                     assert.strict.deepStrictEqual(maskDiagText('abc  def', sec, o), '***', JSON.stringify(o))

@@ -37,7 +37,7 @@ function getObjSize(obj) {
             case 'boolean':
                 bytes += 4
                 break
-            case 'object':
+            case 'object': {
                 let objClass = Object.prototype.toString.call(obj).slice(8, -1)
                 if (objClass === 'Object' || objClass === 'Array') {
                     for (let key in obj) {
@@ -57,6 +57,7 @@ function getObjSize(obj) {
                     bytes += String(str).length * 2
                 }
                 break
+            }
             }
         }
         return bytes

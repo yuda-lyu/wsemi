@@ -1246,21 +1246,30 @@ describe(`cache 重入與同步拋錯(R-PM-SETTLE-01規則11)`, function() {
         //timeExpired取30000, 全程不依賴時間流逝(各呼叫於同一tick序列內連續發生, 以執行次數斷言)
         let oc = cache()
         let n = { nul: 0, und: 0, prx: 0, thr: 0 }
-        oc.set('nul', { fun: () => {
-            n.nul++
-            return null
-        }, timeExpired: 30000 })
-        oc.set('und', { fun: async () => {
-            n.und++
-            return undefined
-        }, timeExpired: 30000 })
-        oc.set('thr', { fun: () => {
-            n.thr++
-            if (n.thr < 3) {
-                throw new Error('not found')
-            }
-            return 'found'
-        }, timeExpired: 30000 })
+        oc.set('nul', {
+            fun: () => {
+                n.nul++
+                return null
+            },
+            timeExpired: 30000
+        })
+        oc.set('und', {
+            fun: async () => {
+                n.und++
+                return undefined
+            },
+            timeExpired: 30000
+        })
+        oc.set('thr', {
+            fun: () => {
+                n.thr++
+                if (n.thr < 3) {
+                    throw new Error('not found')
+                }
+                return 'found'
+            },
+            timeExpired: 30000
+        })
         let rNul = [await st(oc.get('nul')), await st(oc.get('nul')), await st(oc.get('nul'))]
         let rUnd = [await st(oc.get('und')), await st(oc.get('und'))]
         let fPrx = () => {

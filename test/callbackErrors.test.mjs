@@ -88,7 +88,6 @@ function mkWorld() {
 
 
 let md = (x, y = 0) => ({ pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, buttons: 1, clientX: x, clientY: y })
-let mm = (x, y = 0) => ({ pointerType: 'mouse', pointerId: 1, isPrimary: true, buttons: 1, clientX: x, clientY: y })
 let mu = () => ({ pointerType: 'mouse', pointerId: 1, isPrimary: true, button: 0, buttons: 0, clientX: 0, clientY: 0 })
 let td = (id, x, y = 0) => ({ pointerType: 'touch', pointerId: id, isPrimary: true, button: 0, buttons: 1, clientX: x, clientY: y })
 let tu = (id) => ({ pointerType: 'touch', pointerId: id, isPrimary: true, button: 0, buttons: 0, clientX: 0, clientY: 0 })

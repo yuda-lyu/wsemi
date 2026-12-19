@@ -24,10 +24,14 @@ let lookupGetter = typeof Object.prototype.__lookupGetter__ === 'function' ? Fun
  * 無效時ok為false、vs為undefined、keepIdx為[]、msg為訊息字串。宣告錯誤(kind、opt不合)之msg以'chkValues: '為前綴。
  *
  * 【效能】
- * 宣告只解析一次，逐元素判定不另配置物件。
+ * 宣告只解析一次(未給opt之宣告另快取)，逐元素判定不另配置物件，輸出陣列依已核對之length預配置。
  * 可確知非Proxy之真陣列(需util.types.isProxy，故僅Node)，元素為自有且非存取器之原始數值時直接取值，免列索引鍵與建屬性描述；
- * 遇第一個空洞、存取器或非原始數值起改走原路徑。瀏覽器等無法確知者全程走原路徑(讀length時以_arrayLength檢核自有索引鍵(Object.keys))。
- * 兩路徑之回傳相同；量測見帳本R-CHK-VALUE-01。
+ * 遇第一個空洞、存取器或非原始數值起改走原路徑。兩路徑之回傳相同。
+ * 成本以每元素為主(呼叫固定成本約25奈秒)：快路徑仍須逐元素判自有屬性與存取器，另判種類、寫入輸出，Node約29奈秒/元素，其中不呼叫getter之存取器判定(__lookupGetter__)約15奈秒。
+ * 瀏覽器無法由頁面程式偵測Proxy(Array.isArray與各內建皆穿透Proxy)，不能安全地走快路徑：原路徑之Object.keys(讀length時以_arrayLength檢核自有索引鍵)與逐元素Object.getOwnPropertyDescriptor為語意所需
+ * (Proxy之陷阱呼叫與結果依之)，瀏覽器之成本主要在此兩項，明顯高於Node。
+ * 量測(本機，kind為'N2'，隨機原始數值之真陣列，5次中位數；Node v24.22.1／headless shell Chromium 159)：
+ * 1024點 0.029ms／0.052ms，65536點 1.9ms／4.6ms，1048576點 31ms／81ms。逐值自行判定(如迴圈呼叫isenum)較快，但不含空洞、存取器與不可信length之判定。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/chkValues.test.mjs Github}
  * @memberOf wsemi
@@ -109,8 +113,8 @@ function judge(vs, kind, name, opt) {
         return fail(`invalid ${nm}: must be a non-empty array`)
     }
 
-    //元素
-    let out = []
+    //元素; 輸出陣列依已核對之length預配置(免逐次擴增), 任一元素無效即回失敗而不交出, 成功者n個位置皆已寫入
+    let out = new Array(n)
     let keepIdx = []
     let st = { v: undefined, keep: false, desc: '' }
     for (let i = 0; i < n; i++) {
@@ -139,7 +143,7 @@ function judge(vs, kind, name, opt) {
         if (!kindJudge(e, kind, d, st)) {
             return fail(`invalid ${nm}[${i}]: must be ${st.desc}`)
         }
-        out.push(st.v)
+        out[i] = st.v
         if (st.keep) {
             keepIdx.push(i)
         }
