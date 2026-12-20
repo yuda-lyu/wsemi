@@ -262,6 +262,16 @@ describe('optVal timer/flow functions (ws272a)', function() {
             assert.strict.deepStrictEqual(await K.cacheTimeExpired(Infinity), 5000)
         })
 
+        // timeSweep: cache()之實例選項, opt類(預設1000), iseint(min: 1), 只與時間差比較(於set、get呼叫時判斷是否掃描, 不交給計時器)
+        defineParam({
+            fn: 'cache',
+            name: 'opt.timeSweep',
+            def: 1000,
+            probe: K.cacheTimeSweep,
+            valid: POS_VALID,
+            extraInvalid: POS_INVALID_EXTRA,
+        })
+
     })
 
 

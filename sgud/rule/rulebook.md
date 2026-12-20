@@ -15,7 +15,7 @@
 | 輸入無效之失敗訊息格式(V19,第 492 項第 9 批 ws492j,2026-11-19: `invalid <名稱>: must …`、不帶輸入值、描述詞彙表、轉交前綴為合規、fs 系參數名 `pah` 更正為 `fp`／`fd`)與共用可讀性探針 `chkReadable`(第 558 項:可讀回 `''`、不可讀回固定原因字串、永不拋錯、不呼叫存取器與 `toJSON`、讀取範圍與判斷函數同源) | `sgud/rule/rulebook_msg.md` | R-MSG-V19-01、R-READABLE-01 | 約 12 |
 | 輔助小工具函數(排程第 920 項 b 輪 ws920b,2026-12-08): base64 判定 `isb64` 與 `b642u8arr` 共用 `_b64Fault`、帶代碼之錯誤物件 `genErr`、暫存檔路徑 `genTmpFilePath`(截短與 `_tmpName` 共用 `headBytes`)、壓行 `strOneline`(`execCliFailDetail` 改用)、帶時區時間轉時刻 `timeTZ2ms`;(c 輪 ws920c,第 1005、998 項)單一檔名清洗 `sanitizeFileName`、網址判定 `isHttpUrl`、RFC 5987 編碼 `encodeRfc5987`、CSV 儲存格引號(非字串格同,第 1013 項 ws1208);`interp1` 之 x 不重複與欄位只讀自有屬性(第 1009 項 ws1208);產生 JS 原始碼時外來文字之字串字面值 `cvJsStr` 與屬性名 `cvJsKey`(第 1238 項) | `sgud/rule/rulebook_helper.md` | R-B64-01、R-GEN-ERR-01、R-TMP-PATH-01、R-STR-ONELINE-01、R-TIME-TZ2MS-01、R-NAME-SANITIZE-01、R-URL-HTTP-01、R-ENC-RFC5987-01、R-CSV-QUOTE-01、R-INTERP-XY-01、R-CVJS-01 | 約 21 |
 | 參數種類之單值與資料陣列共用檢測 `chkValue`／`chkValues`(排程第 920 項子項 1,ws920a,2026-12-08: 種類表 N1～U1 對照 dspec §3、回傳形狀、不拋錯、不呼叫方法、宣告錯誤 fail-closed、範圍描述、`_rangeVal`／`_maxminsLimits` 之收斂與不收斂之站點、效能) | `sgud/rule/rulebook_chk.md` | R-CHK-VALUE-01 | 約 9 |
-| 計時器、佇列與 Promise 流程(含第 492 項第 6 批 ws492g,2026-11-18: 計時與流程函數之函數參數三種處理、`importResources` 之 `pathItems` 檢測) | `sgud/rule/rulebook_timer.md` | R-TIMER-RELEASE-01、R-PM-SETTLE-01、R-PM-ARG-01 | 約 30 |
+| 計時器、佇列與 Promise 流程(含第 492 項第 6 批 ws492g,2026-11-18: 計時與流程函數之函數參數三種處理、`importResources` 之 `pathItems` 檢測) | `sgud/rule/rulebook_timer.md` | R-TIMER-RELEASE-01、R-PM-SETTLE-01、R-PM-ARG-01、R-CACHE-EXPIRE-01 | 約 30 |
 | 計時器相關函數之觀察回調 | `sgud/rule/rulebook_trace.md` | R-TRACE-01 | 24.6 |
 | 安全相關 opt 為 K3 之例外(雜湊演算法、`fsEnsureBins`／`fsDownloadFileVerify` 之 offline、mirror、fetch、names 等)、決定寫入目標之路徑型 opt 鍵為 K3 之例外(`fsEvem.fd`、`fsSrlog.fdLog`、`fsTask.fdStorage`;第 784 項 ws801,2026-12-01;`fsEnsureBins.cacheDir`,第 802 項 ws802)、fs 系錯誤訊息不回顯路徑／網址／輸入值、Node 原生錯誤固定詞彙加錯誤碼(第 492 項第 3 批 ws492d,2026-11-17) | `sgud/rule/rulebook_secopt.md` | R-HASH-TYPE-01、R-SEC-OPT-01、R-OPT-WRITE-TARGET-01、R-FS-ERRMSG-01、R-FS-MSG-V20-01 | 約 22 |
 | DOM 與下載函數之輸入檢測:改畫面者同步拋固定訊息、查詢類回空、回 Promise 者 reject;opt 逐鍵檢測(`domAlert` 樣式字串 opt 與 `type`、`domScroll*`、`domFade*`);下載族同一通道;`color` 之 `amount`／`w1`／`w2` 與訊息不帶值(第 492 項第 4 批 ws492e,2026-11-18) | `sgud/rule/rulebook_domarg.md` | R-DOM-ARG-01、R-DOM-OPT-01、R-DL-ARG-01、R-COLOR-ARG-01 | 約 14 |
@@ -104,6 +104,7 @@
 - `R-BIN-ENSURE-01` → `rulebook_bin.md`: R-BIN-ENSURE-01 外部執行檔之取得一律經 `fsEnsureBins`(清單校驗、快取→鏡像→GitHub、離線)
 - `R-BROWSER-OPEN-01` → `rulebook_browser.md`: R-BROWSER-OPEN-01 開分頁類函數(`browserView` 系、`openLink`):無效即同步拋錯且先於副作用、開不成即拋錯、Blob 網址延遲釋放、協定與類型不設白名單而以文件載明責任
 - `R-DOMALERT-01` → `rulebook_browser.md`: R-DOMALERT-01 `domAlert` 之輸入、關閉與事件綁定(D1～D7)
+- `R-CACHE-EXPIRE-01` → `rulebook_timer.md`: R-CACHE-EXPIRE-01 `cache` 過期 key 之自動移除(`removeWhenExpired`／`timeSweep`;本次 key 先判定、`getProxy` 共用判定時刻、不用計時器、`update` 不復活過期 key)
 - `R-CLOCK-01` → `rulebook_clock.md`: R-CLOCK-01 需以指定時區取「現在」者一律經 `genClockTZ`:時間欄位取自 Intl、不隨系統時區、不改全域物件、無預設時區
 - `R-CODEC-ERR-01` → `rulebook_exec.md`: R-CODEC-ERR-01 codec 之錯誤值轉換與失敗回報:只轉真 Error、catch 不外拋
 - `R-DIAG-02` → `rulebook_diag_stream.md`: R-DIAG-02 串流文字之遮罩一律經 `genDiagStreamMasker`(逐列、與 maskDiagText 同一套規則、長列分段不切開命中、與塊之切法無關)

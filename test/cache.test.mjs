@@ -1,4 +1,6 @@
 import assert from 'assert'
+import { spawnSync } from 'child_process'
+import { fileURLToPath } from 'url'
 import cache from '../src/cache.mjs'
 import { runPmSettle } from './tools/pmSettleRun.mjs'
 import { traceRec, useFakeClock } from './tools/timeKit.mjs'
@@ -1288,6 +1290,508 @@ describe(`cache 重入與同步拋錯(R-PM-SETTLE-01規則11)`, function() {
             rThr: ['reject not found', 'reject not found', 'resolve found', 'resolve found'], //拋錯不寫入快取而每次重新執行, 成功後才快取(第4次不再執行)
             n: { nul: 1, und: 1, prx: 1, thr: 3 },
         })
+    })
+
+})
+
+//removeWhenExpired(set逐key選項)與timeSweep(cache實例選項): 值域無上限而過期後不再被取用之key(如每次登入皆不同之令牌)自動移除, 免得key只增不減
+//  時間本身即規格(過期之邊界、掃描間隔), 以假時鐘推進並以觀察回調(onTrace)之事件斷言(R-TRACE-01 P5); 掃描不交給計時器, 另以子行程確認行程可自然結束
+describe(`cache removeWhenExpired與timeSweep(過期key之自動移除)`, function() {
+
+    //rec, 觀察回調之紀錄器, 事件附上假時鐘之虛擬時刻; lines(types)回傳'時刻 key: 事件'字串陣列
+    function rec() {
+        let tr = traceRec()
+        let at = []
+        let on = (e) => {
+            at.push(Date.now())
+            tr.on(e)
+        }
+        let fmt = (e) => {
+            if (e.type === 'expire') {
+                return `expire:${e.age}`
+            }
+            if (e.type === 'get') {
+                return `get ${e.mode}`
+            }
+            if (e.type === 'set') {
+                return e.added ? 'set added' : 'set dup'
+            }
+            if (e.type === 'end') {
+                return 'end ' + (e.ok ? 'ok' : 'fail')
+            }
+            return e.type
+        }
+        let lines = (types = ['set', 'get', 'start', 'end', 'expire']) => {
+            return tr.events.map((e, i) => [e, i]).filter(([e]) => types.includes(e.type)).map(([e, i]) => `${at[i]} ${String(e.key)}: ${fmt(e)}`)
+        }
+        return { on, tr, lines }
+    }
+
+    //withClock, 啟用假時鐘執行並還原
+    async function withClock(fn) {
+        let clock = useFakeClock()
+        try {
+            return await fn(clock)
+        }
+        finally {
+            clock.restore()
+        }
+    }
+
+    //deferred, 由測試決定fun何時完成
+    function deferred() {
+        let d = {}
+        d.pm = new Promise((resolve, reject) => {
+            d.resolve = resolve
+            d.reject = reject
+        })
+        return d
+    }
+
+    //msgs, 收集message事件中fun為指定者
+    function msgsOf(oc, fun) {
+        let ms = []
+        oc.on('message', (m) => {
+            if (m.fun === fun) {
+                ms.push(m)
+            }
+        })
+        return ms
+    }
+
+    it(`未設定removeWhenExpired者(預設)過期後不移除, get依現行重新執行 [相容]`, async function() {
+        await withClock(async (clock) => {
+            let r = rec()
+            let oc = cache({ onTrace: r.on, timeSweep: 10 })
+            let n = 0
+            oc.set('k', { fun: async () => ++n, inputs: [], timeExpired: 100 })
+            assert.strict.deepStrictEqual(await oc.get('k'), 1)
+            await clock.advance(1000)
+            await oc.getProxy('z', { fun: async () => 'Z', inputs: [], timeExpired: 100 }) //未曾設定removeWhenExpired之key, 不掃描
+            assert.strict.deepStrictEqual(await oc.get('k'), 2) //仍存在, 因過期而重新執行
+            assert.strict.deepStrictEqual(r.lines(['expire']), [])
+        })
+    })
+
+    it(`removeWhenExpired之key過期即視為不存在: get回傳null、getProxy重新執行, 邊界同get且不取決於掃描時點`, async function() {
+        await withClock(async (clock) => {
+            let r = rec()
+            let oc = cache({ onTrace: r.on, timeSweep: 1000000000 }) //掃描間隔極長, 驗證本次之key之判定不取決於掃描
+            let n = 0
+            let fun = async () => ++n
+            let o = { fun, inputs: [], timeExpired: 100, removeWhenExpired: true }
+            let v1 = await oc.getProxy('k', o) //0ms: 首次執行, 快取時間為0
+            await clock.advance(100)
+            let v2 = await oc.getProxy('k', o) //100ms: 距快取時間恰為timeExpired, 未過期
+            await clock.advance(1)
+            let v3 = await oc.get('k') //101ms: 已過期而移除, 視為無效key
+            let v4 = await oc.getProxy('k', o) //101ms: 重新設定並執行
+            assert.strict.deepStrictEqual([v1, v2, v3, v4, n], [1, 1, null, 2, 2])
+            assert.strict.deepStrictEqual(r.lines(), [
+                '0 k: set added',
+                '0 k: get first',
+                '0 k: start',
+                '0 k: end ok',
+                '100 k: set dup',
+                '100 k: get cache',
+                '101 k: expire:101',
+                '101 k: get invalid',
+                '101 k: set added',
+                '101 k: get first',
+                '101 k: start',
+                '101 k: end ok',
+            ])
+        })
+    })
+
+    it(`getProxy對已過期之key直接重新設定並執行(未先經get), 不回傳null`, async function() {
+        await withClock(async (clock) => {
+            let r = rec()
+            let oc = cache({ onTrace: r.on, timeSweep: 1000000000 })
+            let n = 0
+            let o = { fun: async () => ++n, inputs: [], timeExpired: 100, removeWhenExpired: true }
+            let v1 = await oc.getProxy('k', o) //0ms: 首次執行
+            await clock.advance(101)
+            let v2 = await oc.getProxy('k', o) //101ms: 已過期, 移除並重新設定, 其後取值重新執行
+            assert.strict.deepStrictEqual([v1, v2, n], [1, 2, 2])
+            assert.strict.deepStrictEqual(r.lines(['set', 'get', 'expire']), [
+                '0 k: set added',
+                '0 k: get first',
+                '101 k: expire:101',
+                '101 k: set added',
+                '101 k: get first',
+            ])
+        })
+    })
+
+    it(`set對已過期而尚未掃描之key直接重新設定(未先經get), 其後get執行新的fun`, async function() {
+        await withClock(async (clock) => {
+            let r = rec()
+            let oc = cache({ onTrace: r.on, timeSweep: 1000000000 })
+            let o = { inputs: [], timeExpired: 100, removeWhenExpired: true }
+            oc.set('k', { ...o, fun: async () => 'old' })
+            assert.strict.deepStrictEqual(await oc.get('k'), 'old')
+            await clock.advance(101)
+            oc.set('k', { ...o, fun: async () => 'new' }) //101ms: 已過期, 本次之key先移除再重新設定
+            assert.strict.deepStrictEqual(await oc.get('k'), 'new')
+            assert.strict.deepStrictEqual(r.lines(['set', 'expire']), ['0 k: set added', '101 k: expire:101', '101 k: set added'])
+        })
+    })
+
+    it(`getProxy之opt仍傳給取值: 已存在之key以本次之useCloneDeep為準`, async function() {
+        let oc = cache()
+        let v = { a: 1 }
+        let o = { fun: async () => v, inputs: [], timeExpired: 30000 }
+        let c1 = await oc.getProxy('k', o) //預設useCloneDeep=true, 回傳複本
+        let c2 = await oc.getProxy('k', { ...o, useCloneDeep: false }) //回傳快取值本身
+        assert.strict.deepStrictEqual([c1 === v, c2 === v], [false, true])
+    })
+
+    it(`getProxy之設定與取值共用同一次過期判定: 其間時間跨過期限仍回傳快取值, 不回傳null亦不重新執行`, async function() {
+        let now = 1000
+        let od = Date.now
+        Date.now = () => now
+        try {
+            let n = 0
+            let onTrace = (e) => {
+                if (e.type === 'set' && e.added === false) {
+                    now += 1 //getProxy內, 判定之後、取值之前跨過期限
+                }
+            }
+            let oc = cache({ onTrace, timeSweep: 1000000000 })
+            let o = { fun: async () => ++n, inputs: [], timeExpired: 100, removeWhenExpired: true }
+            let v1 = await oc.getProxy('k', o) //1000: 首次執行, 快取時間1000
+            now = 1100 //距快取時間恰為timeExpired
+            let v2 = await oc.getProxy('k', o) //set之後now為1101
+            assert.strict.deepStrictEqual([v1, v2, n], [1, 1, 1])
+        }
+        finally {
+            Date.now = od
+        }
+    })
+
+    it(`掃描移除未再被取用之過期key, 至多每timeSweep毫秒一次, 未過期者保留`, async function() {
+        await withClock(async (clock) => {
+            let r = rec()
+            let oc = cache({ onTrace: r.on, timeSweep: 500 })
+            let nB = 0
+            await oc.getProxy('a', { fun: async () => 'A', inputs: [], timeExpired: 100, removeWhenExpired: true }) //0ms: 首個此類key, 自此起算掃描間隔
+            await clock.advance(300)
+            await oc.getProxy('b', { fun: async () => ++nB, inputs: [], timeExpired: 1000, removeWhenExpired: true }) //300ms: 距起算未達500, 不掃描
+            assert.strict.deepStrictEqual(r.lines(['expire']), [], 'a已過期但未達掃描間隔, 不得移除')
+            await clock.advance(200)
+            await oc.getProxy('c', { fun: async () => 'C', inputs: [], timeExpired: 100, removeWhenExpired: true }) //500ms: 掃描
+            assert.strict.deepStrictEqual(r.lines(['expire']), ['500 a: expire:500'], '只移除已過期之a, 未過期之b保留')
+            assert.strict.deepStrictEqual([await oc.get('b'), nB], [1, 1], 'b仍取自快取而不重新執行')
+            await clock.advance(499)
+            await oc.getProxy('d', { fun: async () => 'D', inputs: [], timeExpired: 100000 }) //999ms: c已過期, 但距上次掃描499, 不掃描
+            assert.strict.deepStrictEqual(r.lines(['expire']), ['500 a: expire:500'])
+            await clock.advance(1)
+            await oc.getProxy('e', { fun: async () => 'E', inputs: [], timeExpired: 100000 }) //1000ms: 距上次掃描恰500
+            assert.strict.deepStrictEqual(r.lines(['expire']), ['500 a: expire:500', '1000 c: expire:500'], 'b距快取時間700, 未過期')
+        })
+    })
+
+    it(`set與get呼叫時皆可觸發掃描`, async function() {
+        for (let fun of ['set', 'get']) {
+            await withClock(async (clock) => {
+                let r = rec()
+                let oc = cache({ onTrace: r.on, timeSweep: 100 })
+                await oc.getProxy('a', { fun: async () => 'A', inputs: [], timeExpired: 10, removeWhenExpired: true }) //0ms
+                await clock.advance(100)
+                if (fun === 'set') {
+                    oc.set('z', { fun: async () => 'Z', inputs: [] })
+                }
+                else {
+                    await oc.get('z')
+                }
+                assert.strict.deepStrictEqual(r.lines(['expire']), ['100 a: expire:100'], `${fun}須觸發掃描`)
+            })
+        }
+    })
+
+    it(`執行中之key不移除, 執行結束後依其結果判定(timeFrom='end'自結束起算)`, async function() {
+        await withClock(async (clock) => {
+            let r = rec()
+            let oc = cache({ onTrace: r.on, timeSweep: 1 })
+            let d = deferred()
+            let pK = oc.getProxy('k', { fun: () => d.pm, inputs: [], timeExpired: 100, timeFrom: 'end', removeWhenExpired: true }) //0ms: 開始執行
+            await clock.advance(500)
+            await oc.getProxy('z', { fun: async () => 'Z', inputs: [], timeExpired: 100000 }) //500ms: 掃描, k執行中且自set起已逾timeExpired
+            assert.strict.deepStrictEqual(r.lines(['expire']), [], '執行中之key不得移除')
+            let pK2 = oc.get('k') //500ms: 本次之key亦為執行中, 共用執行中之結果
+            d.resolve('K')
+            assert.strict.deepStrictEqual([await pK, await pK2], ['K', 'K']) //500ms結束, 快取時間為500
+            await clock.advance(100)
+            assert.strict.deepStrictEqual(await oc.get('k'), 'K', '600ms距結束恰為timeExpired, 未過期')
+            await clock.advance(1)
+            assert.strict.deepStrictEqual(await oc.get('k'), null, '601ms已過期而移除')
+            assert.strict.deepStrictEqual(r.lines(['expire']), ['601 k: expire:101'])
+        })
+    })
+
+    it(`未曾寫入快取者自set時起算: 首次執行即失敗之key、set後未get之key皆於過期後被掃描移除`, async function() {
+        await withClock(async (clock) => {
+            let r = rec()
+            let oc = cache({ onTrace: r.on, timeSweep: 1 })
+            let boom = async () => {
+                throw new Error('boom')
+            }
+            await assert.rejects(oc.getProxy('f', { fun: boom, inputs: [], timeExpired: 100, removeWhenExpired: true }), /boom/) //0ms: 失敗而不寫入快取
+            oc.set('s', { fun: async () => 'S', inputs: [], timeExpired: 100, removeWhenExpired: true }) //0ms: 未get
+            await clock.advance(100)
+            await oc.getProxy('z', { fun: async () => 'Z', inputs: [], timeExpired: 100000 }) //100ms: 恰為timeExpired, 不移除
+            assert.strict.deepStrictEqual(r.lines(['expire']), [])
+            await clock.advance(1)
+            await oc.getProxy('z', { fun: async () => 'Z', inputs: [], timeExpired: 100000 }) //101ms: 掃描移除f與s
+            assert.strict.deepStrictEqual(r.lines(['expire']), ['101 f: expire:101', '101 s: expire:101'])
+        })
+    })
+
+    it(`update之key以update之時間判定, clear不改變判定之起算時間`, async function() {
+        await withClock(async (clock) => {
+            let r = rec()
+            let oc = cache({ onTrace: r.on, timeSweep: 1000000000 })
+            let n = 0
+            let o = { fun: async () => ++n, inputs: [], timeExpired: 100, removeWhenExpired: true }
+            oc.set('u', o) //0ms
+            await clock.advance(50)
+            oc.update('u', 'U') //50ms: 快取時間為50
+            await clock.advance(100)
+            assert.strict.deepStrictEqual(await oc.get('u'), 'U', '150ms距update恰為timeExpired, 未過期')
+            oc.clear('u') //clear只使下次get重新執行, 不改快取時間
+            await clock.advance(1)
+            assert.strict.deepStrictEqual([await oc.get('u'), n], [null, 0], '151ms距update為101ms, 已過期而移除')
+        })
+    })
+
+    it(`已過期但尚未掃描之key, update、clear、remove皆視為不存在: 不復活, 亦不派發其自身之事件`, async function() {
+        for (let fun of ['update', 'clear', 'remove']) {
+            await withClock(async (clock) => {
+                let r = rec()
+                let oc = cache({ onTrace: r.on, timeSweep: 1000000000 })
+                let ms = []
+                oc.on('message', (m) => ms.push([m.fun, m.msg]))
+                await oc.getProxy('k', { fun: async () => 'K', inputs: [], timeExpired: 100, removeWhenExpired: true })
+                await clock.advance(101)
+                ms.length = 0
+                oc[fun]('k', 'X')
+                await clock.advance(10) //message事件以timer脫勾派發
+                assert.strict.deepStrictEqual(ms, [['remove', 'expired']], `${fun}只得派發過期移除之事件`)
+                assert.strict.deepStrictEqual(r.lines(['expire', 'update', 'clear', 'remove']), ['101 k: expire:101'])
+                assert.strict.deepStrictEqual(await oc.get('k'), null, `${fun}之後get仍視為不存在`)
+            })
+        }
+    })
+
+    it(`未過期之key, update、clear、remove行為同前`, async function() {
+        await withClock(async (clock) => {
+            let r = rec()
+            let oc = cache({ onTrace: r.on, timeSweep: 1000000000 })
+            let n = 0
+            await oc.getProxy('k', { fun: async () => ++n, inputs: [], timeExpired: 100, removeWhenExpired: true })
+            await clock.advance(100)
+            oc.clear('k') //100ms: 恰為timeExpired, 未過期
+            oc.update('k', 'X')
+            assert.strict.deepStrictEqual(await oc.get('k'), 'X')
+            oc.remove('k')
+            assert.strict.deepStrictEqual(r.lines(['expire', 'update', 'clear', 'remove']), ['100 k: clear', '100 k: update', '100 k: remove'])
+        })
+    })
+
+    it(`removeWhenExpired非布林值者視為false(不移除)`, async function() {
+        for (let v of ['true', 1, 'y', null, {}, new Boolean(true)]) { // eslint-disable-line no-new-wrappers
+            await withClock(async (clock) => {
+                let r = rec()
+                let oc = cache({ onTrace: r.on, timeSweep: 1 })
+                let n = 0
+                let o = { fun: async () => ++n, inputs: [], timeExpired: 100, removeWhenExpired: v }
+                await oc.getProxy('k', o)
+                await clock.advance(101)
+                assert.strict.deepStrictEqual(await oc.get('k'), 2, `removeWhenExpired=${String(v)}須視為false而照常重新執行`)
+                assert.strict.deepStrictEqual(r.lines(['expire']), [])
+            })
+        }
+    })
+
+    it(`timeSweep非預期者改用預設1000, 數字字串依其值`, async function() {
+        let probe = async (timeSweep) => {
+            return withClock(async (clock) => {
+                let r = rec()
+                let oc = cache({ onTrace: r.on, timeSweep })
+                await oc.getProxy('a', { fun: async () => 'A', inputs: [], timeExpired: 1, removeWhenExpired: true }) //0ms: 自此起算掃描間隔
+                let t = 0
+                while (r.lines(['expire']).length === 0 && t < 3000) {
+                    await clock.advance(1)
+                    t++
+                    await oc.getProxy(`z${t}`, { fun: async () => 'Z', inputs: [], timeExpired: 100000 }) //每1ms呼叫一次, 求第一次掃描之時刻
+                }
+                return t
+            })
+        }
+        for (let v of [0, -1, 1.5, Infinity, NaN, 'abc', '0x10', null, undefined, true]) {
+            assert.strict.deepStrictEqual(await probe(v), 1000, `timeSweep=${String(v)}須改用預設1000`)
+        }
+        assert.strict.deepStrictEqual(await probe(200), 200)
+        assert.strict.deepStrictEqual(await probe('200'), 200)
+    })
+
+    it(`timeSweep非預期而debug為true時警告一次, 合法時不警告`, function() {
+        let ws = []
+        let ow = console.warn
+        console.warn = (...args) => ws.push(args.join(' '))
+        try {
+            cache({ timeSweep: 0, debug: true })
+            assert.strict.deepStrictEqual([ws.length, /cache.*timeSweep/.test(ws[0])], [1, true], ws.join(' | '))
+            cache({ timeSweep: 5, debug: true })
+            cache({ debug: true })
+            cache({ timeSweep: 0 })
+            assert.strict.deepStrictEqual(ws.length, 1, ws.join(' | '))
+        }
+        finally {
+            console.warn = ow
+        }
+    })
+
+    it(`set之message事件: 開啟removeWhenExpired者帶removeWhenExpired: true, 未開啟者欄位同前`, async function() {
+        await withClock(async (clock) => {
+            let oc = cache()
+            let ms = msgsOf(oc, 'set')
+            oc.set('a', { fun: async () => 1, inputs: [] })
+            oc.set('b', { fun: async () => 1, inputs: [], removeWhenExpired: false })
+            oc.set('c', { fun: async () => 1, inputs: [], removeWhenExpired: true })
+            await clock.advance(10)
+            let base = { fun: 'set', timeExpired: 5000, timeFrom: 'start', useCacheWhenError: false, useCloneDeep: true }
+            assert.strict.deepStrictEqual(ms, [
+                { ...base, key: 'a' },
+                { ...base, key: 'b' },
+                { ...base, key: 'c', removeWhenExpired: true },
+            ])
+        })
+    })
+
+    it(`expire事件為凍結物件且只含type、key、age, 回調不帶接收者; 自動移除時派發message事件{ fun: 'remove', key, msg: 'expired' }`, async function() {
+        await withClock(async (clock) => {
+            let meta = []
+            let evs = []
+            let onTrace = function(e) {
+                meta.push([this, Object.isFrozen(e)])
+                if (e.type === 'expire') {
+                    evs.push(e)
+                }
+            }
+            let oc = cache({ onTrace, timeSweep: 1 })
+            let ms = msgsOf(oc, 'remove')
+            await oc.getProxy('k', { fun: async () => 1, inputs: [], timeExpired: 100, removeWhenExpired: true })
+            await clock.advance(101)
+            await oc.get('k')
+            await clock.advance(10) //message事件以timer脫勾派發
+            assert.strict.deepStrictEqual(evs.map((e) => [Object.keys(e).sort(), e.type, e.key, e.age]), [[['age', 'key', 'type'], 'expire', 'k', 101]])
+            assert.strict.deepStrictEqual(meta.every(([t, f]) => t === undefined && f === true), true)
+            assert.strict.deepStrictEqual(ms, [{ fun: 'remove', key: 'k', msg: 'expired' }])
+        })
+    })
+
+    it(`數字key與symbol鍵之移除事件以set時之key通知, 數字key經掃描移除者仍為數字`, async function() {
+        await withClock(async (clock) => {
+            let evs = []
+            let onTrace = (e) => {
+                if (e.type === 'expire') {
+                    evs.push(e.key)
+                }
+            }
+            let oc = cache({ onTrace, timeSweep: 1 })
+            let ms = msgsOf(oc, 'remove')
+            let s = Symbol('s')
+            let o = { fun: async () => 1, inputs: [], timeExpired: 100, removeWhenExpired: true }
+            oc.set(7, o)
+            oc.set('8', o) //字串'8'仍以字串通知
+            oc.set(s, o) //symbol鍵set可存入而取不回, 掃描仍須移除
+            await clock.advance(101)
+            await oc.getProxy('z', { fun: async () => 'Z', inputs: [], timeExpired: 100000 }) //掃描
+            await clock.advance(10)
+            assert.strict.deepStrictEqual(evs, [7, '8', s])
+            assert.strict.deepStrictEqual(ms.map((m) => m.key), [7, '8', s])
+        })
+    })
+
+    it(`以get(數字)判定到過期之本次key, 事件key為數字; 再次get視為不存在`, async function() {
+        await withClock(async (clock) => {
+            let evs = []
+            let onTrace = (e) => {
+                if (e.type === 'expire') {
+                    evs.push(e.key)
+                }
+            }
+            let oc = cache({ onTrace, timeSweep: 1000000000 })
+            await oc.getProxy(7, { fun: async () => 1, inputs: [], timeExpired: 100, removeWhenExpired: true })
+            await clock.advance(101)
+            assert.strict.deepStrictEqual([await oc.get('7'), await oc.get(7)], [null, null])
+            assert.strict.deepStrictEqual(evs, [7])
+        })
+    })
+
+    it(`觀察回調於移除事件中同步呼叫同實例之remove, 掃描仍完成且各key只移除一次`, async function() {
+        await withClock(async (clock) => {
+            let evs = []
+            let oc = null
+            let onTrace = (e) => {
+                if (e.type === 'expire') {
+                    evs.push(e.key)
+                    if (e.key === 'a') {
+                        oc.remove('b') //b尚未走訪到, 於此先移除
+                    }
+                }
+            }
+            oc = cache({ onTrace, timeSweep: 1 })
+            let o = { fun: async () => 1, inputs: [], timeExpired: 100, removeWhenExpired: true }
+            oc.set('a', o)
+            oc.set('b', o)
+            oc.set('c', o)
+            await clock.advance(101)
+            assert.doesNotThrow(() => oc.set('z', { fun: async () => 'Z', inputs: [] }))
+            assert.strict.deepStrictEqual(evs, ['a', 'b', 'c'])
+        })
+    })
+
+    it(`觀察回調之有無、拋錯、回傳rejection或非函數皆不影響自動移除之結果, 且無未處理之rejection`, async function() {
+        let un = []
+        let onUn = (v) => un.push(String(v))
+        process.on('unhandledRejection', onUn)
+        try {
+            let rs = []
+            for (let onTrace of [undefined, () => {}, () => {
+                throw new Error('trace boom')
+            }, () => Promise.reject(new Error('trace reject')), 'abc']) {
+                rs.push(await withClock(async (clock) => {
+                    let oc = cache({ onTrace, timeSweep: 1 })
+                    let n = 0
+                    let o = { fun: async () => ++n, inputs: [], timeExpired: 100, removeWhenExpired: true }
+                    let v1 = await oc.getProxy('k', o)
+                    await clock.advance(101)
+                    let v2 = await oc.get('k')
+                    let v3 = await oc.getProxy('k', o)
+                    return [v1, v2, v3, n]
+                }))
+            }
+            await new Promise((resolve) => setImmediate(resolve))
+            assert.strict.deepStrictEqual([rs, un], [Array(5).fill([1, null, 2, 2]), []])
+        }
+        finally {
+            process.removeListener('unhandledRejection', onUn)
+        }
+    })
+
+    it(`不以計時器掃描: 子行程建立實例並使用removeWhenExpired後, 不需任何清理即可自然結束`, function() {
+        let code = [
+            `import cache from './src/cache.mjs'`,
+            `let oc = cache({ timeSweep: 1 })`,
+            `for (let i = 0; i < 20; i++) { await oc.getProxy('k' + i, { fun: async () => i, inputs: [], timeExpired: 1, removeWhenExpired: true }) }`,
+            `console.log('done')`,
+        ].join('\n')
+        let cwd = fileURLToPath(new URL('..', import.meta.url)) //以本測試檔所在套件根為工作目錄, 使'./src/cache.mjs'指向同一套件
+        let r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd, encoding: 'utf8', timeout: 20000, windowsHide: true })
+        assert.strict.deepStrictEqual([r.status, r.signal, String(r.stdout).trim()], [0, null, 'done'])
     })
 
 })

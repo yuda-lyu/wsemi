@@ -229,6 +229,28 @@ async function cacheTimeExpired(v, extra) {
     return thresholdToMs(x)
 }
 
+//cache.timeSweep(cache()實例選項): 距上次掃描達timeSweep(>=)即掃描, 故門檻x即採用值(不經thresholdToMs)
+//  a於T0之set起算掃描間隔, 其後以update於較早之假時刻寫入快取時間(update不掃描、不改上次掃描時刻), 使a於T0+x必已過期; 只有掃描會移除a(set('z')只先判定z)
+async function cacheTimeSweep(v, extra) {
+    let x = await findThreshold((x) => withFakeNow(async (setNow) => {
+        let nExpire = 0
+        let onTrace = (e) => {
+            if (e.type === 'expire') {
+                nExpire++
+            }
+        }
+        let oc = cache({ ...extra, timeSweep: v, onTrace })
+        let fun = async () => 1
+        oc.set('a', { fun, inputs: [], timeExpired: 1, removeWhenExpired: true })
+        setNow(T0 - 10)
+        oc.update('a', 1)
+        setNow(T0 + x)
+        oc.set('z', { fun, inputs: [] })
+        return nExpire === 1
+    }))
+    return x === null ? 'never' : x
+}
+
 async function cacheStTimeExpire(v, extra) {
     let x = await findThreshold((x) => withFakeNow(async (setNow) => {
         let cs = null
@@ -573,6 +595,7 @@ export {
     debounceMs,
     pmDebounceMs,
     cacheTimeExpired,
+    cacheTimeSweep,
     cacheStTimeExpire,
     cacheStTimeDetect,
     aliveTimeAlive,

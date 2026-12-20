@@ -84,4 +84,18 @@
   - 變異 46 項全擊殺(fun 檢測移除、訊息改回舊字面、改用 `isfun`、檢測移到 `optVal` 之後、改為排隊後才 reject、`importResources` 改寫呼叫端物件／type 值域／回顯值／空字串／副檔名推斷／略過最後項目等).
 - 已知限制: ①`importResources` 載入之實際 DOM 行為(script `load`／`error` 事件)只以最小 DOM 替身驗(同既有,真 Chromium 補驗見 R-PM-SETTLE-01 測試段);②`pmQueue`／`pmThrottle` 之 `opt.onTrace` 仍把非函數任務計為 `start`／`end`(`ok: false`)(pmQueue)與不通知(pmThrottle),屬既定不改;③`setTimeoutHp`／`setIntervalHp` 到期時之 `try/catch` 與 `'invalid'` 結果保留為防禦路徑(建立後才變為無法判定之函數,如被撤銷之 Proxy),不再用於「非函數 fun」.
 - **第 836 項(2026-12-03 ws836,主控裁甲)之影響**: `isfun` 改以 `typeof` 判定(`rulebook_judge_nothrow.md` R-JUDGE-NATIVE-01 規則 4),async generator 函數與已撤銷之函數 Proxy 由「非函數」變「函數」.上列規則 1~3 之「非函數」隨之不含此二者: ①類不再同步拋 `invalid fun`;②類不再以固定字串 reject,改為呼叫——async generator 之回傳物件(AsyncGenerator,非 Promise)為結果,已撤銷者呼叫即拋 TypeError 而依該函數之呼叫錯誤處置(reject 該 TypeError、`pmConvertResolve` 為 `{ state: 'error' }`);③類不再略過,改為呼叫.「通過檢測後才被撤銷」之防禦路徑(`pmThrottle` 執行點再驗 `src/pmThrottle.mjs:318`、`importResources` 載入事件 `src/importResources.mjs:162`、`setTimeoutHp`／`setIntervalHp` 之 `'invalid'`)因 `typeof` 不隨撤銷改變而不可達(保留為防禦,列 ws836 報告需裁示);可觀察者: 該任務以 TypeError reject(原 `'invalid fun: must be a function'`)、`importResources` 該次 reject 而其後同路徑之呼叫重新載入(原視為未給而完成)、`setTimeoutHp`／`setIntervalHp` 之 `result` 由 `'invalid'` 變 `'error'` 且記錄 label 由 `fun can not be called` 變 `fun threw`.共用值軸 `nonFunValues()` 改 10 值(移除 `asyncGen`、`revokedFn`),二者移至新值軸 `callableOddValues()`(`test/tools/caseKit.mjs`),各類之新行為見 `test/isfunCallableOdd.test.mjs`;破壞性變更第 104 項.
+
+## R-CACHE-EXPIRE-01 cache 過期 key 之自動移除(`removeWhenExpired`／`timeSweep`,Gitea #370,2026-12-20 ws1414)
+
+- 規則:
+  1. 開關為 `set`／`getProxy` 之逐 key 選項 `removeWhenExpired`(布林,預設 false,非布林值視為 false,比照 `useCacheWhenError`、`useCloneDeep` 以 `isbol` 判定).未設者之取值、事件與時序與加入前相同;`set` 之 `message` 事件只有開啟者另帶 `removeWhenExpired: true`.
+  2. 「視為不存在」之判定:`removeWhenExpired`、非執行中(`d.pm` 為 null)、且距快取時間(未曾寫入快取者自 `set` 時起算)`> timeExpired`(與 `get` 同為 `>`).
+  3. 本次之 key 先判定、再看是否掃描:`set`、`get`、`getProxy` 判定本次 key 後,距上次掃描 ≥ `timeSweep` 才走訪全部 key;`update`、`clear`、`remove` 只判定本次 key,不掃描.同一 key 之行為不得取決於掃描時點(`update` 不得使過期 key 復活).
+  4. `getProxy` 之設定與取值共用同一判定時刻(兩次各取 `Date.now()` 判定時,中間跨過期限即回 null).
+  5. 掃描不用計時器;走訪中觀察回調可同步呼叫本實例之函數,移除函式須容忍 key 已不在;走訪用 `Reflect.ownKeys`(含 symbol 鍵).
+  6. 移除之通知:`message` 事件 `{ fun: 'remove', key, msg: 'expired' }`、`onTrace` 之 `expire`(`key`、`age`),不另發 `remove`.
+  7. 未曾設定 `removeWhenExpired` 之實例不判定、不掃描;掃描間隔自首個此類 key 設定時起算.
+  8. `timeSweep` 為 `cache()` 之實例選項,K3:正整數(`iseint { min:1 }`),非預期用預設 1000,以 `optVal.defer()` 取值.
+- 站點全集:`src/cache.mjs` 之 `set`、`get`、`getProxy`、`update`、`clear`、`remove`(6).盤點指令:`git grep -n -E "judgeKey\(|judgeAndSweep\(|dropIfExpired\(" -- src/cache.mjs`.判準:新增回傳或變更快取資料之公開函數時,須先呼叫 `judgeKey` 或 `judgeAndSweep`.
+- 測試:`test/cache.test.mjs` 之 `cache removeWhenExpired與timeSweep(過期key之自動移除)` 23 案(假時鐘與 `onTrace` 事件;子行程自然結束 1 案),`test/optValG5timerFlow.test.mjs` 之 `cache opt.timeSweep`(G5).指令:`npx mocha test/cache.test.mjs test/optValG5timerFlow.test.mjs --timeout 180000`.
 - **第 845 項②(2026-12-04 ws867)之增訂(規則 5 `importResources`)**: 陣列 Proxy 之 `length` 須為合法陣列長度(0～2^32-1 之整數)且不小於其自有可列舉索引鍵(小於 2^32-1 者)所示,否則 reject `invalid pathItems: must be a non-empty string, an object or an array of them`;`pathItem.func` 回傳 generator 物件即 reject `invalid pathItems.func: must not return a generator object`(R-CALLBACK-01 規則 5);破壞性變更第 107 項.

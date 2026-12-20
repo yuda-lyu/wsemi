@@ -6,6 +6,15 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1414(2026-12-20,Gitea #370;接 1.9.119,晚於 1.9.119 之版本起生效,未提交):
+
+- **已做**: `cache` 之逐 key 選項 `removeWhenExpired`(過期且非執行中即視為不存在)與實例選項 `cache({ timeSweep })`(預設 1000 ms,不用計時器);R-CACHE-EXPIRE-01.
+- **預設行為**: 未設 `removeWhenExpired` 者取值、事件、時序同前;只有開啟者之 `set` `message` 多 `removeWhenExpired: true`.
+- **下游**: 使用端之自有套件共 4 個檔、9 個 `cache()` 實例(皆無選項、只用 `getProxy`、未訂閱 `message`),不受影響.
+- **測試**: `test/cache.test.mjs`(新 23 案)、`test/optValG5timerFlow.test.mjs`(`timeSweep` G5);全套 38440 passing／12 pending／0 failing(Windows,2026-12-20).
+- **可見差異**: `get` 本身由 async 函數改為回傳 async 實作 promise 之一般函數(回傳值、失敗通道、解析次序、`length` 同前).
+- **已知限制**: 掃描走訪全部 key(含未開啟 `removeWhenExpired` 者),成本與 key 數成正比,每 `timeSweep` 至多一次;無任何呼叫時不移除.
+
 ### ws1375(2026-12-20,第 1393、1385、1375 項;接 1.9.118,晚於 1.9.118 之版本起生效,未提交):
 
 - **已做**: ①`getOptReader` 第 3 參數增 `name`(訊息中之設定物件名稱,預設 `'opt'`;R-OPT-READER-01 規則 19);②`chkValues` 輸出陣列預配置與預設宣告快取(R-CHK-VALUE-01 變更紀錄);③`src`、`test`、`toolg` 既有 eslint 錯誤清除(只改不影響行為者),全庫僅餘 `src/index.mjs` 之 `eol-last` 1 條(生成檔,`toolg/gPackageIndex.mjs` 不加結尾換行,未改生成腳本).
