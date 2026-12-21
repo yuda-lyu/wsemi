@@ -125,15 +125,16 @@ describe(`aes2str`, function() {
 
     it(`should return { state: 'error' } when decrypted with a wrong key with returnWithStateAndMsg`, function() {
         //原碼於key錯誤時回空字串, 與「明文本就是空字串」無從分辨; 因str2aes已擋下空字串輸入, 故成功路徑之明文必非空
-        let enc = str2aes('abc', 'k')
-        let r = aes2str(enc, 'wrong-key', false, { returnWithStateAndMsg: true })
+        //用固定鹽之密文(o[1]): str2aes每次為新的隨機鹽, 錯誤密鑰約0.5%機率解出可轉utf-8之內容而使本案偶發轉紅
+        let r = aes2str(o[1], 'wrong-key', false, { returnWithStateAndMsg: true })
         assert.strict.deepStrictEqual(r.state, 'error')
         assert.strict.deepStrictEqual(r.msg.length > 0, true, `msg 應說明解密失敗, got ${r.msg}`)
     })
 
     it(`should return { state: 'error' } when str is not a valid cipher text with returnWithStateAndMsg`, function() {
-        let r = aes2str('not-hex-at-all', 'k', false, { returnWithStateAndMsg: true })
-        assert.strict.deepStrictEqual(r.state, 'error')
+        //密文帶固定之鹽('Salted__'加8位元組)而內容截斷: 無此表頭之字串(如'not-hex-at-all')由crypto-js補隨機鹽, 約0.5%機率解出可轉utf-8之內容而使本案偶發轉紅
+        let r = aes2str(o[1].slice(0, 48), key, false, { returnWithStateAndMsg: true })
+        assert.strict.deepStrictEqual(r, { state: 'error', msg: 'can not decrypt str with key, or str is not a valid cipher text' })
     })
 
     it(`should fallback to the plain return value when returnWithStateAndMsg is not a boolean`, function() {

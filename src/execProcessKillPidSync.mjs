@@ -1,14 +1,11 @@
 import cp from 'child_process'
 import getErrorMessage from './getErrorMessage.mjs'
-import getTrace from './getTrace.mjs'
-import iseint from './iseint.mjs'
-import getOptReader from './getOptReader.mjs'
 import codec from './_execProcessCodec.mjs'
-import { PID_CHK, PID_DESC, PS_ARGS, PS_MAX, TASKKILL_NOT_FOUND, taskkillArgs, taskkillExe, taskkillFail, psFail, parsePs, descendantsOf, signalAll, psFailedError } from './_execKillKit.mjs'
+import killPid from './_execKillFlow.mjs'
+import { PS_ARGS, PS_MAX, TASKKILL_NOT_FOUND, TIMEOUT_SYNC, taskkillArgs, taskkillExe, taskkillFail, psFail, parsePs, descendantsOf, signalAll, psFailedError } from './_execKillKit.mjs'
 
 
-//DEFAULT_TIMEOUT, 同步版子指令之預設逾時毫秒(同execProcessPortPidsSync): 同步版阻塞事件迴圈, 不可無限等
-let DEFAULT_TIMEOUT = 10000
+//本檔保有同步殺程序之原語(spawnSync站點; 既有測試以檔名釘住此處之呼叫站點), 由killSync匯出給execProcessKillPid(opt.useSync為true之同步模式)使用; 下一版移除舊名後, 原語改移至內部模組(同步更新釘住站點之測試)
 
 
 //isTimeout, spawnSync之結果是否因逾時被結束
@@ -21,7 +18,7 @@ let decodeStderr = (buf, timeout) => {
     if (!r.switched) {
         return r.text
     }
-    return codec.decodeAuto(buf, codec.getSystemCodePageSync(Math.min(timeout, DEFAULT_TIMEOUT))).text
+    return codec.decodeAuto(buf, codec.getSystemCodePageSync(Math.min(timeout, TIMEOUT_SYNC))).text
 }
 
 
@@ -72,6 +69,10 @@ let killPosix = (pid, timeout) => {
 }
 
 
+//killSync, 同步原語: 依平台殺pid及其子孫, 回傳{ err, code, notFound, timedOut }, 於呼叫時才讀process.platform(測試可替換); 拋錯由呼叫端(killPid)轉為err
+let killSync = (npid, timeout) => (process.platform === 'win32' ? killWin32(npid, timeout) : killPosix(npid, timeout))
+
+
 /**
  * 強制關閉指定PID程序及其子孫程序之同步版(跨平台，Windows/Linux/macOS)，供行程之exit、signal處理器等不可非同步之處使用，非同步版見execProcessKillPid
  *
@@ -79,8 +80,11 @@ let killPosix = (pid, timeout) => {
  * Windows下taskkill之錯誤輸出解碼同execProcessKillPid(先以utf-8嚴格解碼，遇非utf-8位元組改用系統字碼頁)；此時首次須另以同步之chcp查詢系統字碼頁(逾時取opt.timeout與10000毫秒之小者，成功即快取，查詢失敗時仍以utf-8解碼)，解碼不影響成敗、code、notFound與timedOut
  * 不拋錯：pid無效、子指令無法啟動、逾時、失敗皆回傳false(opt.returnDetail為true時殺程序之結果改回傳明細物件)
  *
+ * 將於下一版移除，改用execProcessKillPid(pid, { ...opt, useSync: true })(同流程，預設逾時同為10000毫秒；成功回傳成功訊息字串`pid[N] killed`而非true，失敗改為拋Error而非回傳false，message同非同步之reject字串)；本函數之契約不變：成功回傳true、失敗回傳false、不拋錯
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessKillPidSync.test.mjs Github}
  * @memberOf wsemi
+ * @deprecated 將於下一版移除，改用execProcessKillPid(pid, { ...opt, useSync: true })
  * @param {Number|String} pid 輸入程序pid，必須參數，判定同execProcessKillPid(1至2147483647之整數或其十進位數字字串)，無效時回傳false(opt.returnDetail亦同)且不殺任何程序
  * @param {Object} [opt={}] 輸入設定物件，只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給，預設{}
  * @param {Number} [opt.timeout=10000] 輸入子指令之逾時毫秒，有效整數1至2147483647(可為字串型數字)，逾時即強制結束子指令並視為失敗；非預期視為未給，預設10000
@@ -108,61 +112,17 @@ let killPosix = (pid, timeout) => {
  */
 function execProcessKillPidSync(pid, opt = {}) {
 
-    //rd, 以getOptReader讀opt(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件視為未給; 讀取不拋錯
-    let rd = getOptReader('wsemi execProcessKillPidSync', opt)
-
-    //trace, 觀察回調, opt不可讀者視同未給(rd.read於讀取拋錯回undefined); 以入口讀得之自有屬性組成物件交給getTrace(不讓getTrace讀呼叫端之opt)
-    let trace = getTrace({ onTrace: rd.read('onTrace') })
-
-    //returnDetail、timeout, K3
-    let returnDetail = rd('returnDetail', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
-    let timeout = rd.int('timeout', DEFAULT_TIMEOUT, { use: 'timer', min: 1 }, 'an integer from 1 to 2147483647')
-
-    //check pid, 無效即不殺任何程序(同execProcessKillPid)
-    let ok = false
+    //薄包裝: 與execProcessKillPid(pid, { ...opt, useSync: true })共用同一流程(強制同步, 不讀opt.useSync; 預設逾時同為10000毫秒); 舊契約為成功回傳true、失敗回傳false、不拋錯, 故將同步模式之成功訊息轉為true、拋錯轉為false
+    //  opt.returnDetail為true時殺程序之結果(含失敗)仍回傳明細物件; pid無效拋錯, 轉為false
     try {
-        ok = iseint(pid, PID_CHK)
+        let r = killPid('execProcessKillPidSync', pid, opt, true, { killSync })
+        return typeof r === 'string' ? true : r
     }
     catch (err) {
-        ok = false
-    }
-    if (!ok) {
-        if (trace) {
-            trace('fail', { pid: null, msg: `invalid pid: must be ${PID_DESC}` })
-        }
         return false
     }
-    let npid = Number(pid)
-
-    //kill, 於呼叫時才讀process.platform(測試可替換)
-    let r
-    if (trace) {
-        trace('start', { pid: npid })
-    }
-    try {
-        r = process.platform === 'win32' ? killWin32(npid, timeout) : killPosix(npid, timeout)
-    }
-    catch (err) {
-        r = { err, code: null, notFound: false, timedOut: false }
-    }
-
-    let msg = ''
-    if (r.err) {
-        let m = getErrorMessage(r.err)
-        msg = `pid[${npid}] kill failed: ${m}`
-        if (trace) {
-            trace('fail', { pid: npid, msg: m })
-        }
-    }
-    else if (trace) {
-        trace('done', { pid: npid })
-    }
-
-    if (returnDetail) {
-        return { ok: !r.err, pid: npid, code: r.code, notFound: r.notFound, timedOut: r.timedOut, msg }
-    }
-    return !r.err
 }
 
 
+export { killSync }
 export default execProcessKillPidSync

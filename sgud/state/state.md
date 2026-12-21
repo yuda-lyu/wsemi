@@ -6,6 +6,15 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1430(2026-12-21,第 1430 項;接 1.9.120,晚於 1.9.120 之版本起生效,未提交):
+
+- **已做**: 5 個功能以 `opt.useSync`(預設 `false`)統一同步與非同步模式——`delay`、`fsGetFileHash`／`fsGetFileHashCore`、`execProcessList`、`execProcessPortPids`、`execProcessKillPid`(R-SYNC-ASYNC-01,依主控規格〈同步與非同步模式之統一〉S1～S10);舊 `*Sync` 名稱 5 個保留為薄包裝(契約不變);`_fsSafe` 之同步等待與 `delay` 之同步模式共用 `src/_sleepSync.mjs`(R-FS-ATOMIC-01 規則 2 之單一擁有者改此);`toolfp` 增 `delay`、`isPathInside`、`fsRealPath`、`fsGetEntryKind`、`str2b64` 5 個匯出.
+- **預設行為**: 未給 `useSync` 者逐位同前;舊名回傳契約不變(`true`／`false`／`null`／拋錯).兩模式失敗訊息相同之刻意例外(`fsGetFileHash` 之無效 `opt.type` 與缺 `opt.fs` 方法之清單依模式而異)見規則 11.
+- **第二版待移除之舊名**(JSDoc 已標 `@deprecated 將於下一版移除`): `execProcessKillPidSync`、`execProcessListSync`、`execProcessPortPidsSync`、`fsGetFileHashSync`、`fsGetFileHashSyncCore`.移除時須: ①刪該 5 檔、`src/index.mjs` 匯出與其專屬測試(`test/execProcessKillPidSync.test.mjs`、`execProcessListSync.test.mjs`、`execProcessPortPidsSync.test.mjs`、`fsGetFileHashSync.test.mjs` 之舊名契約案);②`execProcessKillPidSync.mjs` 內之同步殺程序原語(以 `killSync` 匯出給 `execProcessKillPid`)須先移至內部模組,並同步更新引用或以檔名釘住該檔之測試(`execProcessKillPid681` 之各檔 `spawnSync` 站點數、`execKillAbsPath` 之站點名、`execKillSpawnOpts`、`execOwnOpt`、`execProcessKillPidUseSync`,及 `test/tools/` 之 `killAbsPathRunner`、`killDecodeRunner`、`ownOptRunner`);③README 之舊名對照表與 `Next release` 說明改寫為已移除;④`src/_execPortPids.mjs` 之 `readInput`(正式流程已走 `readInputMode`,現只被既有測試呼叫)於移除舊名時一併評估去留.
+- **測試**: 新 5 檔 197 案——`test/delayUseSync.test.mjs`(34;含 `_sleepSync` 引數正規化 18 案)、`fsGetFileHashUseSync.test.mjs`(20)、`execProcessListUseSync.test.mjs`(18)、`execProcessPortPidsUseSync.test.mjs`(99)、`execProcessKillPidUseSync.test.mjs`(26),工具 `test/tools/useSyncKit.mjs`;`test/fsSafeSharedRule.test.mjs` 之同步等待站點釘住改為 `_sleepSync.mjs`,`test/optValG3countHashChunk.test.mjs` 增一條警告全文斷言(未移除任何斷言).全套 38637 passing／12 pending／0 failing(Windows,2026-12-21).
+- **主控複審後補**(2026-12-21): `useSync` 之局部讀取抽為 `src/_readUseSync.mjs`(`delay`、`fsGetFileHash` 系共用,非一般物件視為未給);`getTrace` 讀取拋錯視為未給;Linux 實機驗證所見三項(不存在 pid 之斷言依平台、`lstart` 可早近 2 秒之容許值與說明、核心執行緒名不受 15 字元限);`aes2str` 兩個偶發案改為恆定.
+- **已知限制**: `delay` 同步模式期間整個執行緒不能處理其他事;`fsCopyFile`／`fsCopyFolder` 之 `useSync` 預設 `true` 為既有契約,不在本批.
+
 ### ws1414(2026-12-20,Gitea #370;接 1.9.119,晚於 1.9.119 之版本起生效,未提交):
 
 - **已做**: `cache` 之逐 key 選項 `removeWhenExpired`(過期且非執行中即視為不存在)與實例選項 `cache({ timeSweep })`(預設 1000 ms,不用計時器);R-CACHE-EXPIRE-01.

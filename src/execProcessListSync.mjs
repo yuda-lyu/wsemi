@@ -1,23 +1,15 @@
-import portKit from './_execPortPids.mjs'
 import kit from './_execProcList.mjs'
-import { isNativePm } from './_pmMarkHandled.mjs'
-
-
-//execDef, 預設執行函數: 同execProcessPortPidsSync(spawnSync、隱藏視窗、不經shell、逾時或輸出過大即強制結束), stdout由位元組以utf8解碼
-let execDef = (prog, args, o) => {
-    let r = portKit.runCmdSync(prog, args, o)
-    return { status: r.status, stdout: Buffer.from(r.stdout, 'latin1').toString('utf8'), error: r.error }
-}
 
 
 /**
- * 列出本機目前之全部程序之同步版(跨平台，Windows/Linux/macOS)，供行程之exit、signal處理器等不可非同步之處使用，非同步版見execProcessList
+ * 列出本機目前之全部程序之同步版(跨平台，Windows/Linux/macOS)(將於下一版移除，改用execProcessList({ ...opt, useSync: true }))，供行程之exit、signal處理器等不可非同步之處使用，非同步版見execProcessList
  *
- * 資料來源、欄位與判定同execProcessList(兩者共用同一套指令與解析)；子指令以child_process.spawnSync執行，期間阻塞事件迴圈，最久約opt.timeout(預設30000毫秒)
+ * 舊名暫留(規格〈同步與非同步模式之統一〉S1)，與execProcessList之同步模式共用同一份實作，行為不變：資料來源、欄位與判定同execProcessList(兩者共用同一套指令與解析)；子指令以child_process.spawnSync執行，期間阻塞事件迴圈，最久約opt.timeout(預設30000毫秒)
  * 不拋錯：查詢失敗(指令無法啟動、逾時、離開碼非0、輸出不完整或無法解析、清單為空)回傳null，絕不以空陣列表示失敗；失敗訊息(同execProcessList之reject字串)可由opt.onTrace之settle事件之msg取得
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessListSync.test.mjs Github}
  * @memberOf wsemi
+ * @deprecated 將於下一版移除，改用execProcessList({ ...opt, useSync: true })(成功值相同；失敗由回傳null改為拋Error)
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(只讀自有屬性)，非預期之輸入視為未給，預設{}
  * @param {Number} [opt.timeout=30000] 輸入子指令之逾時毫秒數，判定同execProcessList，預設30000
  * @param {String} [opt.platform=process.platform] 輸入作業系統字串，'win32'走PowerShell，其餘走ps，供測試，預設process.platform
@@ -43,37 +35,12 @@ let execDef = (prog, args, o) => {
  *
  */
 function execProcessListSync(opt = {}) {
-
-    let { timeout, platform, exec, trace } = kit.readInput('execProcessListSync', opt, execDef)
-
-    let src = platform === 'win32' ? 'powershell' : 'ps'
-    let c
     try {
-        let cmd = kit.buildCmd(platform)
-        kit.traceRun(trace, src, timeout)
-        let res = exec(cmd.prog, cmd.args, { src: cmd.src, timeout, maxBuffer: kit.MAX_BUFFER })
-        let native = isNativePm(res) //原生Promise(含原型為null、跨realm)於判定時即標記已處理
-        if (native || (res !== null && typeof res === 'object' && typeof res.then === 'function')) {
-            //同步版無法等待, 先標記已處理再視為失敗, 免其rejection成為未處理
-            if (!native) {
-                try {
-                    res.then(null, () => {})
-                }
-                catch (err) {}
-            }
-            c = kit.classifyThrown('exec returned a Promise, which the sync version cannot wait for')
-        }
-        else {
-            c = kit.classify(cmd.src, res, timeout)
-        }
+        return kit.list('execProcessListSync', opt, true)
     }
     catch (err) {
-        c = kit.classifyThrown(err)
+        return null //舊契約: 不拋錯, 失敗回傳null(新寫法execProcessList({ useSync: true })失敗拋Error)
     }
-    kit.traceResult(trace, src, c)
-    kit.traceSettle(trace, src, c)
-
-    return c.ok ? c.rows : null
 }
 
 

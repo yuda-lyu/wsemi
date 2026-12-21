@@ -473,3 +473,11 @@
 - **`eslint --fix` 對 CRLF 工作檔只插入 LF**: 改完以 `git ls-files --eol` 回驗,出現 `w/mixed` 即補回 CRLF.
 - **只改 lint 之批次以語法樹比對證明語意未變**(忽略位置、原始字面寫法、屬性鍵引號;列出唯一差異即為刻意刪除與等價改寫),比整批讀 diff 可靠.
 - **瀏覽器頁面腳本無法判定 Proxy**: 不可為省逐元素讀取而設「看似已知非 Proxy」之快路徑.
+
+## ws1430 輪(2026-12-21;第 1430 項,`opt.useSync` 統一同步與非同步模式)
+
+- **兩模式共用一份流程之作法**: 流程寫成產生器(`yield` 要執行之外部步驟),由兩個驅動器分別以非同步與同步方式逐步執行(`execProcessPortPids`);或流程接收「原語表」(`execProcessKillPid` 之 `prims.kill`／`prims.killSync`)而本身不含 `child_process`.兩者皆使「改了一邊忘了另一邊」不可能,測試只需對同一輸入跑兩模式比對.
+- **非同步模式之原語同步拋錯會破壞「不同步拋錯」**: 原語表之非同步原語(如 `cp.spawn` 起不來)可能同步拋出,須包 `try` 轉為失敗結果並以一次性旗標確保只 settle 一次;本批以「原語拋錯」之假原語案發現(修前紅).
+- **單一擁有者搬家會使既有之站點釘住測試紅**: 把 `_fsSafe` 私有之 `Atomics.wait` 移至 `_sleepSync.mjs`(使 `delay` 同步模式共用,`delay` 在瀏覽器套件內不能匯入 `_fsSafe`),`test/fsSafeSharedRule.test.mjs` 釘「`_fsSafe` 內 `Atomics` 站點 1」須改為釘「`_fsSafe` 匯入 `_sleepSync`、`_sleepSync` 內 1 處」;這是該釘住測試之既有斷言必改處,須於回報明列.
+- **盤點新檔須含未追蹤者**: 工作樹內新建之檔未 `git add` 前,`git grep` 看不到;盤點指令加 `--untracked`.
+- **盤站點時要分四類**: 新寫法、私有實作、保留之舊名、既有同名選項(`fsCopyFile`／`fsCopyFolder` 之 `useSync` 預設 `true`);類別數加總須等於 `git grep -l` 之檔數,否則有漏列.

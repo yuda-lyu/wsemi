@@ -62,9 +62,11 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         }
     })
 
-    it(`should pin the owner's sites in src/_fsSafe.mjs (known positive: Atomics 1, busy codes 4 incl. ENOTEMPTY, '.tmp' name 1; retries read by rd.int, no own iseint since 774b; no delete outside retryBusy)`, function() {
+    it(`should pin the owner's sites in src/_fsSafe.mjs (known positive: busy codes 4 incl. ENOTEMPTY, '.tmp' name 1, the synchronous wait imported from the single owner src/_sleepSync.mjs, Atomics 1 there; retries read by rd.int, no own iseint since 774b; no delete outside retryBusy)`, function() {
         let c = countKinds(scanSafeRule(src(OWNER)))
-        assert.deepStrictEqual(c, { atomics: 1, busy: 4, tmp: 1 }) //各種類恰此數: 新增或消失皆紅(刪除只在removeEntry之retryBusy內)
+        assert.deepStrictEqual(c, { busy: 4, tmp: 1 }) //各種類恰此數: 新增或消失皆紅(刪除只在removeEntry之retryBusy內); 同步等待(Atomics)自ws1430起由delay之同步模式共用, 單一擁有者移至_sleepSync.mjs(規格〈同步與非同步模式之統一〉S8)
+        assert.ok(/^import sleepSync from '\.\/_sleepSync\.mjs'$/m.test(src(OWNER)), '_fsSafe must import the shared synchronous wait')
+        assert.deepStrictEqual(countKinds(scanSafeRule(src('_sleepSync'))), { atomics: 1 }, '_sleepSync owns the only Atomics site')
         assert.ok(/rd\.int\('retries', 3, \{ min: 0 \}, 'a non-negative integer'\)/.test(src(OWNER)), 'readRetries must use rd.int') //774b(原Number(rd(..iseint..)))
     })
 

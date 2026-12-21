@@ -86,6 +86,7 @@
 | 重試與退避 `pmRetry`、程序存活 `isPidAlive`、程序清單 `execProcessList`／`execProcessListSync`、注入環境變數物件之鍵名大小寫(排程第 907、903 項;2026-12-04 ws907 新增) | `sgud/rule/rulebook_proc.md` | R-PM-RETRY-01、R-PROC-ALIVE-01、R-PROC-LIST-01、R-ENV-CASE-01 | 約 6 |
 | 偽隨機數: `pseudoRandom` 為 MT19937(公開參考值與獨立實作驗;缺 `MATRIX_A` 時約第 12,050 個起週期 7,264)、`pseudoRandom*`／`random*` 之亂數單一出處、逐值產生器 `pseudoRandom(seed, true)`、種子只收 `'start1'`／有限數字／字串(排程第 885 項,Gitea #287、#294;2026-12-04 ws885、ws885b);亂數族之 `n` 為個數、0 回 `[]` 且不取亂數(排程第 1369 項,2026-12-19 ws1369b) | `sgud/rule/rulebook_random.md` | R-PRNG-01、R-RAND-COUNT-01 | 約 8 |
 | 依使用端收斂需求以 opt 擴充既有函數(17 組: 站點全集、嚴格鍵與一般鍵之分、重疊例外與標籤遮罩之指引;2026-12-04 ws895,排程第 895 項) | `sgud/rule/rulebook_optext.md` | R-OPT-EXT-01 | 約 4 |
+| 同一功能之同步與非同步模式以 `opt.useSync` 統一(預設 `false`;`delay`、`fsGetFileHash`／`Core`、`execProcessList`、`execProcessPortPids`、`execProcessKillPid`;單一實作、失敗訊息兩模式相同、舊 `*Sync` 名稱保留為薄包裝並於下一版移除;排程第 1430 項,2026-12-21 ws1430) | `sgud/rule/rulebook_syncasync.md` | R-SYNC-ASYNC-01 | 約 9 |
 
 ## R-SCOPE-01 收錄判準:函數須符合其一才收進 wsemi(使用者 2026-11-01)
 
@@ -203,6 +204,7 @@
 - `R-TRACE-01` → `rulebook_trace.md`: R-TRACE-01 計時器相關函數之觀察回調(opt.onTrace)與其測試: 以事件同步、斷言語意,不以延時偵測
 - `R-UTF8-01` → `rulebook_data.md`: R-UTF8-01 字串與 Uint8Array 之 UTF-8 互轉:原生、失敗不失真
 - `R-STR-BYTES-01` → `rulebook_data.md`: R-STR-BYTES-01 依 UTF-8 位元組數截取字串前段:`strleft(c, n, { byUtf8Bytes: true })` 單一實作(第 1370 項,2026-12-19)
+- `R-SYNC-ASYNC-01` → `rulebook_syncasync.md`: R-SYNC-ASYNC-01 同一功能之同步與非同步模式以 `opt.useSync` 統一(預設 `false`),單一實作、成功值相同、失敗 reject 字串與拋出之 `Error.message` 相同,舊 `*Sync` 名稱(5 個)保留為薄包裝並於下一版移除(第 1430 項,2026-12-21)
 - `R-WRAPPER-01` → `rulebook_data.md`: R-WRAPPER-01 包裝物件(new String/Number/Boolean)之處理: 判斷函數只收原始值(包裝物件為 false)、轉型函數(cdbl/cint/cstr/cbol)照舊拆包、直接判型之入口依同原則(2026-11-19 ws492i 改寫,取代 A-lite)
 - `R-JUDGE-NOTHROW-01` → `rulebook_judge_nothrow.md`: R-JUDGE-NOTHROW-01 判斷函數(`is*`)對任何輸入皆不拋錯(型別無法判定回 false、內容檢查拋錯回 false);內部 `_isFunSafe` 已移除(ws492i)
 - `R-C1C2-DEF-01` → `rulebook_judge_nothrow.md`: R-C1C2-DEF-01 C1／C2 之定義: `cbol` 依 B2、`isDate` 收嚴、`cint` 行為不改而 JSDoc 寫明失真(ws492i)

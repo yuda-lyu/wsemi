@@ -1,4 +1,4 @@
-//本檔為內部使用, 不由index匯出: execProcessList與execProcessListSync共用之指令、解析與判定(解析與事件欄位之單一擁有者)
+//本檔為內部使用, 不由index匯出: execProcessList(含其opt.useSync同步模式)與舊名execProcessListSync共用之指令、解析、判定與流程(解析與事件欄位之單一擁有者; list為兩種模式之單一流程, 規格〈同步與非同步模式之統一〉S8)
 //  Windows: PowerShell一次取得全部程序(優先以Reflection.Emit動態定義P/Invoke呼叫NtQuerySystemInformation, 不編譯C#、不產生暫存檔, 不需逐一開啟程序故權限不足之系統程序亦有; 失敗、受限語言模式或32位元PowerShell退回Get-CimInstance Win32_Process, 欄位與語意相同)
 //  其他平台: env LC_ALL=C.UTF-8 TZ=UTC0 ps -A -o pid= -o ppid= -o rss= -o time= -o lstart= -o comm=
 //    固定語系使lstart可解析(LC_ALL=C會把非ASCII之行程名印成?, C.UTF-8不存在之系統退回C); 固定UTC使lstart無夏令時間重複時段之歧義; 各欄各用一個-o(procps手冊: 合併寫法隨personality而異)
@@ -10,6 +10,8 @@ import isfun from './isfun.mjs'
 import execSysRoot from './_execSysRoot.mjs'
 import execSpawnError from './_execSpawnError.mjs'
 import execThrownMsg from './_execThrownMsg.mjs'
+import portKit from './_execPortPids.mjs'
+import { isNativePm } from './_pmMarkHandled.mjs'
 
 
 //TIMEOUT_DEF, 子指令之預設逾時毫秒; 高負載下退回Get-CimInstance時耗時可能數十秒
@@ -281,15 +283,20 @@ function currentPlatform() {
 }
 
 
-//readInput, opt之讀取(一般鍵, 非一般物件、讀取拋錯、非預期之值視為未給, K3、V4), 不拋錯
-function readInput(fn, opt, execDef) {
-    let rd = getOptReader(`wsemi ${fn}`, opt)
+//readInputRd, 由已建立之讀取器讀取各鍵(一般鍵, 非一般物件、讀取拋錯、非預期之值視為未給, K3、V4), 不拋錯
+function readInputRd(rd, execDef) {
     //timeout, 小數無條件進位(spawn之timeout須為整數, 有效值至多2147483647, 進位後不超過上限)
     let timeout = Math.ceil(rd.num('timeout', TIMEOUT_DEF, { use: 'timer', gt: 0 }, 'a number of milliseconds greater than 0 and at most 2147483647'))
     let platform = rd('platform', currentPlatform(), (v) => typeof v === 'string' && v !== '', 'a non-empty string', 'the current platform')
     let exec = rd('exec', execDef, isfun, 'a function', 'the built-in executor')
     let trace = getTrace({ onTrace: rd('onTrace', null, isfun, 'a function', 'null') })
     return { timeout, platform, exec, trace }
+}
+
+
+//readInput, opt之讀取(回傳{ timeout, platform, exec, trace }), 不拋錯
+function readInput(fn, opt, execDef) {
+    return readInputRd(getOptReader(`wsemi ${fn}`, opt), execDef)
 }
 
 
@@ -315,6 +322,99 @@ function traceSettle(trace, src, c) {
 }
 
 
+//execDefAsync, 非同步模式之預設執行函數: 同execProcessPortPids(spawn、隱藏視窗、不經shell、逾時即強制結束), stdout由位元組以utf8解碼
+let execDefAsync = async (prog, args, o) => {
+    let r = await portKit.runCmd(prog, args, o)
+    return { status: r.status, stdout: Buffer.from(r.stdout, 'latin1').toString('utf8'), error: r.error }
+}
+
+
+//execDefSync, 同步模式之預設執行函數: 同execProcessPortPids之同步模式(spawnSync、隱藏視窗、不經shell、逾時或輸出過大即強制結束), stdout由位元組以utf8解碼
+let execDefSync = (prog, args, o) => {
+    let r = portKit.runCmdSync(prog, args, o)
+    return { status: r.status, stdout: Buffer.from(r.stdout, 'latin1').toString('utf8'), error: r.error }
+}
+
+
+/**
+ * 列出本機程序之單一流程(兩種模式共用，內部共用不對外)：讀opt、組指令、執行、判定、事件，同步與非同步只差執行(等待)之方式
+ *
+ * @param {String} fn 輸入函數名(警告訊息之標籤，如'execProcessList'、'execProcessListSync')
+ * @param {*} opt 輸入呼叫端之設定物件
+ * @param {Boolean|null} forceSync 輸入true為強制同步(不讀opt.useSync，供舊名之同步版)，其餘由opt.useSync決定(須恰為true才同步，只讀自有屬性，非布林視為未給)
+ * @returns {Promise|Array} 同步模式回傳程序陣列或拋Error(message同非同步reject之字串)；非同步模式回傳Promise，resolve程序陣列，reject說明字串
+ */
+function list(fn, opt, forceSync) {
+
+    let rd = getOptReader(`wsemi ${fn}`, opt)
+
+    //useSync, 先於其餘鍵讀取(其值決定預設執行函數); 非布林視為未給取預設false
+    let useSync = forceSync === true ? true : rd('useSync', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
+    let { timeout, platform, exec, trace } = readInputRd(rd, useSync ? execDefSync : execDefAsync)
+
+    let src = platform === 'win32' ? 'powershell' : 'ps'
+
+    //begin, 組指令並通知'run'; callExec, 呼叫執行函數(同步模式回傳結果, 非同步模式回傳Promise或結果)
+    let begin = () => {
+        let cmd = buildCmd(platform)
+        traceRun(trace, src, timeout)
+        return cmd
+    }
+    let callExec = (cmd) => exec(cmd.prog, cmd.args, { src: cmd.src, timeout, maxBuffer: MAX_BUFFER })
+
+    //同步模式
+    if (useSync) {
+        let c
+        try {
+            let cmd = begin()
+            let res = callExec(cmd)
+            let native = isNativePm(res) //原生Promise(含原型為null、跨realm)於判定時即標記已處理
+            if (native || (res !== null && typeof res === 'object' && typeof res.then === 'function')) {
+                //同步模式無法等待, 先標記已處理再視為失敗, 免其rejection成為未處理
+                if (!native) {
+                    try {
+                        res.then(null, () => {})
+                    }
+                    catch (err) {}
+                }
+                c = classifyThrown('exec returned a Promise, which the sync version cannot wait for') //訊息文字為既有契約(舊名execProcessListSync之測試釘住), 不改
+            }
+            else {
+                c = classify(cmd.src, res, timeout)
+            }
+        }
+        catch (err) {
+            c = classifyThrown(err)
+        }
+        traceResult(trace, src, c)
+        traceSettle(trace, src, c)
+        if (!c.ok) {
+            throw new Error(msgOf(src, c))
+        }
+        return c.rows
+    }
+
+    //非同步模式
+    return (async () => {
+        let c
+        try {
+            let cmd = begin()
+            let res = await callExec(cmd)
+            c = classify(cmd.src, res, timeout)
+        }
+        catch (err) {
+            c = classifyThrown(err)
+        }
+        traceResult(trace, src, c)
+        traceSettle(trace, src, c)
+        if (!c.ok) {
+            return Promise.reject(msgOf(src, c))
+        }
+        return c.rows
+    })()
+}
+
+
 let kit = {
     TIMEOUT_DEF,
     MAX_BUFFER,
@@ -330,6 +430,7 @@ let kit = {
     traceRun,
     traceResult,
     traceSettle,
+    list,
 }
 
 

@@ -11,13 +11,13 @@ import isfun from './isfun.mjs'
  *
  * 回調不帶接收者呼叫(this為undefined)，回傳值不使用；其同步拋錯與回傳Promise之rejection皆忽略，故不中斷被觀察之函數、不改變其結果，亦不產生未處理之rejection
  *
- * opt.onTrace未給或非函數時回傳null，呼叫端以if (trace)略過組事件物件，使未傳回調時之行為、時序與效能同未支援前；函數被釋放(停止、清除)後呼叫端不應再通知
+ * opt.onTrace未給、非函數或讀取拋錯(已撤銷之Proxy、拋錯之存取器)時回傳null，呼叫端以if (trace)略過組事件物件，使未傳回調時之行為、時序與效能同未支援前；函數被釋放(停止、清除)後呼叫端不應再通知
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getTrace.test.mjs Github}
  * @memberOf wsemi
  * @param {Object} [opt={}] 輸入設定物件，取其onTrace屬性，預設{}
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，預設null
- * @returns {Function|null} 回傳通知函數，格式為(type, info)=>{}，type為事件類型字串，info為事件之其餘欄位物件；opt.onTrace非函數時回傳null
+ * @returns {Function|null} 回傳通知函數，格式為(type, info)=>{}，type為事件類型字串，info為事件之其餘欄位物件；opt.onTrace非函數或讀取拋錯時回傳null
  * @example
  *
  * //被觀察函數之內部
@@ -46,7 +46,11 @@ import isfun from './isfun.mjs'
  *
  */
 function getTrace(opt) {
-    let fn = get(opt, 'onTrace', null)
+    let fn = null
+    try {
+        fn = get(opt, 'onTrace', null)
+    }
+    catch (err) {} //opt不可讀(已撤銷之Proxy、存取器拋錯)視為未給(K3), 觀察用途不得使被觀察之函數失敗
     if (!isfun(fn)) {
         return null
     }

@@ -9,10 +9,11 @@ import execThrownMsg from './_execThrownMsg.mjs'
 import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
 import getOptReader from './getOptReader.mjs'
+import genPm from './genPm.mjs'
 import execOptRead, { execOptChk } from './_execOptRead.mjs'
 
 
-//本檔為execProcessPortPids與execProcessPortPidsSync共用之內部模組(不由index匯出): 輸入讀取、子指令之組成、輸出解析、判定流程與執行子指令之預設函數, 兩版共用同一套規則
+//本檔為execProcessPortPids(含其opt.useSync同步模式)與舊名execProcessPortPidsSync共用之內部模組(不由index匯出): 輸入讀取、子指令之組成、輸出解析、判定流程(query為兩種模式之單一流程, 規格〈同步與非同步模式之統一〉S8)與執行子指令之預設函數, 兩種模式共用同一套規則
 //監聽列之判定: TCP、本地埠相符、遠端位址為萬用位址且遠端埠為0、PID>0; 不依狀態欄(Windows 11 26300＋KB5127936實測狀態值錯誤為0、netstat因而整列漏列, 狀態文字亦隨語系)
 //Windows之資料來源與耗時: netstat -ano約數百毫秒, 但可能整列漏列故其查無不採信; 確認用PowerShell呼叫作業系統之GetExtendedTcpTable(Reflection.Emit動態定義P/Invoke, 不編譯C#、不產生暫存檔), 耗時為PowerShell啟動加一次查表, 不到1秒且不隨連線數明顯增加, 系統忙碌時亦無編譯階段之拖累; Reflection.Emit或API失敗(如受限語言模式)時退回Get-NetTCPConnection -LocalPort, 其耗時隨系統內TCP連線數增加(連線數千至上萬時十數秒, 可能超過逾時而得失敗)
 
@@ -465,8 +466,15 @@ function runCmdSync(prog, args, o) {
 }
 
 
+//TAG_OPT, getOptReader與警告用之標籤(同步模式、非同步模式與舊名之同步版皆用同一標籤, 警告去重表依標籤與鍵)
+let TAG_OPT = 'wsemi execProcessPortPids'
+
+//KEYS_OPT, 於入口依序預讀之業務鍵(getOptReader規則3: 順序為keys之各鍵、debug、funLog), 使opt.debug晚於全部業務鍵、各鍵與debug皆只讀一次(V11、排程第437項①)
+let KEYS_OPT = ['timeout', 'useBoth', 'returnDetail', 'platform', 'exec', 'onTrace']
+
+
 /**
- * 讀取輸入，opt之讀取與判型一律於try內(getter拋錯、已撤銷之Proxy以失敗訊息回報，不拋錯)
+ * 讀取輸入，opt之讀取與判型一律於try內(getter拋錯、已撤銷之Proxy以失敗訊息回報，不拋錯)；不讀opt.useSync(模式選擇見readInputMode)
  *
  * @param {*} port 輸入埠號
  * @param {*} opt 輸入設定物件
@@ -474,13 +482,39 @@ function runCmdSync(prog, args, o) {
  * @returns {Object} 回傳{ err }(opt不可讀，err為訊息字串)或{ err: null, port, cfg }，port為埠號整數，不合法時為null；cfg為{ timeout, useBoth, returnDetail, platform, exec, trace, sysRoot }
  */
 function readInput(port, opt, execDef) {
-    let cfg = null
 
     //rd, 以getOptReader讀opt(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給(同空物件); getOptReader本身不拋錯
-    //  各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出, 由下方catch以固定訊息回報(同修前)
-    //dbg, debug與funLog已由getOptReader於入口讀過(讀取拋錯一律視為未給, 不外拋), 其後不再讀opt(V11)
-    //  keys於入口依序預讀全部業務鍵(getOptReader規則3: 順序為keys之各鍵、debug、funLog), 使opt.debug晚於全部業務鍵、各鍵與debug皆只讀一次(V11、排程第437項①)
-    let rd = getOptReader('wsemi execProcessPortPids', opt, { keys: ['timeout', 'useBoth', 'returnDetail', 'platform', 'exec', 'onTrace'] })
+    let rd = getOptReader(TAG_OPT, opt, { keys: KEYS_OPT })
+    return readCore(rd, port, execDef)
+}
+
+
+/**
+ * 讀取輸入並決定模式(opt.useSync，規格〈同步與非同步模式之統一〉S1、S2)，其餘同readInput
+ *
+ * opt.useSync須恰為true才同步(只讀自有屬性，非布林或讀取拋錯視為未給取預設false)；useSync排於keys之最末，不改變既有各鍵之讀取次序
+ *
+ * @param {*} port 輸入埠號
+ * @param {*} opt 輸入設定物件
+ * @param {Object} defs 輸入預設執行函數{ async, sync }，依模式擇一作為opt.exec之預設
+ * @param {Boolean|null} forceSync 輸入true為強制同步(不讀opt.useSync，供舊名之同步版)，其餘由opt.useSync決定
+ * @returns {Object} 回傳同readInput，另加useSync(布林，本次是否為同步模式)；opt不可讀時useSync為強制值或false
+ */
+function readInputMode(port, opt, defs, forceSync) {
+    let force = forceSync === true
+    let rd = getOptReader(TAG_OPT, opt, { keys: force ? KEYS_OPT : [...KEYS_OPT, 'useSync'] })
+    let useSync = force ? true : rd('useSync', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
+    let inp = readCore(rd, port, useSync ? defs.sync : defs.async)
+    inp.useSync = useSync
+    return inp
+}
+
+
+//readCore, 讀取輸入之共同流程(readInput與readInputMode共用, 讀取規則之單一擁有者)
+//  各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出, 由下方catch以固定訊息回報(同修前)
+//  dbg, debug與funLog已由getOptReader於入口讀過(讀取拋錯一律視為未給, 不外拋), 其後不再讀opt(V11)
+function readCore(rd, port, execDef) {
+    let cfg = null
     let dbg = { debug: rd.debug, funLog: rd.funLog }
 
     //col, 數值類opt判定時只收集, 業務鍵全部讀完後才輸出警告(V11, 排程第437項①); 其後之鍵讀取拋錯而以失敗回報時亦於回報前警告(同修前)
@@ -690,6 +724,175 @@ function traceSettle(trace, r, reason) {
 }
 
 
+//MSG_SYNC_PROMISE, 同步模式下opt.exec回傳Promise時視為該子指令失敗之說明(文字為既有契約, 舊名execProcessPortPidsSync之測試釘住, 不改)
+let MSG_SYNC_PROMISE = 'exec returned a Promise, which the sync version cannot wait for'
+
+
+/**
+ * 判定流程之單一實作(同步與非同步模式共用，規格〈同步與非同步模式之統一〉S8)
+ *
+ * 以generator逐一交出要執行之子指令{ cmd, src }，由driveAsync、driveSync執行後以next(結果)送回，或以throw(錯誤)送回(執行函數拋錯、reject、同步模式回傳Promise)；
+ * 'run'與'result'事件、組指令、判定與各來源明細皆在此，兩種模式只差執行(等待)之方式
+ *
+ * @param {Number} n 輸入埠號整數
+ * @param {Object} cfg 輸入readInput之cfg
+ * @param {Array} sources 輸入各資料來源之明細陣列(依執行順序寫入，opt.returnDetail用)
+ * @returns {Generator} 回傳generator，最後回傳{ ok, src, pids, msg }
+ */
+function* flow(n, cfg, sources) {
+    let { timeout, useBoth, platform, trace, sysRoot } = cfg
+    let it = plan(n, platform, useBoth)
+    let step = it.next()
+    while (!step.done) {
+        let src = step.value
+        traceRun(trace, src, timeout)
+        let c = null
+        try {
+            let cmd = buildCmd(src, n, sysRoot)
+            let res = yield { cmd, src }
+            c = classify(src, res, n, timeout)
+        }
+        catch (err) {
+            c = classifyThrown(err)
+        }
+        traceResult(trace, src, c)
+        sources.push(sourceRec(src, c))
+        step = it.next(c)
+    }
+    return step.value
+}
+
+
+//driveAsync, 非同步模式之執行端: 以await等待執行函數, 拋錯或reject以g.throw送回flow(由flow判定為該子指令失敗, 不reject)
+async function driveAsync(g, exec, timeout) {
+    let r = g.next()
+    while (!r.done) {
+        let { cmd, src } = r.value
+        let ok = true
+        let out = null
+        try {
+            out = await exec(cmd.prog, cmd.args, { src, timeout, maxBuffer: MAX_BUFFER })
+        }
+        catch (err) {
+            ok = false
+            out = err
+        }
+        r = ok ? g.next(out) : g.throw(out)
+    }
+    return r.value
+}
+
+
+//driveSync, 同步模式之執行端: 直接呼叫執行函數; 回傳Promise者無法等待, 先標記已處理(免其rejection成為未處理)再以固定說明視為該子指令失敗
+function driveSync(g, exec, timeout) {
+    let r = g.next()
+    while (!r.done) {
+        let { cmd, src } = r.value
+        let ok = true
+        let out = null
+        try {
+            out = exec(cmd.prog, cmd.args, { src, timeout, maxBuffer: MAX_BUFFER })
+            if (out !== null && typeof out === 'object' && typeof out.then === 'function') {
+                try {
+                    out.then(null, () => {})
+                }
+                catch (err) {}
+                ok = false
+                out = MSG_SYNC_PROMISE
+            }
+        }
+        catch (err) {
+            ok = false
+            out = err
+        }
+        r = ok ? g.next(out) : g.throw(out)
+    }
+    return r.value
+}
+
+
+/**
+ * 查詢監聽指定埠之PID之單一流程(兩種模式共用，內部共用不對外)：讀opt、檢查埠號、執行、判定、事件，同步與非同步只差執行(等待)之方式與失敗之呈現
+ *
+ * @param {*} port 輸入埠號
+ * @param {*} opt 輸入呼叫端之設定物件
+ * @param {Boolean|null} forceSync 輸入true為強制同步(不讀opt.useSync，供舊名之同步版)，其餘由opt.useSync決定(須恰為true才同步)
+ * @returns {Promise|Array|Object} 同步模式回傳PID陣列(opt.returnDetail為true時回傳明細物件)，失敗拋Error(message同非同步reject之字串)；非同步模式回傳Promise，resolve同上，reject失敗說明字串，永不同步拋錯
+ */
+function query(port, opt, forceSync) {
+    let inp = readInputMode(port, opt, { async: runCmd, sync: runCmdSync }, forceSync)
+    let sync = inp.useSync
+    let pm = sync ? null : genPm()
+
+    //fail, 依模式呈現失敗(同步拋Error, message同非同步reject之字串)
+    let fail = (msg) => {
+        if (sync) {
+            throw new Error(msg)
+        }
+        pm.reject(msg)
+        return pm
+    }
+
+    //opt不可讀者無觀察回調
+    if (inp.err !== null) {
+        return fail(inp.err)
+    }
+    let { timeout, returnDetail, exec, trace } = inp.cfg
+
+    //check port
+    if (inp.port === null) {
+        let r = { ok: false, src: null, pids: null, msg: MSG_PORT }
+        traceSettle(trace, r, 'port')
+        return fail(r.msg)
+    }
+    let n = inp.port
+
+    //sources, 各資料來源之明細(依執行順序, opt.returnDetail用)
+    let sources = []
+    let g = flow(n, inp.cfg, sources)
+
+    //outcome, 判定結果之共同收尾: 通知'settle'事件, 回傳{ ok: true, value }或{ ok: false, msg }
+    let outcome = (r) => {
+        traceSettle(trace, r, r.ok ? 'ok' : 'query')
+        if (returnDetail) {
+            return { ok: true, value: detailOf(r, sources) }
+        }
+        return r.ok ? { ok: true, value: r.pids } : { ok: false, msg: r.msg }
+    }
+
+    //defErr, 防禦: flow之各步皆已攔錯, 不應發生
+    let defErr = (err) => ({ ok: false, src: null, pids: null, msg: `port[${n}] listener query failed: ${classifyThrown(err).detail}` })
+
+    if (sync) {
+        let r = null
+        try {
+            r = driveSync(g, exec, timeout)
+        }
+        catch (err) {
+            r = defErr(err)
+        }
+        let o = outcome(r)
+        if (!o.ok) {
+            throw new Error(o.msg)
+        }
+        return o.value
+    }
+
+    //第二個處理器為防禦(必定落定、不產生未處理之rejection)
+    let done = (r) => {
+        let o = outcome(r)
+        if (o.ok) {
+            pm.resolve(o.value)
+        }
+        else {
+            pm.reject(o.msg)
+        }
+    }
+    driveAsync(g, exec, timeout).then(done, (err) => done(defErr(err)))
+    return pm
+}
+
+
 let kit = {
     TIMEOUT_DEF,
     MAX_BUFFER,
@@ -702,6 +905,8 @@ let kit = {
     runCmd,
     runCmdSync,
     readInput,
+    readInputMode,
+    query,
     classify,
     classifyThrown,
     plan,

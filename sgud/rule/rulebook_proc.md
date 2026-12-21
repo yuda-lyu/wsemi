@@ -36,12 +36,12 @@
 1. 欄位固定 `{ pid, ppid, name, startMs, memBytes, cpuMs }`,**不提供命令列**(命令列可能含憑證);依 `pid` 由小到大;未提供之起始時間為 `null`.
 2. Windows: PowerShell(`windowsHide`、不經 shell、`-EncodedCommand`)一次取得;優先 `NtQuerySystemInformation`(Reflection.Emit 定義,不編譯 C#),自我核對(本行程之列、映像名、起始時間、CPU 與工作集量級)不符、受限語言模式、32 位元 PowerShell 一律退回 `Get-CimInstance Win32_Process`;映像名以 UTF-16 碼元輸出(純 ASCII,受限語言模式可用).
 3. 其他平台: `env LC_ALL=C.UTF-8 TZ=UTC0 ps -A -o pid= -o ppid= -o rss= -o time= -o lstart= -o comm=`(UTF-8 使非 ASCII 行程名不被印成 `?`;UTC 使 `lstart` 無夏令重複時段之歧義,解析時以 GMT 讀;逐欄 `-o`).CIM 查詢只取所需屬性(`-Property`),不向 WMI 要 `CommandLine`.
-4. 失敗(無法啟動、逾時、離開碼非 0、缺邊界、筆數不符、任一列不合、空清單)非同步版 reject 字串 `'process list query failed: <src> <原因>'`、同步版回 `null`;**絕不回部分清單或空陣列**.
+4. 失敗(無法啟動、逾時、離開碼非 0、缺邊界、筆數不符、任一列不合、空清單)非同步版 reject 字串 `'process list query failed: <src> <原因>'`、`execProcessListSync`(舊名,下一版移除)回 `null`;**絕不回部分清單或空陣列**.自 ws1430 起同步用法為 `execProcessList({ useSync: true })`(成功值相同,失敗拋 `Error`,`message` 同上列字串;R-SYNC-ASYNC-01).
 5. 預設逾時 30000 毫秒(CIM 於高負載下可達數十秒).事件 `run`／`result`(含 `via`)／`settle`.
 
 - 單一擁有者: `src/_execProcList.mjs`(指令、解析、判定、事件);執行函數沿用 `_execPortPids` 之 `runCmd`／`runCmdSync`.
 - 測試: `test/execProcessList.test.mjs`、`test/execProcessListSync.test.mjs`(注入輸出;procps 實機輸出夾具;本機實跑只讀、只對本測試所起之子行程送訊號;API 與 CIM 兩路徑比對,另含受限語言模式與 32 位元 PowerShell 之退回),工具 `test/tools/procListKit.mjs`.
-- 已知限制: BusyBox `ps`(Alpine 精簡映像)不支援 `lstart`,查詢即失敗;Linux 之 `comm` 至多 15 字元;macOS 之 `comm` 可能是自訂 `argv[0]` 或 `(名稱)`;ps 路徑之完整性依離開碼與逐列解析(無尾標筆數);procps 設有 `LIBPROC_HIDE_KERNEL` 者不列核心執行緒(使用者之系統設定,不覆蓋);ps 之時間欄只到秒;Windows 之 `ppid` 於父行程結束後仍留著(判父子須併用 `startMs`);32 位元 Windows 一律走 CIM(未實測於真 32 位元系統,64 位元系統上之 32 位元 PowerShell 已實測).
+- 已知限制: BusyBox `ps`(Alpine 精簡映像)不支援 `lstart`,查詢即失敗;Linux 之 `comm` 至多 15 字元(核心執行緒除外);Linux 之 `lstart` 可比實際起始早近 2 秒(procps 以取整秒之開機時刻換算後再取整秒;2026-12-21 於 Ubuntu 24.04 實測早 671～1634 毫秒),以 `startMs` 判父子先後須留此容許值;macOS 之 `comm` 可能是自訂 `argv[0]` 或 `(名稱)`;ps 路徑之完整性依離開碼與逐列解析(無尾標筆數);procps 設有 `LIBPROC_HIDE_KERNEL` 者不列核心執行緒(使用者之系統設定,不覆蓋);ps 之時間欄只到秒;Windows 之 `ppid` 於父行程結束後仍留著(判父子須併用 `startMs`);32 位元 Windows 一律走 CIM(未實測於真 32 位元系統,64 位元系統上之 32 位元 PowerShell 已實測).
 
 ## R-ENV-CASE-01 讀注入之環境變數物件依平台決定鍵名是否分大小寫
 

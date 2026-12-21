@@ -9,6 +9,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { rePipe, statOrNull, isRedirectDir, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
 import { tmpNameOf } from './_tmpName.mjs'
+import sleepSync from './_sleepSync.mjs'
 
 
 //fs之Safe系(fsCopyFileSafeCore、fsRenameFileSafeCore、fsCopyFolderSafeCore、fsRenameFolderSafeCore、fsDeleteFileSafeCore、fsDeleteFolderSafeCore)共用之占用類重試、暫存名、opt讀取、目標種類、刪除與清除、資料夾就位, 內部共用不對外(R-FS-SAFE-01)
@@ -106,12 +107,6 @@ function codeOnce(err) {
     let c = codeOf(err)
     codeMemo.set(err, c)
     return c
-}
-
-
-//sleepSync, 同步小睡(Atomics.wait, 不佔CPU)
-function sleepSync(ms) {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
 

@@ -39,7 +39,7 @@ describe(`execProcessKillPidSync (排程第895項B5)`, function() {
     })
 
     it(`should return false (or the detail) when the process does not exist`, function() {
-        assert.strict.deepStrictEqual(execProcessKillPidSync(2147483646), false)
+        assert.strict.deepStrictEqual(execProcessKillPidSync(2147483646), !win32) //不存在之pid: Windows之taskkill報失敗, 其他平台視為已不存在而成功(同下方明細之ok)
         let d = execProcessKillPidSync('2147483646', { returnDetail: true })
         assert.strict.deepStrictEqual([d.ok, d.pid, d.notFound, d.timedOut], [!win32, 2147483646, true, false])
         if (win32) {

@@ -275,8 +275,8 @@ describe(`execProcessList`, function() {
             assert.ok((process.platform === 'win32' ? me.cpuMs > 0 : me.cpuMs >= 0) && me.cpuMs <= (u.user + u.system) / 1000 + 1000, `cpuMs ${me.cpuMs} usage ${(u.user + u.system) / 1000}`)
             assert.strict.strictEqual(c.ppid, process.pid)
             assert.strict.strictEqual(c.name.toLowerCase(), base)
-            //起始時間落在本測試起子行程之前後(ps之lstart只到秒, 放寬1秒)
-            assert.ok(c.startMs >= t0 - 1000 && c.startMs <= t1 + 1000, `startMs ${c.startMs} not in ${t0}..${t1}`)
+            //起始時間落在本測試起子行程之前後; 下界放寬2秒: Linux之procps由開機時刻(取整秒)加起始刻數再取整秒, 兩次捨去最多早近2秒(2026-12-21於Ubuntu 24.04實測早671至1634毫秒)
+            assert.ok(c.startMs >= t0 - 2000 && c.startMs <= t1 + 1000, `startMs ${c.startMs} not in ${t0}..${t1}`)
             assert.ok(list.every((p, i) => i === 0 || p.pid >= list[i - 1].pid))
             if (process.platform === 'win32' && process.arch === 'x64') {
                 assert.strict.strictEqual(ev.find((e) => e.type === 'result').via, 'api') //正常之64位元Windows走作業系統API, 非退回CIM

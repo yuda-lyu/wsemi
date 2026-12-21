@@ -39,6 +39,21 @@ describe(`getTrace`, function() {
         }, TypeError)
     })
 
+    it(`should return null and not throw when opt or opt.onTrace is unreadable`, function() {
+        //K3: 讀取拋錯視為未給; 觀察用途不得使被觀察之函數失敗
+        let { proxy, revoke } = Proxy.revocable({ onTrace: () => {} }, {})
+        revoke()
+        assert.strict.deepStrictEqual(getTrace(proxy), null)
+        let getter = {}
+        Object.defineProperty(getter, 'onTrace', {
+            enumerable: true,
+            get() {
+                throw new Error('boom')
+            },
+        })
+        assert.strict.deepStrictEqual(getTrace(getter), null)
+    })
+
     it(`should ignore a throwing onTrace, a rejected promise it returns and its return value`, async function() {
         //R-TRACE-01 P4: 拋錯被隔離(不外拋), 回傳之Promise之rejection不成為未處理之rejection, 回傳值不使用
         let un = []

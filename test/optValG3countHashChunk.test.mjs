@@ -135,6 +135,8 @@ describe('optVal hash chunkSize', function() {
         //fsGetFileHashCore已解析並改用預設, 再傳給fsGetFileXxHashCore者為解析後之值, 故只警告一次(來自fsGetFileHashCore)
         assert.strict.deepStrictEqual(logs.map((l) => l.info), [{ fn: 'fsGetFileHashCore', reason: 'invalid', key: 'opt.chunkSize' }])
         assert.ok(!logs[0].msg.includes('SECRET'))
+        //警告全文(固定詞彙): 規則之描述(use、min、max)與解析後之預設值(64mb)皆寫在其中(ws1430: 規則檔移至_fsGetFileHashRun.mjs後, 以全文釘住規則之各欄與預設值之傳遞)
+        assert.strict.strictEqual(logs[0].msg, `[wsemi fsGetFileHashCore] invalid opt.chunkSize: must be a valid integer (use 'count', min 1, max ${2 ** 30}), using default ${DEF}`)
         assert.strict.deepStrictEqual(hwm, [DEF])
         resetWarned()
     })
