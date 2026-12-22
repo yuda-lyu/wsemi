@@ -27,6 +27,7 @@
 | `blobs2u8arrs`、`blobs2b64s`(`bbs`) | `invalid bbs: must be an array` | 已套(原 lodash `map` 照 `length`) |
 | `files2data`(`files`) | `invalid files: must be an array of File` | 已套 |
 | `fsMergeFilesCore`／`fsMergeFiles`(`fpsIn`) | `invalid fpsIn: must be a non-empty array` | 已套 |
+| `fsIsPathOverlapCore`／`fsIsPathOverlap`(`ps`) | `invalid ps: must be an array of non-empty strings without NUL characters` | 已套(第 1461 項;少報即其後路徑略過而回 `false`) |
 | `execCli`／`execCliSession`／`execCliJsonRpc` 之 `args`(`_execSnap.snapArgs`) | `invalid args: must be a readable array` | 已套(原只擋範圍與上限;少報與小數即以缺漏之參數啟動) |
 | `execProcess` 之 `args` | `invalid args: must be an array or a string` | 已套(原 `NaN` 即以空參數啟動) |
 | `execCliJsonRpc` 之 `requests` | `invalid requests: must be a readable array`(`errorType` `params`) | 已套 |

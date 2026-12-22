@@ -283,12 +283,22 @@ describe('maskDiagErr: 共用之連線資源視為不透明(R-DIAG-01規則29)',
         let arrived = srv.nextA()
         let p = fetch(`http://127.0.0.1:${srv.port}/a?sig=${SEC_A}`).then((res) => res.text())
         await arrived
-        let dispatcher = globalThis[Symbol.for('undici.globalDispatcher.1')]
-        let e = errOf({ config: { fetchOptions: { dispatcher } } })
-        assert.ok(findText(e, SEC_A).length > 0, 'precondition: the pending request is reachable through the dispatcher')
-        let r = maskDiagErr(e, ssB())
-        assertHidden(r, 'undici')
-        assert.strict.deepStrictEqual(r.config.fetchOptions.dispatcher, '[Object]')
+        //內建fetch之分派器所在鍵隨版本而異: Node 24.22.1只有.1, Node 24.24.0之.1與.2皆可取得進行中之請求, Node 26.15.1之實體在.2而.1為其包裝(Dispatcher1Wrapper, 實體在私有欄位而取不到); 取得到者一律須為佔位字串
+        let reached = 0
+        for (let k of ['undici.globalDispatcher.1', 'undici.globalDispatcher.2']) {
+            let dispatcher = globalThis[Symbol.for(k)]
+            if (dispatcher === undefined) {
+                continue
+            }
+            let e = errOf({ config: { fetchOptions: { dispatcher } } })
+            let r = maskDiagErr(e, ssB())
+            assertHidden(r, k)
+            if (findText(e, SEC_A).length > 0) {
+                reached++
+                assert.strict.deepStrictEqual(r.config.fetchOptions.dispatcher, '[Object]', k)
+            }
+        }
+        assert.ok(reached > 0, 'precondition: the pending request is reachable through a global dispatcher')
         srv.held.splice(0).forEach((res) => res.end('ok'))
         assert.strict.deepStrictEqual(await p, 'ok')
     })

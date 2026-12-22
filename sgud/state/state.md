@@ -6,6 +6,13 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1461(2026-12-22,第 1461 項;接 1.9.122,晚於 1.9.122 之版本起生效,未提交):
+
+- **已做**: 新增 `fsIsPathOverlap(ps)`／`fsIsPathOverlapCore(ps, opt)`(R-FS-PATHOVERLAP-01,`rulebook_fsentry.md`):一組路徑中任兩個依實際位置指向同一處或互相包含回 `true`,判不出即同步拋固定訊息;`isPathInside` 之取實際位置與身分判定抽至內部模組 `src/_pathRealOf.mjs` 兩處共用,`isPathInside` 之行為與訊息不變.
+- **測試**: `test/fsIsPathOverlap.test.mjs`(35 案,含固定種子 500 組亂數路徑與 `isPathInside` 兩兩呼叫對拍);mutcheck 214 變異 208 殺、6 等價;全套 38734 passing／12 pending／2 failing(`chkOrmData` 成本(規則7)、`maskDiagErr` 規則29),兩項為 Node 26.15.1 之環境差異而非產品缺陷,同日已改測試(見經驗〈ws1461 輪〉末條),兩檔於 Node 24.24.0 與 26.15.1 皆通過.
+- **已知限制**: 依呼叫當下之檔案系統判定;硬連結視為同一檔.
+- **待辦**: 四個使用端之手寫重疊判定改用本函數(主控另派,見 `sgud/feedback/feedback.md` 2026-12-22 列);待 wsemi 發布.
+
 ### ws1443(2026-12-22,第 1443 項;接 1.9.121,晚於 1.9.121 之版本起生效,未提交):
 
 - **已做**: ①新增對外函數 `cvErr(err)`(`src/cvErr.mjs`,R-CV-ERR-01,`rulebook_cverr.md`): 把 catch／reject 收到之任意值轉為可傳輸之全新一般物件 `{ err, name?, code? }`(先遮罩再取值且輸出再遮罩、函數與 `message`／`cause` 鏈上之函數為 `'[Function]'` 不輸出原始碼、`message` 為空不帶出 `cause`、永不拋錯、前後端皆可用);第一版不設選項;命名依據: `型2型` 用於資料型態互轉、`cv` 開頭用於轉換用途(使用者 2026-12-22).②`getOptReader` 第 3 參數增 `removed`(R-OPT-READER-01 規則 20): 已移除或改名之鍵給了即於建立時同步拋 `invalid <name>.<key>: removed, use <說明>`,屬拒絕而非取預設;未給 `removed` 時行為逐位同前.

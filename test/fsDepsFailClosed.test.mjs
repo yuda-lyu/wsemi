@@ -35,6 +35,7 @@ import fsGetFolderBasicHashCore from '../src/fsGetFolderBasicHashCore.mjs'
 import fsGetFoldersInFolderCore from '../src/fsGetFoldersInFolderCore.mjs'
 import fsIsFileCore from '../src/fsIsFileCore.mjs'
 import fsIsSameFileCore from '../src/fsIsSameFileCore.mjs'
+import fsIsPathOverlapCore from '../src/fsIsPathOverlapCore.mjs'
 import fsRealPathCore from '../src/fsRealPathCore.mjs'
 import fsGetEntryKindCore from '../src/fsGetEntryKindCore.mjs'
 import fsChkFileTargetCore from '../src/fsChkFileTargetCore.mjs'
@@ -175,6 +176,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsIsFileCore', fsIsFileCore, [R('a.txt')], 'bool', real],
         ['fsIsFolderCore', fsIsFolderCore, [R('d')], 'bool', real],
         ['fsIsSameFileCore', fsIsSameFileCore, [R('a.txt'), R('d')], 'bool', real], //排程第917項
+        ['fsIsPathOverlapCore', fsIsPathOverlapCore, [[R('a.txt'), R('d')]], 'bool', real], //排程第1461項(R-FS-PATHOVERLAP-01): 相依無效同步拋出(不回false)
         ['fsRealPathCore', fsRealPathCore, [R('a.txt')], 'thr', real], //排程第920項b輪(R-FS-REALPATH-01): 相依無效同步拋出(不回null)
         ['fsGetEntryKindCore', fsGetEntryKindCore, [R('a.txt')], 'thr', real], //第1081項⑧(R-FS-ENTRYKIND-01): 相依無效同步拋出(不回{ error }, 同fsIsFolderCore之相依錯誤)
         ['fsChkFileTargetCore', fsChkFileTargetCore, [R('a.txt'), 'fp'], 'thr', real], //R-FS-TARGET-01: 相依無效同步拋出(不回''), 第2參數為name
@@ -222,7 +224,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             assert.deepStrictEqual(files.filter((n) => !covered.has(n)), [])
             //列名須為其函數之名稱(外審B 18: 只核對名稱則列名與函數可被填成不同之Core而仍通過); 以wrap3等包裝者之函數無名, 不核對
             assert.deepStrictEqual(cores.filter(([name, f]) => f.name !== '' && f.name !== name.replace(/\(.*\)$/, '')).map((c) => `${c[0]} => ${c[1].name}`), [])
-            assert.strictEqual(files.length, 41, 'R-FS-DEPS-01站點全集為41個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore、第917項之fsIsSameFileCore、第920項b輪之fsRealPathCore、第1081項⑧之fsGetEntryKindCore與fsChkFileTargetCore(R-FS-TARGET-01)
+            assert.strictEqual(files.length, 42, 'R-FS-DEPS-01站點全集為42個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore、第917項之fsIsSameFileCore、第920項b輪之fsRealPathCore、第1081項⑧之fsGetEntryKindCore與fsChkFileTargetCore(R-FS-TARGET-01)、第1461項之fsIsPathOverlapCore(R-FS-PATHOVERLAP-01)
         })
 
         for (let [name, f, args, ch, full] of cores) {
@@ -1123,7 +1125,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         }
 
         it(`上列推得之(Core, 相依鍵)組數`, function() {
-            assert.strictEqual(pairs, 73) //70加第1081項⑧之fsGetEntryKindCore(fs)與fsChkFileTargetCore(fs、path)
+            assert.strictEqual(pairs, 75) //70加第1081項⑧之fsGetEntryKindCore(fs)與fsChkFileTargetCore(fs、path)、第1461項之fsIsPathOverlapCore(fs、path)
         })
 
         it(`fsCopyFileSafeCore opt.expected時之crypto: getter拋錯同缺漏`, function() {

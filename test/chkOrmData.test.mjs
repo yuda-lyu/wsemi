@@ -1164,11 +1164,12 @@ describe('chkOrmData 成本(規則7)', function() {
     })
 
     let fpRunner = path.join(dirTest, 'tools', 'chkOrmDataRunner.mjs')
-    //堆積上限(MB): 二十萬層巢狀之輸入本身加走訪框架約需64MB以上, 其餘64MB
+    //堆積上限(MB): 二十萬層巢狀之輸入本身加走訪框架約需64MB以上; array取92(排程第1461項, 2026-12-22): V8列舉一百萬個索引鍵之用量隨版本變大, 最小可行值於Node 24.24.0為48、Node 26.15.1為80(走訪後經回收之存活堆積兩版皆同走訪前, 產品未保留),
+    //  而每個元素保留一個路徑節點之改壞版兩版皆須104, 故上限取兩者之間以保留鑑別力; map同法(現行40, 改壞版104)取64
     //第三欄為CPU時間比上限(第167項, 不以牆鐘門檻; 執行器於同一行程內先量小規模再量全規模, 見執行器之smallFrac):
     //  array、wide、deep、map、set之小規模為1/10(線性比約10, 平方級約100, 取40); dag之小規模為層數1/2(共用走一次比約2, 展開者為2^30倍, 取8); sparse之小規模為length之1/100(只依實際元素數比約1, 依length走訪者約100, 取20)
     //第四欄為小規模CPU時間之下限(微秒): process.cpuUsage於Windows之解析度約15.6ms(一個排程時間片), 小規模實耗不足一片者讀為0或1片, 故下限不低於16000; array、wide、deep之小規模實耗約30~50ms(全規模約420~750ms), 下限取70000; 線性比約10~16、平方級約90~100, 故取30
-    for (let [name, mb, factor, floorUs] of [['array', 64, 30, 70000], ['wide', 64, 30, 70000], ['deep', 128, 30, 70000], ['dag', 64, 8, 16000], ['sparse', 64, 20, 16000], ['map', 64, 30, 16000], ['set', 64, 30, 16000]]) {
+    for (let [name, mb, factor, floorUs] of [['array', 92, 30, 70000], ['wide', 64, 30, 70000], ['deep', 128, 30, 70000], ['dag', 64, 8, 16000], ['sparse', 64, 20, 16000], ['map', 64, 30, 16000], ['set', 64, 30, 16000]]) {
         it(`should walk the ${name} stress input in a child process with a ${mb} MB heap (no per-element retention, finds the bad string)`, function() {
             this.timeout(120000)
             let { r } = runChildCase(fpRunner, name, { execArgv: [`--max-old-space-size=${mb}`], timeout: 100000 })

@@ -2,8 +2,8 @@ import get from 'lodash-es/get.js'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import isPathInsideCore, { stripLongPrefix } from './_isPathInside.mjs'
+import { FS_FAIL, absOf, realOf, insideReal } from './_pathRealOf.mjs'
 import readNewKey from './_optNewKey.mjs'
-import { realFn, isMissing, statFollowOrNull, sameOfStats, rePipe } from './_fsLink.mjs'
 
 
 //platformPath, 執行平台之path模組: 呼叫時以process.getBuiltinModule取得(Node 20.16、22.3起), 不於模組頂層匯入Node內建模組(瀏覽器打包之使用端可靜態匯入本檔); 取不到(瀏覽器、較舊之Node)者為null
@@ -45,10 +45,6 @@ let MSG_REAL_PATH = 'invalid opt.path: must be an object providing relative, isA
 let MSG_REAL_FAIL = 'invalid opt.real: must be used with paths whose real location can be read'
 
 
-//FS_FAIL, 實體位置之fs操作失敗之內部標記(與path之方法拋錯分開回報)
-let FS_FAIL = {}
-
-
 //platformFs, 執行平台之fs: 呼叫時以process.getBuiltinModule取得(同platformPath, 不於模組頂層匯入), 取不到者為undefined(交chkFsDeps回報)
 function platformFs() {
     try {
@@ -56,95 +52,6 @@ function platformFs() {
     }
     catch (err) {
         return undefined
-    }
-}
-
-
-//realOf, 絕對路徑p之實體路徑(opt.real): 最長之既存上層經realpathSync.native(無native者realpathSync; 跟進junction與符號連結、8.3短名轉長名、去除\\?\前綴)解析, 其後不存在之各段以path.resolve接上; 至根皆不存在者為path.resolve(p); realpath拋出不存在(ENOENT、ENOTDIR)以外之錯誤為FS_FAIL
-//  p為Windows具名管道者原樣(不取實際路徑: 開啟管道即占用其連線, 同R-FS-ENTRY-01; 排程第917項外審)
-//  realpath回不存在而該項目存在(lstatSync可取得, 如懸空之符號連結或junction)者為FS_FAIL: 其指向處不存在而寫入會經連結建立於他處, 無從判定落點(fail-closed; 不當成不存在之名稱接回原處, 排程第917項外審)
-function realOf(p, fs, pm) {
-    if (rePipe.test(p)) {
-        return p
-    }
-    let rp = realFn(fs)
-    let tail = []
-    let cur = p
-    for (;;) {
-        let r = null
-        try {
-            r = rp(cur)
-        }
-        catch (err) {
-            if (!isMissing(err)) {
-                throw FS_FAIL
-            }
-        }
-        if (typeof r === 'string') {
-            return pm.resolve(r, ...tail)
-        }
-        if (entryExists(cur, fs)) {
-            throw FS_FAIL
-        }
-        let up = pm.dirname(cur)
-        if (up === cur) {
-            return pm.resolve(p)
-        }
-        tail.unshift(pm.basename(cur))
-        cur = up
-    }
-}
-
-
-//entryExists, 項目本身(不跟進連結, lstatSync)是否存在: 不存在(ENOENT、ENOTDIR)為false, 其他錯誤為FS_FAIL
-function entryExists(fp, fs) {
-    try {
-        fs.lstatSync(fp)
-        return true
-    }
-    catch (err) {
-        if (isMissing(err)) {
-            return false
-        }
-        throw FS_FAIL
-    }
-}
-
-
-//idOf, 路徑之狀態(statSync跟進連結, { bigint: true }; 經statFollowOrNull: 不存在與Windows具名管道為null), 其他錯誤為FS_FAIL
-function idOf(fp, fs) {
-    try {
-        return statFollowOrNull(fp, { fs })
-    }
-    catch (err) {
-        throw FS_FAIL
-    }
-}
-
-
-//insideById, 以身分判定(opt.real之第二道, 共用R-FS-SAMEFILE-01之sameOfStats): 基準夾ra既存時, 自rb(includeSelf)或其上層起逐層往上至根, 既存且與ra之dev、ino相同者即在內; 涵蓋實體路徑之字串仍不同者(UNC管理分享\\localhost\C$\…與磁碟路徑等); 取不到ino者不相同
-function insideById(ra, rb, includeSelf, fs, pm) {
-    let sa = idOf(ra, fs)
-    if (sa === null) {
-        return false
-    }
-    let q = rb
-    if (!includeSelf) {
-        q = pm.dirname(rb)
-        if (q === rb) {
-            return false //rb為根, 無上層
-        }
-    }
-    for (;;) {
-        let s = idOf(q, fs)
-        if (s !== null && sameOfStats(sa, s) === 'same') {
-            return true
-        }
-        let up = pm.dirname(q)
-        if (up === q) {
-            return false
-        }
-        q = up
     }
 }
 
@@ -294,27 +201,11 @@ function isPathInside(fdBase, fp, opt = {}) {
         throw new Error(MSG_REAL_PATH)
     }
 
-    //abs, 實體位置判定所用之絕對路徑(排程第917項外審): Windows語意(sep為反斜線)經path.resolve('..'本即依字面消去: Win32之路徑正規化於解析連結之前);
-    //  posix語意之'..'由檔案系統解析(連結之後之'..'為所指處之上層, 不先以字面消去而改變落點): 絕對路徑原樣, 相對路徑接於工作目錄(path.resolve('.'))之後
-    let abs = (x) => {
-        if (sep === '\\') {
-            return pm.resolve(x)
-        }
-        if (pm.isAbsolute(x)) {
-            return x
-        }
-        let c = pm.resolve('.')
-        return c.endsWith('/') ? c + x : `${c}/${x}`
-    }
-
-    //①兩者之實體路徑(realOf)以字串規則判定, ②不在內者再以身分判定(insideById); fs失敗為MSG_REAL_FAIL, path之方法拋錯為MSG_PATH_THROW
+    //兩者轉絕對路徑(absOf)後取實體路徑(realOf), 再以insideReal判定(①字串規則, ②不在內者身分判定), 單一實作見_pathRealOf(與fsIsPathOverlap共用); fs失敗為MSG_REAL_FAIL, path之方法拋錯為MSG_PATH_THROW
     try {
-        let ra = realOf(abs(a), fs, pm)
-        let rb = realOf(abs(b), fs, pm)
-        if (isPathInsideCore(ra, rb, { path: pm, includeSelf })) {
-            return true
-        }
-        return insideById(ra, rb, includeSelf, fs, pm)
+        let ra = realOf(absOf(a, sep, pm), fs, pm)
+        let rb = realOf(absOf(b, sep, pm), fs, pm)
+        return insideReal(ra, rb, includeSelf, fs, pm)
     }
     catch (err) {
         throw new Error(err === FS_FAIL ? MSG_REAL_FAIL : MSG_PATH_THROW)

@@ -924,20 +924,29 @@ add('S08', 'maskDiagCopy', 'Date、無效Date、RegExp、Promise、WeakMap、函
     call: (api, ctx) => cpy(api, ctx, { d: new Date(1000), i: new Date(NaN), r: /x/g, p: Promise.resolve(1), w: new WeakMap(), f: () => 1 }),
     expect: { check: (out) => (out.d instanceof Date && out.d.getTime() === 1000 && out.i === '[Invalid Date]' && out.r === '[RegExp]' && out.p === '[Promise]' && out.w === '[Object]' && out.f === '[Function]') || JSON.stringify(out) },
 })
-add('S09', 'maskDiagCopy', '200列×3欄×100次之耗時(相對基準, 本行程CPU時間)', {
+add('S09', 'maskDiagCopy', '200列×3欄×600次之耗時(相對基準, 本行程CPU時間)', {
     call: (api, ctx) => {
         let rows = Array.from({ length: 200 }, (v, i) => ({ id: `id${i}`, name: `n${i} ${i % 7 === 0 ? ctx.sec.password : ''}`, v: i }))
         let ss = api.getDiagSecrets(ctx.src())
         let cpu = () => (typeof process !== 'undefined' && process.cpuUsage ? process.cpuUsage() : null)
-        let t0 = cpu()
         let out = null
-        for (let i = 0; i < 100; i++) {
-            out = api.maskDiagCopy(rows, ss)
+        let runCopy = (n) => {
+            for (let i = 0; i < n; i++) {
+                out = api.maskDiagCopy(rows, ss)
+            }
         }
+        let runBase = (n) => {
+            for (let i = 0; i < n; i++) {
+                JSON.parse(JSON.stringify(rows))
+            }
+        }
+        //先暖機(首次執行之編譯不計), 兩段各量約0.3秒以上: CPU時間之計量粒度於Windows約15.6ms, 只量到數格時差一格即差數成
+        runCopy(50)
+        runBase(1000)
+        let t0 = cpu()
+        runCopy(600)
         let t1 = cpu()
-        for (let i = 0; i < 2000; i++) {
-            JSON.parse(JSON.stringify(rows)) //基準取2000次(CPU時間之計量粒度於Windows約15.6ms), 換算為100次
-        }
+        runBase(12000) //換算為600次
         let t2 = cpu()
         let us = (a, b) => (a === null ? null : (b.user + b.system) - (a.user + a.system))
         return { out, mine: us(t0, t1), base: t1 === null ? null : us(t1, t2) / 20 }
@@ -949,7 +958,7 @@ add('S09', 'maskDiagCopy', '200列×3欄×100次之耗時(相對基準, 本行�
             if (leak || r.out.length !== 200) {
                 return 'bad output'
             }
-            //相對基準(同次數之JSON往返)之倍數上限60(2026-10-29本機實測約5～17倍): 擋數量級之退化(每節點產生例外、平方成本)
+            //相對基準(同次數之JSON往返)之倍數上限60(2026-12-22本機Node 24.24與26.15實測約5～20倍): 擋數量級之退化(每節點產生例外、平方成本)
             return r.mine === null || r.mine <= Math.max(r.base, 1000) * 60 || `cpu ${r.mine}us vs base ${r.base}us`
         },
     },

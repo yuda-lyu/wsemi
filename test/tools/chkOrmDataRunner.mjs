@@ -1,4 +1,4 @@
-//chkOrmDataRunner.mjs: chkOrmData之極大輸入子行程執行器(經runChildCase, 以--max-old-space-size=64限制堆積)
+//chkOrmDataRunner.mjs: chkOrmData之極大輸入子行程執行器(經runChildCase, 以--max-old-space-size限制堆積, 各案之上限見test/chkOrmData.test.mjs)
 //  node chkOrmDataRunner.mjs <案例名> -> 輸出一行@@R@@{ ok, clean, dirty, ms }
 //  clean為合格輸入之結果(須為null), dirty為同形狀但末端含孤立代理之結果({ reason, path })
 import chkOrmData from '../../src/chkOrmData.mjs'

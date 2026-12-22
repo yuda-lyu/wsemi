@@ -66,6 +66,8 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
                 fsGetEntryKindCore: '同fsGetEntryKind',
                 fsChkFileTarget: '本身即檢查函數(回字串): 字面不合回chkPath(fp, name, { nonBlank: true, file: true })之訊息(含純空白與非合法檔名, 較_chkFsPath嚴), 逐值另由fsChkFileTarget.test.mjs驗(R-FS-TARGET-01)',
                 fsChkFileTargetCore: '同fsChkFileTarget',
+                fsIsPathOverlap: '路徑參數為字串陣列(逐元素經_chkFsPath; 訊息為排程第1461項指定之單一固定字面, 與expMsg之分句訊息不同), 逐值另由fsIsPathOverlap.test.mjs驗(R-FS-PATHOVERLAP-01)',
+                fsIsPathOverlapCore: '同fsIsPathOverlap',
             }
             let files = fs.readdirSync(path.resolve('./src')).filter((n) => /^fs.*\.mjs$/.test(n)).map((n) => n.replace(/\.mjs$/, ''))
             let covered = new Set(sites.map((s) => s.fn))
