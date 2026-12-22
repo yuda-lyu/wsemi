@@ -481,3 +481,13 @@
 - **單一擁有者搬家會使既有之站點釘住測試紅**: 把 `_fsSafe` 私有之 `Atomics.wait` 移至 `_sleepSync.mjs`(使 `delay` 同步模式共用,`delay` 在瀏覽器套件內不能匯入 `_fsSafe`),`test/fsSafeSharedRule.test.mjs` 釘「`_fsSafe` 內 `Atomics` 站點 1」須改為釘「`_fsSafe` 匯入 `_sleepSync`、`_sleepSync` 內 1 處」;這是該釘住測試之既有斷言必改處,須於回報明列.
 - **盤點新檔須含未追蹤者**: 工作樹內新建之檔未 `git add` 前,`git grep` 看不到;盤點指令加 `--untracked`.
 - **盤站點時要分四類**: 新寫法、私有實作、保留之舊名、既有同名選項(`fsCopyFile`／`fsCopyFolder` 之 `useSync` 預設 `true`);類別數加總須等於 `git grep -l` 之檔數,否則有漏列.
+
+## ws1443 輪(2026-12-22;第 1443 項,`cvErr`、`getOptReader` 之 `ropt.removed`)
+
+- **以「函數原始碼不外洩」為斷言時,標記須寫在函數本體之字面量內**: 以變數值當標記(`let marker = 'SECRET'; function f() { return marker }`)時,`String(f)` 只含 `marker` 之名字、不含其值,斷言「輸出不含 SECRET」永遠成立而無鑑別力.夾具改為字串字面量置於函數本體(`function f() { return 'SECRET-SRC' }`),並加前置條件斷言 `String(f)` 與 `getErrorMessage(f)` 確實含該標記,使破壞時可轉紅.
+- **`Object.assign(target, source)` 會觸發 `source` 之 getter**: 以它把「讀取即拋錯」之存取器(如 `get [Symbol.toStringTag]() { throw … }`)併入夾具時,拋錯發生在建夾具處而非被測物;須用 `Object.defineProperty(target, key, { get })`.函數之 `name` 為唯讀,`Object.assign(fn, { name })` 亦拋錯.
+- **`maskDiagErr` 對深或髒之結構做副本**(深度 > 5 等),副本中之函數為 `'[Function]'` 字串;故「函數在 `cause` 鏈第 N 層」之斷言不能預期固定輸出,只能斷言不含原始碼標記(深度 1、3 可精確為 `'[Function]'`).`cvErr` 之函數防護只掃 `message` 與 `cause` 鏈(至多 8 層),更深處依賴 `maskDiagErr` 之副本(已知限制,見 R-CV-ERR-01).
+- **`getErrorMessage` 之末階對函數取 `String(f)`**,會輸出原始碼;`message` 為空時又會帶出 `cause` 之文字.對外傳輸之轉換須在呼叫它之前先擋函數、且不採用錯誤之 `cause`(cause 屬內部診斷).
+- **以「第 3 參數選項」擴充已讀取多鍵之讀取器時**,新增之鍵(`removed` 所列者)須共用既有之 `entry(key)` 快取(每鍵一次描述子,與 `keys`／`debug` 重疊者不重讀),並先於 `known` 之警告拋出;`known` 之跳過集合要併入 `removed` 之鍵,否則「未給之已移除鍵」會被列為未宣告.
+- **README 為 CRLF 時**,以 Edit 插入後以 `tr -cd '\r' < 檔 | wc -c` 與 `tr -cd '\n' < 檔 | wc -c` 比對 CR、LF 數相等(見 skill[role-handler-for-command-windows] §2.5),不以 grep 判.
+- **修前紅之取法**: `git archive HEAD src test/tools` 解到 `./tmp/ws1443/pre/`,再把新測試檔複製入,以 `quiet-run --cwd <複本根>` 跑(守門禁用 `cd`);`cvErr` 為新模組,修前紅不適用(模組不存在).
