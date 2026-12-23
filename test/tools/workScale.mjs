@@ -6,6 +6,12 @@
 //  且正確實作之大規模讀值須遠低於該上限(先實測讀值再定), 被防之退化之讀值須遠高於該上限(以變異實證)
 //  用法: 線性者大小規模之比為k時耗時比約k, 平方者約k^2; 依此取介於兩者之factor(如k=8時取24, 平方為64)
 //  與庫內既有寫法一致(maskDiagText、getDiag、maskDiagErr之「兩規模之CPU時間比」)
+//  記憶體限額(--max-old-space-size)與CPU比須分開量(第1493項): 大規模之輸入使堆積貼近限額時, GC(含其並行執行緒)之CPU時間計入行程而占大半, 小規模則幾乎無GC,
+//  比值被GC放大而貼近上限(clearXSS之100萬層實測16~38, 上限30; 全機忙碌時即轉紅, 而演算法為線性). 限額子行程只驗離開碼、結果與heapMB, CPU比另以ARGV_SCALE起子行程量(同例實測8~18)
+
+//ARGV_SCALE, 量CPU比之子行程所用之Node參數: 新生代與堆積皆大於受測規模所需, 使GC不隨規模放大
+let ARGV_SCALE = ['--expose-gc', '--max-old-space-size=2048', '--max-semi-space-size=256', '--min-semi-space-size=256']
+
 
 /**
  * 執行同步函數一次之行程CPU時間(微秒)
@@ -74,4 +80,4 @@ function scaleOk(small, big, factor, floorUs) {
 }
 
 
-export { cpuUs, minCpuUs, minCpuUsAsync, scaleOk }
+export { ARGV_SCALE, cpuUs, minCpuUs, minCpuUsAsync, scaleOk }

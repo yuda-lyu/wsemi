@@ -2,6 +2,11 @@
 
 只記現況、不寫過程(過程見 `sgud/exp/experience.md`).
 
+## 外部依賴次版號升級: snapdom 3.10.0→3.10.2(R-DEP-MINOR-01;wd1493b,2026-12-23;晚於 1.9.123)
+
+- **現況**: `package.json` 宣告 `@zumer/snapdom ^3.10.2`;`src/domConvertToPic.mjs`、`src/_domCloneFix.mjs` 不需改動.真 Chromium 22 個場景×3 組選項(66 張)新舊逐像素 0 差異,負對照(改 1 個像素)判為不同.
+- **`_domCloneFix` 仍需保留**: 其所補者(`cloneNode` 不帶走 canvas 位圖、select 選取與 radio 狀態)為 DOM 複製本身之語意,不是 snapdom 之缺陷,兩版不補時皆呈現空白或預設值.
+
 ## 外部依賴次版號升級: snapdom 3.8.3→3.10.0、diff2html 3.5.0→3.8.6、hucre 1.3.0→1.4.0(R-DEP-MINOR-01;主控任務 20261215000600 ws1215d,2026-12-15;工作樹,未提交未發布)〔本節於 2026-12-15 新增,置於該檔最前〕
 
 - **現況(已實作)**: `package.json` 宣告 `@zumer/snapdom ^3.10.0`、`diff2html ^3.8.6`、`hucre ^1.4.0`(`package-lock.json` 之 `integrity` 與倉庫 `dist.integrity` 相同,鎖檔只變此三套件);`src/` 與 `toolg/` 無改動.UMD 以既有建置指令於暫存位置產出,內嵌三套件之新版,`strDiffToHtml` 與 Excel 往返之煙霧通過.

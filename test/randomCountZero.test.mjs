@@ -32,7 +32,7 @@ let url = (name) => new URL(`../src/${name}.mjs`, import.meta.url).href
 
 describe('randomCountZero', function() {
 
-    this.timeout(30000)
+    this.timeout(100000) //一案至多依序起4個子行程, 各自之時限20000ms(見run), 案之時限須大於其和
 
     for (let { name, fn, pseudo } of FNS) {
 

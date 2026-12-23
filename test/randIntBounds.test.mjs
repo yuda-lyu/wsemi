@@ -126,11 +126,13 @@ describe(`rang overflow (ws272c)`, function() {
         assert.strict.deepStrictEqual(rang('-1.7976931348623157e308', '1.7976931348623157e308'), [])
     })
 
-    it(`should return [] when only the accumulation of the finite interval overflows (the last element becomes Infinity by rounding)`, function() {
-        //間隔(rEnd - rStart) / num有限, 但逐次累加(r += dx)之捨入使最末元素超過Number.MAX_VALUE而為Infinity(修前回含Infinity之陣列)
-        assert.strict.deepStrictEqual(rang(0, Number.MAX_VALUE, 3), [])
-        assert.strict.deepStrictEqual(rang(1e307, Number.MAX_VALUE, 5), [])
-        assert.strict.deepStrictEqual(rang(1e307, Number.MAX_VALUE, 9), [])
+    it(`should return the finite points when both ends and the interval are finite although accumulating the interval would overflow (formerly [])`, function() {
+        //間隔(rEnd - rStart) / num有限: 首末兩點即為起訖、中間各點以兩端加權算出(破壞性變更第135項), 不再因逐次累加(r += dx)之捨入使最末元素超過Number.MAX_VALUE而回[]
+        for (let [a, b, n] of [[0, Number.MAX_VALUE, 3], [1e307, Number.MAX_VALUE, 5], [1e307, Number.MAX_VALUE, 9]]) {
+            let r = rang(a, b, n)
+            assert.strict.deepStrictEqual([r.length, r[0], r[n]], [n + 1, a, b])
+            assert.ok(r.every((v, i) => Number.isFinite(v) && (i === 0 || v > r[i - 1])), `rang(${a}, ${b}, ${n}) -> ${r}`)
+        }
     })
 
     it(`should still return the finite array when the interval is large but representable`, function() {

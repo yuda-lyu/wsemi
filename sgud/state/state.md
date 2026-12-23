@@ -6,6 +6,15 @@
 
 ## 索引(哪類查哪檔)
 
+### wd1493、wd1493b(2026-12-23,第 1493 項,Gitea #397;接 1.9.123,晚於 1.9.123 之版本起生效,未提交):
+
+- **已做**: `domDropFiles` 讀完整個資料夾(`readEntries` 重複至回空);四個條件(`file://`、安全環境、有 `getAsFileSystemHandle`、來源非不透明〔`localStorage` 可讀〕)皆成立才以 `getAsFileSystemHandle` 讀,其餘走項目讀法;資料夾或其內檔案讀不到即派發 `error`、不派發 `getFiles` 且自行離場,最外層檔案讀不到改用 `dataTransfer.files` 內對應之 `File`;`files` 以項目判資料夾、列入類型為空之檔案;`entries` 一律陣列,元素 `{ type, path, name, entry, handle, file }`(破壞性變更第 134 項,`rulebook_breaking_134on.md`).
+- **已做(未發布)**: `rang` 首末兩點即為起訖、中間各點以兩端加權算出(破壞性變更紀錄第 135 項).
+- **測試**: `test/domDropFiles.test.mjs`、`test/domDropFilesBrowser.test.mjs`(真瀏覽器:http、`file://`、非安全來源,及同源／沙箱／srcdoc／blob iframe、CSP sandbox)、`test/jsdocFixes.test.mjs` 皆綠;全套 38852 passing／12 pending／1 failing(Windows,Node 26.15.1,2026-12-23),紅案為 `test/randIntBounds.test.mjs`〈rang overflow〉之「只有累加溢位時回 `[]`」,與第 135 項 `rang` 之新算法不合,待裁示.
+- **已知限制**: 只以 Chromium 實測.不透明來源之頁面(沙箱 iframe、CSP sandbox、`file://` 內之 srcdoc 與 blob iframe)及無 `getAsFileSystemHandle` 之 `file://` 頁面讀不到資料夾(含資料夾時為 `error`,只拖檔案則正常);`file://` 下列舉資料夾時瀏覽器略過部分檔名(如 `*.lnk`、`*.url`、`desktop.ini`、含 `~` 之短檔名)而不報錯;資料夾內之目錄連結由瀏覽器略過;不檢查內容可否讀取;`file.type` 依讀法與瀏覽器而異.
+- **下游**: w-component-vue 之 `WDropfiles.vue` 原樣轉發,唯讀核對不需修改.
+- **待辦**: 待 wsemi 發布.
+
 ### ws1461(2026-12-22,第 1461 項;接 1.9.122,晚於 1.9.122 之版本起生效,未提交):
 
 - **已做**: 新增 `fsIsPathOverlap(ps)`／`fsIsPathOverlapCore(ps, opt)`(R-FS-PATHOVERLAP-01,`rulebook_fsentry.md`):一組路徑中任兩個依實際位置指向同一處或互相包含回 `true`,判不出即同步拋固定訊息;`isPathInside` 之取實際位置與身分判定抽至內部模組 `src/_pathRealOf.mjs` 兩處共用,`isPathInside` 之行為與訊息不變.

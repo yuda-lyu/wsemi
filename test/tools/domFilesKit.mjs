@@ -3,7 +3,7 @@
 //    元素: 屬性、子節點、insertAdjacentHTML('beforeend')與innerHTML(僅解析<tag attr="v" bool />之簡單標籤)、insertBefore、監聽(含capture旗標)與dispatchEvent、input之value與files與showPicker
 //    document: querySelector/querySelectorAll只支援'body'、'#id'、'[name=x]'、'tag'; activeElement可由測試指定
 //    瀏覽器本身之語義(原生選檔視窗、focus與change之先後、拖放事件派送)非本檔所能驗證, 由測試依各函數註解所載之實測現象手動依序派發事件模擬
-//  mkDataTransfer: 拖放之dataTransfer替身(files與items.webkitGetAsEntry)
+//  mkDataTransfer: 拖放之dataTransfer替身(files與items.webkitGetAsEntry; 可另提供getAsFileSystemHandle)
 //  fiveOnTrace、collectUnhandled、mkMeta: P3/P4之五種回調、未處理rejection收集、事件凍結與接收者檢查
 
 
@@ -171,6 +171,10 @@ class FEle {
                 l.fn.call(this, ev)
             }
         }
+        //比照瀏覽器: 監聽器返回後之microtask檢查點內dataTransfer仍可讀, 事件派發結束(其後之task)即停用
+        if (ev.dataTransfer && typeof ev.dataTransfer.disable === 'function') {
+            realSetImmediate(ev.dataTransfer.disable)
+        }
         if (ev.type === 'click' && this.env.onClick) {
             this.env.onClick(this)
         }
@@ -304,25 +308,47 @@ function mkFile(name, sizeMb = 0.001, type = 'text/plain') {
 }
 
 
-//mkEntry, FileSystemEntry替身: { file: 'a.txt' }為檔案(failRead為true時讀取失敗)、{ dir: 'd', children: [...] }為資料夾
-function mkEntry(spec) {
+//READ_BATCH, readEntries每次至多回傳之個數(Chromium之上限)
+const READ_BATCH = 100
+
+
+//mkEntry, FileSystemEntry替身: { file: 'a.txt' }為檔案(failRead為true時讀取失敗)、{ dir: 'd', children: [...] }為資料夾; fullPath依層級組成
+//  資料夾之readEntries比照瀏覽器: 同一reader每次至多回傳batch(預設100)個, 讀完回空陣列; failBatch為第幾次呼叫(1起)改呼叫錯誤回呼; 失敗時給err(未給用固定Error)
+function mkEntry(spec, base = '') {
+    let name = spec.dir !== undefined ? spec.dir : spec.file
+    let fullPath = `${base}/${name}`
     if (spec.dir !== undefined) {
         return {
             isFile: false,
             isDirectory: true,
-            name: spec.dir,
-            fullPath: '/' + spec.dir,
-            createReader: () => ({ readEntries: (ok) => ok((spec.children || []).map(mkEntry)) }),
+            name,
+            fullPath,
+            createReader: () => {
+                let n = 0
+                let pos = 0
+                return {
+                    readEntries: (ok, ng) => {
+                        n++
+                        if (n === spec.failBatch) {
+                            ng(spec.err || new Error('readEntries fail'))
+                            return
+                        }
+                        let batch = (spec.children || []).slice(pos, pos + (spec.batch || READ_BATCH))
+                        pos += batch.length
+                        ok(batch.map((c) => mkEntry(c, fullPath)))
+                    },
+                }
+            },
         }
     }
     return {
         isFile: true,
         isDirectory: false,
-        name: spec.file,
-        fullPath: '/' + spec.file,
+        name,
+        fullPath,
         file: (ok, ng) => {
             if (spec.failRead) {
-                ng(new Error('read fail'))
+                ng(spec.err || new Error('read fail'))
             }
             else {
                 ok(mkFile(spec.file))
@@ -332,11 +358,102 @@ function mkEntry(spec) {
 }
 
 
-//mkDataTransfer, dataTransfer替身: files為File替身陣列(無type者domDropFiles略過)、entries為mkEntry之規格陣列(items.webkitGetAsEntry回傳)
-function mkDataTransfer({ files = [], entries = [] } = {}) {
+//mkHandle, FileSystemHandle替身(規格同mkEntry); 檔案之getFile於failRead時拒絕; 資料夾之values為async iterator, failValues為第幾個子項(1起)之前拋出
+function mkHandle(spec) {
+    if (spec.dir !== undefined) {
+        return {
+            kind: 'directory',
+            name: spec.dir,
+            values: async function*() {
+                let i = 0
+                for (let c of spec.children || []) {
+                    i++
+                    if (i === spec.failValues) {
+                        throw spec.err || new Error('values fail')
+                    }
+                    yield mkHandle(c)
+                }
+            },
+        }
+    }
+    return {
+        kind: 'file',
+        name: spec.file,
+        getFile: async() => {
+            if (spec.failRead) {
+                throw spec.err || new Error('getFile fail')
+            }
+            return mkFile(spec.file)
+        },
+    }
+}
+
+
+//mkItem, DataTransferItem替身: 檔案或資料夾規格(同mkEntry)為kind='file'; { str: 'text/plain' }為拖曳文字、連結之字串項目、{ virtual: 'x' }為無檔案系統來源之檔案項目(兩者webkitGetAsEntry回null)
+//  opt.handle為true時另提供getAsFileSystemHandle(比照Chromium: 非檔案類resolve undefined); rejectHandle為拒絕值、throwHandle為同步拋出值; calls記錄呼叫次數
+//  spec.throwEntry為webkitGetAsEntry之拋出值、spec.noEntry為true時不提供webkitGetAsEntry
+//  opt.disabled回傳true後(事件派發結束, 比照瀏覽器停用dataTransfer): kind為空字串、webkitGetAsEntry回null、getAsFileSystemHandle回resolve null
+//  getAsFileSystemHandle之結果於停用之後才完成(比照瀏覽器)
+function mkItem(spec, opt = {}) {
+    let isFsItem = spec.str === undefined && spec.virtual === undefined
+    let disabled = () => !!opt.disabled && opt.disabled()
+    let item = {
+        get kind() {
+            if (disabled()) {
+                return ''
+            }
+            return spec.str === undefined ? 'file' : 'string'
+        },
+        webkitGetAsEntry: () => {
+            if (opt.calls) {
+                opt.calls.entry++
+            }
+            if (spec.throwEntry !== undefined) {
+                throw spec.throwEntry
+            }
+            return isFsItem && !disabled() ? mkEntry(spec) : null
+        },
+    }
+    if (spec.noEntry) {
+        delete item.webkitGetAsEntry
+    }
+    if (opt.handle) {
+        item.getAsFileSystemHandle = () => {
+            if (opt.calls) {
+                opt.calls.handle++
+            }
+            if (disabled()) {
+                return Promise.resolve(null)
+            }
+            if (spec.throwHandle !== undefined) {
+                throw spec.throwHandle
+            }
+            //比照瀏覽器: 控制代碼於事件派發結束(dataTransfer停用)之後才完成
+            return new Promise((resolve, reject) => realSetImmediate(() => realSetImmediate(() => {
+                if (spec.rejectHandle !== undefined) {
+                    reject(spec.rejectHandle)
+                    return
+                }
+                resolve(isFsItem ? mkHandle(spec) : undefined)
+            })))
+        }
+    }
+    return item
+}
+
+
+//mkDataTransfer, dataTransfer替身: files為File替身陣列、entries為mkItem之規格陣列; 不提供項目讀法之瀏覽器以items省略或自建
+//  files與entries之檔案類項目依序對應(同瀏覽器); 只有files而entries為空陣列者視為不提供項目對應
+//  disable由FEle.dispatchEvent於監聽器全部返回後呼叫(比照瀏覽器於事件派發結束後停用dataTransfer)
+function mkDataTransfer({ files = [], entries = [], handle = false, calls = null } = {}) {
+    let bDisabled = false
+    let disabled = () => bDisabled
     return {
         files,
-        items: entries.map((spec) => ({ webkitGetAsEntry: () => mkEntry(spec) })),
+        items: entries.map((spec) => mkItem(spec, { handle, calls, disabled })),
+        disable: () => {
+            bDisabled = true
+        },
     }
 }
 
@@ -392,4 +509,4 @@ function flush() {
 }
 
 
-export { FEle, mkBrowser, mkFile, mkEntry, mkDataTransfer, mkDragEvent, fiveOnTrace, collectUnhandled, mkMeta, flush }
+export { FEle, mkBrowser, mkFile, mkEntry, mkHandle, mkItem, mkDataTransfer, mkDragEvent, fiveOnTrace, collectUnhandled, mkMeta, flush }

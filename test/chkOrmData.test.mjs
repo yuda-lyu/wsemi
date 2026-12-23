@@ -9,7 +9,7 @@ import chkOrmStr from '../src/chkOrmStr.mjs'
 import ormStrCases from '../src/_cvOrmStrCases.mjs'
 import { srcBundle } from './tools/srcBundle.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
-import { minCpuUs, scaleOk } from './tools/workScale.mjs'
+import { ARGV_SCALE, minCpuUs, scaleOk } from './tools/workScale.mjs'
 
 
 //規則見CLAUDE_rulebook.md R-ORMSTR-01; 案例表見src/_cvOrmStrCases.mjs
@@ -1176,6 +1176,12 @@ describe('chkOrmData 成本(規則7)', function() {
             assert.deepStrictEqual(r.ok, true, JSON.stringify(r))
             assert.deepStrictEqual(r.clean, null)
             assert.deepStrictEqual(r.dirty.reason, LONE)
+            //array、wide於限額下GC占CPU時間之大半(比值21~22, 忙碌時更高), 其CPU比另以不受限額之子行程量(ARGV_SCALE, 第1493項; 實測9~15)
+            if (name === 'array' || name === 'wide') {
+                r = runChildCase(fpRunner, name, { execArgv: ARGV_SCALE, timeout: 100000 }).r
+                assert.deepStrictEqual(r.ok, true, JSON.stringify(r))
+                assert.deepStrictEqual(r.dirty.reason, LONE)
+            }
             let sc = scaleOk(r.cpuSmall, r.cpuBig, factor, floorUs)
             assert.ok(sc.ok, `${name}: ${sc.msg}`)
         })

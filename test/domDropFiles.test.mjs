@@ -2,7 +2,7 @@ import assert from 'assert'
 //import domDropFiles from '../src/domDropFiles.mjs'
 import domDropFiles from '../src/domDropFiles.mjs'
 import { traceRec, useFakeClock } from './tools/timeKit.mjs'
-import { mkBrowser, mkFile, mkDataTransfer, mkDragEvent, fiveOnTrace, collectUnhandled, mkMeta, flush } from './tools/domFilesKit.mjs'
+import { mkBrowser, mkFile, mkItem, mkDataTransfer, mkDragEvent, fiveOnTrace, collectUnhandled, mkMeta, flush } from './tools/domFilesKit.mjs'
 import { NOT_ELE } from './tools/domArgKit.mjs'
 
 
@@ -384,6 +384,535 @@ describe(`domDropFiles 觀察回調(R-TRACE-01)`, function() {
         a.ele.dispatchEvent(mkDragEvent('drop', dtOk()))
         await a.tr.wait((e) => e.type === 'error')
         assert.strict.deepStrictEqual(errs.map((e) => e.message), ['listener boom'])
+    })
+
+})
+
+
+describe(`domDropFiles 拖曳內容之讀取、files判定與失敗(第1493項)`, function() {
+
+    //規格(JSDoc【getFiles事件之內容】【讀法】【讀取失敗】): 讀完整個資料夾(同一reader呼叫readEntries至回傳空陣列)、file://且安全環境且具getAsFileSystemHandle且非不透明來源時改用控制代碼、
+    //  兩種讀法輸出同形、資料夾或資料夾內之檔案讀取失敗即error而不派發getFiles並自行離場一次、最外層檔案讀取失敗改用已取得之File、files不漏類型為空之檔案、entries恆為陣列
+    //  瀏覽器語義(拖放派送、File讀取、file://之限制、非安全環境)由domDropFilesBrowser.test.mjs以真瀏覽器驗證
+    this.timeout(10000)
+
+    let env = null
+    let restores = []
+
+    beforeEach(function() {
+        env = mkBrowser()
+    })
+
+    afterEach(function() {
+        for (let r of restores.splice(0).reverse()) {
+            r()
+        }
+        env.restore()
+    })
+
+    //setGlobal, 覆蓋全域(location、isSecureContext、navigator), 由afterEach還原
+    let setGlobal = (k, v) => defGlobal(k, { value: v, configurable: true, writable: true })
+
+    //defGlobal, 以屬性描述覆蓋全域, 由afterEach還原
+    let defGlobal = (k, desc) => {
+        let prev = Object.getOwnPropertyDescriptor(globalThis, k)
+        Object.defineProperty(globalThis, k, desc)
+        restores.push(() => {
+            delete globalThis[k]
+            if (prev) {
+                Object.defineProperty(globalThis, k, prev)
+            }
+        })
+    }
+
+    //asFile, 模擬file://頁面(安全環境, 來源可讀localStorage)
+    let asFile = () => {
+        setGlobal('location', { protocol: 'file:' })
+        setGlobal('isSecureContext', true)
+        setGlobal('localStorage', {})
+    }
+
+    //runDrop, 觸發一次drop並推進假時鐘超過離場判定兩輪; seq為onTrace與對外事件之通知先後(out附by)
+    //  o.listener取代預設getFiles監聽器(預設呼叫cb)、o.afterDispatch於派送drop後立即呼叫
+    let runDrop = async (dt, o = {}) => {
+        let ele = env.document.createElement('div')
+        let seq = []
+        let got = []
+        let errs = []
+        let printed = []
+        let outs = []
+        let un = collectUnhandled()
+        let saved = {}
+        for (let k of ['log', 'info', 'warn', 'error', 'debug']) {
+            saved[k] = console[k]
+            console[k] = (...a) => printed.push([k, ...a])
+        }
+        let clock = useFakeClock()
+        let ev = null
+        let dropEv = mkDragEvent('drop', dt)
+        try {
+            ev = domDropFiles(ele, { onTrace: (e) => seq.push(e.type === 'out' ? `t:out:${e.by}` : `t:${e.type}`) })
+            ev.on('dropIn', () => seq.push('ev:dropIn'))
+            ev.on('dropOut', (m) => {
+                seq.push('ev:dropOut')
+                outs.push(m)
+            })
+            ev.on('error', (err) => {
+                seq.push('ev:error')
+                errs.push(err)
+            })
+            ev.on('getFiles', (m) => {
+                seq.push('ev:getFiles')
+                got.push(m)
+                if (o.listener) {
+                    o.listener(m)
+                }
+                else {
+                    m.cb()
+                }
+            })
+            ele.dispatchEvent(dropEv)
+            if (o.afterDispatch) {
+                o.afterDispatch(ev)
+            }
+            await flush()
+            await clock.advance(100)
+            await clock.advance(100)
+        }
+        finally {
+            clock.restore()
+            un.stop()
+            Object.assign(console, saved)
+        }
+        return { ele, ev, seq, got, errs, printed, outs, dropEv, unhandled: un.list }
+    }
+
+    let SEQ_OK = ['t:drop', 't:in', 'ev:dropIn', 't:files', 'ev:getFiles', 't:out:cb', 't:leave', 'ev:dropOut']
+    let SEQ_READ_FAIL = ['t:drop', 't:in', 'ev:dropIn', 't:error', 'ev:error', 't:out:cb', 't:leave', 'ev:dropOut']
+
+    //dtTree, entries規格陣列之dataTransfer(files之第i個對應第i個檔案類項目, 資料夾類型為空, 同瀏覽器)
+    let dtTree = (specs, opt = {}) => mkDataTransfer({
+        files: specs.filter((s) => s.str === undefined).map((s) => s.dir !== undefined ? { name: s.dir, type: '' } : mkFile(s.file || s.virtual, 0.001, s.type === undefined ? 'text/plain' : s.type)),
+        entries: specs,
+        ...opt,
+    })
+
+    let pick = (entries) => entries.map((e) => [e.type, e.path, e.name, e.file ? e.file.name : null])
+
+    let many = (n, prefix = 'f') => Array.from({ length: n }, (v, i) => ({ file: `${prefix}${i}.txt` }))
+
+    let TREE = {
+        dir: 'd',
+        children: [
+            { file: 'a.txt' },
+            { dir: 'sub', children: [{ file: 'b' }, { dir: 'deep', children: [{ file: '中文 空格.txt' }] }] },
+            { dir: 'empty' },
+        ],
+    }
+    let TREE_PICK = [
+        ['folder', '/d', 'd', null],
+        ['file', '/d/a.txt', 'a.txt', 'a.txt'],
+        ['folder', '/d/sub', 'sub', null],
+        ['file', '/d/sub/b', 'b', 'b'],
+        ['folder', '/d/sub/deep', 'deep', null],
+        ['file', '/d/sub/deep/中文 空格.txt', '中文 空格.txt', '中文 空格.txt'],
+        ['folder', '/d/empty', 'empty', null],
+    ]
+
+    //spec: readEntries每次至多回傳100個, 須呼叫至回傳空陣列, 每一層子資料夾皆同
+    for (let n of [0, 1, 99, 100, 101, 200, 201, 250]) {
+        it(`should read all ${n} files of a folder although one readEntries call returns at most 100`, async function() {
+            let r = await runDrop(dtTree([{ dir: 'd', children: many(n) }]))
+            assert.strict.deepStrictEqual(r.got.map((m) => m.filesTree.map((e) => e.path)), [many(n).map((v) => `/d/${v.file}`)])
+            assert.strict.deepStrictEqual(r.got[0].entries.length, n + 1)
+            assert.strict.deepStrictEqual(r.seq, SEQ_OK)
+        })
+    }
+
+    it(`should read every level completely, 130 files in a sub folder and 101 files in a sub sub folder, in pre-order`, async function() {
+        let spec = { dir: 'd', children: [{ file: 'x' }, { dir: 'sub', children: [...many(130), { dir: 'deep', children: many(101, 'g') }] }, { file: 'y' }] }
+        let r = await runDrop(dtTree([spec]))
+        let exp = ['/d', '/d/x', '/d/sub', ...many(130).map((v) => `/d/sub/${v.file}`), '/d/sub/deep', ...many(101, 'g').map((v) => `/d/sub/deep/${v.file}`), '/d/y']
+        assert.strict.deepStrictEqual(r.got.map((m) => m.entries.map((e) => e.path)), [exp])
+        assert.strict.deepStrictEqual(r.got[0].filesTree.length, 233)
+    })
+
+    it(`should keep calling readEntries until it returns empty even when a batch is shorter than the limit`, async function() {
+        let r = await runDrop(dtTree([{ dir: 'd', batch: 2, children: many(5) }]))
+        assert.strict.deepStrictEqual(r.got.map((m) => m.filesTree.length), [5])
+    })
+
+    //spec: 兩種讀法輸出同一組鍵與同一內容; 一般頁面以entry讀取(handle為null)
+    it(`should output entries with the keys type, path, name, entry, handle and file, with handle null, when reading by entries`, async function() {
+        let r = await runDrop(dtTree([TREE]))
+        let m = r.got[0]
+        assert.strict.deepStrictEqual(Object.keys(m).sort(), ['cb', 'entries', 'ev', 'files', 'filesTree'])
+        assert.strict.deepStrictEqual(pick(m.entries), TREE_PICK)
+        assert.strict.deepStrictEqual(m.entries.map((e) => Object.keys(e).sort().join()), TREE_PICK.map(() => 'entry,file,handle,name,path,type'))
+        assert.strict.deepStrictEqual(m.entries.map((e) => [e.handle, e.entry !== null]), TREE_PICK.map(() => [null, true]))
+        assert.strict.deepStrictEqual(m.filesTree, m.entries.filter((e) => e.type === 'file'))
+    })
+
+    //spec: file://且isSecureContext且項目具getAsFileSystemHandle且來源可讀localStorage時以控制代碼讀取, entry為null、另給handle
+    it(`should read by file system handles on a file:// secure page, giving the same type, path, name and files as entries, taking the handle and the entry of each item once`, async function() {
+        asFile()
+        let calls = { entry: 0, handle: 0 }
+        let r = await runDrop(dtTree([TREE, { file: 'top.txt' }], { handle: true, calls }))
+        let m = r.got[0]
+        assert.strict.deepStrictEqual(pick(m.entries), [...TREE_PICK, ['file', '/top.txt', 'top.txt', 'top.txt']])
+        assert.strict.deepStrictEqual(m.entries.map((e) => Object.keys(e).sort().join()), m.entries.map(() => 'entry,file,handle,name,path,type'))
+        assert.strict.deepStrictEqual(m.entries.map((e) => [e.entry, e.handle.kind]), m.entries.map((e) => [null, e.type === 'folder' ? 'directory' : 'file']))
+        assert.strict.deepStrictEqual(m.filesTree.map((e) => e.path), ['/d/a.txt', '/d/sub/b', '/d/sub/deep/中文 空格.txt', '/top.txt'])
+        //files: 資料夾依控制代碼之kind排除
+        assert.strict.deepStrictEqual(m.files.map((f) => f.name), ['top.txt'])
+        //控制代碼與entry於各項目各取一次(entry只供最外層檔案讀不到時判定其為檔案並改用, 不以entry讀取)
+        assert.strict.deepStrictEqual(calls, { entry: 2, handle: 2 })
+        assert.strict.deepStrictEqual(r.seq, SEQ_OK)
+    })
+
+    it(`should read all 250 files of a folder by handles`, async function() {
+        asFile()
+        let r = await runDrop(dtTree([{ dir: 'd', children: many(250) }], { handle: true }))
+        assert.strict.deepStrictEqual(r.got.map((m) => m.filesTree.length), [250])
+        assert.strict.deepStrictEqual(r.got[0].entries.every((e) => e.handle !== null && e.entry === null), true)
+    })
+
+    //spec: 四個條件缺一即走entry讀法, 且非安全環境與不透明來源不得呼叫getAsFileSystemHandle; 各案其餘條件皆成立
+    let conditions = [
+        ['protocol http: and secure context', () => {
+            setGlobal('location', { protocol: 'http:' })
+            setGlobal('isSecureContext', true)
+        }],
+        ['protocol https: and secure context', () => {
+            setGlobal('location', { protocol: 'https:' })
+            setGlobal('isSecureContext', true)
+        }],
+        ['file: but not a secure context', () => {
+            setGlobal('location', { protocol: 'file:' })
+            setGlobal('isSecureContext', false)
+        }],
+        ['file: and isSecureContext being a truthy non-boolean', () => {
+            setGlobal('location', { protocol: 'file:' })
+            setGlobal('isSecureContext', 'true')
+        }],
+        ['file: and no isSecureContext', () => setGlobal('location', { protocol: 'file:' })],
+        ['secure context without location', () => setGlobal('isSecureContext', true)],
+        ['secure context with a null location', () => {
+            setGlobal('location', null)
+            setGlobal('isSecureContext', true)
+        }],
+    ].map(([label, set]) => [label, () => {
+        setGlobal('localStorage', {})
+        set()
+    }])
+    conditions.push(
+        ['file: and secure context but reading localStorage throws (opaque origin, such as a sandboxed iframe)', () => {
+            asFile()
+            let get = () => {
+                throw Object.assign(new Error('denied'), { name: 'SecurityError' })
+            }
+            defGlobal('localStorage', { get, configurable: true })
+        }],
+        ['file: and secure context but localStorage is undefined', () => {
+            asFile()
+            setGlobal('localStorage', undefined)
+        }],
+        ['file: and secure context but localStorage is null', () => {
+            asFile()
+            setGlobal('localStorage', null)
+        }],
+    )
+    for (let [label, set] of conditions) {
+        it(`should read by entries and never call getAsFileSystemHandle when ${label}`, async function() {
+            set()
+            let calls = { entry: 0, handle: 0 }
+            let r = await runDrop(dtTree([TREE], { handle: true, calls }))
+            assert.strict.deepStrictEqual(calls, { entry: 1, handle: 0 })
+            assert.strict.deepStrictEqual(r.got.map((m) => pick(m.entries)), [TREE_PICK])
+            assert.strict.deepStrictEqual(r.got[0].entries.every((e) => e.handle === null && e.entry !== null), true)
+        })
+    }
+
+    //spec: 以能否讀取localStorage判定來源, 只讀取該屬性、不寫入任何資料
+    it(`should only read the localStorage property to tell the origin, without reading or writing any key of it`, async function() {
+        asFile()
+        let used = []
+        let traps = {}
+        for (let k of ['get', 'set', 'has', 'deleteProperty', 'defineProperty', 'ownKeys', 'getOwnPropertyDescriptor']) {
+            traps[k] = (...a) => {
+                used.push(k)
+                return Reflect[k](...a)
+            }
+        }
+        let storage = new Proxy({}, traps)
+        let nRead = 0
+        let get = () => {
+            nRead++
+            return storage
+        }
+        let set = () => used.push('assign')
+        defGlobal('localStorage', { get, set, configurable: true })
+        let calls = { entry: 0, handle: 0 }
+        let r = await runDrop(dtTree([TREE], { handle: true, calls }))
+        assert.strict.deepStrictEqual(r.got.map((m) => pick(m.entries)), [TREE_PICK])
+        assert.strict.deepStrictEqual(calls.handle, 1)
+        assert.strict.deepStrictEqual([nRead > 0, used], [true, []])
+    })
+
+    it(`should read by entries and never call getAsFileSystemHandle when an item does not provide it, even on a file:// secure page`, async function() {
+        asFile()
+        let calls = { entry: 0, handle: 0 }
+        let items = [mkItem(TREE, { handle: true, calls }), mkItem({ file: 't.txt' }, { calls })]
+        let r = await runDrop({ files: [{ name: 'd', type: '' }, mkFile('t.txt')], items })
+        assert.strict.deepStrictEqual(calls, { entry: 2, handle: 0 })
+        assert.strict.deepStrictEqual(r.got.map((m) => m.entries.every((e) => e.handle === null)), [true])
+    })
+
+    //spec: 非檔案類項目(文字、連結)與無檔案系統來源之檔案不進entries; 後者仍為files之一員
+    it(`should skip text items and items without a file system entry in entries, while a virtual file stays in files (by entries and by handles)`, async function() {
+        let specs = [{ str: 'text/plain' }, { virtual: 'v.png', type: '' }, { dir: 'd', children: [{ file: 'a' }] }, { str: 'text/uri-list' }, { file: 'n', type: '' }]
+        let exp = [['folder', '/d', 'd', null], ['file', '/d/a', 'a', 'a'], ['file', '/n', 'n', 'n']]
+        let a = await runDrop(dtTree(specs))
+        assert.strict.deepStrictEqual(a.got.map((m) => [m.files.map((f) => f.name), pick(m.entries)]), [[['v.png', 'n'], exp]])
+        asFile()
+        let b = await runDrop(dtTree(specs, { handle: true }))
+        assert.strict.deepStrictEqual(b.got.map((m) => [m.files.map((f) => f.name), pick(m.entries)]), [[['v.png', 'n'], exp]])
+        assert.strict.deepStrictEqual(b.seq, SEQ_OK)
+    })
+
+    //spec: files以項目之isDirectory判定資料夾而排除, 類型為空之檔案(無副檔名、認不出之副檔名)皆列入; 文字項目排在檔案項目之前不影響對應
+    it(`should keep every file with an empty MIME type in files and exclude only directories, wherever they are`, async function() {
+        let specs = [{ str: 'text/plain' }, { file: 'a.txt' }, { dir: 'd', children: [] }, { file: 'noext', type: '' }, { dir: 'e', children: [] }, { file: 'x.zzz9', type: '' }]
+        let dt = dtTree(specs)
+        let r = await runDrop(dt)
+        let m = r.got[0]
+        assert.strict.deepStrictEqual(m.files.map((f) => [f.type, f.name, f.file.name]), [['file', 'a.txt', 'a.txt'], ['file', 'noext', 'noext'], ['file', 'x.zzz9', 'x.zzz9']])
+        //file即dataTransfer.files之原物件
+        assert.strict.deepStrictEqual(m.files.map((f) => dt.files.indexOf(f.file)), [0, 2, 4])
+    })
+
+    //spec: onTrace之files事件之files為派發之files之數量
+    it(`should report the number of dispatched files, empty types included, in the files trace event`, async function() {
+        let ele = env.document.createElement('div')
+        let rec = traceRec()
+        let ev = domDropFiles(ele, { onTrace: rec.on })
+        ele.dispatchEvent(mkDragEvent('drop', dtTree([{ file: 'noext', type: '' }, { dir: 'd', children: [] }])))
+        await flush()
+        ev.off()
+        assert.strict.deepStrictEqual(rec.events.find((e) => e.type === 'files'), { type: 'files', files: 1, filesTree: 1, entries: 2 })
+    })
+
+    //spec: 瀏覽器不提供項目讀法時, files沿用「類型為空即略過」, entries恆為陣列
+    let legacyFiles = () => [mkFile('a.txt'), mkFile('noext', 0.001, ''), { name: 'd', type: '' }]
+    let legacy = [
+        ['no items', () => ({ files: legacyFiles() })],
+        ['items without webkitGetAsEntry', () => ({ files: legacyFiles(), items: [{ kind: 'file' }, { kind: 'file' }, { kind: 'file' }] })],
+        ['fewer file items than files', () => ({ files: legacyFiles(), items: [mkItem({ file: 'a.txt' })] })],
+    ]
+    for (let [label, mk] of legacy) {
+        it(`should fall back to skipping empty types when the correspondence cannot be told: ${label}`, async function() {
+            let r = await runDrop(mk())
+            assert.strict.deepStrictEqual(r.got.map((m) => m.files.map((f) => f.name)), [['a.txt']])
+            assert.strict.deepStrictEqual(r.got.map((m) => Array.isArray(m.entries)), [true])
+            assert.strict.deepStrictEqual(r.seq, SEQ_OK)
+        })
+    }
+
+    it(`should ignore items on IE (no entry API) and give an empty entries array`, async function() {
+        setGlobal('navigator', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Trident/7.0; rv:11.0) like Gecko' })
+        let calls = { entry: 0, handle: 0 }
+        let r = await runDrop(dtTree([{ file: 'a.txt' }, { file: 'noext', type: '' }], { calls }))
+        assert.strict.deepStrictEqual(r.got.map((m) => [m.files.map((f) => f.name), m.entries, m.filesTree]), [[['a.txt'], [], []]])
+        assert.strict.deepStrictEqual(calls, { entry: 0, handle: 0 })
+    })
+
+    //spec: 拖曳文字、連結等非檔案內容不拋錯, files、filesTree、entries皆為空陣列, 照常派發getFiles
+    for (let [label, dt] of [
+        ['text and link items', () => mkDataTransfer({ entries: [{ str: 'text/plain' }, { str: 'text/uri-list' }] })],
+        ['no dataTransfer', () => undefined],
+    ]) {
+        for (let mode of ['entries', 'handles']) {
+            it(`should give empty arrays and still emit getFiles for ${label} (by ${mode})`, async function() {
+                if (mode === 'handles') {
+                    asFile()
+                }
+                let t = dt()
+                if (t && mode === 'handles') {
+                    t = mkDataTransfer({ entries: [{ str: 'text/plain' }, { str: 'text/uri-list' }], handle: true })
+                }
+                let r = await runDrop(t)
+                assert.strict.deepStrictEqual(r.got.map((m) => [m.files, m.filesTree, m.entries]), [[[], [], []]])
+                assert.strict.deepStrictEqual(r.seq, SEQ_OK)
+            })
+        }
+    }
+
+    //spec: 任一項讀取失敗即error(該錯誤本身), 不派發getFiles, 其後自行離場一次; 無unhandled rejection與console輸出
+    let boom = new Error('read boom')
+    let denied = Object.assign(new Error('denied'), { name: 'NotAllowedError' })
+    let failures = [
+        ['the second readEntries batch fails', false, () => dtTree([{ dir: 'd', children: many(150), failBatch: 2, err: boom }])],
+        ['the first readEntries call of a sub folder fails', false, () => dtTree([{ dir: 'd', children: [{ file: 'a' }, { dir: 's', children: many(3), failBatch: 1, err: boom }] }])],
+        ['a file() call fails deep inside', false, () => dtTree([{ dir: 'd', children: [{ file: 'a' }, { dir: 's', children: [{ file: 'b', failRead: true, err: boom }] }, { file: 'c' }] }])],
+        ['a folder cannot be read while a top level file of the same drop cannot be read either', false, () => dtTree([{ file: 'z', failRead: true, err: denied }, { dir: 'd', children: many(3), failBatch: 1, err: boom }])],
+        ['a top level file() call fails and the files cannot be paired with the items', false, () => ({ files: [mkFile('z'), mkFile('y')], items: [mkItem({ file: 'z', failRead: true, err: boom })] })],
+        ['webkitGetAsEntry throws', false, () => ({
+            files: [],
+            items: [
+                {
+                    kind: 'file',
+                    webkitGetAsEntry: () => {
+                        throw boom
+                    },
+                },
+            ],
+        })],
+        ['a folder handle is rejected (two folder handles rejected)', true, () => dtTree([{ file: 'a' }, { dir: 'b', rejectHandle: boom }, { dir: 'c', rejectHandle: denied }], { handle: true })],
+        ['getAsFileSystemHandle of a folder throws synchronously after the handle of a top level file was rejected', true, () => dtTree([{ file: 'a', rejectHandle: denied }, { dir: 'b', throwHandle: boom }], { handle: true })],
+        ['getFile fails inside a folder', true, () => dtTree([{ dir: 'd', children: [{ file: 'a' }, { file: 'b', failRead: true, err: boom }] }], { handle: true })],
+        ['iterating a directory handle fails', true, () => dtTree([{ dir: 'd', children: [{ file: 'a' }, { file: 'b' }], failValues: 2, err: boom }], { handle: true })],
+        ['iterating a directory handle fails while the handle of a top level file of the same drop is rejected', true, () => dtTree([{ file: 'z', rejectHandle: denied }, { dir: 'd', children: many(2), failValues: 1, err: boom }], { handle: true })],
+        ['the handle of a top level file is rejected and the files cannot be paired with the items', true, () => ({ files: [mkFile('z'), mkFile('y')], items: [mkItem({ file: 'z', rejectHandle: boom }, { handle: true })] })],
+        ['the handle of a top level file is rejected and webkitGetAsEntry throws', true, () => dtTree([{ file: 'z', rejectHandle: boom, throwEntry: denied }], { handle: true })],
+        ['the handle of a top level file is rejected and webkitGetAsEntry is not provided', true, () => dtTree([{ file: 'z', rejectHandle: boom, noEntry: true }], { handle: true })],
+        ['the handle of a file without a file system entry is rejected', true, () => dtTree([{ virtual: 'v.png', rejectHandle: boom }], { handle: true })],
+        ['the handle of a text item is rejected', true, () => dtTree([{ file: 'a' }, { str: 'text/plain', rejectHandle: boom }], { handle: true })],
+        ['getFile of a top level file fails and webkitGetAsEntry is not provided', true, () => dtTree([{ file: 'z', failRead: true, err: boom, noEntry: true }], { handle: true })],
+    ]
+    for (let [label, isHandle, mk] of failures) {
+        it(`should emit error with the very error, no getFiles, and leave by itself once when ${label}`, async function() {
+            if (isHandle) {
+                asFile()
+            }
+            let r = await runDrop(mk())
+            assert.strict.deepStrictEqual(r.errs.length, 1)
+            assert.strict.strictEqual(r.errs[0], boom)
+            assert.strict.deepStrictEqual(r.got.length, 0)
+            assert.strict.deepStrictEqual(r.seq, SEQ_READ_FAIL)
+            //自行離場之dropOut與呼叫cb同路徑, 夾帶本次drop事件
+            assert.strict.strictEqual(r.outs[0].ev, r.dropEv)
+            assert.strict.deepStrictEqual(r.unhandled, [])
+            assert.strict.deepStrictEqual(r.printed, [])
+        })
+    }
+
+    //spec: 最外層檔案讀不到(file()失敗、控制代碼被拒或同步拋錯、getFile()失敗)時改用dataTransfer.files內對應之File, 不算失敗; 該元素之handle為null、entry為webkitGetAsEntry所得者
+    //  對應依「第i個非字串項目」, 故於文字項目、資料夾之後者亦須取到自己之File; exp為改用者各為[於entries之索引, path, name, 其File為dataTransfer.files之第幾個]
+    let P = TREE_PICK.length
+    let rescued = [
+        ['a top level file() call fails after a successful folder', false, () => dtTree([TREE, { file: 'z', failRead: true, err: boom }]), [[P, '/z', 'z', 1]]],
+        ['two top level file() calls fail, with a text item and a folder before them', false, () => dtTree([{ str: 'text/plain' }, { file: 'y', failRead: true }, TREE, { str: 'text/uri-list' }, { file: 'z', failRead: true, type: '' }]), [[0, '/y', 'y', 0], [P + 1, '/z', 'z', 2]]],
+        ['the handle of a top level file is rejected', true, () => dtTree([{ file: 'y', rejectHandle: denied }, TREE], { handle: true }), [[0, '/y', 'y', 0]]],
+        ['the handles of two top level files are rejected, with a text item and a folder before them', true, () => dtTree([{ str: 'text/plain' }, { file: 'y', rejectHandle: denied }, TREE, { file: 'z', rejectHandle: boom, type: '' }], { handle: true }), [[0, '/y', 'y', 0], [P + 1, '/z', 'z', 2]]],
+        ['getAsFileSystemHandle of a top level file throws synchronously', true, () => dtTree([TREE, { file: 'z', throwHandle: boom }], { handle: true }), [[P, '/z', 'z', 1]]],
+        ['getFile of a top level file fails', true, () => dtTree([TREE, { file: 'z', failRead: true, err: boom }], { handle: true }), [[P, '/z', 'z', 1]]],
+    ]
+    for (let [label, isHandle, mk, exp] of rescued) {
+        it(`should use the File already taken from dataTransfer.files, and emit getFiles without any error, when ${label}`, async function() {
+            if (isHandle) {
+                asFile()
+            }
+            let dt = mk()
+            let r = await runDrop(dt)
+            assert.strict.deepStrictEqual(r.errs, [])
+            assert.strict.deepStrictEqual(r.seq, SEQ_OK)
+            assert.strict.deepStrictEqual([r.unhandled, r.printed], [[], []])
+            let m = r.got[0]
+            assert.strict.deepStrictEqual(m.entries.length, P + exp.length)
+            for (let [i, path, name, iFile] of exp) {
+                let e = m.entries[i]
+                assert.strict.deepStrictEqual(Object.keys(e).sort().join(), 'entry,file,handle,name,path,type')
+                assert.strict.deepStrictEqual([e.type, e.path, e.name, e.handle, e.entry.isFile, e.entry.fullPath], ['file', path, name, null, true, path])
+                assert.strict.deepStrictEqual(dt.files.indexOf(e.file), iFile)
+            }
+            //其餘項目照常讀取且依項目順序排列, entry與handle恰一者有值
+            let is = exp.map((v) => v[0])
+            let rest = m.entries.filter((e, i) => !is.includes(i))
+            assert.strict.deepStrictEqual(pick(rest), TREE_PICK)
+            assert.strict.deepStrictEqual(rest.map((e) => [e.entry !== null, e.handle !== null]), rest.map(() => [!isHandle, isHandle]))
+            //files與filesTree皆含該檔
+            assert.strict.deepStrictEqual(m.files.map((f) => f.name), exp.map((v) => v[2]))
+            assert.strict.deepStrictEqual(m.filesTree, m.entries.filter((e) => e.type === 'file'))
+        })
+    }
+
+    //spec: 控制代碼讀得到時, webkitGetAsEntry之有無與拋錯不影響輸出
+    it(`should not be affected by a throwing or missing webkitGetAsEntry when the handles can be read`, async function() {
+        asFile()
+        let r = await runDrop(dtTree([{ ...TREE, throwEntry: boom }, { file: 'top.txt', noEntry: true }], { handle: true }))
+        assert.strict.deepStrictEqual(r.got.map((m) => pick(m.entries)), [[...TREE_PICK, ['file', '/top.txt', 'top.txt', 'top.txt']]])
+        assert.strict.deepStrictEqual(r.got[0].files.map((f) => f.name), ['top.txt'])
+        assert.strict.deepStrictEqual(r.seq, SEQ_OK)
+    })
+
+    //spec: getFiles之監聽器拋錯轉為error後, 同樣離場; 監聽器於拋錯前已呼叫cb者dropOut仍只一次
+    let thrown = new Error('listener boom')
+    let listeners = [
+        ['throwing before cb', () => () => {
+            throw thrown
+        }, ['t:drop', 't:in', 'ev:dropIn', 't:files', 'ev:getFiles', 't:error', 'ev:error', 't:out:cb', 't:leave', 'ev:dropOut']],
+        ['throwing after calling cb', () => (m) => {
+            m.cb()
+            throw thrown
+        }, ['t:drop', 't:in', 'ev:dropIn', 't:files', 'ev:getFiles', 't:out:cb', 't:error', 'ev:error', 't:leave', 'ev:dropOut']],
+        ['throwing before a cb that it calls later', () => (m) => {
+            setTimeout(m.cb, 150)
+            throw thrown
+        }, ['t:drop', 't:in', 'ev:dropIn', 't:files', 'ev:getFiles', 't:error', 'ev:error', 't:out:cb', 't:leave', 'ev:dropOut']],
+    ]
+    for (let [label, mk, seq] of listeners) {
+        it(`should report the thrown value and emit dropOut exactly once when the getFiles listener is ${label}`, async function() {
+            let listener = mk()
+            //setTimeout之後續於假時鐘下由runDrop之advance觸發
+            let r = await runDrop(dtTree([TREE]), { listener })
+            assert.strict.deepStrictEqual(r.errs, [thrown])
+            assert.strict.deepStrictEqual(r.seq, seq)
+            assert.strict.strictEqual(r.outs[0].ev, r.dropEv)
+            assert.strict.deepStrictEqual(r.unhandled, [])
+        })
+    }
+
+    //spec: 成功時cb之呼叫行為同前(呼叫兩次即兩次判定)
+    it(`should keep the behaviour of cb on success: each call schedules one judgement`, async function() {
+        let r = await runDrop(dtTree([TREE]), {
+            listener: (m) => {
+                m.cb()
+                m.cb()
+            },
+        })
+        assert.strict.deepStrictEqual(r.seq.filter((x) => x === 'ev:dropOut').length, 2)
+    })
+
+    it(`should leave by itself only for the failed drop: a later successful drop still gets a working cb`, async function() {
+        let clock = useFakeClock()
+        try {
+            let ele = env.document.createElement('div')
+            let seq = []
+            let ev = domDropFiles(ele)
+            ev.on('dropOut', () => seq.push('dropOut'))
+            ev.on('error', () => seq.push('error'))
+            ev.on('getFiles', (m) => {
+                seq.push('getFiles')
+                m.cb()
+            })
+            ele.dispatchEvent(mkDragEvent('drop', dtTree([{ dir: 'd', children: [{ file: 'a', failRead: true }] }])))
+            await flush()
+            await clock.advance(100)
+            ele.dispatchEvent(mkDragEvent('drop', dtTree([{ file: 'a' }])))
+            await flush()
+            await clock.advance(100)
+            assert.strict.deepStrictEqual(seq, ['error', 'dropOut', 'getFiles', 'dropOut'])
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
+    //spec: off之後讀取才失敗者, 其派發維持原行為(error與自行離場之dropOut), 不再通知onTrace
+    it(`should still emit error and leave once when off() is called while the read that fails is in progress, without further trace notifications`, async function() {
+        let r = await runDrop(dtTree([{ dir: 'd', children: [{ file: 'a', failRead: true, err: boom }] }]), { afterDispatch: (ev) => ev.off() })
+        assert.strict.deepStrictEqual(r.errs, [boom])
+        assert.strict.deepStrictEqual(r.seq, ['t:drop', 't:in', 'ev:dropIn', 't:off', 'ev:error', 'ev:dropOut'])
     })
 
 })

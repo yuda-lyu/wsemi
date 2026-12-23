@@ -326,6 +326,19 @@ describe(`JSDoc文字修正(排程第492項第1批, 不改行為)`, function() {
             assert.ok(readSrc('domDropFiles').indexOf('ev.off = off') >= 0)
         })
 
+        it(`domDropFiles: the JSDoc states the getFiles payload, the two ways of reading (file:// and its four conditions), the failure contract and the limitations (第1493項)`, function() {
+            let d = getDoc('domDropFiles')
+            assert.ok(d.indexOf('三個條件') < 0)
+            for (let s of [
+                '{ ev, files, filesTree, entries, cb }', '{ type, path, name, entry, handle, file }', `以'/'開頭`, 'file://', 'isSecureContext為true', 'getAsFileSystemHandle', '不派發getFiles', '自行離場一次',
+                '四個條件缺一即走項目讀法', '頁面之來源不是不透明來源', '非安全環境與不透明來源(如file://頁面內之沙箱iframe)不呼叫getAsFileSystemHandle',
+                '最外層檔案讀不到時不算失敗, 改用dataTransfer.files內對應之File', '恰一者有值',
+                '拖入內容含資料夾時為error, 只拖檔案則正常', '瀏覽器會略過部分檔名(如*.lnk、*.url、desktop.ini、含~之短檔名)而不報錯', '改用http(s)頁面', '目錄連結由瀏覽器略過', '不檢查其內容可否讀取', '判別類型請用副檔名',
+            ]) {
+                assert.ok(d.indexOf(s) >= 0, s)
+            }
+        })
+
         it(`domCompareText: opt is spread into Diff2Html after outputFormat (so an opt.outputFormat overrides what format gives), and the JSDoc says so (terra #15)`, function() {
             let c = readSrc('domCompareText')
             assert.ok(c.indexOf('outputFormat,\n        ...opt,') >= 0 || c.indexOf('outputFormat,\r\n        ...opt,') >= 0)

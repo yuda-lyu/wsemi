@@ -11,7 +11,7 @@ import isarr from '../src/isarr.mjs'
 import isobj from '../src/isobj.mjs'
 import isestr from '../src/isestr.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
-import { scaleOk } from './tools/workScale.mjs'
+import { ARGV_SCALE, scaleOk } from './tools/workScale.mjs'
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -1570,7 +1570,7 @@ describe(`clearXSS`, function() {
 
             for (let kind of ['obj', 'arr', 'mixed', 'map', 'set']) {
                 let n = (kind === 'map' || kind === 'set') ? 300000 : 1000000 //Map與Set每層配置較大(100萬層Map約444MB)
-                it(`should clean the leaf of ${n} nested ${kind} levels within 5 s and 450 MB of heap`, function() {
+                it(`should clean the leaf of ${n} nested ${kind} levels within 450 MB of heap`, function() {
                     let rc = runChildCase(runner, `deep:${kind}:${n}`, { execArgv, allowNoResult: true, timeout: 60000 })
                     assert.strict.strictEqual(rc.status, 0, `status=${rc.status} signal=${rc.signal} stderr=${String(rc.stderr).split('\n').find((l) => /FATAL|Error/.test(l)) || ''}`)
                     assert.ok(rc.r !== null, 'no result line')
@@ -1579,10 +1579,17 @@ describe(`clearXSS`, function() {
                     assert.ok(r.inputIntact, 'input changed')
                     assert.ok(r.depthOut === n && r.depthIn === n, `depth out=${r.depthOut} in=${r.depthIn}`)
                     assert.ok(r.calls === 1, `calls=${r.calls}`)
-                    //第167項: 不以牆鐘門檻; 同一行程內層數n/10與n之CPU時間比(線性約10而GC使實測約15~23, 每層重走之平方級約90~100, 取30); 小規模下限70000us(process.cpuUsage於Windows解析度約15.6ms; 實測小規模31000~47000us、全規模235000~702000us); calls===1另鎖定不重複清除葉
-                    let sc = scaleOk(r.cpuSmall, r.cpuBig, 30, 70000)
-                    assert.ok(sc.ok, sc.msg)
                     assert.ok(r.heapMB < 450, `heapMB=${r.heapMB}`)
+                })
+                it(`should clean ${n} nested ${kind} levels in linear CPU time`, function() {
+                    //第167項: 不以牆鐘門檻; 同一行程內層數n/10與n之CPU時間比. 另起不受記憶體限額之子行程量(ARGV_SCALE, 第1493項; 於512MB限額下GC使比值達16~38而隨負載轉紅)
+                    //線性約10(實測8~18), 每層重走之平方級約90~100, 取30; 小規模下限70000us(process.cpuUsage於Windows解析度約15.6ms); calls===1另鎖定不重複清除葉
+                    let rc = runChildCase(runner, `deep:${kind}:${n}`, { execArgv: ARGV_SCALE, allowNoResult: true, timeout: 60000 })
+                    assert.strict.strictEqual(rc.status, 0, `status=${rc.status} signal=${rc.signal}`)
+                    assert.ok(rc.r !== null, 'no result line')
+                    assert.ok(rc.r.depthOut === n && rc.r.calls === 1, `depth out=${rc.r.depthOut} calls=${rc.r.calls}`)
+                    let sc = scaleOk(rc.r.cpuSmall, rc.r.cpuBig, 30, 70000)
+                    assert.ok(sc.ok, sc.msg)
                 })
             }
 

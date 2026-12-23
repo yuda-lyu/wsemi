@@ -503,3 +503,16 @@
 - **升 Node 大版本後,寫死 V8 用量與內建模組內部位置之測試會轉紅,先分辨「環境變了」與「產品壞了」再改**(Node 24.22.1 → 26.15.1,2 項):
   - `chkOrmData` 陣列案以 `--max-old-space-size=64` 證明「不逐元素保留」;V8 列舉一百萬個索引鍵之用量變大,最小可行堆積由 48(24.24.0)升為 80 MB.判法:`--expose-gc` 量走訪後經回收之存活堆積(兩版皆回到走訪前之 12 MB ⇒ 產品未保留).新上限不是「調到會過」,而是取「現行版 80」與「每個元素保留一個節點之改壞版 104」之間(92),鑑別力才還在;其餘各案重量後仍有餘裕,未改.
   - `maskDiagErr` 之內建 fetch 案讀 `Symbol.for('undici.globalDispatcher.1')`;Node 26.15.1 之實體改在 `.2`,`.1` 為包裝(實體在私有欄位,取不到請求資料).改為逐一檢查存在之各鍵:取得到進行中請求者一律須為佔位字串,且至少一個取得到(前提),不綁某一鍵.
+
+## wd1493 輪(2026-12-23;第 1493 項,`domDropFiles` 拖曳資料夾)
+
+- **`DataTransferItem` 只在事件派發期間可讀**(Chromium 159 實測): 監聽器返回後之微任務檢查點仍可讀,派發結束後 `kind` 回 `''`、`webkitGetAsEntry`／`getAsFile` 回 `null`.`await` 之後要用的值(`kind`、項目讀法之 entry、控制代碼之 promise)一律在處理函數之同步段取齊;漏取 `kind` 時 `file://` 下「拖曳文字+檔案」之字串項目被當成檔案,數量對不上而退回以類型判定,無副檔名檔靜默消失.
+- **瀏覽器物件之替身要模擬「派發後失效」,否則同步段漏取之缺陷測不出**: 在 `dispatchEvent` 之監聽器跑完後以真的 `setImmediate` 失效(讓微任務檢查點仍可讀),控制代碼之 promise 於失效之後才 resolve;同步就失效則過嚴(既有案於改前碼轉紅).
+- **非安全環境呼叫 `getAsFileSystemHandle` 會讓渲染行程直接結束**,不是拋錯: 真瀏覽器探針之每一步(CDP 派發、`evaluate`)須自帶逾時並監聽 `crash`,否則整支探針懸置.
+- **`file://` 下項目讀法之 `file()`／`readEntries` 以 `EncodingError` 失敗**;拖曳文字或連結時字串項目排在檔案項目之前,檔案項目之相對順序與 `dataTransfer.files` 一致;同名資料夾同拖時瀏覽器把後者改名為 `<名> (1)`.
+- **真瀏覽器之非安全來源用 `page.route` 掛在文件位址段(`http://192.0.2.1`)** 即可取得 `isSecureContext === false`,不必依賴本機有可用之區網位址.
+- **不透明來源之訊號用讀取 `localStorage` 是否拋錯,不用 `window.origin`**(wd1493b,Chromium 159 逐一強制呼叫 `getAsFileSystemHandle` 對照): `window.origin` 在一般 `file://` 頁面與不透明來源皆為 `'null'`;`localStorage` 可讀者(http 頁、`file://` 頁、同源 iframe、srcdoc、http 之 blob iframe、帶 `allow-same-origin` 之沙箱)呼叫皆正常,讀取拋 `SecurityError` 者(沙箱、CSP sandbox、`data:`、`file://` 內之 blob iframe)呼叫即分頁結束.非安全環境不論 `localStorage` 可否讀取皆結束,兩條件不可互代.
+- **「本頁協定為 `file:`」不等於「內容來自 `file://`」**: `file://` 內之 srcdoc iframe 其 `localStorage` 可讀而 `location.protocol` 為 `about:`,故走項目讀法、資料夾讀不到.CSP sandbox 只能由 http 標頭給(`<meta>` 內之 `sandbox` 指令依規範被忽略),`file://` 無此案.
+- **`window.FileSystemFileEntry` 在 Chromium 159 為 `undefined`**: 真瀏覽器案要使 `entry.file()` 失敗,須包住 `DataTransferItem.prototype.webkitGetAsEntry` 而改寫回傳之物件,不能改全域之原型;`FileSystemFileHandle.prototype.getFile` 則可直接改寫.
+- **最外層檔案之後備要在同步段備妥**: 該項目是檔案或資料夾由同步段之 `webkitGetAsEntry().isDirectory` 判,控制代碼讀法亦須一併取 entry;非字串項目數與 `dataTransfer.files` 數不符者無從對應,維持 `error`.
+- **第三方繪圖套件之小版升級用新舊兩份對同一組場景逐像素比對**(22 場景×3 選項,另加一像素之差為反例驗工具): 比讀壓縮後之原始碼可靠,且可直接回答「自家繞過之缺陷上游修了沒」.

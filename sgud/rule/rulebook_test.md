@@ -38,6 +38,8 @@
   2. **解析度**: Windows 之行程 CPU 時間以時鐘中斷為單位(實測一格 15000～16000µs),短於一格之工作常讀為 0;`floorUs × factor` 至少約 50000µs(3 格以上),且先實測正確實作之大規模讀值(須遠低於上限)、以變異實證被防之退化之讀值(須遠高於上限).
   3. 量測順序: 子行程執行器內之小規模基準須排在 heap 量測之後(避免基準之配置汙染 heapMB 之斷言);既有之決定性斷言(heapMB、extMB、離開碼、calls、nReads、結果)一律保留.
   4. 計時器類函數(逾時、重試延遲、輪詢、等待上限、kill 逾時等,時間本身是規格)不在本規則,依 R-TRACE-01 與全域技能 §8(事件同步、假時鐘).
+  5. **記憶體限額與 CPU 比分開量**(第 1493 項): 受測規模使堆積貼近 `--max-old-space-size` 時,GC(含其並行執行緒)之 CPU 時間計入行程而占大半,小規模則幾乎無 GC,比值被放大而隨全機負載轉紅.限額子行程只驗離開碼、結果、heapMB;CPU 比另以 `ARGV_SCALE`(`test/tools/workScale.mjs`)起子行程量.
+  6. 一案依序起多個子行程者,案之 `this.timeout` 須大於各子行程時限之和.
 - **工具**: `test/tools/workScale.mjs`(`cpuUs`、`minCpuUs`、`minCpuUsAsync`、`scaleOk(small, big, factor, floorUs)` 回 `{ ok, msg }`);既有同形寫法 `test/maskDiagText.test.mjs`、`test/getDiag.test.mjs`、`test/maskDiagErr.test.mjs`、`test/maskDiagCopy.test.mjs`(兩規模之 CPU 比)與 `test/clearXSS.test.mjs`〈cycle〉(CPU 絕對上限,舊寫法).
 - **站點全集與判準(2026-12-03 ws836,盤點: Grep `ms <`、`dt <`、`Date.now()` 差、`performance.now`、`hrtime`、`cpuUsage` 於 `test/` 與 `test/tools/`)**:
   - 已套(同行程 15 處): `obj2u8arr`〈merge many blocks〉(256 對 2048 塊,24 倍,下限 16ms)、`isEmail`〈linear time〉(24 對 240 碼兩形,迴圈 20000 次,40 倍,4ms)、`isenum`〈E4b〉3 案(5000 對 50000,40 倍,4ms)、`iseint`〈I5b〉(六形合計,40 倍,4ms)、`chkOrmData` 4 案(原型方法數 4 對 400、類別實例對一般物件、DAG 8 對 20 層、稀疏陣列 length 1e5 對 1e7)、`chkReadable` 2 案(length 1e3 對 1e7;`maxReads` 改 `get` 陷阱計數 ≤ 1010)、`cvOrmFind` 2 案(共享參照深度 15 對 25;一般 find 之逐物件探針 `Map.prototype.has` 呼叫 0 次,對照 ≥ 100)、`objSortByKeys`／`treeToFilepath`〈fakes an Array〉(偽陣列 length 1e3 對 2e8／3e6).
@@ -47,4 +49,4 @@
   - 已為兩規模之 CPU 比者(不改): `getDiag`、`maskDiag*`.
 - **測試與證據**: 上列 21 檔綠(全套 35774 passing);變異 27 項全殺(平方 concat、規格原式之平方回溯正則、`/\s+$/` 去尾空白、合成平方工作、原型與種類記憶失效、共享參照展開、依 length 走訪、上限放寬、快路徑關閉;其中 `clearXSS`〈DAG〉與〈cycle〉之 memo 失效變異由既有之 heap／離開碼斷言殺死,CPU 比為備援);負載試驗(6 個壓力行程)見 ws836 報告.
 - **已知限制**: length 家族之 `1e8`、`5e6` 等案,一般之依 length 走訪(1e8 次迴圈約 46ms)低於上限而抓不到,由 heapMB 與離開碼負責;`u8arr2obj`、`cvOrmFind` 部分案與 `chkOrmData` map／set 之 CPU 比無對應變異,實際攔住退化者為離開碼、逾時、heapMB、extMB 或結果斷言;`it` 標題之「within 1000 ms」等字樣未改(字面已過時).
-- **變更紀錄**: 2026-12-03(ws836)新增本規則.
+- **變更紀錄**: 2026-12-23(第 1493 項)新增規則 5、6: 發布前全套以 `clearXSS`〈100 萬層 obj〉比值超限(2703ms 對上限 2100ms)與 `randomCountZero`(一案 4 個子行程,時限 30 秒)轉紅,同一產品碼單獨重跑亦半數超限.已套規則 5: `clearXSS`〈deep〉5 種(比值由 16～38 降為 8～18,上限 30 不變)、`chkOrmData` 之 array 與 wide;平方級變異(每層多走堆疊之千分之一)之比值 32,仍判紅.`isEmail` 之迴圈由 100000 次增為 300000 次(小規模原常只有 1 格).32 處之餘裕已實測,其餘最高者 `cvOrmFind`〈many:99999〉0.49～0.73、`chkOrmData`〈deep〉0.31～0.60(限額下),未改.2026-12-03(ws836)新增本規則.
