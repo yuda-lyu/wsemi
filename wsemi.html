@@ -35681,13 +35681,29 @@ pv.clear()</code></pre>
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>前端取得拖曳進指定元素的檔案陣列</p>
+<p>【getFiles事件之內容】為物件{ ev, files, filesTree, entries, cb }:
+ev為drop事件;
+files為拖入之最外層檔案陣列, 元素為{ type: 'file', name, file }(file為File), 不含資料夾與拖曳之文字、連結, 瀏覽器認不出類型之檔案(類型為空, 如無副檔名者)亦列入(瀏覽器不提供項目讀法時類型為空者略過);
+entries為前序走訪全部拖入項目(含各層子資料夾)所得之陣列, 元素為{ type, path, name, entry, handle, file }, type為'folder'、'file'或'unknow', path以'/'開頭(如'/dir/sub/a.txt'), file為File(資料夾為null), entry(FileSystemEntry)與handle(FileSystemHandle)恰一者有值而另一為null: 以項目讀取者為entry, 以檔案控制代碼讀取者為handle, 惟最外層檔案改用已取得之File者(見【讀取失敗】)不論讀法皆為entry;
+filesTree為entries中type為'file'者;
+cb為離場函數, 呼叫後100ms判定期間內未再移入即派發dropOut;
+拖曳文字、連結等非檔案內容時files、filesTree、entries皆為空陣列, 照常派發getFiles</p>
+<p>【讀法】一般以項目(webkitGetAsEntry)讀取; 下列四個條件皆成立時(file://下項目之讀取一律失敗), 改以檔案控制代碼讀取: 頁面為file://、isSecureContext為true、項目具getAsFileSystemHandle、頁面之來源不是不透明來源(以能否讀取localStorage判定, 只讀取不寫入, 無從判定者視為不透明);
+四個條件缺一即走項目讀法, 非安全環境與不透明來源(如file://頁面內之沙箱iframe)不呼叫getAsFileSystemHandle(呼叫會使分頁被瀏覽器結束)</p>
+<p>【讀取失敗】任一資料夾或資料夾內之檔案讀不到(含readEntries之錯誤回呼、file()或getFile()失敗、控制代碼被拒)時以error事件通報該錯誤本身, 不派發getFiles(不交出部分結果);
+最外層檔案讀不到時不算失敗, 改用dataTransfer.files內對應之File(該元素之handle為null、entry為webkitGetAsEntry所得者), 惟項目數與dataTransfer.files數不符而無從對應、或取不到entry而無從判定其為檔案者仍為error;
+getFiles之監聽器拋錯亦以error事件通報該拋出值;
+失敗或監聽器拋錯之後使用端取不到cb, 由本函數自行離場一次(同呼叫cb, 100ms判定後派發dropOut); 監聽器於拋錯前已呼叫cb者不重複離場, 自行離場之後呼叫該次之cb無作用</p>
+<p>【限制】不透明來源之頁面(沙箱iframe、CSP sandbox、file://頁面內之srcdoc與blob iframe)讀不到資料夾: 拖入內容含資料夾時為error, 只拖檔案則正常;
+file://下以檔案控制代碼讀取資料夾時, 瀏覽器會略過部分檔名(如*.lnk、*.url、desktop.ini、含~之短檔名)而不報錯, 本函數無從得知, 需要完整清單者改用http(s)頁面;
+資料夾內之目錄連結由瀏覽器略過; 只檢查能否取得檔案物件, 不檢查其內容可否讀取; file.type依讀法與瀏覽器而異, 判別類型請用副檔名</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/domDropFiles.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="domDropFiles.mjs.html">domDropFiles.mjs</a>, <a href="domDropFiles.mjs.html#line182">line 182</a>
+        <a href="domDropFiles.mjs.html">domDropFiles.mjs</a>, <a href="domDropFiles.mjs.html#line307">line 307</a>
     </li></ul></dd>
     
 
@@ -35900,7 +35916,7 @@ pv.clear()</code></pre>
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'in'時為收到dragenter、dragover或drop而即將依狀態決定是否派發dropIn(含emit為是否為自上次移出後首次移入而即將派發dropIn)，'out'時為收到dragleave或呼叫getFiles之cb而暫視為移出並排定100ms後判定(含by為'dragleave'或'cb'、ms固定為100)，'leave'時為100ms後之判定(含emit為期間未再移入而即將派發dropOut，false代表期間又收到in而不派發)，'drop'時為收到drop事件而開始讀取拖曳內容，'files'時為拖曳內容讀取完成而即將派發getFiles(含files為dataTransfer.files中有類型者之數量、filesTree為遍歷資料夾後之檔案數量、entries為遍歷後之檔案與資料夾項目總數)，'error'時為讀取失敗或getFiles之監聽器拋錯而即將派發error，'off'時為呼叫off；事件皆於派發對應事件之前通知；呼叫off之後不再通知(含off前已排定之100ms判定與讀取中者，其對ev之派發維持原行為)；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響拖曳處理，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'in'時為收到dragenter、dragover或drop而即將依狀態決定是否派發dropIn(含emit為是否為自上次移出後首次移入而即將派發dropIn)，'out'時為收到dragleave或呼叫getFiles之cb而暫視為移出並排定100ms後判定(含by為'dragleave'或'cb'、ms固定為100；讀取失敗或getFiles之監聽器拋錯後由本函數自行離場者by亦為'cb')，'leave'時為100ms後之判定(含emit為期間未再移入而即將派發dropOut，false代表期間又收到in而不派發)，'drop'時為收到drop事件而開始讀取拖曳內容，'files'時為拖曳內容讀取完成而即將派發getFiles(含files為派發之files之數量、filesTree為遍歷資料夾後之檔案數量、entries為遍歷後之檔案與資料夾項目總數)，'error'時為讀取失敗或getFiles之監聽器拋錯而即將派發error，'off'時為呼叫off；事件皆於派發對應事件之前通知；呼叫off之後不再通知(含off前已排定之100ms判定與讀取中者，其對ev之派發維持原行為)；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響拖曳處理，預設null</p></td>
         </tr>
 
     
@@ -152866,14 +152882,15 @@ rs亦可為鍵值物件，依其自有可列舉字串鍵展開，fn收到(值, �
     <dd class="tag-description"><ul class="dummy"><li><p>依照起訖值與切分數量產生陣列，切分數量代表間隔數量，故切3份時包含起訖點就會有4點</p>
 <p>rStart與rEnd為必須參數，須為有效數字(isenum，數字字串亦可，去頭尾空白後取值)，無效(含Infinity、NaN、'0x10'、包裝物件、非數字字串)回傳[]；
 num為opt類參數(預設2)，須為有效整數且為個數(1~4294967295)，非預期之輸入(0、負數、小數、Infinity、'0x4'、包裝物件等)視為未給而改用預設2，不報錯
-兩端皆有效但計算結果溢位(如rang(-Number.MAX_VALUE, Number.MAX_VALUE)之間隔溢位為Infinity)，結果元素不為有效數字，回傳[]</p>
+兩端皆有效但計算結果溢位(如rang(-Number.MAX_VALUE, Number.MAX_VALUE)之間隔溢位為Infinity)，結果元素不為有效數字，回傳[]
+首末兩點即為rStart與rEnd(無捨入誤差)，中間各點由兩端加權算出而不逐點累加，誤差不隨點數增加，且對稱之起訖得對稱之各點</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/rang.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="rang.mjs.html">rang.mjs</a>, <a href="rang.mjs.html#line55">line 55</a>
+        <a href="rang.mjs.html">rang.mjs</a>, <a href="rang.mjs.html#line60">line 60</a>
     </li></ul></dd>
     
 
@@ -152937,6 +152954,10 @@ console.log(r)
 r = rang(0, 10, 4)
 console.log(r)
 // => [ 0, 2.5, 5, 7.5, 10 ]
+
+r = rang(0, 1, 10)
+console.log(r)
+// => [ 0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1 ]
 
 r = rang(0, 10, Infinity)
 console.log(r)
@@ -176997,7 +177018,7 @@ console.log(u8arr2u16arr('abc', { returnWithStateAndMsg: true }))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 22 2026 21:03:38 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 23 2026 17:54:23 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
