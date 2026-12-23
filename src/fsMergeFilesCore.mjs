@@ -1,8 +1,8 @@
-import { once } from 'events'
 import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import isearr from './isearr.mjs'
 import isestr from './isestr.mjs'
+import isErr from './isErr.mjs'
 import fsParentDir, { fsSplitEntry } from './_fsParentDir.mjs'
 import getFileName from './getFileName.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
@@ -40,12 +40,14 @@ function isPartAtOut(fpsIn, fpOut, { fs }, opt) {
  *
  * 開啟輸出與刪除任何切片之前核對輸出與各切片：任一切片與輸出為同一檔(兩路徑字串相同，或跟進連結後以dev與ino({ bigint: true })相同；輸出與切片皆尚不存在者以上層資料夾同一且名稱相同判定，Windows名稱不分大小寫)即reject說明字串'invalid fpOut: must not be the same file as any of fpsIn'(不帶輸入值)，不建立輸出、不刪除任何切片(僅尚不存在之情形，輸出之上層資料夾可能已建立)；合併途中某切片於讀取前判定即輸出本身者亦同訊息中止(已併入輸出者保留於輸出；此處之判定出錯視為無法判定)。注入之opt.fs之statSync對不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤(同Node)，事前核對之其他錯誤即reject；取不到ino(未回傳或為0)者只能判定字串相同(及上述不存在)之情形；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為拒收)；Windows具名管道不取狀態。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而拒收
  *
+ * 各切片依序併入，併入一片即刪除該片：中途失敗(如後面之切片不存在、寫入出錯)時，已併入之切片已刪除而不還原，輸出為不完整之內容；以同一批路徑重試會清空輸出而失去已併入之內容，須重新取得全部切片再合併
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFilesCore.test.mjs Github}
  * @memberOf wsemi
  * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者視同非陣列(reject 'invalid fpsIn: must be a non-empty array'；Proxy另以ownKeys隱藏索引鍵者無從偵測)
  * @param {String} fpOut 輸入合併後檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
- * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
+ * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；自製串流者，createReadStream(fp)之回傳值須可用for await逐塊讀取，createWriteStream(fp)之回傳值須提供on(監聽'error'與'finish')、write(chunk, callback)(每次皆須於該塊寫完或失敗時呼叫callback；回傳非true時等該塊寫完才讀下一塊，不需drain事件)、end()(全部寫完後發出'finish')、destroy()；寫入流失敗時須發出'error'或以錯誤呼叫callback，自行destroy()而不帶錯誤亦不呼叫callback者無從得知，本函數不會結束；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
  * @param {String} [opt.fnOut=getFileName(fpOut)] 輸入合併後檔案名稱字串，僅回傳時會使用，預設getFileName(fpOut)
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首而非磁碟代號、非\\?\UNC之形式(\\.\UNC\…亦受保護)(含具名管道)、遠端具名管道、最末段為'.'或'..'；R-FS-PROTECTED-01)與以分隔字元('/'或'\')結尾之路徑(Windows之開檔、讀取與刪除把'a.txt/'當成a.txt；同fsDeleteFileCore之判定，只依字面，'/'與'\'兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)：切片者reject說明字串'invalid fpsIn[i]: must be a file path'，輸出者reject說明字串'invalid fpOut: must be a file path'(不依存在與否；檔案路徑不以'/'、'\'結尾，不為根、磁碟根、UNC分享根、\\.\裝置，最末段不為'.'或'..'；皆不帶輸入值；輸出為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者不在此限，照常寫入；\\.\NUL、\\.\COM1等其他裝置路徑拒收)，於路徑之有效性檢查之後、不查狀態即拒收，先於讀取opt、建立資料夾、開啟輸出與刪除任何切片；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'
@@ -132,7 +134,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
     //streamWrite, errWrite, pmWrite
     //寫入流之error監聽須於建立後立即掛上, 不可等到全部切片pipe完才掛: 開檔失敗(EISDIR/EACCES/EPERM/ENOENT)或寫入中出錯(ENOSPC)之error事件
     //會在逐片await期間發出, 無人監聽即成為uncaughtException(於worker內即為崩潰), 且該片之promise永不settle使呼叫端永久懸置
-    //pmWrite供等待drain時競速: 寫入流出錯後drain永不觸發, 無競速即懸置
+    //pmWrite供等待背壓時競速: 寫入流出錯後該chunk之write callback未必觸發(如注入之寫入流), 無競速即懸置
     let streamWrite = null
     let errWrite = null
     let bErrWrite = false //寫入流是否已出錯, 不以errWrite是否為null判定(注入之fs所產寫入流可以null出錯)
@@ -255,7 +257,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             // //fsDeleteFileCore
             // fsDeleteFileCore(fpIn)
 
-            //transfer, 逐chunk讀取並寫入, 以本片最後一個chunk之write callback作為「本片已完整寫入」之屏障, 確認無誤後才刪除切片
+            //transfer, 逐chunk讀取並寫入, 以本片全部chunk之write callback作為「本片已完整寫入」之屏障, 確認無誤後才刪除切片
             //不用pipe+read'end'刪切片: read之end只代表資料已交給寫入流之緩衝, 寫入是否成功要等write callback(真實ENOSPC為非同步回報),
             //小切片會end先於error到達而把資料未寫成功之切片誤刪; 零長度write亦不可當屏障(Writable會直接短路回呼不進佇列)
             let transfer = async () => {
@@ -264,8 +266,8 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
                 let streamRead = fs.createReadStream(fpIn)
                 // console.log('fpIn',fpIn)
 
-                //pmLast, 本片最後一個chunk之write callback
-                let pmLast = null
+                //pmAll, 本片至今各chunk之write callback皆成功
+                let pmAll = Promise.resolve()
 
                 for await (let chunk of streamRead) {
 
@@ -274,32 +276,37 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
                         throw errWrite
                     }
 
-                    //write, callback依序觸發, 故最後一個callback成功即代表本片全部chunk皆已寫入成功
+                    //write, 注入之寫入流不保證callback依序觸發, 較早之chunk可晚於最後一個才失敗, 故各chunk皆須等到
                     let needDrain = false
                     let pmw = new Promise((resolve, reject) => {
-                        needDrain = !streamWrite.write(chunk, (err) => {
+                        needDrain = streamWrite.write(chunk, (err) => {
                             if (err) {
-                                reject(err)
+                                reject(isErr(streamWrite.errored) ? streamWrite.errored : err) //Node之寫入流已被中止或destroy(err)者, 其後write之callback得ERR_STREAM_DESTROYED, 真正之原因在errored
                             }
                             else {
                                 resolve()
                             }
-                        })
+                        }) !== true
                     })
-                    pmw.catch(() => {}) //僅await最後一個, 其餘先掛空catch避免成為unhandledRejection
-                    pmLast = pmw
+                    pmAll = Promise.all([pmAll, pmw]).then(() => {}) //不留各chunk之結果, 大檔不累積
+                    pmAll.catch((err) => { //於此接住而不待迴圈結束: 任一塊之callback帶錯誤或write拋錯即視同寫入流出錯, 不得續寫而當成功; 亦避免成為unhandledRejection
+                        if (!bErrWrite) {
+                            bErrWrite = true
+                            errWrite = err
+                        }
+                        pmWrite.reject(err)
+                    })
 
-                    //背壓, write回傳false時等待drain; 須與pmWrite競速, 否則寫入流出錯後drain永不觸發而懸置
+                    //背壓, write回傳非true時等待本chunk寫完(其write callback)才讀下一個; 須與pmWrite競速, 否則寫入流出錯而callback不觸發者懸置
+                    //  不用drain事件: 於write內同步發出drain、或write不回傳布林之寫入流皆不致懸置, 亦不需once, 出錯後不留監聽器
                     if (needDrain) {
-                        await Promise.race([once(streamWrite, 'drain'), pmWrite])
+                        await Promise.race([pmw, pmWrite])
                     }
 
                 }
 
-                //屏障, 等待本片最後一個write完成(出錯即拋出)
-                if (pmLast !== null) {
-                    await pmLast
-                }
+                //屏障, 等待本片全部write完成(出錯即拋出); 同背壓須與pmWrite競速, 只發出error而不觸發callback者不致懸置
+                await Promise.race([pmAll, pmWrite])
                 if (bErrWrite) {
                     throw errWrite
                 }

@@ -142,6 +142,7 @@ describe(`fsEvem`, function() {
         }
         finally {
             ev.clear()
+            fsDeleteFolder(fd)
         }
     })
 

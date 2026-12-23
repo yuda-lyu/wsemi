@@ -2373,3 +2373,125 @@ describe(`color 輸入檢測(ws492e)`, function() {
     })
 
 })
+
+
+//spec: R-COLOR-ARG-01第4點, toHsv與toHsva之opt.useRound
+describe(`color useRound`, function() {
+
+    //collect, 執行並收集console.warn
+    let collect = (f) => {
+        let raw = console.warn
+        let ws = []
+        console.warn = (...args) => ws.push(args.join(' '))
+        try {
+            return { r: f(), ws }
+        }
+        finally {
+            console.warn = raw
+        }
+    }
+
+    //colors, 每通道之17倍數格點與固定種子之亂數, 含全部單位元組端點
+    let colors = () => {
+        let cs = []
+        for (let r = 0; r < 256; r += 51) {
+            for (let g = 0; g < 256; g += 17) {
+                for (let b = 0; b < 256; b += 17) {
+                    cs.push({ r, g, b })
+                }
+            }
+        }
+        let sd = 7
+        let rnd = () => {
+            sd = (sd * 48271) % 2147483647
+            return sd % 256
+        }
+        for (let i = 0; i < 3000; i++) {
+            cs.push({ r: rnd(), g: rnd(), b: rnd() })
+        }
+        return cs
+    }
+
+    let hsvR = { h: 80, s: 0.754, v: 0.557 }
+
+    it(`should round by default and with true, without a warning`, function() {
+        for (let args of [[], [undefined], [null], [{}], [{ useRound: undefined }], [{ useRound: null }], [{ useRound: true }]]) {
+            let t = collect(() => [oc.toHsv('#6b8e23', ...args), oc.toHsva('#6b8e2380', ...args)])
+            assert.strict.deepStrictEqual(t.r, [hsvR, { ...hsvR, a: 0.502 }])
+            assert.strict.deepStrictEqual(t.ws, [])
+        }
+    })
+
+    it(`should give h, s and v without rounding with false, a keeps 3 decimals`, function() {
+        let r = oc.toHsv('#6b8e23', { useRound: false })
+        assert.strict.deepStrictEqual(Object.keys(r), ['h', 's', 'v'])
+        //#6b8e23為(107, 142, 35): max為g, h=((b-r)/d+2)*60, d=107
+        assert.strict.ok(Math.abs(r.h - ((35 - 107) / 107 + 2) * 60) < 1e-10)
+        assert.strict.ok(Math.abs(r.s - 107 / 142) < 1e-12)
+        assert.strict.ok(Math.abs(r.v - 142 / 255) < 1e-12)
+        let ra = oc.toHsva('#6b8e2380', { useRound: false })
+        assert.strict.deepStrictEqual(ra, { ...r, a: 0.502 })
+    })
+
+    it(`should turn back into the same color with false, for every color tested; the rounded one does not`, function() {
+        let same = (p, q) => p.r === q.r && p.g === q.g && p.b === q.b
+        let cs = colors()
+        let bad = cs.filter((c) => !same(oc.toRgb(oc.toHsv(c, { useRound: false })), c) || !same(oc.toRgb(oc.toHsva(c, { useRound: false })), c))
+        assert.strict.deepStrictEqual(bad, [])
+        //對照: 取整者確有不符, 否則上列之比對沒有鑑別力
+        assert.strict.ok(cs.some((c) => !same(oc.toRgb(oc.toHsv(c)), c)))
+    })
+
+    it(`should round when useRound is not a boolean`, function() {
+        for (let v of [0, 1, 'false', '', NaN, {}, [], Object(false)]) {
+            let t = collect(() => [oc.toHsv('#6b8e23', { useRound: v }), oc.toHsva('#6b8e23', { useRound: v })])
+            assert.strict.deepStrictEqual(t.r, [hsvR, { ...hsvR, a: 1 }])
+            assert.strict.deepStrictEqual(t.ws, [])
+        }
+    })
+
+    it(`should report a useRound that is not a boolean when debug is true, without the given value`, function() {
+        for (let k of ['toHsv', 'toHsva']) {
+            let logs = []
+            oc[k]('#6b8e23', { useRound: 'secret', debug: true, funLog: (msg, info) => logs.push([msg, info]) })
+            assert.strict.deepStrictEqual(logs, [[
+                `[wsemi color.${k}] invalid opt.useRound: must be a boolean, using default true`,
+                { fn: `wsemi color.${k}`, reason: 'invalid', key: 'useRound' },
+            ]])
+        }
+    })
+
+    it(`should round when opt is not an object or can not be read, as when used as a callback of map`, function() {
+        let { proxy, revoke } = Proxy.revocable({}, {})
+        revoke()
+        for (let opt of [0, 1, 'x', [], proxy]) {
+            assert.strict.deepStrictEqual(collect(() => oc.toHsv('#6b8e23', opt)).r, hsvR)
+        }
+        assert.strict.deepStrictEqual(['#6b8e23', '#6b8e23'].map(oc.toHsv), [hsvR, hsvR])
+    })
+
+    it(`should always round as fmtOutput`, function() {
+        assert.strict.deepStrictEqual(oc.mix('#6b8e23', 1, '#000', 0, 'toHsv'), hsvR)
+        assert.strict.deepStrictEqual(oc.mix('#6b8e23', 1, '#000', 0, 'toHsva'), { ...hsvR, a: 1 })
+    })
+
+    it(`should report an invalid color before opt is read`, function() {
+        let n = 0
+        let opt = {
+            get useRound() {
+                n++
+                return false
+            }
+        }
+        let raw = console.log
+        console.log = () => {}
+        try {
+            assert.throws(() => oc.toHsv('zz', opt), { message: 'invalid color: must be a valid color' })
+        }
+        finally {
+            console.log = raw
+        }
+        assert.strict.strictEqual(n, 0)
+    })
+
+})

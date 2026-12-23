@@ -14,6 +14,8 @@ import mergeInject from './_mergeInject.mjs'
  *
  * 切片或輸出為受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等)或以分隔字元('/'或'\')結尾者(Windows之開檔與刪除把'a.txt/'當成a.txt)不查狀態即拒收：切片者reject說明字串'invalid fpsIn[i]: must be a file path'，輸出者reject說明字串'invalid fpOut: must be a file path'(不依存在與否)，不建立輸出、不刪除任何切片；輸出為本機之Windows具名管道者照常寫入(細節見fsMergeFilesCore)
  *
+ * 各切片依序併入，併入一片即刪除該片：中途失敗(如後面之切片不存在、寫入出錯)時，已併入之切片已刪除而不還原，輸出為不完整之內容；以同一批路徑重試會清空輸出而失去已併入之內容，須重新取得全部切片再合併
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFiles.test.mjs Github}
  * @memberOf wsemi
  * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者視同非陣列(reject 'invalid fpsIn: must be a non-empty array'；Proxy另以ownKeys隱藏索引鍵者無從偵測)

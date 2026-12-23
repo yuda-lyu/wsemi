@@ -17,6 +17,7 @@ import fsRenameFolderCore from '../src/fsRenameFolderCore.mjs'
 import fsReadTextCore from '../src/fsReadTextCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
 import fsWriteJson from '../src/fsWriteJson.mjs'
+import fsWriteJsonCore from '../src/fsWriteJsonCore.mjs'
 import fsCopyFolder from '../src/fsCopyFolder.mjs'
 import fsCopyFile from '../src/fsCopyFile.mjs'
 import fsCreateFolder from '../src/fsCreateFolder.mjs'
@@ -28,6 +29,7 @@ import fsRenameFile from '../src/fsRenameFile.mjs'
 import fsRenameFolder from '../src/fsRenameFolder.mjs'
 import fsReadText from '../src/fsReadText.mjs'
 import fsReadJson from '../src/fsReadJson.mjs'
+import fsReadJsonCore from '../src/fsReadJsonCore.mjs'
 import fsWriteText from '../src/fsWriteText.mjs'
 import fsCopyFolderSafeCore from '../src/fsCopyFolderSafeCore.mjs'
 import fsCopyFolderSafe from '../src/fsCopyFolderSafe.mjs'
@@ -335,12 +337,61 @@ let rows = [
         },
     },
     {
+        id: 'C-fsReadTextCore(async)',
+        label: lb('fsReadText', 'read file'),
+        run: (o) => {
+            let root = mk('C-rdta')
+            put(root, { 'a.txt': 'a' })
+            let fsx = { ...fs, promises: { readFile: async (p) => Promise.reject(nativeErr('EACCES', 'open', p)) } }
+            return fsReadTextCore(path.join(root, 'a.txt'), { fs: fsx, useSync: false, ...o })
+        },
+    },
+    {
+        id: 'C-fsReadJsonCore(read)',
+        label: lb('fsReadJson', 'read file'),
+        run: (o) => {
+            let root = mk('C-rdj')
+            put(root, { 'a.json': '{}' })
+            let fsx = injFs({ readFileSync: throwIf('readFileSync', () => true, (p) => nativeErr('EACCES', 'open', p)) })
+            return fsReadJsonCore(path.join(root, 'a.json'), { fs: fsx, ...o })
+        },
+    },
+    {
+        id: 'C-fsReadJsonCore(async, read)',
+        label: lb('fsReadJson', 'read file'),
+        run: (o) => {
+            let root = mk('C-rdja')
+            put(root, { 'a.json': '{}' })
+            let fsx = { ...fs, promises: { readFile: async (p) => Promise.reject(nativeErr('EACCES', 'open', p)) } }
+            return fsReadJsonCore(path.join(root, 'a.json'), { fs: fsx, useSync: false, ...o })
+        },
+    },
+    {
+        id: 'C-fsReadJsonCore(async, parse)',
+        label: lb('fsReadJson', 'parse json'),
+        parse: true,
+        run: (o) => {
+            let root = mk('C-rdja-p')
+            put(root, { 'bad.json': '{bad' })
+            return fsReadJsonCore(path.join(root, 'bad.json'), { fs, useSync: false, ...o })
+        },
+    },
+    {
         id: 'C-fsWriteTextCore',
         label: lb('fsWriteText', 'write file'),
         run: (o) => {
             let root = mk('C-wrt')
             let fsx = injFs({ writeFileSync: throwIf('writeFileSync', () => true, (p) => nativeErr('EPERM', 'open', p)) })
             return fsWriteTextCore(path.join(root, 'a.txt'), 'x', { fs: fsx, ...o })
+        },
+    },
+    {
+        id: 'C-fsWriteJsonCore',
+        label: lb('fsWriteJson', 'write json'),
+        run: (o) => {
+            let root = mk('C-wrjc')
+            let fsx = injFs({ writeFileSync: throwIf('writeFileSync', () => true, (p) => nativeErr('EPERM', 'open', p)) })
+            return fsWriteJsonCore(path.join(root, 'a.json'), { a: 1 }, { fs: fsx, ...o })
         },
     },
     {
@@ -1476,7 +1527,7 @@ describe(`R-FS-DIAG-01 corrections after the external reviews (ws1043b)`, functi
         assert.strict.deepStrictEqual(fs.readFileSync(fd, 'utf8'), 'f')
     })
 
-    //C1(外審C第2條, 判為不屬實之依據): 對外函數一律由原opt取診斷兩鍵(包裝經pickDiagOpt, fsWriteJson、fsReadJson經fsDiagCtx), 類別實例之opt亦讀; Core以正規化後之opt取(見T4)
+    //C1(外審C第2條, 判為不屬實之依據): 對外函數一律由原opt取診斷兩鍵(包裝經pickDiagOpt, fsWriteJson經fsDiagCtx), 類別實例之opt亦讀; Core以正規化後之opt取(見T4)
     it(`C1 public functions read the diag keys of a class-instance opt alike: fsWriteText (wrapper) and fsWriteJson call funLog once`, function() {
         class Opt {}
         let root = mk('C1')
@@ -2120,13 +2171,15 @@ let SITES1 = {
     'fsRenameFileCore.mjs': { label: ['fsRenameFile', 'rename file'], diag: 1 },
     'fsRenameFolderCore.mjs': { label: ['fsRenameFolder', 'rename folder'], diag: 1 },
     'fsReadTextCore.mjs': { label: ['fsReadText', 'read file'], diag: 1 },
+    'fsReadJsonCore.mjs': { label: ['fsReadJson', 'read file'], with: 'readTextWith' },
     'fsWriteTextCore.mjs': { label: ['fsWriteText', 'write file'], diag: 1 },
-    'fsWriteJson.mjs': { label: ['fsWriteJson', 'write json'], diag: 1, with: 'writeTextWith' },
+    'fsWriteJsonCore.mjs': { label: ['fsWriteJson', 'write json'], diag: 1, with: 'writeTextWith' },
+    'fsWriteJson.mjs': { with: 'writeJsonWith' },
     'fsCopyFolder.mjs': { label: ['fsCopyFolder', 'copy folder'], diag: 1, snap: 1 },
     'fsCopyFile.mjs': { label: ['fsCopyFile', 'copy file'], diag: 1, snap: 1 },
     'fsCreateFile.mjs': { label: ['fsCreateFile', 'create file'], diag: 1, snap: 1 },
     'fsCreateFolder.mjs': { with: 'createFolderWith' },
-    'fsReadJson.mjs': { label: ['fsReadJson', 'read file'], with: 'readTextWith' },
+    'fsReadJson.mjs': { pass: true },
     'fsCleanFolder.mjs': { pass: true },
     'fsDeleteFile.mjs': { pass: true },
     'fsDeleteFolder.mjs': { pass: true },
@@ -2197,7 +2250,7 @@ describe(`R-FS-DIAG-01 站點全集(盤點)`, function() {
         assert.strict.deepStrictEqual(calls, [{ name: 'fsDiagCtx', args: ['<Identifier:opt>', 'fsA', 'do a'] }, { name: 'toResultErrorDiag', args: ['<Identifier:e>', '<Identifier:d>'] }])
     })
 
-    it(`batch 1 (24 files, 25 sites): no toResultError, the diag point with the fixed label (rule 3) or the pass-through of pickDiagOpt`, function() {
+    it(`batch 1 (26 files, 27 sites): no toResultError, the diag point with the fixed label (rule 3) or the pass-through of pickDiagOpt`, function() {
         let got = {}
         let exp = {}
         for (let [name, s] of Object.entries(SITES1)) {

@@ -1,0 +1,93 @@
+import { readTextWith } from './fsReadTextCore.mjs'
+import diagIfAsked from './_diagIfAsked.mjs'
+import { fsDiagCtx } from './_fsDiag.mjs'
+import fsDepsOpt from './_fsDepsOpt.mjs'
+import { useSyncOf } from './_readUseSync.mjs'
+
+
+/**
+ * 後端nodejs由檔案讀取JSON格式文字成為物件或陣列，opt.useSync為false時改為非同步讀取(回傳Promise)
+ *
+ * 檔案以UTF-8讀取；檔首有BOM(U+FEFF)者移除恰一個後解析(同Node之require讀JSON)，其他位置之U+FEFF不處理(位於字串值內者原樣保留，位於JSON語法處者為解析失敗)
+ *
+ * 非同步讀取供檔案內容只能非同步取得之注入fs使用(例如瀏覽器內以使用者選入之File為內容之fs)；兩種模式之結果物件相同，非同步模式不論成敗皆以resolve回傳，不reject；惟檔案超過執行環境之字串長度上限(Node約512MB)時，兩種模式之成敗與錯誤訊息依該讀取方法而可能不同
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsReadJsonCore.test.mjs Github}
+ * @memberOf wsemi
+ * @param {String} fp 輸入JSON檔案名稱
+ * @param {Object} opt 輸入設定物件，Core不自行匯入fs，須由呼叫端注入；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
+ * @param {Object} opt.fs 輸入fs物件，須提供readFileSync(opt.useSync為false時改為promises.readFile)，皆以(fp, 'utf8')呼叫，回傳值須同Node：為utf-8解碼後之字串，保留檔首之BOM(U+FEFF)，無效之位元組以U+FFFD取代而不視為失敗，只有內容讀不全(如檔案已被刪除)或超過字串長度上限時才拋錯或reject，不得回傳空字串或部分內容；以瀏覽器之File自製者寫new TextDecoder('utf-8', { ignoreBOM: true }).decode(await file.arrayBuffer())，不用file.text()(會去除BOM)；缺漏與讀得之內容非字串者皆為相依無效，回傳error為說明字串，訊息同fsReadTextCore
+ * @param {Boolean} [opt.useSync=true] 輸入是否同步讀取布林值，須恰為false才改為非同步讀取並回傳Promise(只讀自有屬性)，給了而非布林(如'false'、0、null)或讀取拋錯者視為未給取預設true(同步)，同步模式期間整個執行緒不能處理其他事，檔案大或數量多時用非同步(false)，預設true
+ * @param {Boolean} [opt.logDetail=false] 輸入讀檔失敗(Node原生錯誤被改為固定詞彙時)或JSON解析失敗時是否於console.log輸出遮罩後之細節(讀檔之原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)；解析之原SyntaxError之位置與堆疊)布林值(經getDiag之出口)，須為true才生效，入口取快照，預設false(靜默)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，格式為(label, safe, detail)=>{}(同getDiag；safe為{ errType, errCode })，給予時診斷只交給它而不寫console：讀檔失敗(Node原生錯誤被改為固定詞彙時)之label為'[wsemi fsReadJson] can not read file'(detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，JSON解析失敗之label為'[wsemi fsReadJson] can not parse json'；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
+ * @returns {Object|Promise} 回傳結果物件(opt.useSync為false時回傳Promise，一律resolve同形之結果物件，含參數與相依無效者)，提供鍵success代表解析後之物件或陣列，提供鍵error代表錯誤訊息(讀檔之錯誤：Node原生錯誤(如ENOENT)改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code)；JSON解析失敗為固定訊息'invalid json: must be a valid JSON text'之SyntaxError，不帶檔案內容片段)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
+ * @example
+ * need test in nodejs.
+ *
+ * //see fsReadJson
+ *
+ * //Core須由呼叫端注入fs; 同步(預設)與非同步模式之結果物件相同
+ * import fs from 'fs'
+ * let r1 = fsReadJsonCore('./a.json', { fs })
+ * let r2 = await fsReadJsonCore('./a.json', { fs, useSync: false })
+ * // r1 => { success: { a: 1 } }
+ * // r2 => { success: { a: 1 } }
+ *
+ */
+function fsReadJsonCore(fp, opt = {}) {
+
+    //dep, opt只判定一次(非一般物件之opt與讀取拋錯皆視為未給, R-FS-DEPS-01規則7)
+    let dep = fsDepsOpt(opt, ['fs', 'useSync'])
+
+    //dctx, 診斷出口之快照(R-FS-DIAG-01), 入口取一次, 讀檔失敗與解析失敗共用(讀取拋錯同未給)
+    let dctx = fsDiagCtx(dep.opt, 'fsReadJson', 'read file')
+
+    //useSync, 須恰為原始布林false才非同步, 其餘取預設之同步(R-SYNC-ASYNC-01)
+    let useSync = useSyncOf(dep.useSync, true)
+
+    //rj, 讀檔失敗之診斷以本函數之label出一次(R-FS-DIAG-01規則6)
+    let rj = readTextWith(fp, { fs: dep.fs, useSync }, dctx)
+
+    return useSync ? parse(rj, dctx) : rj.then((r) => parse(r, dctx))
+}
+
+
+//parse, 解析讀得之文字(兩種模式共用), 讀檔失敗之結果原樣回傳
+function parse(rj, dctx) {
+    let errTemp = null
+
+    //check
+    if (rj.error) {
+        return rj
+    }
+
+    //j, 恆為字串(內容非字串者已於readTextWith回報)
+    let j = rj.success
+
+    //BOM, 檔首之U+FEFF(如Windows之編輯器存UTF-8時所加)移除恰一個再解析, 同Node之require讀JSON; 其他位置者不處理(第1037項②)
+    if (j.charCodeAt(0) === 0xFEFF) {
+        j = j.slice(1)
+    }
+
+    //parse
+    let r = null
+    try {
+        r = JSON.parse(j)
+    }
+    catch (err) {
+        errTemp = new SyntaxError('invalid json: must be a valid JSON text') //JSON.parse之SyntaxError訊息帶有檔案內容片段(V20), 改為固定訊息
+        diagIfAsked(dctx.diag, '[wsemi fsReadJson] can not parse json', err) //原SyntaxError(位置、堆疊)之細節經opt之診斷出口(預設靜默; 用入口之快照)
+    }
+
+    if (errTemp !== null) {
+        return {
+            error: errTemp,
+        }
+    }
+    return {
+        success: r,
+    }
+}
+
+
+export default fsReadJsonCore

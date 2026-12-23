@@ -9,7 +9,7 @@
 - 單一擁有者: `src/str2u8arr.mjs`、`src/u8arr2str.mjs`;呼叫端 `src/obj2u8arr.mjs`、`src/u8arr2obj.mjs`.
 - 規則:
   1. 字串→位元組用原生 `TextEncoder`;編碼前檢查良構(`String.prototype.isWellFormed`,無此方法之環境以正則判孤立代理碼元),含孤立代理碼元者視為失敗,不得讓 TextEncoder 靜默換成 U+FFFD.
-  2. 位元組→字串用 `new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })`:非合法 UTF-8 視為失敗,不得靜默換成 U+FFFD,也不得回成功之空字串;開頭 BOM 保留為 U+FEFF,與編碼端往返一致.
+  2. 位元組→字串用 `new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })`:非合法 UTF-8 視為失敗,不得靜默換成 U+FFFD,也不得回成功之空字串;開頭 BOM 保留為 U+FEFF,與編碼端往返一致. 刻意不套: `genFspObj` 之 `promises.readFile(fp, 'utf8')`(`decodeUtf8`)只用 `ignoreBOM: true` 而不用 `fatal`,因其須與 Node 之 `fs` 相同(無效位元組換成 U+FFFD).
   3. 失敗依 wsemi 慣例回空值,`returnWithStateAndMsg` 時回 `{ state: 'error', msg }`;內部呼叫其他轉換函數須以 `returnWithStateAndMsg` 取狀態,不得以預設模式吞掉錯誤.
   4. 不引入第三方套件做 UTF-8 轉換: fflate 之 `strToU8`/`strFromU8` 於現代環境即原生 TextEncoder/TextDecoder 之預設選項(去除開頭 BOM、壞資料換成 U+FFFD,fflate 0.8.3 `esm/index.mjs:1678-1680`、`:1798`、`:1837`),無法滿足規則 1、2.
 - 盤點指令: 以 Grep 於 `src/` 搜 `new TextEncoder|new TextDecoder|crypto-js/enc-utf8`.

@@ -7,6 +7,45 @@ import bufReadDbl from './bufReadDbl.mjs'
 import u8arr2str from './u8arr2str.mjs'
 import stru8arr2obj from './stru8arr2obj.mjs'
 import pickOpt from './_pickOpt.mjs'
+import plainKind from './_plainKind.mjs'
+import iseint from './iseint.mjs'
+import isJsonNodesOver from './_isJsonNodesOver.mjs'
+
+
+//hasOwn
+let hasOwn = Object.prototype.hasOwnProperty
+
+
+//MSG_MAX_NODES, MSG_OVER_NODES, opt.maxNodes無效與元素數超過之訊息(不帶輸入值)
+let MSG_MAX_NODES = 'invalid opt.maxNodes: must be a positive integer'
+let MSG_OVER_NODES = 'invalid u8a: must not have more than opt.maxNodes elements'
+
+
+//readMaxNodes, 讀opt.maxNodes: 未給(含undefined、null)回null, 有效正整數回其數值, 給了而無效或其讀取拋錯回0
+//  為保護用之上限(K3之例外, R-SEC-OPT-01): 給了而無效即拒絕, 不得當成不限制; 故不經pickOpt(其讀取拋錯視為未給)
+//  一般物件只認自有屬性(V4); 非一般物件之opt(類別實例等)本函數照舊讀取其鍵, 有此鍵者同樣生效; 無從得知有無此鍵者(已撤銷之Proxy、陷阱拋錯)同整個opt不可讀, 視為未給(R-C1-HOSTILE-01)
+function readMaxNodes(o) {
+    let has = false
+    try {
+        let kind = plainKind(o)
+        has = kind === 'plain' ? hasOwn.call(o, 'maxNodes') : (typeof o === 'object' || typeof o === 'function') && 'maxNodes' in o
+    }
+    catch (err) {}
+    if (!has) {
+        return null
+    }
+    let v
+    try {
+        v = o.maxNodes
+    }
+    catch (err) {
+        return 0
+    }
+    if (v === undefined || v === null) {
+        return null
+    }
+    return iseint(v, { min: 1 }) ? Number(v) : 0
+}
 
 
 //checkLenHead, 檢查封包標頭記載之分塊資訊區長度, 回傳不符原因字串, 符合則回傳空字串
@@ -74,9 +113,10 @@ function sliceU8arr(u8a, inds) {
  * @param {Uint8Array} u8a 輸入Uint8Array
  * @param {Object} [opt={}] 輸入設定物件，讀取拋錯(已撤銷之Proxy、存取器拋錯)者視為未給，預設{}
  * @param {Boolean} [opt.returnWithStateAndMsg=false] 輸入是否回傳含狀態與訊息物件布林值，若為true則回傳{ state, msg }物件，state為'success'或'error'，msg於success時為回傳結果、於error時為錯誤訊息字串，預設false
+ * @param {Integer} [opt.maxNodes=null] 輸入封包內元素數之上限正整數(數字字串亦可)，預設null為不限制。元素數為主區塊(去除二進位段之JSON文字)中字串以外之「{」「[」「,」之個數，字串內容與二進位段不計，分塊資訊亦先以此上限檢查(多容許主區塊自己之1個長度，主區塊未超過者不因此失敗)；超過者於解析之前即失敗，訊息為'invalid u8a: must not have more than opt.maxNodes elements'。收取遠端封包者請給予：只限制位元組數時，內容為大量極小元素之封包解析後之記憶體可為封包之數十倍。給了而無效(0、負數、小數、NaN、Infinity、非數字字串、布林、物件等)或讀取拋錯時亦失敗，訊息為'invalid opt.maxNodes: must be a positive integer'，不會當成不限制；無從得知有無此鍵之opt(已撤銷之Proxy、getOwnPropertyDescriptor陷阱拋錯等)視為未給
  * @param {Boolean} [opt.logDetail=false] 輸入讀取呼叫端之值或轉換失敗時是否輸出遮罩後之細節布林值(經getDiag之出口)，須為true才生效，狀態模式之msg為固定詞彙(不含呼叫端所拋出之文字)，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入讀取呼叫端之值或轉換失敗時之診斷輸出函數，格式為(label, safe, detail)=>{}，給予時診斷交給它(label為'[wsemi u8arr2obj] can not read'，同getDiag)，預設null
- * @returns {Object|Array} 回傳物件或陣列資料，其內二進位數據依標記所記之原型別還原，Uint8Array、Uint16Array、ArrayBuffer皆原型別原數值返回；輸入非Uint8Array或封包損毀時回傳空物件，封包標頭記載之分塊資訊區長度非非負整數或逾封包資料區長度(含封包短於8位元組)、分塊資訊非真陣列、含非負有限整數以外之項、總量逾封包長度、或分塊數量逾主區塊可容納之二進位標記數(每個分塊在主區塊內至少有一個25位元組之標記)亦視為損毀(msg為'invalid u8a: must <原因>')；同一二進位索引被引用多次亦視為損毀；若opt.returnWithStateAndMsg為true則回傳{ state, msg }物件
+ * @returns {Object|Array} 回傳物件或陣列資料，其內二進位數據依標記所記之原型別還原，Uint8Array、Uint16Array、ArrayBuffer皆原型別原數值返回；輸入非Uint8Array、封包損毀、opt.maxNodes無效或元素數超過之時回傳空物件，封包標頭記載之分塊資訊區長度非非負整數或逾封包資料區長度(含封包短於8位元組)、分塊資訊非真陣列、含非負有限整數以外之項、總量逾封包長度、或分塊數量逾主區塊可容納之二進位標記數(每個分塊在主區塊內至少有一個25位元組之標記)亦視為損毀(msg為'invalid u8a: must <原因>')；同一二進位索引被引用多次亦視為損毀；若opt.returnWithStateAndMsg為true則回傳{ state, msg }物件
  * 失敗之辨識：預設模式於本函數所偵測之失敗(輸入無效或轉換失敗)時不拋錯而回傳空物件{}，而空物件{}亦為合法輸入之結果(如u8arr2obj(obj2u8arr({ a: undefined }))，值為undefined之欄位於序列化時省略)，故不可由回傳值判斷成敗；須辨識失敗時請設opt.returnWithStateAndMsg為true，以回傳之state === 'error'判定(只涵蓋本函數所偵測之失敗，msg為錯誤訊息)
  * @example
  *
@@ -98,6 +138,9 @@ function sliceU8arr(u8a, inds) {
  * //     state: 'error',
  * //     msg: 'invalid u8a: must have a head length that is a non-negative integer not exceeding the packet'
  * // }
+ *
+ * console.log(u8arr2obj(u8a, { returnWithStateAndMsg: true, maxNodes: 5 }))
+ * // => { state: 'error', msg: 'invalid u8a: must not have more than opt.maxNodes elements' }
  *
  */
 function u8arr2obj(u8a, opt = {}) {
@@ -130,6 +173,12 @@ function u8arr2obj(u8a, opt = {}) {
         return retError('invalid u8a: must be a Uint8Array')
     }
 
+    //maxNodes, null為不限制
+    let maxNodes = readMaxNodes(opt)
+    if (maxNodes === 0) {
+        return retError(MSG_MAX_NODES)
+    }
+
     try {
 
         //bHead, bOthers
@@ -145,6 +194,11 @@ function u8arr2obj(u8a, opt = {}) {
         }
         let bvPks = bOthers.slice(0, lenHead) //分塊資訊區之二進位數據(Uint8Array)
         let bbPks = bOthers.slice(lenHead, getBufferSize(bOthers)) //各分塊區之二進位數據(Uint8Array)
+
+        //check, 元素數上限, 先於解析分塊資訊; 分塊資訊除各二進位段之長度外另有主區塊之長度, 故多容許1個: k個二進位段於主區塊至少計k, 主區塊未超過者不因分塊資訊而失敗
+        if (maxNodes !== null && isJsonNodesOver(bvPks, maxNodes + 1)) {
+            return retError(MSG_OVER_NODES)
+        }
 
         //vPks, 內部各轉換函數一律以returnWithStateAndMsg取狀態, 逐一判識後才把結果交給下一步, 錯誤訊息前置來源函數名以利分辨是哪一步出錯
         let rcvPks = u8arr2str(bvPks, { returnWithStateAndMsg: true }) //取得分塊資訊區二進位數據(Uint8Array)內文字
@@ -171,6 +225,12 @@ function u8arr2obj(u8a, opt = {}) {
 
         //results, to sb.results
         let bMain = bPks.shift() //bPks[0], 第1區塊為無Uint8Array序列化字串之二進位數據(Uint8Array)
+
+        //check, 元素數上限, 先於解碼與解析主區塊; 分塊資訊為空陣列者無主區塊, 由u8arr2str回報
+        if (maxNodes !== null && bMain !== undefined && isJsonNodesOver(bMain, maxNodes)) {
+            return retError(MSG_OVER_NODES)
+        }
+
         let rresults = u8arr2str(bMain, { returnWithStateAndMsg: true }) //取得無Uint8Array序列化字串
         if (rresults.state === 'error') {
             return retError(`u8arr2str: ${rresults.msg}`)

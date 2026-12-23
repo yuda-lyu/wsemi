@@ -69,11 +69,12 @@
 1. `amount`(`modSaturate`／`modLighten`／`modBrighten`／`modHue`)與 `w1`、`w2`(`mix`)為必須參數,須為 0~1(含端點)之有效數字(`isenum`,數字字串可),通過後 `cdbl` 轉數字再使用,否則拋 `invalid amount: must be a number from 0 to 1`、`invalid w1: …`、`invalid w2: …`(原無檢測:`undefined`／`'abc'`／`NaN` 得 `rgb(NaN, NaN, NaN)`、數字字串以 `+=` 串接、`null` 被當 0;`w2` 誤報 `w1`).單一擁有者 `toRatio`.
 2. 顏色參數無效之訊息與 console 不回顯輸入(V20;原 `console.log('color=', color)`、`can not parse color: <字串>`、`can not parse color: <整個物件之 JSON>`):`invalid color: must be a string or an object`、`invalid color: must be a valid color`;解析器自拋之固定訊息仍以 `console.log(err)` 輸出(不含輸入值).
 3. 其餘訊息改 V19 格式:`invalid num: must be an integer`(原 `num is not an integer`)、`invalid fmtOutput: must be one of the output formats`(合併原 `fmtOutput is not a string` 與 `invalid fmtOutput`;**只認 `kpCv` 自有鍵**,原 `kpCv[fmtOutput]` 對 `'constructor'` 等為真).
-4. `interp` 內部自算之權重經 `mixCore`(不檢測、維持原輸出):重複之漸變鍵使 `r0 === r1` 時權重為 `NaN`,維持得 `'rgba(NaN, NaN, NaN, NaN)'` 而不拋錯(不屬本批改動).
+4. `toHsv`、`toHsva` 之第 2 引數 `opt.useRound`(布林,預設 `true`,輸出不變)為 `false` 時 `h`、`s`、`v` 不取整(`a` 仍 3 位),供須再轉回原色者使用;單一擁有者 `getUseRound`、`hsva2Obj`.無效值視為未給(K3;`opt.debug` 為 `true` 時警告).以兩者為 `fmtOutput` 時 `kpCv` 只給 `rgba`,恆為取整.其餘輸出函數不提供此鍵.
+5. `interp` 內部自算之權重經 `mixCore`(不檢測、維持原輸出):重複之漸變鍵使 `r0 === r1` 時權重為 `NaN`,維持得 `'rgba(NaN, NaN, NaN, NaN)'` 而不拋錯(不屬本批改動).
 
 ### 測試
 
-`test/color.test.mjs`〈color 輸入檢測(ws492e)〉(4 函數 × 24 種無效 amount、`mix` 之 w1／w2 各 24 種、數字字串等同數字、V20 console 不含輸入、26 個轉換方法之無效顏色同訊息、`fmtOutput` 8 種、`num`、`interp` 重複鍵);既有 `invalidInputQ1`、`isenumCallersCalc`、`objIterG3Runner` 之舊訊息斷言依新訊息更新.
+`test/color.test.mjs`〈color 輸入檢測(ws492e)〉(4 函數 × 24 種無效 amount、`mix` 之 w1／w2 各 24 種、數字字串等同數字、V20 console 不含輸入、26 個轉換方法之無效顏色同訊息、〈color useRound〉(預設與 `true` 同取整、`false` 往返 0 不符而取整者有不符、無效值 8 種、`opt.debug` 之警告、`fmtOutput` 不受影響、`opt` 一讀即拋錯)、`fmtOutput` 8 種、`num`、`interp` 重複鍵);既有 `invalidInputQ1`、`isenumCallersCalc`、`objIterG3Runner` 之舊訊息斷言依新訊息更新.
 
 ## 已知限制與未納入(2026-11-18)
 

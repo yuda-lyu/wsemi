@@ -42,6 +42,7 @@ import fsChkFileTargetCore from '../src/fsChkFileTargetCore.mjs'
 import fsIsFolderCore from '../src/fsIsFolderCore.mjs'
 import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 import fsReadTextCore from '../src/fsReadTextCore.mjs'
+import fsReadJsonCore from '../src/fsReadJsonCore.mjs'
 import fsRenameFileCore from '../src/fsRenameFileCore.mjs'
 import fsRenameFolderCore from '../src/fsRenameFolderCore.mjs'
 import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
@@ -50,6 +51,7 @@ import fsTreeFolderWithHashCore from '../src/fsTreeFolderWithHashCore.mjs'
 import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
 import fsWriteBufferAtomicCore from '../src/fsWriteBufferAtomicCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
+import fsWriteJsonCore from '../src/fsWriteJsonCore.mjs'
 import fsExists from '../src/fsExists.mjs'
 import fsIsFile from '../src/fsIsFile.mjs'
 import fsIsFolder from '../src/fsIsFolder.mjs'
@@ -192,12 +194,16 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsTreeFolderWithHashCore', fsTreeFolderWithHashCore, [R('d')], 'rej', real],
         ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('merged.txt')], 'rej', real],
         ['fsReadTextCore', fsReadTextCore, [R('a.txt')], 'env', real],
+        ['fsReadTextCore(useSync=false)', fsReadTextCore, [R('a.txt')], 'envP', { ...real, useSync: false }],
+        ['fsReadJsonCore', fsReadJsonCore, [R('a.txt')], 'env', real],
+        ['fsReadJsonCore(useSync=false)', fsReadJsonCore, [R('a.txt')], 'envP', { ...real, useSync: false }],
         ['fsRenameFileCore', fsRenameFileCore, [R('a.txt'), R('ren/a-r.txt')], 'env', real],
         ['fsRenameFolderCore', fsRenameFolderCore, [R('d'), R('ren2/d-r')], 'env', real],
         ['fsSyncFolderCore', fsSyncFolderCore, [R('d'), R('dst/sync')], 'rej', real],
         ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, [R('w1/w.txt'), 'abc'], 'env', real],
         ['fsWriteBufferAtomicCore', fsWriteBufferAtomicCore, [R('w3/w.bin'), Buffer.from([0, 255, 128])], 'env', real], //R-FS-ATOMIC-02
         ['fsWriteTextCore', fsWriteTextCore, [R('w2/w.txt'), 'abc'], 'env', real],
+        ['fsWriteJsonCore', fsWriteJsonCore, [R('w4/w.json'), { a: 1 }], 'env', real],
         ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', real],
         ['fsCopyFileSafeCore', fsCopyFileSafeCore, [R('a.txt'), R('b.txt')], 'env', real], //目標已存在: 缺相依時不得先動目標(R-FS-SAFE-01)
         ['fsCopyFolderSafeCore', fsCopyFolderSafeCore, [R('d'), R('dst/s2/d2')], 'env', real],
@@ -224,7 +230,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             assert.deepStrictEqual(files.filter((n) => !covered.has(n)), [])
             //列名須為其函數之名稱(外審B 18: 只核對名稱則列名與函數可被填成不同之Core而仍通過); 以wrap3等包裝者之函數無名, 不核對
             assert.deepStrictEqual(cores.filter(([name, f]) => f.name !== '' && f.name !== name.replace(/\(.*\)$/, '')).map((c) => `${c[0]} => ${c[1].name}`), [])
-            assert.strictEqual(files.length, 42, 'R-FS-DEPS-01站點全集為42個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore、第917項之fsIsSameFileCore、第920項b輪之fsRealPathCore、第1081項⑧之fsGetEntryKindCore與fsChkFileTargetCore(R-FS-TARGET-01)、第1461項之fsIsPathOverlapCore(R-FS-PATHOVERLAP-01)
+            assert.strictEqual(files.length, 44, 'R-FS-DEPS-01站點全集為44個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore、第917項之fsIsSameFileCore、第920項b輪之fsRealPathCore、第1081項⑧之fsGetEntryKindCore與fsChkFileTargetCore(R-FS-TARGET-01)、第1461項之fsIsPathOverlapCore(R-FS-PATHOVERLAP-01)
         })
 
         for (let [name, f, args, ch, full] of cores) {
@@ -276,12 +282,14 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsCreateFolderCore', fsCreateFolderCore, [R('newd/n2')], 'env', 'mkdirSync'],
             ['fsCreateFileCore', fsCreateFileCore, [R('new1/new.txt'), 'abc'], 'env', 'writeFileSync'],
             ['fsWriteTextCore', fsWriteTextCore, [R('w2/w.txt'), 'abc'], 'env', 'writeFileSync'],
+            ['fsWriteJsonCore', fsWriteJsonCore, [R('w4/w.json'), { a: 1 }], 'env', 'writeFileSync'],
             ['fsRenameFileCore', fsRenameFileCore, [R('a.txt'), R('ren/a-r.txt')], 'env', 'renameSync'],
             ['fsRenameFolderCore', fsRenameFolderCore, [R('d'), R('ren2/d-r')], 'env', 'renameSync'],
             ['fsDeleteFileCore', fsDeleteFileCore, [R('a.txt')], 'env', 'unlinkSync'],
             ['fsDeleteFolderCore', fsDeleteFolderCore, [R('d')], 'env', 'rmSync'],
             ['fsDeleteFolderCore', fsDeleteFolderCore, [R('d')], 'env', 'readdirSync'], //ws765c: 經rmTree走訪其內, 缺方法時不得先刪除
             ['fsReadTextCore', fsReadTextCore, [R('a.txt')], 'env', 'readFileSync'],
+            ['fsReadJsonCore', fsReadJsonCore, [R('a.txt')], 'env', 'readFileSync'],
             ['fsCleanFolderCore', fsCleanFolderCore, [R('d')], 'env', 'readdirSync'],
             ['fsCopyFileCore', fsCopyFileCore, [R('a.txt'), R('dst/a2.txt')], 'env', 'copyFileSync'],
             ['fsCopyFolderCore', fsCopyFolderCore, [R('d'), R('dst/d2')], 'env', 'readdirSync'],
@@ -1125,7 +1133,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         }
 
         it(`上列推得之(Core, 相依鍵)組數`, function() {
-            assert.strictEqual(pairs, 75) //70加第1081項⑧之fsGetEntryKindCore(fs)與fsChkFileTargetCore(fs、path)、第1461項之fsIsPathOverlapCore(fs、path)
+            assert.strictEqual(pairs, 79) //70加第1081項⑧之fsGetEntryKindCore(fs)與fsChkFileTargetCore(fs、path)、第1461項之fsIsPathOverlapCore(fs、path)、fsReadTextCore(useSync=false)與fsReadJsonCore兩種模式(fs)、fsWriteJsonCore(fs)
         })
 
         it(`fsCopyFileSafeCore opt.expected時之crypto: getter拋錯同缺漏`, function() {
@@ -1323,6 +1331,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             let list = [
                 ['fsCreateFileCore', fsCreateFileCore, [R('new1/new.txt'), 'abc'], 'env', { fs }],
                 ['fsWriteTextCore', fsWriteTextCore, [R('w2/w.txt'), 'abc'], 'env', { fs }],
+                ['fsWriteJsonCore', fsWriteJsonCore, [R('w4/w.json'), { a: 1 }], 'env', { fs }],
                 ['fsRenameFileCore', fsRenameFileCore, [R('a.txt'), R('ren/a-r.txt')], 'env', { fs }],
                 ['fsRenameFolderCore', fsRenameFolderCore, [R('d'), R('ren2/d-r')], 'env', { fs }],
                 ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('mm/merged.txt')], 'rej', { fs }],
@@ -1355,6 +1364,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             let list = [
                 ['fsCreateFileCore', fsCreateFileCore, [R('new1/new.txt'), 'abc'], 'env', { fs }, [R('new1/new.txt')]],
                 ['fsWriteTextCore', fsWriteTextCore, [R('w2/w.txt'), 'abc'], 'env', { fs }, [R('w2/w.txt')]],
+                ['fsWriteJsonCore', fsWriteJsonCore, [R('w4/w.json'), { a: 1 }], 'env', { fs }, [R('w4/w.json')]],
                 ['fsRenameFileCore', fsRenameFileCore, [R('a.txt'), R('ren/a-r.txt')], 'env', { fs }, [R('ren/a-r.txt')]],
                 ['fsRenameFolderCore', fsRenameFolderCore, [R('d'), R('ren2/d-r')], 'env', { fs }, [R('ren2/d-r')]],
                 ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('mm/merged.txt')], 'rej', { fs }, [R('mm/merged.txt')]],

@@ -32,7 +32,7 @@ function fsWriteTextCore(fp, c, opt = {}) {
 }
 
 
-//writeTextWith, fsWriteTextCore與fsWriteJson共用之單一實作: dctx為呼叫端之診斷快照(fsWriteJson以其label, R-FS-DIAG-01規則6), null時由opt取(fsWriteText之label)
+//writeTextWith, fsWriteTextCore與fsWriteJsonCore共用之單一實作: dctx為呼叫端之診斷快照(fsWriteJsonCore以其label, R-FS-DIAG-01規則6), null時由opt取(fsWriteText之label)
 function writeTextWith(fp, c, opt, dctx) {
     //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
     let msgFp = chkFsPath(fp, 'fp')
@@ -57,7 +57,7 @@ function writeTextWith(fp, c, opt, dctx) {
         }
     }
 
-    //dep, dctx, opt只判定一次(非一般物件之opt與讀取拋錯皆視為未給, R-FS-DEPS-01規則7), 診斷出口之快照取自同一判定(R-FS-DIAG-01規則7); 呼叫端已給dctx者(fsWriteJson)沿用
+    //dep, dctx, opt只判定一次(非一般物件之opt與讀取拋錯皆視為未給, R-FS-DEPS-01規則7), 診斷出口之快照取自同一判定(R-FS-DIAG-01規則7); 呼叫端已給dctx者(fsWriteJsonCore)沿用
     let dep = fsDepsOpt(opt, ['fs'])
     if (dctx === null) {
         dctx = fsDiagCtx(dep.opt, 'fsWriteText', 'write file')
@@ -72,7 +72,7 @@ function writeTextWith(fp, c, opt, dctx) {
         let { fs } = dep
 
         //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何判斷與建立
-        let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'writeFileSync'] })
+        let msgDeps = chkWriteTextDeps(fs)
         if (msgDeps) {
             return {
                 error: msgDeps,
@@ -109,5 +109,11 @@ function writeTextWith(fp, c, opt, dctx) {
 }
 
 
-export { writeTextWith }
+//chkWriteTextDeps, 寫檔所需之fs相依檢查, 必要方法清單之單一來源(fsWriteJsonCore於序列化之前先判定)
+function chkWriteTextDeps(fs) {
+    return chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'writeFileSync'] })
+}
+
+
+export { writeTextWith, chkWriteTextDeps }
 export default fsWriteTextCore

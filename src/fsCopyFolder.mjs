@@ -1,10 +1,9 @@
 import path from 'path'
 import fs from 'fs'
-import get from 'lodash-es/get.js'
-import isbol from './isbol.mjs'
 import fsCopyFolderCore from './fsCopyFolderCore.mjs'
 import { fsDiagCtx, toResultErrorDiag, fsDiagSnapInto, withCause } from './_fsDiag.mjs'
 import mergeInject from './_mergeInject.mjs'
+import readUseSync, { omitUseSync } from './_readUseSync.mjs'
 
 
 /**
@@ -18,7 +17,7 @@ import mergeInject from './_mergeInject.mjs'
  * @param {String} fpSrc 輸入來源資料夾路徑字串
  * @param {String} fpTar 輸入目的資料夾路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，預設true
+ * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，須恰為false才改為非同步並回傳Promise(只讀一般物件之自有屬性)，給了而非布林(如'false'、0、null)、讀取拋錯、為繼承鍵，或opt非一般物件(類別實例、陣列、函數)者視為未給取預設true(同步)，預設true
  * @param {Function} [opt.funSkip=null] 輸入排除回呼(rel, fpSrcItem, { isFolder })=>Boolean，回傳true者不複製、資料夾不走入；規則(回傳值、訊息、目標位於被排除子樹內時允許複製)見fsCopyFolderCore之opt.funSkip，預設null
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之細節布林值，須為true才生效，預設false(靜默)，細節見fsCopyFolderCore
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsCopyFolder] can not copy folder'，detail為{ rel, err }，rel為出錯處自fpSrc起之相對路徑，err為原錯誤，其path、dest遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsCopyFolderCore
@@ -220,20 +219,18 @@ import mergeInject from './_mergeInject.mjs'
  */
 function fsCopyFolder(fpSrc, fpTar, opt = {}) {
     let dctx = fsDiagCtx(opt, 'fsCopyFolder', 'copy folder') //診斷出口之快照, 入口取一次, Core與catch共用(R-FS-DIAG-01規則7)
+
+    //useSync, 模式只讀一次(只讀一般物件之自有屬性且須恰為布林; 非布林、不可讀者取預設true即同步, S2)
+    let useSync = readUseSync(opt, true)
+
     try {
-        return fsCopyFolderCore(fpSrc, fpTar, fsDiagSnapInto(mergeInject({ path, fs }, opt), dctx)) //opt.fs、opt.path給undefined視為未給取Node內建(V5)
+        let o = mergeInject({ path, fs }, omitUseSync(opt)) //opt.fs、opt.path給undefined視為未給取Node內建(V5); useSync已讀過, 展開時剔除(其存取器拋錯不使整個失敗)
+        o.useSync = useSync //Core之模式即此值
+        return fsCopyFolderCore(fpSrc, fpTar, fsDiagSnapInto(o, dctx))
     }
     catch (err) {
 
-        //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出; 回傳形式同fsCopyFolderCore: useSync可讀且為false時以Promise resolve, 不可讀時視為預設true
-        let useSync = null
-        try {
-            useSync = get(opt, 'useSync', '')
-        }
-        catch (e) {}
-        if (!isbol(useSync)) {
-            useSync = true
-        }
+        //opt本身或其他屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 轉為結果物件而不同步拋出; 回傳形式同fsCopyFolderCore(useSync為false時以Promise resolve)
         let r = withCause({
             error: toResultErrorDiag(err, dctx, ''), //Error原樣, 其餘轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01; 展開opt之錯誤rel為'')
         })

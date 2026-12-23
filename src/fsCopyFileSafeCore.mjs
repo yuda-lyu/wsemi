@@ -145,7 +145,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  * @param {String} fpSrc 輸入來源檔案路徑非空字串，必須給定，須為既存之一般檔案(以lstatSync判定，連結不算檔案)
  * @param {String} fpTar 輸入目的檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可)；既存之一般檔案被取代
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
- * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、mkdirSync、copyFileSync(第3參數為COPYFILE_EXCL即1)、renameSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
+ * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、mkdirSync、copyFileSync(第3參數為COPYFILE_EXCL即1)、renameSync、unlinkSync；lstatSync(含以第2參數{ bigint: true }呼叫者)須提供dev與非0之ino(同Node)，否則失敗時無從確認暫存檔仍為本次所建立者，不刪除而列入leftovers；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(同fsWriteTextAtomicCore)
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久
  * @param {Object} [opt.expected=null] 輸入就位前之驗證內容{ sha256, size }：sha256為64字元16進位字串(不分大小寫)、size為位元組數非負整數(數字字串亦可)，至少一者，不得含其他鍵。複製至暫存檔後、每次改名嘗試中緊接rename之前比對(sha256以分塊讀取計算；占用類重試者每次重新比對)，不符即不改名、清除暫存檔並回error'verification failed: size differs from opt.expected.size'或'verification failed: sha256 differs from opt.expected.sha256'(不帶值)，目標維持原內容；目標即來源本身而不寫者亦比對該檔。決定寫入內容，給了而無效即回error'invalid opt.expected: must be an object with sha256 (64 hex characters) and/or size (a non-negative integer)'，不視為未給、不動任何檔案；預設null(不驗證)

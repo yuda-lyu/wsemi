@@ -1,11 +1,11 @@
 import get from 'lodash-es/get.js'
-import isbol from './isbol.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
 import { createFolderRaw } from './fsCreateFolderCore.mjs'
 import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
+import { useSyncOf } from './_readUseSync.mjs'
 import { isSameFileFollow, detachHardLink, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
 
@@ -155,7 +155,7 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt, dctx) {
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)；非一般物件時useSync等其他鍵亦不採用(取預設，同步回傳)
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync，useSync為true另需copyFileSync，為false另需createReadStream、createWriteStream(目的資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，useSync=false時以Promise resolve，不reject)
  * @param {Object} opt.path 輸入path物件，須提供dirname；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing dirname'
- * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，預設true
+ * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，須恰為false才改為非同步並回傳Promise(只讀一般物件之自有屬性)，給了而非布林(如'false'、0、null)、讀取拋錯、為繼承鍵，或opt非一般物件(類別實例、陣列、函數)者視為未給取預設true(同步)，預設true
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsCopyFile] can not copy file'，detail為原錯誤，其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次，useSync為false者於Promise resolve之前呼叫；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
  * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpSrc、fpTar須為檔案路徑：以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含遠端具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'(依fpSrc、fpTar序；不依存在與否)，於路徑之有效性檢查之後、相依檢查與任何讀寫之前判定，失敗通道同上；fpTar為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者照常寫入；來源不是檔案時error為說明字串'invalid fpSrc: must be an existing file'；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；目的資料夾建立失敗即回傳該錯誤(如EPERM；上層為檔案者EEXIST)；成功訊息'done: <fpTar>'維持
@@ -167,24 +167,18 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt, dctx) {
  */
 function fsCopyFileCore(fpSrc, fpTar, opt = {}) {
 
-    //o, 非一般物件之opt各鍵視為未給(含useSync)(R-FS-DEPS-01規則7)
-    let o = fsDepsOpt(opt, []).opt
+    //dep, opt只判定一次: 非一般物件之opt各鍵視為未給(含useSync), 相依鍵與useSync讀取拋錯同未給(R-FS-DEPS-01規則7)
+    let dep = fsDepsOpt(opt, ['useSync', 'path', 'fs'])
+    let o = dep.opt
 
     //dctx, 診斷出口之快照(R-FS-DIAG-01), 入口取一次
     let dctx = fsDiagCtx(o, 'fsCopyFile', 'copy file')
 
-    //useSync, 先讀以決定失敗時之回傳形式; 不可讀時視為預設true
-    let useSync = null
-    try {
-        useSync = get(o, 'useSync', '')
-    }
-    catch (err) {}
-    if (!isbol(useSync)) {
-        useSync = true
-    }
+    //useSync, 決定失敗時之回傳形式; 須恰為原始布林才採用, 其餘(含不可讀)取預設true(R-SYNC-ASYNC-01)
+    let useSync = useSyncOf(dep.useSync, true)
 
-    //path, fs, 讀取拋錯同未給(R-FS-DEPS-01規則7)
-    let { path, fs } = fsDepsOpt(o, ['path', 'fs'])
+    //path, fs
+    let { path, fs } = dep
 
     //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
     let msgPath = chkFsPath(fpSrc, 'fpSrc') || chkFsPath(fpTar, 'fpTar')

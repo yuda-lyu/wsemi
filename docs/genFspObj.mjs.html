@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>genFspObj.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Classes</h3><ul><li><a href="wsemi.html">wsemi</a><ul class='methods'><li data-type='method'><a href="wsemi.html#.ab2blob">ab2blob</a></li><li data-type='method'><a href="wsemi.html#.ab2u8arr">ab2u8arr</a></li><li data-type='method'><a href="wsemi.html#.addDay">addDay</a></li><li data-type='method'><a href="wsemi.html#.addExcelWorksheetFromData">addExcelWorksheetFromData</a></li><li data-type='method'><a href="wsemi.html#.addHour">addHour</a></li><li data-type='method'><a href="wsemi.html#.addMinute">addMinute</a></li><li data-type='method'><a href="wsemi.html#.addMonth">addMonth</a></li><li data-type='method'><a href="wsemi.html#.addSecond">addSecond</a></li><li data-type='method'><a href="wsemi.html#.addYear">addYear</a></li><li data-type='method'><a href="wsemi.html#.aes2str">aes2str</a></li><li data-type='method'><a href="wsemi.html#.alive">alive</a></li><li data-type='method'><a href="wsemi.html#.arr2dt">arr2dt</a></li><li data-type='method'><a href="wsemi.html#.arrAccum">arrAccum</a></li><li data-type='method'><a href="wsemi.html#.arrAdd">arrAdd</a></li><li data-type='method'><a href="wsemi.html#.arrAt">arrAt</a></li><li data-type='method'><a href="wsemi.html#.arrDiff">arrDiff</a></li><li data-type='method'><a href="wsemi.html#.arrFilterByENum">arrFilterByENum</a></li><li data-type='method'><a href="wsemi.html#.arrFilterByKeywords">arrFilterByKeywords</a></li><li data-type='method'><a href="wsemi.html#.arrFilterByNum">arrFilterByNum</a></li><li data-type='method'><a href="wsemi.html#.arrFilterByPnum">arrFilterByPnum</a></li><li data-type='method'><a href="wsemi.html#.arrFilterByPnumAndToLog">arrFilterByPnumAndToLog</a></li><li data-type='method'><a href="wsemi.html#.arrFind">arrFind</a></li><li data-type='method'><a href="wsemi.html#.arrGroupByMaxmin">arrGroupByMaxmin</a></li><li data-type='method'><a href="wsemi.html#.arrHas">arrHas</a></li><li data-type='method'><a href="wsemi.html#.arrInsert">arrInsert</a></li><li data-type='method'><a href="wsemi.html#.arrLookupByMaxmin">arrLookupByMaxmin</a></li><li data-type='method'><a href="wsemi.html#.arrMax">arrMax</a></li><li data-type='method'><a href="wsemi.html#.arrMin">arrMin</a></li><li data-type='method'><a href="wsemi.html#.arrMulti">arrMulti</a></li><li data-type='method'><a href="wsemi.html#.arrNorm">arrNorm</a></li><li data-type='method'><a href="wsemi.html#.arrProduct">arrProduct</a></li><li data-type='method'><a href="wsemi.html#.arrPull">arrPull</a></li><li data-type='method'><a href="wsemi.html#.arrPullAt">arrPullAt</a></li><li data-type='method'><a href="wsemi.html#.arrReduce">arrReduce</a></li><li data-type='method'><a href="wsemi.html#.arrReverse">arrReverse</a></li><li data-type='method'><a href="wsemi.html#.arrSep">arrSep</a></li><li data-type='method'><a href="wsemi.html#.arrSort">arrSort</a></li><li data-type='method'><a href="wsemi.html#.asind">asind</a></li><li data-type='method'><a href="wsemi.html#.atan2d">atan2d</a></li><li data-type='method'><a href="wsemi.html#.atand">atand</a></li><li data-type='method'><a href="wsemi.html#.attstr">attstr</a></li><li data-type='method'><a href="wsemi.html#.b642obj">b642obj</a></li><li data-type='method'><a href="wsemi.html#.b642str">b642str</a></li><li data-type='method'><a href="wsemi.html#.b642u16arr">b642u16arr</a></li><li data-type='method'><a href="wsemi.html#.b642u8arr">b642u8arr</a></li><li data-type='method'><a href="wsemi.html#.binstr">binstr</a></li><li data-type='method'><a href="wsemi.html#.blob2ab">blob2ab</a></li><li data-type='method'><a href="wsemi.html#.blob2b64">blob2b64</a></li><li data-type='method'><a href="wsemi.html#.blob2str">blob2str</a></li><li data-type='method'><a href="wsemi.html#.blob2u8arr">blob2u8arr</a></li><li data-type='method'><a href="wsemi.html#.blobs2b64s">blobs2b64s</a></li><li data-type='method'><a href="wsemi.html#.blobs2u8arrs">blobs2u8arrs</a></li><li data-type='method'><a href="wsemi.html#.bodyLog">bodyLog</a></li><li data-type='method'><a href="wsemi.html#.browserView">browserView</a></li><li data-type='method'><a href="wsemi.html#.browserViewFromBlob">browserViewFromBlob</a></li><li data-type='method'><a href="wsemi.html#.browserViewFromText">browserViewFromText</a></li><li data-type='method'><a href="wsemi.html#.browserViewFromU8arr">browserViewFromU8arr</a></li><li data-type='method'><a href="wsemi.html#.bs2u8arr">bs2u8arr</a></li><li data-type='method'><a href="wsemi.html#.bufRead">bufRead</a></li><li data-type='method'><a href="wsemi.html#.bufReadDbl">bufReadDbl</a></li><li data-type='method'><a href="wsemi.html#.bufWrite">bufWrite</a></li><li data-type='method'><a href="wsemi.html#.bufWriteDbl">bufWriteDbl</a></li><li data-type='method'><a href="wsemi.html#.buildOutputValidator">buildOutputValidator</a></li><li data-type='method'><a href="wsemi.html#.cache">cache</a></li><li data-type='method'><a href="wsemi.html#.cacheBd">cacheBd</a></li><li data-type='method'><a href="wsemi.html#.cacheSt">cacheSt</a></li><li data-type='method'><a href="wsemi.html#.cbol">cbol</a></li><li data-type='method'><a href="wsemi.html#.cdbl">cdbl</a></li><li data-type='method'><a href="wsemi.html#.ceil">ceil</a></li><li data-type='method'><a href="wsemi.html#.cfilesize">cfilesize</a></li><li data-type='method'><a href="wsemi.html#.cfinancial">cfinancial</a></li><li data-type='method'><a href="wsemi.html#.chkFsResult">chkFsResult</a></li><li data-type='method'><a href="wsemi.html#.chkOrmData">chkOrmData</a></li><li data-type='method'><a href="wsemi.html#.chkOrmStr">chkOrmStr</a></li><li data-type='method'><a href="wsemi.html#.chkPath">chkPath</a></li><li data-type='method'><a href="wsemi.html#.chkReadable">chkReadable</a></li><li data-type='method'><a href="wsemi.html#.chkValue">chkValue</a></li><li data-type='method'><a href="wsemi.html#.chkValues">chkValues</a></li><li data-type='method'><a href="wsemi.html#.cint">cint</a></li><li data-type='method'><a href="wsemi.html#.clearXSS">clearXSS</a></li><li data-type='method'><a href="wsemi.html#.color">color</a></li><li data-type='method'><a href="wsemi.html#.composeToTree">composeToTree</a></li><li data-type='method'><a href="wsemi.html#.convertToTree">convertToTree</a></li><li data-type='method'><a href="wsemi.html#.copyStrToClipboard">copyStrToClipboard</a></li><li data-type='method'><a href="wsemi.html#.core">core</a></li><li data-type='method'><a href="wsemi.html#.cosd">cosd</a></li><li data-type='method'><a href="wsemi.html#.cotd">cotd</a></li><li data-type='method'><a href="wsemi.html#.createExcelWorkbook">createExcelWorkbook</a></li><li data-type='method'><a href="wsemi.html#.cscd">cscd</a></li><li data-type='method'><a href="wsemi.html#.cstr">cstr</a></li><li data-type='method'><a href="wsemi.html#.cvErr">cvErr</a></li><li data-type='method'><a href="wsemi.html#.cvJsKey">cvJsKey</a></li><li data-type='method'><a href="wsemi.html#.cvJsStr">cvJsStr</a></li><li data-type='method'><a href="wsemi.html#.cvOrmFind">cvOrmFind</a></li><li data-type='method'><a href="wsemi.html#.date2dayTZ">date2dayTZ</a></li><li data-type='method'><a href="wsemi.html#.date2str">date2str</a></li><li data-type='method'><a href="wsemi.html#.date2strTZ">date2strTZ</a></li><li data-type='method'><a href="wsemi.html#.datems2str">datems2str</a></li><li data-type='method'><a href="wsemi.html#.datems2strTZ">datems2strTZ</a></li><li data-type='method'><a href="wsemi.html#.day2cht">day2cht</a></li><li data-type='method'><a href="wsemi.html#.debounce">debounce</a></li><li data-type='method'><a href="wsemi.html#.delay">delay</a></li><li data-type='method'><a href="wsemi.html#.detectXSS">detectXSS</a></li><li data-type='method'><a href="wsemi.html#.dig">dig</a></li><li data-type='method'><a href="wsemi.html#.digExp">digExp</a></li><li data-type='method'><a href="wsemi.html#.domAlert">domAlert</a></li><li data-type='method'><a href="wsemi.html#.domAppend">domAppend</a></li><li data-type='method'><a href="wsemi.html#.domCancelEvent">domCancelEvent</a></li><li data-type='method'><a href="wsemi.html#.domCompareText">domCompareText</a></li><li data-type='method'><a href="wsemi.html#.domConvertToPic">domConvertToPic</a></li><li data-type='method'><a href="wsemi.html#.domDetect">domDetect</a></li><li data-type='method'><a href="wsemi.html#.domDrag">domDrag</a></li><li data-type='method'><a href="wsemi.html#.domDragBarAndScroll">domDragBarAndScroll</a></li><li data-type='method'><a href="wsemi.html#.domDragPointer">domDragPointer</a></li><li data-type='method'><a href="wsemi.html#.domDragPreview">domDragPreview</a></li><li data-type='method'><a href="wsemi.html#.domDropFiles">domDropFiles</a></li><li data-type='method'><a href="wsemi.html#.domElementsFromPoint">domElementsFromPoint</a></li><li data-type='method'><a href="wsemi.html#.domFadeIn">domFadeIn</a></li><li data-type='method'><a href="wsemi.html#.domFadeOut">domFadeOut</a></li><li data-type='method'><a href="wsemi.html#.domFind">domFind</a></li><li data-type='method'><a href="wsemi.html#.domFinds">domFinds</a></li><li data-type='method'><a href="wsemi.html#.domGetAttr">domGetAttr</a></li><li data-type='method'><a href="wsemi.html#.domGetBoudRect">domGetBoudRect</a></li><li data-type='method'><a href="wsemi.html#.domGetBoudRectRefSelf">domGetBoudRectRefSelf</a></li><li data-type='method'><a href="wsemi.html#.domGetFileAccept">domGetFileAccept</a></li><li data-type='method'><a href="wsemi.html#.domGetFiles">domGetFiles</a></li><li data-type='method'><a href="wsemi.html#.domGetParents">domGetParents</a></li><li data-type='method'><a href="wsemi.html#.domGetPointFromEvent">domGetPointFromEvent</a></li><li data-type='method'><a href="wsemi.html#.domGetScrollableParent">domGetScrollableParent</a></li><li data-type='method'><a href="wsemi.html#.domGetWindowSize">domGetWindowSize</a></li><li data-type='method'><a href="wsemi.html#.domIsClientXYIn">domIsClientXYIn</a></li><li data-type='method'><a href="wsemi.html#.domIsFocused">domIsFocused</a></li><li data-type='method'><a href="wsemi.html#.domIsRendered">domIsRendered</a></li><li data-type='method'><a href="wsemi.html#.domIsStable">domIsStable</a></li><li data-type='method'><a href="wsemi.html#.domIsVisible">domIsVisible</a></li><li data-type='method'><a href="wsemi.html#.domPrepend">domPrepend</a></li><li data-type='method'><a href="wsemi.html#.domRemove">domRemove</a></li><li data-type='method'><a href="wsemi.html#.domRenderMarkdownMind">domRenderMarkdownMind</a></li><li data-type='method'><a href="wsemi.html#.domRipple">domRipple</a></li><li data-type='method'><a href="wsemi.html#.domScrollIntoView">domScrollIntoView</a></li><li data-type='method'><a href="wsemi.html#.domScrollTo">domScrollTo</a></li><li data-type='method'><a href="wsemi.html#.domSetAttr">domSetAttr</a></li><li data-type='method'><a href="wsemi.html#.domShowImages">domShowImages</a></li><li data-type='method'><a href="wsemi.html#.domShowInputAndGetFiles">domShowInputAndGetFiles</a></li><li data-type='method'><a href="wsemi.html#.domShowInputAndGetFilesU8Arrs">domShowInputAndGetFilesU8Arrs</a></li><li data-type='method'><a href="wsemi.html#.domShowInputDatatime">domShowInputDatatime</a></li><li data-type='method'><a href="wsemi.html#.domTooltip">domTooltip</a></li><li data-type='method'><a href="wsemi.html#.domTriggerEvent">domTriggerEvent</a></li><li data-type='method'><a href="wsemi.html#.domVirtualCreate">domVirtualCreate</a></li><li data-type='method'><a href="wsemi.html#.domVirtualCreateQueue">domVirtualCreateQueue</a></li><li data-type='method'><a href="wsemi.html#.downloadExcelFileFromData">downloadExcelFileFromData</a></li><li data-type='method'><a href="wsemi.html#.downloadFileFromB64">downloadFileFromB64</a></li><li data-type='method'><a href="wsemi.html#.downloadFileFromBlob">downloadFileFromBlob</a></li><li data-type='method'><a href="wsemi.html#.downloadFileFromText">downloadFileFromText</a></li><li data-type='method'><a href="wsemi.html#.downloadFileFromU8Arr">downloadFileFromU8Arr</a></li><li data-type='method'><a href="wsemi.html#.dtmapping">dtmapping</a></li><li data-type='method'><a href="wsemi.html#.dtpick">dtpick</a></li><li data-type='method'><a href="wsemi.html#.encodeRfc5987">encodeRfc5987</a></li><li data-type='method'><a href="wsemi.html#.estimateTicks">estimateTicks</a></li><li data-type='method'><a href="wsemi.html#.evEmit">evEmit</a></li><li data-type='method'><a href="wsemi.html#.evEmitDelay">evEmitDelay</a></li><li data-type='method'><a href="wsemi.html#.evem">evem</a></li><li data-type='method'><a href="wsemi.html#.execCli">execCli</a></li><li data-type='method'><a href="wsemi.html#.execCliFailDetail">execCliFailDetail</a></li><li data-type='method'><a href="wsemi.html#.execCliJsonFile">execCliJsonFile</a></li><li data-type='method'><a href="wsemi.html#.execCliJsonRpc">execCliJsonRpc</a></li><li data-type='method'><a href="wsemi.html#.execCliSession">execCliSession</a></li><li data-type='method'><a href="wsemi.html#.execJsCode">execJsCode</a></li><li data-type='method'><a href="wsemi.html#.execProcess">execProcess</a></li><li data-type='method'><a href="wsemi.html#.execProcessKillPid">execProcessKillPid</a></li><li data-type='method'><a href="wsemi.html#.execProcessKillPidSync">execProcessKillPidSync</a></li><li data-type='method'><a href="wsemi.html#.execProcessList">execProcessList</a></li><li data-type='method'><a href="wsemi.html#.execProcessListSync">execProcessListSync</a></li><li data-type='method'><a href="wsemi.html#.execProcessPortPids">execProcessPortPids</a></li><li data-type='method'><a href="wsemi.html#.execProcessPortPidsSync">execProcessPortPidsSync</a></li><li data-type='method'><a href="wsemi.html#.filepathToTree">filepathToTree</a></li><li data-type='method'><a href="wsemi.html#.files2data">files2data</a></li><li data-type='method'><a href="wsemi.html#.flattenToConn">flattenToConn</a></li><li data-type='method'><a href="wsemi.html#.flattenTree">flattenTree</a></li><li data-type='method'><a href="wsemi.html#.floor">floor</a></li><li data-type='method'><a href="wsemi.html#.fsBuildReadStreamText">fsBuildReadStreamText</a></li><li data-type='method'><a href="wsemi.html#.fsBuildWriteStreamText">fsBuildWriteStreamText</a></li><li data-type='method'><a href="wsemi.html#.fsChkFileTarget">fsChkFileTarget</a></li><li data-type='method'><a href="wsemi.html#.fsChkFileTargetCore">fsChkFileTargetCore</a></li><li data-type='method'><a href="wsemi.html#.fsCleanFolder">fsCleanFolder</a></li><li data-type='method'><a href="wsemi.html#.fsCleanFolderCore">fsCleanFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsCopyFile">fsCopyFile</a></li><li data-type='method'><a href="wsemi.html#.fsCopyFileCore">fsCopyFileCore</a></li><li data-type='method'><a href="wsemi.html#.fsCopyFileSafe">fsCopyFileSafe</a></li><li data-type='method'><a href="wsemi.html#.fsCopyFileSafeCore">fsCopyFileSafeCore</a></li><li data-type='method'><a href="wsemi.html#.fsCopyFolder">fsCopyFolder</a></li><li data-type='method'><a href="wsemi.html#.fsCopyFolderCore">fsCopyFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsCopyFolderSafe">fsCopyFolderSafe</a></li><li data-type='method'><a href="wsemi.html#.fsCopyFolderSafeCore">fsCopyFolderSafeCore</a></li><li data-type='method'><a href="wsemi.html#.fsCreateFile">fsCreateFile</a></li><li data-type='method'><a href="wsemi.html#.fsCreateFileCore">fsCreateFileCore</a></li><li data-type='method'><a href="wsemi.html#.fsCreateFolder">fsCreateFolder</a></li><li data-type='method'><a href="wsemi.html#.fsCreateFolderCore">fsCreateFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsDeleteFile">fsDeleteFile</a></li><li data-type='method'><a href="wsemi.html#.fsDeleteFileCore">fsDeleteFileCore</a></li><li data-type='method'><a href="wsemi.html#.fsDeleteFileSafe">fsDeleteFileSafe</a></li><li data-type='method'><a href="wsemi.html#.fsDeleteFileSafeCore">fsDeleteFileSafeCore</a></li><li data-type='method'><a href="wsemi.html#.fsDeleteFolder">fsDeleteFolder</a></li><li data-type='method'><a href="wsemi.html#.fsDeleteFolderCore">fsDeleteFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsDeleteFolderSafe">fsDeleteFolderSafe</a></li><li data-type='method'><a href="wsemi.html#.fsDeleteFolderSafeCore">fsDeleteFolderSafeCore</a></li><li data-type='method'><a href="wsemi.html#.fsDownloadFile">fsDownloadFile</a></li><li data-type='method'><a href="wsemi.html#.fsDownloadFileCore">fsDownloadFileCore</a></li><li data-type='method'><a href="wsemi.html#.fsDownloadFileVerify">fsDownloadFileVerify</a></li><li data-type='method'><a href="wsemi.html#.fsDownloadFileVerifyCore">fsDownloadFileVerifyCore</a></li><li data-type='method'><a href="wsemi.html#.fsEnsureBins">fsEnsureBins</a></li><li data-type='method'><a href="wsemi.html#.fsEnsureBinsBudget">fsEnsureBinsBudget</a></li><li data-type='method'><a href="wsemi.html#.fsEnsureBinsCore">fsEnsureBinsCore</a></li><li data-type='method'><a href="wsemi.html#.fsEvem">fsEvem</a></li><li data-type='method'><a href="wsemi.html#.fsExists">fsExists</a></li><li data-type='method'><a href="wsemi.html#.fsExistsCore">fsExistsCore</a></li><li data-type='method'><a href="wsemi.html#.fsGetBinManifestEntry">fsGetBinManifestEntry</a></li><li data-type='method'><a href="wsemi.html#.fsGetEntryKind">fsGetEntryKind</a></li><li data-type='method'><a href="wsemi.html#.fsGetEntryKindCore">fsGetEntryKindCore</a></li><li data-type='method'><a href="wsemi.html#.fsGetFileBasicHash">fsGetFileBasicHash</a></li><li data-type='method'><a href="wsemi.html#.fsGetFileBasicHashCore">fsGetFileBasicHashCore</a></li><li data-type='method'><a href="wsemi.html#.fsGetFileHash">fsGetFileHash</a></li><li data-type='method'><a href="wsemi.html#.fsGetFileHashCore">fsGetFileHashCore</a></li><li data-type='method'><a href="wsemi.html#.fsGetFileHashSync">fsGetFileHashSync</a></li><li data-type='method'><a href="wsemi.html#.fsGetFileHashSyncCore">fsGetFileHashSyncCore</a></li><li data-type='method'><a href="wsemi.html#.fsGetFileXxHash">fsGetFileXxHash</a></li><li data-type='method'><a href="wsemi.html#.fsGetFileXxHashCore">fsGetFileXxHashCore</a></li><li data-type='method'><a href="wsemi.html#.fsGetFilesInFolder">fsGetFilesInFolder</a></li><li data-type='method'><a href="wsemi.html#.fsGetFilesInFolderCore">fsGetFilesInFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsGetFilesWithHashInFolder">fsGetFilesWithHashInFolder</a></li><li data-type='method'><a href="wsemi.html#.fsGetFilesWithHashInFolderCore">fsGetFilesWithHashInFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsGetFolderBasicHash">fsGetFolderBasicHash</a></li><li data-type='method'><a href="wsemi.html#.fsGetFolderBasicHashCore">fsGetFolderBasicHashCore</a></li><li data-type='method'><a href="wsemi.html#.fsGetFoldersInFolder">fsGetFoldersInFolder</a></li><li data-type='method'><a href="wsemi.html#.fsGetFoldersInFolderCore">fsGetFoldersInFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsIsFile">fsIsFile</a></li><li data-type='method'><a href="wsemi.html#.fsIsFileCore">fsIsFileCore</a></li><li data-type='method'><a href="wsemi.html#.fsIsFolder">fsIsFolder</a></li><li data-type='method'><a href="wsemi.html#.fsIsFolderCore">fsIsFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsIsPathOverlap">fsIsPathOverlap</a></li><li data-type='method'><a href="wsemi.html#.fsIsPathOverlapCore">fsIsPathOverlapCore</a></li><li data-type='method'><a href="wsemi.html#.fsIsSameFile">fsIsSameFile</a></li><li data-type='method'><a href="wsemi.html#.fsIsSameFileCore">fsIsSameFileCore</a></li><li data-type='method'><a href="wsemi.html#.fsMergeFiles">fsMergeFiles</a></li><li data-type='method'><a href="wsemi.html#.fsMergeFilesCore">fsMergeFilesCore</a></li><li data-type='method'><a href="wsemi.html#.fsReadJson">fsReadJson</a></li><li data-type='method'><a href="wsemi.html#.fsReadJsonCore">fsReadJsonCore</a></li><li data-type='method'><a href="wsemi.html#.fsReadText">fsReadText</a></li><li data-type='method'><a href="wsemi.html#.fsReadTextCore">fsReadTextCore</a></li><li data-type='method'><a href="wsemi.html#.fsRealPath">fsRealPath</a></li><li data-type='method'><a href="wsemi.html#.fsRealPathCore">fsRealPathCore</a></li><li data-type='method'><a href="wsemi.html#.fsRenameFile">fsRenameFile</a></li><li data-type='method'><a href="wsemi.html#.fsRenameFileCore">fsRenameFileCore</a></li><li data-type='method'><a href="wsemi.html#.fsRenameFileSafe">fsRenameFileSafe</a></li><li data-type='method'><a href="wsemi.html#.fsRenameFileSafeCore">fsRenameFileSafeCore</a></li><li data-type='method'><a href="wsemi.html#.fsRenameFolder">fsRenameFolder</a></li><li data-type='method'><a href="wsemi.html#.fsRenameFolderCore">fsRenameFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsRenameFolderSafe">fsRenameFolderSafe</a></li><li data-type='method'><a href="wsemi.html#.fsRenameFolderSafeCore">fsRenameFolderSafeCore</a></li><li data-type='method'><a href="wsemi.html#.fsSrlog">fsSrlog</a></li><li data-type='method'><a href="wsemi.html#.fsSyncFolder">fsSyncFolder</a></li><li data-type='method'><a href="wsemi.html#.fsSyncFolderCore">fsSyncFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsTask">fsTask</a></li><li data-type='method'><a href="wsemi.html#.fsTaskCp">fsTaskCp</a></li><li data-type='method'><a href="wsemi.html#.fsTreeFolder">fsTreeFolder</a></li><li data-type='method'><a href="wsemi.html#.fsTreeFolderCore">fsTreeFolderCore</a></li><li data-type='method'><a href="wsemi.html#.fsTreeFolderWithHash">fsTreeFolderWithHash</a></li><li data-type='method'><a href="wsemi.html#.fsTreeFolderWithHashCore">fsTreeFolderWithHashCore</a></li><li data-type='method'><a href="wsemi.html#.fsWatchFile">fsWatchFile</a></li><li data-type='method'><a href="wsemi.html#.fsWatchFolder">fsWatchFolder</a></li><li data-type='method'><a href="wsemi.html#.fsWriteBufferAtomic">fsWriteBufferAtomic</a></li><li data-type='method'><a href="wsemi.html#.fsWriteBufferAtomicCore">fsWriteBufferAtomicCore</a></li><li data-type='method'><a href="wsemi.html#.fsWriteJson">fsWriteJson</a></li><li data-type='method'><a href="wsemi.html#.fsWriteJsonCore">fsWriteJsonCore</a></li><li data-type='method'><a href="wsemi.html#.fsWriteText">fsWriteText</a></li><li data-type='method'><a href="wsemi.html#.fsWriteTextAtomic">fsWriteTextAtomic</a></li><li data-type='method'><a href="wsemi.html#.fsWriteTextAtomicCore">fsWriteTextAtomicCore</a></li><li data-type='method'><a href="wsemi.html#.fsWriteTextCore">fsWriteTextCore</a></li><li data-type='method'><a href="wsemi.html#.genClockTZ">genClockTZ</a></li><li data-type='method'><a href="wsemi.html#.genDiagFunLog">genDiagFunLog</a></li><li data-type='method'><a href="wsemi.html#.genDiagStreamMasker">genDiagStreamMasker</a></li><li data-type='method'><a href="wsemi.html#.genErr">genErr</a></li><li data-type='method'><a href="wsemi.html#.genFspObj">genFspObj</a></li><li data-type='method'><a href="wsemi.html#.genGradientColor">genGradientColor</a></li><li data-type='method'><a href="wsemi.html#.genID">genID</a></li><li data-type='method'><a href="wsemi.html#.genIDSeq">genIDSeq</a></li><li data-type='method'><a href="wsemi.html#.genPm">genPm</a></li><li data-type='method'><a href="wsemi.html#.genTmpFilePath">genTmpFilePath</a></li><li data-type='method'><a href="wsemi.html#.getBufferSize">getBufferSize</a></li><li data-type='method'><a href="wsemi.html#.getClearPathName">getClearPathName</a></li><li data-type='method'><a href="wsemi.html#.getCsvStrFromData">getCsvStrFromData</a></li><li data-type='method'><a href="wsemi.html#.getDataFromExcelFileU8Arr">getDataFromExcelFileU8Arr</a></li><li data-type='method'><a href="wsemi.html#.getDayDiff">getDayDiff</a></li><li data-type='method'><a href="wsemi.html#.getDayOfWeek">getDayOfWeek</a></li><li data-type='method'><a href="wsemi.html#.getDiag">getDiag</a></li><li data-type='method'><a href="wsemi.html#.getDiagBriefErr">getDiagBriefErr</a></li><li data-type='method'><a href="wsemi.html#.getDiagSecrets">getDiagSecrets</a></li><li data-type='method'><a href="wsemi.html#.getDiagShape">getDiagShape</a></li><li data-type='method'><a href="wsemi.html#.getEnv">getEnv</a></li><li data-type='method'><a href="wsemi.html#.getEnvValue">getEnvValue</a></li><li data-type='method'><a href="wsemi.html#.getErrorMessage">getErrorMessage</a></li><li data-type='method'><a href="wsemi.html#.getExcelU8ArrFromData">getExcelU8ArrFromData</a></li><li data-type='method'><a href="wsemi.html#.getExcelU8ArrFromWorkbook">getExcelU8ArrFromWorkbook</a></li><li data-type='method'><a href="wsemi.html#.getExcelWorkbookFromData">getExcelWorkbookFromData</a></li><li data-type='method'><a href="wsemi.html#.getExcelWorkbookFromWorksheet">getExcelWorkbookFromWorksheet</a></li><li data-type='method'><a href="wsemi.html#.getExcelWorksheetFromData">getExcelWorksheetFromData</a></li><li data-type='method'><a href="wsemi.html#.getFileAccept">getFileAccept</a></li><li data-type='method'><a href="wsemi.html#.getFileBasicHash">getFileBasicHash</a></li><li data-type='method'><a href="wsemi.html#.getFileHash">getFileHash</a></li><li data-type='method'><a href="wsemi.html#.getFileName">getFileName</a></li><li data-type='method'><a href="wsemi.html#.getFileNameExt">getFileNameExt</a></li><li data-type='method'><a href="wsemi.html#.getFileTrueName">getFileTrueName</a></li><li data-type='method'><a href="wsemi.html#.getFileType">getFileType</a></li><li data-type='method'><a href="wsemi.html#.getFileXxHash">getFileXxHash</a></li><li data-type='method'><a href="wsemi.html#.getGlobal">getGlobal</a></li><li data-type='method'><a href="wsemi.html#.getMonthLastDay">getMonthLastDay</a></li><li data-type='method'><a href="wsemi.html#.getMonthNthDayOfWeek">getMonthNthDayOfWeek</a></li><li data-type='method'><a href="wsemi.html#.getObjSize">getObjSize</a></li><li data-type='method'><a href="wsemi.html#.getOptReader">getOptReader</a></li><li data-type='method'><a href="wsemi.html#.getPathParent">getPathParent</a></li><li data-type='method'><a href="wsemi.html#.getTimeBetween">getTimeBetween</a></li><li data-type='method'><a href="wsemi.html#.getTimeDiff">getTimeDiff</a></li><li data-type='method'><a href="wsemi.html#.getTimeFromUnit">getTimeFromUnit</a></li><li data-type='method'><a href="wsemi.html#.getTimeHp">getTimeHp</a></li><li data-type='method'><a href="wsemi.html#.getTimeObject">getTimeObject</a></li><li data-type='method'><a href="wsemi.html#.getTimeRange">getTimeRange</a></li><li data-type='method'><a href="wsemi.html#.getTrace">getTrace</a></li><li data-type='method'><a href="wsemi.html#.getUserAgent">getUserAgent</a></li><li data-type='method'><a href="wsemi.html#.getltdtkeys">getltdtkeys</a></li><li data-type='method'><a href="wsemi.html#.haskey">haskey</a></li><li data-type='method'><a href="wsemi.html#.html2str">html2str</a></li><li data-type='method'><a href="wsemi.html#.htmlDecode">htmlDecode</a></li><li data-type='method'><a href="wsemi.html#.htmlEncode">htmlEncode</a></li><li data-type='method'><a href="wsemi.html#.importResources">importResources</a></li><li data-type='method'><a href="wsemi.html#.interp1">interp1</a></li><li data-type='method'><a href="wsemi.html#.isAbortSignal">isAbortSignal</a></li><li data-type='method'><a href="wsemi.html#.isArrOrTypedArr">isArrOrTypedArr</a></li><li data-type='method'><a href="wsemi.html#.isCallbackFun">isCallbackFun</a></li><li data-type='method'><a href="wsemi.html#.isDate">isDate</a></li><li data-type='method'><a href="wsemi.html#.isDev">isDev</a></li><li data-type='method'><a href="wsemi.html#.isEle">isEle</a></li><li data-type='method'><a href="wsemi.html#.isEleExistByID">isEleExistByID</a></li><li data-type='method'><a href="wsemi.html#.isEmail">isEmail</a></li><li data-type='method'><a href="wsemi.html#.isErr">isErr</a></li><li data-type='method'><a href="wsemi.html#.isFileName">isFileName</a></li><li data-type='method'><a href="wsemi.html#.isHttpUrl">isHttpUrl</a></li><li data-type='method'><a href="wsemi.html#.isIE">isIE</a></li><li data-type='method'><a href="wsemi.html#.isNarrow">isNarrow</a></li><li data-type='method'><a href="wsemi.html#.isPathInside">isPathInside</a></li><li data-type='method'><a href="wsemi.html#.isPidAlive">isPidAlive</a></li><li data-type='method'><a href="wsemi.html#.isPlainObj">isPlainObj</a></li><li data-type='method'><a href="wsemi.html#.isProxy">isProxy</a></li><li data-type='method'><a href="wsemi.html#.isStrHasCapital">isStrHasCapital</a></li><li data-type='method'><a href="wsemi.html#.isStrHasLetter">isStrHasLetter</a></li><li data-type='method'><a href="wsemi.html#.isStrHasLowerCase">isStrHasLowerCase</a></li><li data-type='method'><a href="wsemi.html#.isStrHasNumber">isStrHasNumber</a></li><li data-type='method'><a href="wsemi.html#.isStrHasSpace">isStrHasSpace</a></li><li data-type='method'><a href="wsemi.html#.isStrHasSymbol">isStrHasSymbol</a></li><li data-type='method'><a href="wsemi.html#.isUserIdentify">isUserIdentify</a></li><li data-type='method'><a href="wsemi.html#.isUserName">isUserName</a></li><li data-type='method'><a href="wsemi.html#.isUserPw">isUserPw</a></li><li data-type='method'><a href="wsemi.html#.isWindow">isWindow</a></li><li data-type='method'><a href="wsemi.html#.isab">isab</a></li><li data-type='method'><a href="wsemi.html#.isarr">isarr</a></li><li data-type='method'><a href="wsemi.html#.isarr0">isarr0</a></li><li data-type='method'><a href="wsemi.html#.isarr1">isarr1</a></li><li data-type='method'><a href="wsemi.html#.isb64">isb64</a></li><li data-type='method'><a href="wsemi.html#.isbigint">isbigint</a></li><li data-type='method'><a href="wsemi.html#.isblob">isblob</a></li><li data-type='method'><a href="wsemi.html#.isbol">isbol</a></li><li data-type='method'><a href="wsemi.html#.isday">isday</a></li><li data-type='method'><a href="wsemi.html#.isearr">isearr</a></li><li data-type='method'><a href="wsemi.html#.iseint">iseint</a></li><li data-type='method'><a href="wsemi.html#.isenum">isenum</a></li><li data-type='method'><a href="wsemi.html#.iseobj">iseobj</a></li><li data-type='method'><a href="wsemi.html#.iser">iser</a></li><li data-type='method'><a href="wsemi.html#.isernot">isernot</a></li><li data-type='method'><a href="wsemi.html#.isestr">isestr</a></li><li data-type='method'><a href="wsemi.html#.isfile">isfile</a></li><li data-type='method'><a href="wsemi.html#.isfun">isfun</a></li><li data-type='method'><a href="wsemi.html#.isint">isint</a></li><li data-type='method'><a href="wsemi.html#.ismonth">ismonth</a></li><li data-type='method'><a href="wsemi.html#.isn0int">isn0int</a></li><li data-type='method'><a href="wsemi.html#.isn0num">isn0num</a></li><li data-type='method'><a href="wsemi.html#.isnan">isnan</a></li><li data-type='method'><a href="wsemi.html#.isnbr">isnbr</a></li><li data-type='method'><a href="wsemi.html#.isnint">isnint</a></li><li data-type='method'><a href="wsemi.html#.isnnum">isnnum</a></li><li data-type='method'><a href="wsemi.html#.isnull">isnull</a></li><li data-type='method'><a href="wsemi.html#.isnum">isnum</a></li><li data-type='method'><a href="wsemi.html#.isobj">isobj</a></li><li data-type='method'><a href="wsemi.html#.isobj0">isobj0</a></li><li data-type='method'><a href="wsemi.html#.isp0int">isp0int</a></li><li data-type='method'><a href="wsemi.html#.isp0num">isp0num</a></li><li data-type='method'><a href="wsemi.html#.ispint">ispint</a></li><li data-type='method'><a href="wsemi.html#.ispm">ispm</a></li><li data-type='method'><a href="wsemi.html#.ispnum">ispnum</a></li><li data-type='method'><a href="wsemi.html#.isstr">isstr</a></li><li data-type='method'><a href="wsemi.html#.isstr0">isstr0</a></li><li data-type='method'><a href="wsemi.html#.istime">istime</a></li><li data-type='method'><a href="wsemi.html#.istimeTZ">istimeTZ</a></li><li data-type='method'><a href="wsemi.html#.istimems">istimems</a></li><li data-type='method'><a href="wsemi.html#.istimemsTZ">istimemsTZ</a></li><li data-type='method'><a href="wsemi.html#.isu16arr">isu16arr</a></li><li data-type='method'><a href="wsemi.html#.isu8arr">isu8arr</a></li><li data-type='method'><a href="wsemi.html#.isundefined">isundefined</a></li><li data-type='method'><a href="wsemi.html#.j2o">j2o</a></li><li data-type='method'><a href="wsemi.html#.judge">judge</a></li><li data-type='method'><a href="wsemi.html#.keysmat2ltdt">keysmat2ltdt</a></li><li data-type='method'><a href="wsemi.html#.lowerFind">lowerFind</a></li><li data-type='method'><a href="wsemi.html#.lowerFindEq">lowerFindEq</a></li><li data-type='method'><a href="wsemi.html#.ltdt2vrtsable">ltdt2vrtsable</a></li><li data-type='method'><a href="wsemi.html#.ltdtDiff">ltdtDiff</a></li><li data-type='method'><a href="wsemi.html#.ltdtDiffByKey">ltdtDiffByKey</a></li><li data-type='method'><a href="wsemi.html#.ltdtkeys2mat">ltdtkeys2mat</a></li><li data-type='method'><a href="wsemi.html#.ltdtkeysheads2mat">ltdtkeysheads2mat</a></li><li data-type='method'><a href="wsemi.html#.ltdtmapping">ltdtmapping</a></li><li data-type='method'><a href="wsemi.html#.ltdtmerge">ltdtmerge</a></li><li data-type='method'><a href="wsemi.html#.ltdtpick">ltdtpick</a></li><li data-type='method'><a href="wsemi.html#.ltdtpull">ltdtpull</a></li><li data-type='method'><a href="wsemi.html#.maskDiagCopy">maskDiagCopy</a></li><li data-type='method'><a href="wsemi.html#.maskDiagCtrl">maskDiagCtrl</a></li><li data-type='method'><a href="wsemi.html#.maskDiagErr">maskDiagErr</a></li><li data-type='method'><a href="wsemi.html#.maskDiagHttpUrl">maskDiagHttpUrl</a></li><li data-type='method'><a href="wsemi.html#.maskDiagText">maskDiagText</a></li><li data-type='method'><a href="wsemi.html#.maskDiagToken">maskDiagToken</a></li><li data-type='method'><a href="wsemi.html#.maskDiagUrl">maskDiagUrl</a></li><li data-type='method'><a href="wsemi.html#.mat2ltdt">mat2ltdt</a></li><li data-type='method'><a href="wsemi.html#.matConcat">matConcat</a></li><li data-type='method'><a href="wsemi.html#.matDiff">matDiff</a></li><li data-type='method'><a href="wsemi.html#.matat">matat</a></li><li data-type='method'><a href="wsemi.html#.now2str">now2str</a></li><li data-type='method'><a href="wsemi.html#.now2strp">now2strp</a></li><li data-type='method'><a href="wsemi.html#.nowDay2str">nowDay2str</a></li><li data-type='method'><a href="wsemi.html#.nowms2str">nowms2str</a></li><li data-type='method'><a href="wsemi.html#.nowms2strp">nowms2strp</a></li><li data-type='method'><a href="wsemi.html#.o2j">o2j</a></li><li data-type='method'><a href="wsemi.html#.obj2b64">obj2b64</a></li><li data-type='method'><a href="wsemi.html#.obj2pb64">obj2pb64</a></li><li data-type='method'><a href="wsemi.html#.obj2str">obj2str</a></li><li data-type='method'><a href="wsemi.html#.obj2stru8arr">obj2stru8arr</a></li><li data-type='method'><a href="wsemi.html#.obj2u8arr">obj2u8arr</a></li><li data-type='method'><a href="wsemi.html#.objSortBy">objSortBy</a></li><li data-type='method'><a href="wsemi.html#.objSortByKeys">objSortByKeys</a></li><li data-type='method'><a href="wsemi.html#.oo">oo</a></li><li data-type='method'><a href="wsemi.html#.openLink">openLink</a></li><li data-type='method'><a href="wsemi.html#.pb642obj">pb642obj</a></li><li data-type='method'><a href="wsemi.html#.pickDiagOpt">pickDiagOpt</a></li><li data-type='method'><a href="wsemi.html#.pmChain">pmChain</a></li><li data-type='method'><a href="wsemi.html#.pmConvertResolve">pmConvertResolve</a></li><li data-type='method'><a href="wsemi.html#.pmDebounce">pmDebounce</a></li><li data-type='method'><a href="wsemi.html#.pmHook">pmHook</a></li><li data-type='method'><a href="wsemi.html#.pmHookReject">pmHookReject</a></li><li data-type='method'><a href="wsemi.html#.pmIni">pmIni</a></li><li data-type='method'><a href="wsemi.html#.pmInvResolve">pmInvResolve</a></li><li data-type='method'><a href="wsemi.html#.pmKeyMutex">pmKeyMutex</a></li><li data-type='method'><a href="wsemi.html#.pmMap">pmMap</a></li><li data-type='method'><a href="wsemi.html#.pmQueue">pmQueue</a></li><li data-type='method'><a href="wsemi.html#.pmRetry">pmRetry</a></li><li data-type='method'><a href="wsemi.html#.pmSeries">pmSeries</a></li><li data-type='method'><a href="wsemi.html#.pmThrottle">pmThrottle</a></li><li data-type='method'><a href="wsemi.html#.pmTimeout">pmTimeout</a></li><li data-type='method'><a href="wsemi.html#.preciseNum">preciseNum</a></li><li data-type='method'><a href="wsemi.html#.pseudoRandom">pseudoRandom</a></li><li data-type='method'><a href="wsemi.html#.pseudoRandomIntRange">pseudoRandomIntRange</a></li><li data-type='method'><a href="wsemi.html#.pseudoRandomIntsNdpRange">pseudoRandomIntsNdpRange</a></li><li data-type='method'><a href="wsemi.html#.pseudoRandomIntsRange">pseudoRandomIntsRange</a></li><li data-type='method'><a href="wsemi.html#.pseudoRandomRange">pseudoRandomRange</a></li><li data-type='method'><a href="wsemi.html#.pseudoRandomsRange">pseudoRandomsRange</a></li><li data-type='method'><a href="wsemi.html#.queue">queue</a></li><li data-type='method'><a href="wsemi.html#.random">random</a></li><li data-type='method'><a href="wsemi.html#.randomIntRange">randomIntRange</a></li><li data-type='method'><a href="wsemi.html#.randomIntsNdpRange">randomIntsNdpRange</a></li><li data-type='method'><a href="wsemi.html#.randomIntsRange">randomIntsRange</a></li><li data-type='method'><a href="wsemi.html#.randomRange">randomRange</a></li><li data-type='method'><a href="wsemi.html#.randomsRange">randomsRange</a></li><li data-type='method'><a href="wsemi.html#.rang">rang</a></li><li data-type='method'><a href="wsemi.html#.rep">rep</a></li><li data-type='method'><a href="wsemi.html#.repObj">repObj</a></li><li data-type='method'><a href="wsemi.html#.replace">replace</a></li><li data-type='method'><a href="wsemi.html#.replaceObj">replaceObj</a></li><li data-type='method'><a href="wsemi.html#.replacePlus">replacePlus</a></li><li data-type='method'><a href="wsemi.html#.round">round</a></li><li data-type='method'><a href="wsemi.html#.sanitizeFileName">sanitizeFileName</a></li><li data-type='method'><a href="wsemi.html#.secd">secd</a></li><li data-type='method'><a href="wsemi.html#.sep">sep</a></li><li data-type='method'><a href="wsemi.html#.sepInt">sepInt</a></li><li data-type='method'><a href="wsemi.html#.setIntervalHp">setIntervalHp</a></li><li data-type='method'><a href="wsemi.html#.setOwnKey">setOwnKey</a></li><li data-type='method'><a href="wsemi.html#.setTimeoutHp">setTimeoutHp</a></li><li data-type='method'><a href="wsemi.html#.sind">sind</a></li><li data-type='method'><a href="wsemi.html#.split">split</a></li><li data-type='method'><a href="wsemi.html#.str2aes">str2aes</a></li><li data-type='method'><a href="wsemi.html#.str2b64">str2b64</a></li><li data-type='method'><a href="wsemi.html#.str2hint">str2hint</a></li><li data-type='method'><a href="wsemi.html#.str2md5">str2md5</a></li><li data-type='method'><a href="wsemi.html#.str2obj">str2obj</a></li><li data-type='method'><a href="wsemi.html#.str2sha">str2sha</a></li><li data-type='method'><a href="wsemi.html#.str2sha512">str2sha512</a></li><li data-type='method'><a href="wsemi.html#.str2u8arr">str2u8arr</a></li><li data-type='method'><a href="wsemi.html#.strCompare">strCompare</a></li><li data-type='method'><a href="wsemi.html#.strCompareForVersion">strCompareForVersion</a></li><li data-type='method'><a href="wsemi.html#.strDiff">strDiff</a></li><li data-type='method'><a href="wsemi.html#.strDiffToHtml">strDiffToHtml</a></li><li data-type='method'><a href="wsemi.html#.strFindFuzz">strFindFuzz</a></li><li data-type='method'><a href="wsemi.html#.strFindSimilar">strFindSimilar</a></li><li data-type='method'><a href="wsemi.html#.strOneline">strOneline</a></li><li data-type='method'><a href="wsemi.html#.strTruncate">strTruncate</a></li><li data-type='method'><a href="wsemi.html#.strdelleft">strdelleft</a></li><li data-type='method'><a href="wsemi.html#.strdelright">strdelright</a></li><li data-type='method'><a href="wsemi.html#.strleft">strleft</a></li><li data-type='method'><a href="wsemi.html#.strmid">strmid</a></li><li data-type='method'><a href="wsemi.html#.strright">strright</a></li><li data-type='method'><a href="wsemi.html#.stru8arr2obj">stru8arr2obj</a></li><li data-type='method'><a href="wsemi.html#.tand">tand</a></li><li data-type='method'><a href="wsemi.html#.time2day">time2day</a></li><li data-type='method'><a href="wsemi.html#.time2hour">time2hour</a></li><li data-type='method'><a href="wsemi.html#.time2min">time2min</a></li><li data-type='method'><a href="wsemi.html#.time2msTZ">time2msTZ</a></li><li data-type='method'><a href="wsemi.html#.timeTZ2day">timeTZ2day</a></li><li data-type='method'><a href="wsemi.html#.timeTZ2expire">timeTZ2expire</a></li><li data-type='method'><a href="wsemi.html#.timeTZ2hour">timeTZ2hour</a></li><li data-type='method'><a href="wsemi.html#.timeTZ2min">timeTZ2min</a></li><li data-type='method'><a href="wsemi.html#.timeTZ2ms">timeTZ2ms</a></li><li data-type='method'><a href="wsemi.html#.timeTZ2offset">timeTZ2offset</a></li><li data-type='method'><a href="wsemi.html#.timeTZ2past">timeTZ2past</a></li><li data-type='method'><a href="wsemi.html#.timems2day">timems2day</a></li><li data-type='method'><a href="wsemi.html#.timems2hour">timems2hour</a></li><li data-type='method'><a href="wsemi.html#.timems2min">timems2min</a></li><li data-type='method'><a href="wsemi.html#.timems2time">timems2time</a></li><li data-type='method'><a href="wsemi.html#.timemsTZ2day">timemsTZ2day</a></li><li data-type='method'><a href="wsemi.html#.timemsTZ2expire">timemsTZ2expire</a></li><li data-type='method'><a href="wsemi.html#.timemsTZ2hour">timemsTZ2hour</a></li><li data-type='method'><a href="wsemi.html#.timemsTZ2min">timemsTZ2min</a></li><li data-type='method'><a href="wsemi.html#.timemsTZ2time">timemsTZ2time</a></li><li data-type='method'><a href="wsemi.html#.treeObj">treeObj</a></li><li data-type='method'><a href="wsemi.html#.treeToFilepath">treeToFilepath</a></li><li data-type='method'><a href="wsemi.html#.trim">trim</a></li><li data-type='method'><a href="wsemi.html#.u16arr2b64">u16arr2b64</a></li><li data-type='method'><a href="wsemi.html#.u16arr2u8arr">u16arr2u8arr</a></li><li data-type='method'><a href="wsemi.html#.u8arr2ab">u8arr2ab</a></li><li data-type='method'><a href="wsemi.html#.u8arr2b64">u8arr2b64</a></li><li data-type='method'><a href="wsemi.html#.u8arr2blob">u8arr2blob</a></li><li data-type='method'><a href="wsemi.html#.u8arr2bs">u8arr2bs</a></li><li data-type='method'><a href="wsemi.html#.u8arr2obj">u8arr2obj</a></li><li data-type='method'><a href="wsemi.html#.u8arr2str">u8arr2str</a></li><li data-type='method'><a href="wsemi.html#.u8arr2u16arr">u8arr2u16arr</a></li><li data-type='method'><a href="wsemi.html#.urlParse">urlParse</a></li><li data-type='method'><a href="wsemi.html#.waitFun">waitFun</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#EINT_USE">EINT_USE</a></li><li><a href="global.html#ENUM_USE">ENUM_USE</a></li><li><a href="global.html#KINDS">KINDS</a></li><li><a href="global.html#MAX_SAFE">MAX_SAFE</a></li><li><a href="global.html#TIMER_TIME_MAX">TIMER_TIME_MAX</a></li><li><a href="global.html#_diffPair">_diffPair</a></li><li><a href="global.html#_keysmat2ltdtCore">_keysmat2ltdtCore</a></li><li><a href="global.html#_normKey">_normKey</a></li><li><a href="global.html#addTime">addTime</a></li><li><a href="global.html#b64Fault">b64Fault</a></li><li><a href="global.html#binUrlProblem">binUrlProblem</a></li><li><a href="global.html#buildCmd">buildCmd</a></li><li><a href="global.html#buildPsScript">buildPsScript</a></li><li><a href="global.html#buildSpawnArgs">buildSpawnArgs</a></li><li><a href="global.html#buildSpawnEnv">buildSpawnEnv</a></li><li><a href="global.html#calDayDiff">calDayDiff</a></li><li><a href="global.html#cellRep">cellRep</a></li><li><a href="global.html#cellText">cellText</a></li><li><a href="global.html#chkFsDeps">chkFsDeps</a></li><li><a href="global.html#chkFsLevelOpt">chkFsLevelOpt</a></li><li><a href="global.html#chkFsPath">chkFsPath</a></li><li><a href="global.html#chkHashType">chkHashType</a></li><li><a href="global.html#chkPathMsg">chkPathMsg</a></li><li><a href="global.html#chkRowsKeys">chkRowsKeys</a></li><li><a href="global.html#cintBase">cintBase</a></li><li><a href="global.html#classify">classify</a></li><li><a href="global.html#defer">defer</a></li><li><a href="global.html#detectorEvent">detectorEvent</a></li><li><a href="global.html#detectorFail">detectorFail</a></li><li><a href="global.html#diagIfAsked">diagIfAsked</a></li><li><a href="global.html#ensureBinsOpt">ensureBinsOpt</a></li><li><a href="global.html#errToStr">errToStr</a></li><li><a href="global.html#escapeWinArg">escapeWinArg</a></li><li><a href="global.html#escapeWinCmd">escapeWinCmd</a></li><li><a href="global.html#execCliOnce">execCliOnce</a></li><li><a href="global.html#execSysRoot">execSysRoot</a></li><li><a href="global.html#execThrownMsg">execThrownMsg</a></li><li><a href="global.html#failFields">failFields</a></li><li><a href="global.html#flow">flow</a></li><li><a href="global.html#fmtOffset">fmtOffset</a></li><li><a href="global.html#fmtWall">fmtWall</a></li><li><a href="global.html#fsDepsOpt">fsDepsOpt</a></li><li><a href="global.html#fsDiagCtx">fsDiagCtx</a></li><li><a href="global.html#fsDiagCtxRd">fsDiagCtxRd</a></li><li><a href="global.html#fsDiagFlush">fsDiagFlush</a></li><li><a href="global.html#fsDiagSnapInto">fsDiagSnapInto</a></li><li><a href="global.html#fsErrCause">fsErrCause</a></li><li><a href="global.html#fsErrCode">fsErrCode</a></li><li><a href="global.html#fsErrMsg">fsErrMsg</a></li><li><a href="global.html#fsErrMsgNet">fsErrMsgNet</a></li><li><a href="global.html#fsErrOrig">fsErrOrig</a></li><li><a href="global.html#fsErrSan">fsErrSan</a></li><li><a href="global.html#fsMissFns">fsMissFns</a></li><li><a href="global.html#fsParentDir">fsParentDir</a></li><li><a href="global.html#fsPlainErr">fsPlainErr</a></li><li><a href="global.html#getEnvValueWin">getEnvValueWin</a></li><li><a href="global.html#getMode">getMode</a></li><li><a href="global.html#getOwn">getOwn</a></li><li><a href="global.html#getter">getter</a></li><li><a href="global.html#instantIso">instantIso</a></li><li><a href="global.html#isArgErr">isArgErr</a></li><li><a href="global.html#isArrayLengthOk">isArrayLengthOk</a></li><li><a href="global.html#isBinName">isBinName</a></li><li><a href="global.html#isBinRel">isBinRel</a></li><li><a href="global.html#isCallerOptErr">isCallerOptErr</a></li><li><a href="global.html#isFileFollowLink">isFileFollowLink</a></li><li><a href="global.html#isFileStat">isFileStat</a></li><li><a href="global.html#isJsonNodesOver">isJsonNodesOver</a></li><li><a href="global.html#isOffset">isOffset</a></li><li><a href="global.html#isPathInside">isPathInside</a></li><li><a href="global.html#isPlainEnv">isPlainEnv</a></li><li><a href="global.html#isRealError">isRealError</a></li><li><a href="global.html#isWallDay">isWallDay</a></li><li><a href="global.html#isWallMonth">isWallMonth</a></li><li><a href="global.html#isWallTime">isWallTime</a></li><li><a href="global.html#j2oBase">j2oBase</a></li><li><a href="global.html#judgeCore">judgeCore</a></li><li><a href="global.html#killPid">killPid</a></li><li><a href="global.html#kindDecl">kindDecl</a></li><li><a href="global.html#list">list</a></li><li><a href="global.html#localOffsetMs">localOffsetMs</a></li><li><a href="global.html#maxminsLimits">maxminsLimits</a></li><li><a href="global.html#mergeInject">mergeInject</a></li><li><a href="global.html#normKeyField">normKeyField</a></li><li><a href="global.html#nowLocal">nowLocal</a></li><li><a href="global.html#numDecl">numDecl</a></li><li><a href="global.html#numJudge">numJudge</a></li><li><a href="global.html#o2jBase">o2jBase</a></li><li><a href="global.html#offsetMin">offsetMin</a></li><li><a href="global.html#optVal">optVal</a></li><li><a href="global.html#ot">ot</a></li><li><a href="global.html#parseInput">parseInput</a></li><li><a href="global.html#parseJsEntryFromCmd">parseJsEntryFromCmd</a></li><li><a href="global.html#parseLsof">parseLsof</a></li><li><a href="global.html#parseNetstat">parseNetstat</a></li><li><a href="global.html#parseNumOpt">parseNumOpt</a></li><li><a href="global.html#parsePs">parsePs</a></li><li><a href="global.html#parseTimeAny">parseTimeAny</a></li><li><a href="global.html#parseVersion">parseVersion</a></li><li><a href="global.html#parseWallUnit">parseWallUnit</a></li><li><a href="global.html#pickOpt">pickOpt</a></li><li><a href="global.html#plainKind">plainKind</a></li><li><a href="global.html#plan">plan</a></li><li><a href="global.html#pmMarkHandled">pmMarkHandled</a></li><li><a href="global.html#pmOnRejected">pmOnRejected</a></li><li><a href="global.html#pmReadItems">pmReadItems</a></li><li><a href="global.html#pmSettleByState">pmSettleByState</a></li><li><a href="global.html#query">query</a></li><li><a href="global.html#rangeVal">rangeVal</a></li><li><a href="global.html#readBlobChunks">readBlobChunks</a></li><li><a href="global.html#readFill">readFill</a></li><li><a href="global.html#readInput">readInput</a></li><li><a href="global.html#readInputMode">readInputMode</a></li><li><a href="global.html#realErrorToStr">realErrorToStr</a></li><li><a href="global.html#resolveCommand">resolveCommand</a></li><li><a href="global.html#rmNoNewlineMark">rmNoNewlineMark</a></li><li><a href="global.html#roundOffMin">roundOffMin</a></li><li><a href="global.html#run">run</a></li><li><a href="global.html#runCmd">runCmd</a></li><li><a href="global.html#runCmdSync">runCmdSync</a></li><li><a href="global.html#safeText">safeText</a></li><li><a href="global.html#sleepSync">sleepSync</a></li><li><a href="global.html#splitArrs">splitArrs</a></li><li><a href="global.html#stableStringify">stableStringify</a></li><li><a href="global.html#tagOf">tagOf</a></li><li><a href="global.html#tmpPathWith">tmpPathWith</a></li><li><a href="global.html#toInstantMs">toInstantMs</a></li><li><a href="global.html#toMat">toMat</a></li><li><a href="global.html#toResultError">toResultError</a></li><li><a href="global.html#toResultErrorDiag">toResultErrorDiag</a></li><li><a href="global.html#toResultErrorStep">toResultErrorStep</a></li><li><a href="global.html#unbox">unbox</a></li><li><a href="global.html#utcDay">utcDay</a></li><li><a href="global.html#wallMs">wallMs</a></li><li><a href="global.html#whereList">whereList</a></li><li><a href="global.html#withCause">withCause</a></li><li><a href="global.html#writeXlsxSafe">writeXlsxSafe</a></li><li><a href="global.html#zoneFormatter">zoneFormatter</a></li><li><a href="global.html#zoneOffsetMs">zoneOffsetMs</a></li><li><a href="global.html#zoneWall">zoneWall</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">genFspObj.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import genErr from './genErr.mjs'
+import getOptReader from './getOptReader.mjs'
+import isfile from './isfile.mjs'
+import isblob from './isblob.mjs'
+import isPlainObj from './isPlainObj.mjs'
+import tagOf from './_tagOf.mjs'
+import { readLength } from './_arrayLength.mjs'
+import chkFsPath from './_chkFsPath.mjs'
+import pathPosix, { argErr, segsOf } from './_pathPosix.mjs'
+
+
+//READ_MAX, 一次讀入之大小上限(位元組), 同Node之fs.promises.readFile(2 GiB), 超過者拋ERR_FS_FILE_TOO_LARGE
+let READ_MAX = 2147483647
+
+
+//SYS_TEXT, 系統錯誤之說明: 除EIO外同Node; 訊息與欄位皆不帶路徑(R-FS-MSG-V20-01)
+let SYS_TEXT = {
+    ENOENT: 'no such file or directory',
+    ENOTDIR: 'not a directory',
+    EISDIR: 'illegal operation on a directory',
+    EIO: 'i/o error, the file can not be read or was changed after it was selected',
+}
+
+
+//sysErr, 系統錯誤: code、syscall同Node, 使fs*Core得以分辨不存在與其他錯誤; 有原錯誤者置於cause(不可列舉)
+function sysErr(code, syscall, cause) {
+    let extra = cause === undefined ? { syscall } : { syscall, cause }
+    return genErr(code, `${code}: ${SYS_TEXT[code]}, ${syscall}`, extra)
+}
+
+
+//foldName, 檔名之大小寫摺疊, 對照規則同NTFS: 逐一UTF-16碼元轉大寫, 只採可再轉回原字者('ß'不成為'SS', 'ı'不成為'I')
+//  例外: 喬治亞、切羅基與較新之拉丁、西里爾等擴充字母NTFS不摺疊而此摺疊; 帶下標iota之希臘字母(U+1F80至U+1FFC, 27對)NTFS摺疊而此不摺疊
+function foldName(name) {
+    if (/^[ -~]*$/.test(name)) {
+        return name.toUpperCase()
+    }
+    return name.split('').map((c) => {
+        let u = c.toUpperCase()
+        return u.toLowerCase() === c ? u : c
+    }).join('')
+}
+
+
+//toList, 陣列或FileList取成元素清單; 其他輸入、length不可信或讀取拋錯者拋錯
+function toList(files) {
+    let vs = null
+    try {
+        if (Array.isArray(files)) {
+            let n = readLength(files)
+            vs = n === null ? null : Array.from({ length: n }, (_, i) => files[i])
+        }
+        else if (tagOf(files) === '[object FileList]') {
+            let n = files.length
+            vs = Number.isInteger(n) &amp;&amp; n >= 0 ? Array.from(files) : null
+        }
+    }
+    catch (err) {
+        vs = null
+    }
+    if (vs === null) {
+        throw new Error('invalid files: must be a FileList or an array')
+    }
+    return vs
+}
+
+
+//FOLDER, 資料夾之內容欄位
+let FOLDER = { file: null, size: 0, mtimeMs: 0 }
+
+
+//toItem, 元素取成{ path, file, size, mtimeMs }, 資料夾之file為null; 大小與修改時間於此時取好: 選入後才被刪除或改動之檔案, 其後才取者各瀏覽器之值不一(可能為0)
+function toItem(v, i) {
+    let msg = `invalid files[${i}]: must be a File, { path, file } or { path, type: 'folder' }`
+    let r = null
+    try {
+        if (isfile(v)) {
+            r = { path: v.webkitRelativePath || v.name, type: 'file', file: v }
+        }
+        else if (v !== null &amp;&amp; typeof v === 'object' &amp;&amp; v.path !== undefined) {
+            r = { path: v.path, type: v.type, file: v.file }
+        }
+    }
+    catch (err) {
+        r = null
+    }
+    if (r === null) {
+        throw new Error(msg)
+    }
+
+    //check, 路徑須為非空字串且不含NUL字元
+    let msgPath = chkFsPath(r.path, `files[${i}].path`)
+    if (msgPath) {
+        throw new Error(msgPath)
+    }
+
+    //資料夾
+    if (r.type === 'folder') {
+        if (r.file !== undefined &amp;&amp; r.file !== null) {
+            throw new Error(`invalid files[${i}].file: must not be given for a folder`)
+        }
+        return { path: r.path, ...FOLDER }
+    }
+
+    //檔案, 大小與修改時間讀取拋錯或無法取整數者同非Blob, 不帶出原錯誤
+    let f = null
+    try {
+        if (isblob(r.file)) {
+            let ms = Math.trunc(r.file.lastModified) //Blob沒有修改時間, 為0
+            f = { path: r.path, file: r.file, size: r.file.size, mtimeMs: Number.isFinite(ms) ? ms : 0 }
+        }
+    }
+    catch (err) {}
+    if (f === null) {
+        throw new Error(`invalid files[${i}].file: must be a Blob or a File`)
+    }
+    return f
+}
+
+
+//genTree, 各檔案與其全部上層資料夾之樹: 逐段以Map存放, 不以完整路徑為鍵; 名稱為'__proto__'等者與一般檔名無異, 路徑內之「..」夾在根之內
+function genTree(files, keyOf) {
+    let ino = 0
+
+    //node, file為null者為資料夾; by為建立此項之元素索引, given為明確給過此路徑之元素索引(由檔案路徑推得之上層資料夾與根為null); list為排序後之內容, 首次列舉時產生
+    let node = (name, up, it, by) => {
+        ino++
+        return { name, up, ino, file: it.file, size: it.size, mtimeMs: it.mtimeMs, kids: it.file === null ? new Map() : null, by, given: null, list: null }
+    }
+
+    //errBoth, 同一路徑既為檔案又為資料夾之錯誤: 以索引指出相衝之元素, 不帶路徑
+    let errBoth = (i, t) => {
+        return new Error(`invalid files[${i}].path: must not be both a file and a folder (conflicts with files[${t.by}])`)
+    }
+
+    let root = node('', null, FOLDER, null)
+
+    toList(files).forEach((v, i) => {
+        let it = toItem(v, i)
+        let segs = segsOf(it.path, true)
+        if (segs.length === 0 &amp;&amp; it.file !== null) { //根恆為資料夾, 並非與某一元素相衝
+            throw new Error(`invalid files[${i}].path: must be a file path`)
+        }
+        let t = root
+        segs.forEach((s, k) => {
+            let kid = t.kids === null ? null : t.kids.get(keyOf(s))
+            if (kid === undefined) {
+                kid = node(s, t, k === segs.length - 1 ? it : FOLDER, i)
+                t.kids.set(keyOf(s), kid)
+            }
+            if (kid === null) { //上層為已給過之檔案
+                throw errBoth(i, t)
+            }
+            t = kid
+        })
+        if ((t.file === null) !== (it.file === null)) {
+            throw errBoth(i, t)
+        }
+        if (t.given !== null) {
+            throw new Error(`invalid files[${i}].path: must be a unique ${it.file === null ? 'folder' : 'file'} path (duplicated with files[${t.given}])`)
+        }
+        t.given = i
+    })
+
+    return root
+}
+
+
+//readFsOpt, 封裝版fs各方法之選項: keys為支援之鍵, 給了不支援之選項即拋錯(不忽略: 忽略recursive會使呼叫端少列檔案而不自知); 值為undefined、null者視為未給, 不支援之選項給false者等同不使用
+function readFsOpt(opt, keys) {
+    let r = Object.create(null)
+    if (opt === undefined || opt === null) {
+        return r
+    }
+    if (typeof opt === 'string' &amp;&amp; keys.includes('encoding')) {
+        r.encoding = opt //fs之字串選項為編碼
+    }
+    else if (isPlainObj(opt)) {
+        for (let k of Object.keys(opt)) {
+            let v = opt[k]
+            if (v === undefined || v === null) {
+                continue
+            }
+            if (keys.includes(k)) {
+                r[k] = v
+            }
+            else if (v !== false) {
+                throw argErr('ERR_INVALID_ARG_VALUE', keys.length > 0 ? `invalid opt: must only contain ${keys.join(', ')}` : 'invalid opt: must not contain any option')
+            }
+        }
+    }
+    else {
+        throw argErr('ERR_INVALID_ARG_TYPE', 'invalid opt: must be an object')
+    }
+    if (r.encoding !== undefined &amp;&amp; !(typeof r.encoding === 'string' &amp;&amp; /^utf-?8$/i.test(r.encoding))) {
+        throw argErr('ERR_INVALID_ARG_VALUE', 'invalid opt.encoding: must be utf8')
+    }
+    return r
+}
+
+
+//kindOf, 項目種類之三個判定函數(fs.Stats與fs.Dirent共用); 選入之檔案沒有連結
+function kindOf(t) {
+    return {
+        isFile: () => t.kids === null,
+        isDirectory: () => t.kids !== null,
+        isSymbolicLink: () => false,
+    }
+}
+
+
+//readBytes, 讀取Blob之內容: 選入後被刪除者為ENOENT, 其syscall由呼叫端給(同Node: readFile為open, openAsBlob為stat); 被改動、無權限或讀得之長度不符者為EIO
+async function readBytes(blob, size, syscall) {
+    let ab = null
+    try {
+        ab = await blob.arrayBuffer()
+    }
+    catch (err) {
+        if (err &amp;&amp; err.name === 'NotFoundError') {
+            throw sysErr('ENOENT', syscall, err)
+        }
+        throw sysErr('EIO', 'read', err)
+    }
+    if (ab.byteLength !== size) {
+        throw sysErr('EIO', 'read')
+    }
+    return new Uint8Array(ab)
+}
+
+
+//decodeUtf8, 解碼並保留BOM(同Node); 超過執行環境之字串長度上限時有拋錯者亦有回空字串者, 皆拋ERR_STRING_TOO_LONG
+function decodeUtf8(u8a) {
+    let td = new TextDecoder('utf-8', { ignoreBOM: true }) //置於try之外: 執行環境沒有TextDecoder者為其原錯誤, 不誤報為過長
+    let c = ''
+    let extra = {}
+    try {
+        c = td.decode(u8a)
+    }
+    catch (err) {
+        extra = { cause: err }
+    }
+    if (c === '' &amp;&amp; u8a.length > 0) {
+        throw genErr('ERR_STRING_TOO_LONG', 'the file is too long to be read as a string, read it without encoding or use openAsBlob', extra)
+    }
+    return c
+}
+
+
+//genFs, 以樹為內容之唯讀fs
+function genFs(root, keyOf) {
+
+    //find, 取路徑所指之項目, 沒有者為null; 工作路徑為根, 故相對路徑亦自根起算
+    let find = (fp) => {
+        let t = root
+        for (let s of segsOf(fp, true)) {
+            t = t.kids === null ? undefined : t.kids.get(keyOf(s))
+            if (t === undefined) {
+                return null
+            }
+        }
+        return t
+    }
+
+    //need, 同find, 但路徑無效或沒有該項目者拋錯
+    let need = (fp, syscall) => {
+        if (typeof fp !== 'string') {
+            throw argErr('ERR_INVALID_ARG_TYPE', 'invalid path: must be a string')
+        }
+        if (fp.includes('\0')) {
+            throw argErr('ERR_INVALID_ARG_VALUE', 'invalid path: must not contain a NUL character')
+        }
+        let t = fp === '' ? null : find(fp)
+        if (t === null) {
+            throw sysErr('ENOENT', syscall)
+        }
+        return t
+    }
+
+    //needFile, 同need, 但為資料夾者拋錯
+    let needFile = (fp, syscall) => {
+        let t = need(fp, syscall)
+        if (t.kids !== null) {
+            throw sysErr('EISDIR', 'read')
+        }
+        return t
+    }
+
+    let existsSync = (fp) => {
+        return typeof fp === 'string' &amp;&amp; fp !== '' &amp;&amp; find(fp) !== null
+    }
+
+    let genStat = (syscall) => (fp, opt) => {
+        let o = readFsOpt(opt, ['bigint', 'throwIfNoEntry'])
+        let t = null
+        try {
+            t = need(fp, syscall)
+        }
+        catch (err) {
+            if (o.throwIfNoEntry === false &amp;&amp; err.code === 'ENOENT') {
+                return undefined
+            }
+            throw err
+        }
+        let num = o.bigint ? BigInt : Number
+        return { ...kindOf(t), dev: num(1), ino: num(t.ino), nlink: num(1), size: num(t.size), mtimeMs: num(t.mtimeMs), mtime: new Date(t.mtimeMs) }
+    }
+    let statSync = genStat('stat')
+    let lstatSync = genStat('lstat')
+
+    //readdirSync, 次序固定而與選入之方式無關: 依大小寫摺疊後之名稱排序(同Windows之檔案系統), 相同者再依原名稱
+    let readdirSync = (fd, opt) => {
+        let o = readFsOpt(opt, ['withFileTypes', 'encoding'])
+        let t = need(fd, 'scandir')
+        if (t.kids === null) {
+            throw sysErr('ENOTDIR', 'scandir')
+        }
+        if (t.list === null) {
+            t.list = [...t.kids.values()]
+                .map((kid) => ({ kid, fold: foldName(kid.name) }))
+                .sort((a, b) => (a.fold &lt; b.fold ? -1 : a.fold > b.fold ? 1 : a.kid.name &lt; b.kid.name ? -1 : 1))
+                .map((v) => v.kid)
+        }
+        return t.list.map((kid) => (o.withFileTypes ? { name: kid.name, parentPath: fd, ...kindOf(kid) } : kid.name))
+    }
+
+    //realpathSync, 沒有連結, 故為解析後之絕對路徑; 不分大小寫時回傳選入時之原名稱
+    let realpathSync = (fp, opt) => {
+        readFsOpt(opt, ['encoding'])
+        let names = []
+        for (let t = need(fp, 'lstat'); t.up !== null; t = t.up) {
+            names.unshift(t.name)
+        }
+        return `/${names.join('/')}`
+    }
+
+    let readFile = async (fp, opt) => {
+        let o = readFsOpt(opt, ['encoding'])
+        let t = needFile(fp, 'open')
+        if (t.size > READ_MAX) {
+            throw genErr('ERR_FS_FILE_TOO_LARGE', 'the file is larger than 2 GiB, use openAsBlob')
+        }
+        let u8a = await readBytes(t.file, t.size, 'open')
+        return o.encoding === undefined ? u8a : decodeUtf8(u8a)
+    }
+
+    //openAsBlob, 回傳選入之File或Blob本身(不讀入內容, 可供分段讀取); 先讀首個位元組確認仍可讀, 避免已被刪除之檔案其後以分段讀取時當成空檔
+    let openAsBlob = async (fp, opt) => {
+        readFsOpt(opt, [])
+        let t = needFile(fp, 'stat')
+        await readBytes(t.size > 0 ? t.file.slice(0, 1) : t.file, Math.min(t.size, 1), 'stat')
+        return t.file
+    }
+
+    return {
+        existsSync,
+        statSync,
+        lstatSync,
+        readdirSync,
+        realpathSync,
+        openAsBlob,
+        promises: {
+            stat: async (fp, opt) => statSync(fp, opt),
+            lstat: async (fp, opt) => lstatSync(fp, opt),
+            readdir: async (fd, opt) => readdirSync(fd, opt),
+            readFile,
+        },
+    }
+}
+
+
+/**
+ * 將選入之檔案做成唯讀之檔案操作物件{ fs, path }，可直接作為fs*Core系函數之opt，使同一段檔案讀取程式於瀏覽器與Node皆可執行
+ *
+ * files為必須參數，於瀏覽器與Node之行為相同：fs之內容即為該等檔案，path以「/」分隔。本函數不匯入亦不回傳執行環境內建之fs；Node端要讀取磁碟檔案者，由其入口自行匯入fs與path，注入同一段程式(見範例)
+ *
+ * 唯讀fs提供existsSync、statSync、lstatSync、readdirSync、realpathSync、openAsBlob、promises.stat、promises.lstat、promises.readdir、promises.readFile。瀏覽器之主執行緒無法同步讀取檔案內容，故不提供readFileSync，亦不提供任何寫入方法；需要該等方法之fs*Core會回報opt.fs缺少之方法名稱
+ * 1. 路徑以「/」分隔，工作路徑固定為根「/」：'a/b.txt'與'/a/b.txt'為同一檔案，超出根之「..」夾在根之內；選入之檔案沒有連結，lstatSync與statSync結果相同
+ * 2. statSync之size、mtimeMs、mtime為呼叫本函數當下之大小與修改時間，資料夾與沒有修改時間之Blob為0；另提供dev、ino、nlink；支援選項bigint、throwIfNoEntry
+ * 3. readdirSync之次序固定而與選入之方式無關，同Windows之Node；支援選項withFileTypes、encoding(僅utf8)。此次序與opt.useIgnoreCase之大小寫對照，於喬治亞、切羅基、帶下標iota之希臘字母及較新之拉丁、西里爾等擴充字母與Windows不盡相同
+ * 4. promises.readFile未給編碼回傳Uint8Array，編碼給'utf8'回傳字串並保留BOM(同Node)，其他編碼拋錯；超過2 GiB者錯誤碼為ERR_FS_FILE_TOO_LARGE，過長而無法成為字串者為ERR_STRING_TOO_LONG。openAsBlob以Promise回傳選入之File或Blob本身，供大檔分段讀取，不支援選項；其回傳後檔案才被刪除或改動者，讀取該File或Blob時為執行環境之原錯誤(DOMException，name為NotFoundError或NotReadableError)，不帶第5點之錯誤碼
+ * 5. 選入後檔案被刪除者，讀取時錯誤碼為ENOENT，但執行環境未區分刪除與改動者(如Node之fs.openAsBlob所得之Blob)為EIO；被改動或無法讀取者為EIO。執行環境之原錯誤於cause，須重新選入。Chromium系瀏覽器只依修改時間判斷檔案是否改動，內容已改而修改時間未變者，promises.readFile於長度亦改變時仍為EIO，長度未變者及openAsBlob無法察覺
+ * 6. 錯誤之code與syscall同Node(ENOENT、ENOTDIR、EISDIR、EIO，引數無效為ERR_INVALID_ARG_TYPE、ERR_INVALID_ARG_VALUE)，訊息與欄位不帶路徑；給了上列以外之選項(如readdirSync之recursive)者拋錯而不忽略
+ *
+ * path提供sep、isAbsolute、normalize、join、resolve、basename、dirname、extname、relative，結果同Node之path.posix於工作路徑為「/」時
+ *
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/genFspObj.test.mjs Github}
+ * @memberOf wsemi
+ * @param {FileList|Array} files 輸入檔案清單，必須參數，可為FileList(檔案輸入框、拖放)或陣列，空清單為只有根資料夾；非FileList或陣列者(含未給、null、類陣列物件)同步拋出Error('invalid files: must be a FileList or an array')。元素可為：
+ *   File：路徑取webkitRelativePath(以資料夾選入者)，沒有者取name(瀏覽器之資料夾輸入框不提供空資料夾)；
+ *   { path, file }：file為File或Blob，domDropFiles回傳之filesTree(只有檔案)與entries(含資料夾)可直接給入；
+ *   { path, type: 'folder' }：資料夾，供列出空資料夾(有檔案之資料夾不必給)。
+ *   元素不合者同步拋出Error(如'invalid files[0]: must be a File, { path, file } or { path, type: 'folder' }')；路徑重複者('invalid files[2].path: must be a unique file path (duplicated with files[0])'，資料夾者為folder path)、同一路徑既為檔案又為資料夾者('invalid files[2].path: must not be both a file and a folder (conflicts with files[0])')、檔案之路徑為根者('invalid files[0].path: must be a file path')亦同步拋出Error；訊息以索引指出元素，皆不帶檔名
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Boolean} [opt.useIgnoreCase=false] 輸入路徑是否不分大小寫布林值，true為不分(同Windows，只有大小寫不同之兩路徑視為重複)，列舉與realpathSync仍回傳原名稱；須為原始布林，非預期之輸入視為未給，預設false
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.useIgnoreCase為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @returns {Object} 回傳檔案操作物件，fs欄位為檔案系統物件，path欄位為路徑物件
+ * @example
+ *
+ * async function test() {
+ *
+ *     let files = [
+ *         { path: 'data/readme.txt', file: new Blob(['abc中文']) },
+ *         { path: 'data/sub/b.json', file: new Blob(['{"n":1}']) },
+ *         { path: 'data/empty', type: 'folder' },
+ *     ]
+ *     let { fs, path } = genFspObj(files)
+ *
+ *     console.log(fs.readdirSync('data'))
+ *     // => [ 'empty', 'readme.txt', 'sub' ]
+ *
+ *     console.log(path.join('data', 'sub', 'b.json'), fs.existsSync('/data/sub/b.json'))
+ *     // => data/sub/b.json true
+ *
+ *     console.log(await fs.promises.readFile('data/readme.txt', 'utf8'))
+ *     // => abc中文
+ *
+ *     console.log(fsGetFilesInFolderCore('data', { fs, path }).map((v) => v.path))
+ *     // => [ '/data/readme.txt', '/data/sub/b.json' ]
+ *
+ *     try {
+ *         genFspObj(null)
+ *     }
+ *     catch (err) {
+ *         console.log(err.message)
+ *     }
+ *     // => invalid files: must be a FileList or an array
+ *
+ * }
+ * test()
+ *     .catch((err) => {
+ *         console.log(err)
+ *     })
+ *
+ * //one reading function for the browser and for nodejs, fsp is { fs, path }
+ * //let listFiles = (fsp) => fsGetFilesInFolderCore('data', fsp).map((v) => v.name)
+ *
+ * //entry of the browser: the files selected by &lt;input type="file" webkitdirectory>
+ * //listFiles(genFspObj(input.files))
+ *
+ * //entry of nodejs: import the built-in fs and path there, genFspObj is not needed
+ * //import fs from 'fs'
+ * //import path from 'path'
+ * //listFiles({ fs, path })
+ *
+ */
+function genFspObj(files, opt = {}) {
+
+    //useIgnoreCase
+    let rd = getOptReader('wsemi genFspObj', opt, { keys: ['useIgnoreCase'] })
+    let useIgnoreCase = rd('useIgnoreCase', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
+
+    //keyOf, 一段名稱之鍵
+    let keyOf = useIgnoreCase ? foldName : (name) => name
+
+    return { fs: genFs(genTree(files, keyOf), keyOf), path: pathPosix }
+}
+
+
+export default genFspObj
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 23 2026 22:07:46 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>

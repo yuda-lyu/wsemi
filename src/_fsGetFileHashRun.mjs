@@ -1,6 +1,5 @@
 import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
-import isPlainObj from './isPlainObj.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
 import fsGetFileBasicHashCore from './fsGetFileBasicHashCore.mjs'
 import fsGetFileXxHashCore from './fsGetFileXxHashCore.mjs'
@@ -10,15 +9,12 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import chkHashType from './_chkHashType.mjs'
+import { BLOB_HASH_TYPES, isBlobFs } from './_fsBlob.mjs'
 import readUseSync from './_readUseSync.mjs'
 
 
 //本檔為內部使用, 不由index匯出: fsGetFileHashCore與fsGetFileHashSyncCore共用之單一實作(規格〈同步與非同步模式之統一〉S8)
 //  參數檢測(路徑、相依、opt.type、一般檔案)只有一份(prep), 兩種模式只差: 相依所需之fs方法(同步須另有openSync等)、同步不支援'xxhash64'、失敗之呈現(非同步reject字串, 同步拋Error)、讀取檔案之方式(串流或同步分塊)
-
-
-//hasOwn
-let hasOwn = Object.prototype.hasOwnProperty
 
 
 //CHUNK, 同步模式每次讀取之位元組數: 分塊更新雜湊, 大檔不整份載入記憶體
@@ -32,27 +28,6 @@ let RULE_CHUNK_SIZE = { fn: 'fsGetFileHashCore', name: 'opt.chunkSize', kind: 'e
 //FS_METHODS, 相依檢查所需之fs方法(讀取串流之createReadStream於非同步模式用到時才檢查)
 let FS_METHODS_ASYNC = ['statSync', 'lstatSync']
 let FS_METHODS_SYNC = ['statSync', 'lstatSync', 'openSync', 'readSync', 'closeSync']
-
-
-//omitUseSync, 回傳不含opt.useSync之opt淺複本(供呼叫端展開合併前使用): useSync之存取器可拋錯(S2: 視為未給, 不得因它而整個失敗), 且模式已由readUseSync讀取過一次, 不重複讀取; 其餘可列舉之自有鍵(含存取器與Symbol鍵)原樣帶過(其讀取之處置維持呼叫端既有行為); 非一般物件或無useSync自有鍵者原樣回傳, 不拋錯
-function omitUseSync(opt) {
-    try {
-        if (isPlainObj(opt) && hasOwn.call(opt, 'useSync')) {
-            let o = {}
-            for (let k of Reflect.ownKeys(opt)) {
-                if (k !== 'useSync') {
-                    let d = Object.getOwnPropertyDescriptor(opt, k)
-                    if (d && d.enumerable) {
-                        Object.defineProperty(o, k, d)
-                    }
-                }
-            }
-            return o
-        }
-    }
-    catch (err) {}
-    return opt
-}
 
 
 //prep, 兩種模式共用之參數檢測, 不拋錯; 回傳{ ok: false, msg }(說明字串)、{ ok: false, caught: true, e }(捕捉之錯誤值, 呈現依模式)或{ ok: true, fs, crypto, type, chunkSize }
@@ -95,8 +70,11 @@ function prep(fp, opt, sync) {
             return { ok: false, msg: msgDeps }
         }
 
-        //check, 雜湊演算法(安全相關opt, W-08): 給了而無效即拒絕, 先於讀檔; 允許集合為注入之crypto.getHashes(), 非同步另含'xxhash64'(同步不支援: 其wasm須非同步載入, Node之crypto.getHashes()不含)
-        let msgType = chkHashType(type, sync ? { crypto } : { crypto, xx: true })
+        //useBlob, 非同步模式且注入之fs沒有createReadStream而有openAsBlob者以Blob計算(見_fsBlob), 不需crypto
+        let useBlob = !sync && isBlobFs(fs)
+
+        //check, 雜湊演算法(安全相關opt, W-08): 給了而無效即拒絕, 先於讀檔; 允許集合為注入之crypto.getHashes(), 非同步另含'xxhash64'(同步不支援: 其wasm須非同步載入, Node之crypto.getHashes()不含); 以Blob計算者為固定集合
+        let msgType = chkHashType(type, sync ? { crypto } : (useBlob ? { list: [...BLOB_HASH_TYPES, 'xxhash64'] } : { crypto, xx: true }))
         if (msgType) {
             return { ok: false, msg: msgType }
         }
@@ -104,8 +82,8 @@ function prep(fp, opt, sync) {
             type = 'sha512'
         }
 
-        //check, 非xxhash64之路徑需用crypto.createHash: 相依缺漏先於讀檔(含判斷檔案是否存在)回報, 與fsGetFileBasicHashCore同訊息同順序(R-FS-DEPS-01); xxhash64不經crypto, 不檢查
-        if (type !== 'xxhash64') {
+        //check, 非xxhash64之路徑需用crypto.createHash: 相依缺漏先於讀檔(含判斷檔案是否存在)回報, 與fsGetFileBasicHashCore同訊息同順序(R-FS-DEPS-01); xxhash64與以Blob計算者不經crypto, 不檢查
+        if (type !== 'xxhash64' && !useBlob) {
             let msgCrypto = chkFsDeps({ crypto }, { crypto: ['createHash'] })
             if (msgCrypto) {
                 return { ok: false, msg: msgCrypto }
@@ -195,5 +173,4 @@ function run(fp, opt, forceSync) {
 }
 
 
-export { omitUseSync }
 export default run

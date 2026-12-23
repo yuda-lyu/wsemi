@@ -12,7 +12,8 @@ let RULE_NUM = { fn: 'rang', name: 'num', kind: 'eint', chk: { use: 'count', min
  * rStart與rEnd為必須參數，須為有效數字(isenum，數字字串亦可，去頭尾空白後取值)，無效(含Infinity、NaN、'0x10'、包裝物件、非數字字串)回傳[]；
  * num為opt類參數(預設2)，須為有效整數且為個數(1~4294967295)，非預期之輸入(0、負數、小數、Infinity、'0x4'、包裝物件等)視為未給而改用預設2，不報錯
  * 兩端皆有效但計算結果溢位(如rang(-Number.MAX_VALUE, Number.MAX_VALUE)之間隔溢位為Infinity)，結果元素不為有效數字，回傳[]
- * 首末兩點即為rStart與rEnd(無捨入誤差)，中間各點由兩端加權算出而不逐點累加，誤差不隨點數增加，且對稱之起訖得對稱之各點
+ * 首末兩點即為rStart與rEnd(無捨入誤差)，中間各點由兩端算出而不逐點累加，誤差不隨點數增加，且對稱之起訖得對稱之各點；起訖、兩者之差與間隔皆為整數且絕對值不逾Number.MAX_SAFE_INTEGER者，各點皆為精確之整數
+ * 各點依起訖方向不倒退(遞增者不小於前一點，遞減者不大於前一點)；起訖極為接近而容不下各點者(間隔小於浮點解析度)，相鄰點可為相同之值
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/rang.test.mjs Github}
  * @memberOf wsemi
@@ -94,11 +95,32 @@ function rang(rStart, rEnd, num = 2) {
     //useWeight, 兩端乘以份數皆不溢位者以加權計算, 否則(數值極大時)先除再乘
     let useWeight = Number.isFinite(hi * num) && Number.isFinite(lo * num)
 
+    //isExact, 起訖為整數且乘以份數不逾2^53者, 加權之分子為精確之整數而只於相除時捨入一次, 各點即為最近之浮點數; 改用差值反而多一次捨入(rang(1, 2, 100)會得1.1400000000000001)
+    let isExact = [rStart, rEnd, hi * num, lo * num].every(Number.isSafeInteger)
+    //useDiff, 兩端同號且絕對值相差不逾一倍者(兩端之差無捨入誤差), 自較近之一端以差值計算, 誤差較加權小; 其餘不可用差值, 跨零者於0附近會因相消而失準
+    let useDiff = !isExact && ((lo > 0 && hi <= lo * 2) || (hi < 0 && lo >= hi * 2))
+    let d = rEnd - rStart
+    let part = (k) => (Number.isFinite(d * num) ? d * k / num : d * (k / num))
+    //useInt, 起訖、差值與間隔皆為整數且不逾2^53者, 各點直接以整數算出而無誤差: 加權之乘積會逾2^53而使各點不為整數
+    let useInt = Number.isSafeInteger(rStart) && Number.isSafeInteger(rEnd) && Number.isSafeInteger(d) && Number.isInteger(dx)
+    //half, 自rStart起算之點數: 與兩端等距之中點自絕對值較小之一端起算, 使起訖對調或同時變號者得同一組點
+    let half = Math.abs(rStart) <= Math.abs(rEnd) ? num / 2 : (num - 1) / 2
+
     //rs, 首末兩點直接取兩端; 不逐點累加: 累加之誤差隨點數增加, 使末點不等於rEnd(以各點為分組邊界者會漏掉最大值)
+    //  每一點限於前一點與終點之間: 起訖極為接近時, 各點之捨入可使後一點落於前一點之前, 以各點為分組邊界者會把同一值算進兩組
     let rs = [rStart]
     for (let i = 1; i < num; i++) {
-        let r = useWeight ? (rStart * (num - i) + rEnd * i) / num : rStart * ((num - i) / num) + rEnd * (i / num)
-        rs.push(Math.min(Math.max(r, lo), hi))
+        let r = 0
+        if (useInt) {
+            r = rStart + dx * i
+        }
+        else if (useDiff) {
+            r = i <= half ? rStart + part(i) : rEnd - part(num - i)
+        }
+        else {
+            r = useWeight ? (rStart * (num - i) + rEnd * i) / num : rStart * ((num - i) / num) + rEnd * (i / num)
+        }
+        rs.push(rStart <= rEnd ? Math.min(Math.max(r, rs[i - 1]), hi) : Math.max(Math.min(r, rs[i - 1]), lo))
     }
     rs.push(rEnd)
 

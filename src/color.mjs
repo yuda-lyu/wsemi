@@ -20,6 +20,7 @@ import cdbl from './cdbl.mjs'
 import cstr from './cstr.mjs'
 import haskey from './haskey.mjs'
 import strmid from './strmid.mjs'
+import getOptReader from './getOptReader.mjs'
 
 
 //svg-color
@@ -1104,13 +1105,33 @@ function toHslaString(rgba) {
 }
 
 
-function toHsv(rgba) {
-    let hsva = rgba2Hsva(rgba)
+//hsva2Obj, 由0~1之hsva轉出h(度)、s、v; useRound為false時h、s、v皆不取整(取整後h只到1度、s與v只到3位, 轉回rgb多半不是原色)
+function hsva2Obj(hsva, useRound) {
+    if (!useRound) {
+        return {
+            h: hsva.h * 360,
+            s: hsva.s,
+            v: hsva.v,
+        }
+    }
     return {
         h: vd0(hsva.h * 360),
         s: vd3(hsva.s),
         v: vd3(hsva.v),
     }
+}
+
+
+//getUseRound, 讀取toHsv與toHsva之opt.useRound; fmtOutput途徑(kpCv)只給rgba, 故恆為預設
+function getUseRound(name, opt) {
+    let rd = getOptReader(`wsemi color.${name}`, opt, { keys: ['useRound'] })
+    return rd('useRound', true, (v) => typeof v === 'boolean', 'a boolean', 'true')
+}
+
+
+function toHsv(rgba, opt = {}) {
+    let useRound = getUseRound('toHsv', opt)
+    return hsva2Obj(rgba2Hsva(rgba), useRound)
 }
 
 
@@ -1120,12 +1141,11 @@ function toHsvString(rgba) {
 }
 
 
-function toHsva(rgba) {
+function toHsva(rgba, opt = {}) {
+    let useRound = getUseRound('toHsva', opt)
     let hsva = rgba2Hsva(rgba)
     return {
-        h: vd0(hsva.h * 360),
-        s: vd3(hsva.s),
-        v: vd3(hsva.v),
+        ...hsva2Obj(hsva, useRound),
         a: vd3(hsva.a),
     }
 }
@@ -1369,6 +1389,11 @@ let kpCv = {
  * 5. 檢測順序為顏色參數(解析)、amount或w1與w2、num、fmtOutput(轉出時)；
  * 6. getBrightness、getLuminance之顏色須為不透明(alpha為1)，否則為'invalid color: must have an alpha of 1'。
  *
+ * toHsv與toHsva可給第2引數opt：
+ * - opt.useRound為h、s、v是否取整之布林值，預設true，h取至整數度、s與v取至小數3位；給false時三者皆不取整，用於須再轉回原色之情形(取整後再轉回常不是原色)，a仍取至小數3位；非布林值視為未給。以toHsv或toHsva為fmtOutput者不適用，恆為取整；
+ * - opt.debug為是否於opt.useRound為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，預設false；
+ * - opt.funLog為警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null。
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/color.test.mjs Github}
  * @memberOf wsemi
  * @returns {Object} 回傳color物件，提供toRgbaString、toHslaString、toHsvaString、toHexString等共37種處理函數
@@ -1459,6 +1484,21 @@ let kpCv = {
  * console.log(r)
  * // => { h: 74, s: 0.667, v: 0.002, a: 0.1 }
  *
+ * c = '#6b8e23'
+ * r = oc.toHsva(c)
+ * console.log(r, oc.toHexString(r))
+ * // => { h: 80, s: 0.754, v: 0.557, a: 1 } #6a8e23
+ *
+ * c = '#6b8e23'
+ * r = oc.toHsva(c, { useRound: false })
+ * console.log(r, oc.toHexString(r))
+ * // => {
+ * //   h: 79.62616822429906,
+ * //   s: 0.7535211267605634,
+ * //   v: 0.5568627450980392,
+ * //   a: 1
+ * // } #6b8e23
+ *
  * c = { h: 320, s: 0.2, l: 0.15 }
  * r = oc.toRgba(c)
  * console.log(r)
@@ -1543,9 +1583,9 @@ function color() {
         toHslString: (c) => toHslString(parseColor(c)),
         toHsla: (c) => toHsla(parseColor(c)),
         toHslaString: (c) => toHslaString(parseColor(c)),
-        toHsv: (c) => toHsv(parseColor(c)),
+        toHsv: (c, opt) => toHsv(parseColor(c), opt),
         toHsvString: (c) => toHsvString(parseColor(c)),
-        toHsva: (c) => toHsva(parseColor(c)),
+        toHsva: (c, opt) => toHsva(parseColor(c), opt),
         toHsvaString: (c) => toHsvaString(parseColor(c)),
         toRgbP: (c) => toRgbP(parseColor(c)),
         toRgbPString: (c) => toRgbPString(parseColor(c)),

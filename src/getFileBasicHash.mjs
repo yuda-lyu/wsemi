@@ -28,6 +28,7 @@ import isblob from './isblob.mjs'
 import isfile from './isfile.mjs'
 import optVal from './_optVal.mjs'
 import chkHashType from './_chkHashType.mjs'
+import readBlobChunks from './_blobChunks.mjs'
 
 
 //chunkSize: opt類參數, 有效整數且為個數(iseint, use: 'count', 1~2^30, 同fsGetFileHashCore), 非預期改用預設64mb
@@ -49,7 +50,7 @@ let RULE_CHUNK_SIZE = { fn: 'getFileBasicHash', name: 'opt.chunkSize', kind: 'ei
  * @param {Number|String} [opt.chunkSize=64*1024*1024] 輸入計算時使用之切片長度，單位位元，opt類參數(有效整數，1~2^30即1024*1024*1024即1gb，數字字串亦可，去頭尾空白後取值)，非預期之輸入(非有效整數、0、負數、小數、超過上限、Infinity、'0x10'、包裝物件等)視為未給而改用預設，不報錯，預設64*1024*1024(64mb)，雜湊結果不因chunkSize而不同
  * @param {Boolean} [opt.debug=false] 輸入是否於chunkSize為非預期之輸入而改用預設時輸出警告，非布林視為false，警告為固定詞彙(不含傳入之值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告出口函數，以(msg, { fn, reason, key })呼叫，未給則用console.warn，預設null
- * @returns {Promise} 回傳Promise，此時若成功則resolve代表檔案HASH值，若失敗則reject錯誤訊息
+ * @returns {Promise} 回傳Promise，此時若成功則resolve代表檔案HASH值，若失敗則reject：參數無效者為說明字串；讀取內容失敗者(如瀏覽器內使用者選入之檔案其後被刪除或改動，含大小變為0者)為該次讀取之原錯誤物件；讀得之內容不完整者(某段之位元組數不足，或大小為0而仍讀得內容)為Error，其message為'can not read the whole content: the file may have been changed or removed'。不以部分內容或空內容算出雜湊當作成功；真正之空檔照常計算
  * @example
  *
  * let test = async () => {
@@ -148,14 +149,8 @@ async function getFileBasicHash(inp, opt = {}) {
     //hasher
     let hasher = await funCreate()
 
-    //calc hash
-    let offset = 0
-    while (offset < inp.size) {
-        let chunk = inp.slice(offset, offset + chunkSize)
-        let buffer = await chunk.arrayBuffer()
-        hasher.update(new Uint8Array(buffer))
-        offset += chunkSize
-    }
+    //calc hash, 逐塊讀取, 讀不到或讀不全者reject
+    await readBlobChunks(inp, chunkSize, (u8a) => hasher.update(u8a))
     let hashHex = hasher.digest()
 
     return hashHex

@@ -150,7 +150,7 @@
 | `fsDownloadFileCore` 之暫存檔 | 已套(本輪) |
 | `fsDownloadFileVerifyCore`、`fsEnsureBinsCore` 之暫存檔 | 已符合(`openSync(…, 'wx')` 排他建立且名稱含 pid 與亂數;最後更名) |
 | `fsWriteTextAtomicCore` | 正常路徑已符合(暫存檔名含 pid、時間與亂數,最後更名取代目錄項);暫存檔未以排他建立(名稱不可預測,未改);`opt.fallbackOverwrite` 之退回就地覆寫已套(ws725b,`detachTarget`;`lstatSync` 用到時才檢查) |
-| `fsWriteTextCore` 之 `writeFileSync`(`fsWriteText`、`fsWriteJson` 經之)、`fsMergeFilesCore` 之輸出 `createWriteStream` | 已套(ws725b,主控裁定 (a)): 寫入前經 `src/_fsLink.mjs` 之 `detachTarget`(無來源者之去硬連結: 非資料夾、非連結且連結數大於 1 者先移除該名稱;符號連結照舊經之寫入;Windows 具名管道不取狀態;`unlinkSync` 用到時才檢查);`fsMergeFilesCore` 之輸出與切片同一檔者仍先依 R-FS-SAMEFILE-01 拒收 |
+| `fsWriteTextCore` 之 `writeFileSync`(`fsWriteText`、`fsWriteJson(Core)` 經之)、`fsMergeFilesCore` 之輸出 `createWriteStream` | 已套(ws725b,主控裁定 (a)): 寫入前經 `src/_fsLink.mjs` 之 `detachTarget`(無來源者之去硬連結: 非資料夾、非連結且連結數大於 1 者先移除該名稱;符號連結照舊經之寫入;Windows 具名管道不取狀態;`unlinkSync` 用到時才檢查);`fsMergeFilesCore` 之輸出與切片同一檔者仍先依 R-FS-SAMEFILE-01 拒收 |
 | `fsCreateFileCore`(目標須不存在) | 刻意不套(既存即拒) |
 
 - **測試**: `test/fsSingleWriteLink.test.mjs`(實體 fs 之硬連結、殘留、資料夾、移除後被再建之排他建立;記憶體 fs 之符號連結與缺 `unlinkSync`;ws725b 增 `fsWriteText`、`fsWriteTextCore`、`fsWriteTextAtomic`〔正常路徑為對照〕、`fsWriteTextAtomicCore` 之退回覆寫〔`renameSync` 恆回 `EBUSY` 之記憶體 fs〕與缺 `lstatSync`、`fsMergeFiles` 之硬連結輸出、符號連結照舊之對照、寫入 Windows 具名管道路徑時只連一次)、`test/fsSameFileSingle.test.mjs`.

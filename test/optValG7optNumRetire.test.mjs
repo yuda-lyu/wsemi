@@ -56,6 +56,7 @@ async function dl(opt, freeze = false) {
 
 
 //probeRetryDelay, 假時鐘下取第一次onRetry所報之delayMs(第1次重試前等待retryDelayMs*1); 取得即返回, 其後之等待在假時鐘內, 還原後丟棄
+//  被丟棄之下載永不結束, 故給useShare: false不登記於共用下載表: 否則同一行程內後跑之測試檔量得該表仍有本檔所留之項目
 async function probeRetryDelay(v, extra = {}) {
     let clock = useFakeClock()
     try {
@@ -63,6 +64,7 @@ async function probeRetryDelay(v, extra = {}) {
         let pm = fsDownloadFileVerify('x://probe', path.join(fdt, 'o.bin'), EXP, {
             fetch: async () => new Response('x', { status: 503 }),
             maxAttempts: 2,
+            useShare: false,
             retryDelayMs: v,
             onRetry: (e) => {
                 if (got === null) {

@@ -3,8 +3,7 @@ import crypto from 'crypto'
 import fsGetFileHashCore from './fsGetFileHashCore.mjs'
 import fsErrMsg, { fsErrSan } from './_fsErrMsg.mjs'
 import mergeInject from './_mergeInject.mjs'
-import { omitUseSync } from './_fsGetFileHashRun.mjs'
-import readUseSync from './_readUseSync.mjs'
+import readUseSync, { omitUseSync } from './_readUseSync.mjs'
 
 
 /**

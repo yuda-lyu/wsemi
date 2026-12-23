@@ -6,8 +6,7 @@ import fsGetFileHash from '../src/fsGetFileHash.mjs'
 import fsGetFileHashCore from '../src/fsGetFileHashCore.mjs'
 import fsGetFileHashSync from '../src/fsGetFileHashSync.mjs'
 import fsGetFileHashSyncCore from '../src/fsGetFileHashSyncCore.mjs'
-import { omitUseSync } from '../src/_fsGetFileHashRun.mjs'
-import readUseSync from '../src/_readUseSync.mjs'
+import readUseSync, { omitUseSync } from '../src/_readUseSync.mjs'
 import { both, runSync, runAsync, withMode, hostileOpts } from './tools/useSyncKit.mjs'
 
 

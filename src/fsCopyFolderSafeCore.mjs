@@ -127,7 +127,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  * @param {String} fpSrc 輸入來源資料夾路徑非空字串，必須給定，須為既存之實體資料夾
  * @param {String} fpTar 輸入目的資料夾路徑非空字串，必須給定(尾端之分隔字元不影響)；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可)
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、readdirSync、copyFileSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)、mkdirSync、renameSync、rmSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
+ * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、readdirSync、copyFileSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)、mkdirSync、renameSync、rmSync；lstatSync(含以第2參數{ bigint: true }呼叫者)須提供dev與非0之ino(同Node)，否則無從確認移開之舊資料夾或暫存項目仍為本次所建立者，不刪除而列入leftovers，成功之結果亦可能帶leftovers；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
  * @param {Object} opt.path 輸入注入之path模組，必須給定，須提供dirname、resolve；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing dirname, resolve'
  * @param {Boolean} [opt.overwrite=false] 輸入目標已存在時是否整份取代布林值，只有原始布林true才啟用('true'、1、new Boolean(true)等皆視為未給)，預設false
  * @param {Number} [opt.retries=3] 輸入各步rename與刪除遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入視為未給，預設3；無上限，過大之值會同步阻塞很久

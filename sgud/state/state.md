@@ -6,11 +6,20 @@
 
 ## 索引(哪類查哪檔)
 
+### ws1526(2026-12-23,第 1526、1536、1540 項,Gitea #402、#403;接 1.9.124,晚於 1.9.124 之版本起生效,未提交):
+
+- **已做**: fs 系 17 個函數可只以瀏覽器之檔案使用(R-FS-BROWSER-01,`rulebook_fsbrowser.md`),新增 `fsReadJsonCore`、`fsWriteJsonCore`;`getFileHash` 三函數讀不到或讀不全即 reject(R-BLOB-READ-01);`fsMergeFilesCore` 依寫入流之背壓、callback 失敗即中止;`genFspObj(files, opt)` 把拖入或選入之檔案轉成唯讀 fs(R-FSP-OBJ-01);`u8arr2obj` 之 `opt.maxNodes`(R-SEC-OPT-02);`rang` 中間各點之整數與首末對稱;`color` 之 `toHsv`、`toHsva` 之 `opt.useRound`(R-COLOR-ARG-01 之 4,主控加).破壞性變更第 136～143 項(`rulebook_breaking_134on.md`).
+- **測試**: `fsReadTextCore`、`fsReadJsonCore`、`fsWriteJsonCore`、`getFileHashUnread`、`fsMergeFilesStream`、`fsRetryNoSleep`、`fsUseSyncInputs`、`fsNoNode`、`fsGetFileHashBlob`、`u8arr2objMaxNodes`、`genFspObj`、`genFspObjBrowser`(真 Chromium)、`rang` 各 `.test.mjs`;全套 `npm test` 39441 passing／12 pending／0 failing(Windows,Node 26.15.1,2026-12-23);mutcheck 1463 變異,首輪存活 104(補案 52 皆轉被殺、等價 52),逾時 8(既有案走到而懸置).
+- **已知限制**: `fsMergeFilesCore` 之注入寫入流若被 `destroy()` 而未給錯誤,仍不會了結(JSDoc 已載);`genFspObj` 之物件唯讀,只供注入 `*Core`;`maxNodes` 之 `opt` 為讀取即拋錯之 Proxy 時視同未給(`optHostile663` 所釘);`fsGetFileHash` 單獨打包由 39 KB 增為 92 KB(靜態匯入 `hash-wasm`).
+- **主控裁定(2026-12-23)**: `maxNodes` 之 `opt` 讀取即拋錯者維持視同未給;滿是跳脫引號之內容掃描耗時 20.6% 可接受,不另行最佳化;`fsGetFileHash` 維持靜態匯入.
+- **複審修正(2026-12-23,主控)**: `rang` 於起訖為整數且乘積不逾 2^53 者不用差值;`fsMergeFilesCore` 等到該片全部塊之 callback 才刪切片、`write` 回傳非 `true` 之真值亦等待、已 `destroy(err)` 者回報真正原因.
+- **未做**: `fsMergeFiles(Core)` 於後面之切片不存在時,前面已併入之切片已刪除,重試即失去內容(1.9.124 即如此;排程第 1548 項).
+
 ### wd1493、wd1493b(2026-12-23,第 1493 項,Gitea #397;接 1.9.123,晚於 1.9.123 之版本起生效,未提交):
 
 - **已做**: `domDropFiles` 讀完整個資料夾(`readEntries` 重複至回空);四個條件(`file://`、安全環境、有 `getAsFileSystemHandle`、來源非不透明〔`localStorage` 可讀〕)皆成立才以 `getAsFileSystemHandle` 讀,其餘走項目讀法;資料夾或其內檔案讀不到即派發 `error`、不派發 `getFiles` 且自行離場,最外層檔案讀不到改用 `dataTransfer.files` 內對應之 `File`;`files` 以項目判資料夾、列入類型為空之檔案;`entries` 一律陣列,元素 `{ type, path, name, entry, handle, file }`(破壞性變更第 134 項,`rulebook_breaking_134on.md`).
-- **已做(未發布)**: `rang` 首末兩點即為起訖、中間各點以兩端加權算出(破壞性變更紀錄第 135 項).
-- **測試**: `test/domDropFiles.test.mjs`、`test/domDropFilesBrowser.test.mjs`(真瀏覽器:http、`file://`、非安全來源,及同源／沙箱／srcdoc／blob iframe、CSP sandbox)、`test/jsdocFixes.test.mjs` 皆綠;全套 38852 passing／12 pending／1 failing(Windows,Node 26.15.1,2026-12-23),紅案為 `test/randIntBounds.test.mjs`〈rang overflow〉之「只有累加溢位時回 `[]`」,與第 135 項 `rang` 之新算法不合,待裁示.
+- **已做(未發布)**: `rang` 首末兩點即為起訖、中間各點以兩端加權算出(破壞性變更紀錄第 135 項;中間各點之算法已由第 142 項修正).
+- **測試**: `test/domDropFiles.test.mjs`、`test/domDropFilesBrowser.test.mjs`(真瀏覽器:http、`file://`、非安全來源,及同源／沙箱／srcdoc／blob iframe、CSP sandbox)、`test/jsdocFixes.test.mjs` 皆綠;全套 38852 passing／12 pending／1 failing(Windows,Node 26.15.1,2026-12-23),紅案為 `test/randIntBounds.test.mjs`〈rang overflow〉之「只有累加溢位時回 `[]`」,與第 135 項 `rang` 之新算法不合,該檔於 ws1526 後全綠.
 - **已知限制**: 只以 Chromium 實測.不透明來源之頁面(沙箱 iframe、CSP sandbox、`file://` 內之 srcdoc 與 blob iframe)及無 `getAsFileSystemHandle` 之 `file://` 頁面讀不到資料夾(含資料夾時為 `error`,只拖檔案則正常);`file://` 下列舉資料夾時瀏覽器略過部分檔名(如 `*.lnk`、`*.url`、`desktop.ini`、含 `~` 之短檔名)而不報錯;資料夾內之目錄連結由瀏覽器略過;不檢查內容可否讀取;`file.type` 依讀法與瀏覽器而異.
 - **下游**: w-component-vue 之 `WDropfiles.vue` 原樣轉發,唯讀核對不需修改.
 - **待辦**: 待 wsemi 發布.

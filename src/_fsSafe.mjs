@@ -1,3 +1,4 @@
+import get from 'lodash-es/get.js'
 import getOptReader from './getOptReader.mjs'
 import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
@@ -113,6 +114,7 @@ function codeOnce(err) {
 //retryBusy, 執行op(n)(n為由1起算之嘗試序號), 遇可重試碼(codes, 預設BUSY_CODES)之錯誤重試至多retries次(第n次嘗試前等待50*(n-1)毫秒), 其餘錯誤立即停止; 成功回傳undefined, 失敗拋出最後一次之錯誤(原值)
 //  占用類之重試規則之單一擁有者: Safe系6個Core與原子寫入家族(_fsWriteAtomic, R-FS-ATOMIC-01規則2)皆經此, 不各寫一份
 //  每次失敗只取一次錯誤碼(codeOnce: 與op內已讀者共用), 是否重試與其後'retry'事件之code共用該次之值(錯誤之code為存取器者不被重讀)
+//  環境不能同步等待(瀏覽器主執行緒、無SharedArrayBuffer)者不等待而立即再試, 次數仍以retries為限: 等待失敗不得蓋掉占用之錯誤(用盡時仍拋出原錯誤, 其碼與診斷不變)
 //  trace事件: 每次嘗試前'attempt'{ step, n }, 每次等待前'retry'{ step, n, ms, code }(n為即將進行之嘗試序號, code為上次錯誤碼)
 function retryBusy(op, { retries, trace, step, codes = BUSY_CODES }) {
     let errLast = null
@@ -123,7 +125,10 @@ function retryBusy(op, { retries, trace, step, codes = BUSY_CODES }) {
             if (trace) {
                 trace('retry', { step, n, ms, code: codeLast })
             }
-            sleepSync(ms)
+            try {
+                sleepSync(ms)
+            }
+            catch (err) {} //不能等待者立即再試
         }
         if (trace) {
             trace('attempt', { step, n })
@@ -181,10 +186,16 @@ function siblingOf(fp, name, path) {
 
 
 //tmpPathOf, 與目標同資料夾之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomicCore, 使用端既有之暫存檔過濾仍適用); 最末段超過255位元組者截短目標名之部分(tmpNameOf), 仍以「.行程pid-時間戳base36-隨機4碼.tmp」結尾; 資料夾版之呼叫端先以trimSep去除尾端分隔字元; avoid為同一次呼叫內已用之暫存名
+//  沒有全域process之環境(注入fs而非於Node執行)行程pid以0代之(同fsDownloadFileVerifyCore), 名稱仍由時間戳與隨機碼區分
 function tmpPathOf(fp, avoid = '') {
+    let pid = 0
+    try {
+        pid = get(globalThis, 'process.pid', 0) || 0
+    }
+    catch (err) {}
     let r = ''
     do {
-        r = tmpNameOf(fp, `.${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.tmp`)
+        r = tmpNameOf(fp, `.${pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.tmp`)
     } while (r === avoid)
     return r
 }

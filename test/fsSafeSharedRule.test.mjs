@@ -204,7 +204,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
             'fsRenameFileCore.mjs': { isProtectedFilePath: 2 },
             'fsRenameFileSafeCore.mjs': { isProtectedFilePath: 2 },
             '_fsWriteAtomic.mjs': { isProtectedFilePath: 1 }, //774b: 原子寫入家族之fp(R-FS-ATOMIC-01規則1)
-            'fsWriteJson.mjs': { isProtectedFilePath: 1 },
+            'fsWriteJsonCore.mjs': { isProtectedFilePath: 1 },
             'fsWriteTextCore.mjs': { isProtectedFilePath: 1 },
         })
     })
@@ -229,7 +229,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
             'fsBuildWriteStreamText.mjs': { isLocalPipeOut: 1 },
             'fsCopyFileCore.mjs': { isLocalPipeOut: 1 },
             'fsMergeFilesCore.mjs': { isLocalPipeOut: 1 },
-            'fsWriteJson.mjs': { isLocalPipeOut: 1 },
+            'fsWriteJsonCore.mjs': { isLocalPipeOut: 1 },
             'fsWriteTextCore.mjs': { isLocalPipeOut: 1 },
         })
     })
