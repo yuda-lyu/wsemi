@@ -4,7 +4,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { isOverlap } from './_fsOverlap.mjs'
 import { rePipe } from './_fsLink.mjs'
-import { trimSep, readCoreOpt, targetKind, backupPathOf, commitReplace, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
+import { trimSep, readCoreOpt, targetKind, sameEntryId, renameSameEntry, backupPathOf, commitReplace, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
 //固定訊息(不帶路徑): 新舊路徑相同或互相包含
@@ -57,9 +57,15 @@ function work(fdOld, fdNew, opt, st, fixed) {
     }
 
     //check, 新舊路徑相同或互相包含拒收(經實際路徑判定, R-FS-OVERLAP-01之判定): 新路徑在原資料夾內者不得先建其上層, 取代時新路徑包含原資料夾者移開即帶走原資料夾
+    //  新路徑為原路徑同一目錄項之另一寫法(如Windows之只差大小寫)者不屬重疊, 直接改名(不依opt.overwrite, 不移開舊目標、不呼叫opt.backupName)
     let tar = trimSep(fdNew, path)
     if (isOverlap(fdOld, tar, { fs, path })) {
-        return { error: MSG_RENAME_OVERLAP }
+        let id = sameEntryId(fdOld, tar, true, { fs, path })
+        if (id === null) {
+            return { error: MSG_RENAME_OVERLAP }
+        }
+        renameSameEntry(fdOld, tar, true, id, st)
+        return { success: 'done: ' + fdNew }
     }
 
     //check, 新路徑已存在: 未同意取代者回錯(同fsRenameFolderCore); 同意取代者須為實體資料夾(連結不取代、不經之寫入, 檔案與特殊項目亦拒收: Windows之rename可把資料夾改名蓋掉既存之檔案)
@@ -100,7 +106,9 @@ function work(fdOld, fdNew, opt, st, fixed) {
  *
  * 以rename搬移資料夾，故目標不會是搬移一半之資料夾。新路徑已存在時：opt.overwrite非true回傳error說明字串'invalid fdNew: must not already exist'(同fsRenameFolder)；opt.overwrite為true時，新路徑須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fdNew: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」或opt.backupName所命名者(backup)、原資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)
  *
- * 新舊路徑相同或互相包含(含經連結、大小寫不同寫法等到達；新路徑尚不存在者以其最近之既存上層判定)回傳error說明字串'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入(不先建立位於原資料夾內之上層)
+ * 新舊路徑相同或互相包含(含經連結到達；新路徑尚不存在者以其最近之既存上層判定)回傳error說明字串'invalid fdNew: must not be the same as, inside, or contain fdOld'，先於任何寫入(不先建立位於原資料夾內之上層)
+ *
+ * fdNew為fdOld同一目錄項之另一寫法者(如Windows之只差大小寫、8.3短名改為長名)不屬重疊而直接改名，不依opt.overwrite：須去尾端分隔字元後之最末段字面不同，且兩者之lstatSync({ bigint: true })之dev與非0之ino相同(取不到ino者依前段拒收)。此時不移開舊目標、不呼叫opt.backupName；改名遇占用類錯誤照下段重試，用盡即回傳error，原資料夾不動
  *
  * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒)；非占用類錯誤(含跨磁碟之EXDEV，不退回複製加刪除)立即停止不重試。重試用盡即回傳error
  *
@@ -108,7 +116,7 @@ function work(fdOld, fdNew, opt, st, fixed) {
  *
  * 既存之舊目標於判定為實體資料夾時(移開之前)即以lstatSync({ bigint: true })記其dev與ino；cleanup前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同，或已非實體資料夾〔被換成連結(含junction)、檔案等〕；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。restore亦於每次嘗試之rename前(該次attempt事件之後)重取比對：移開之舊目標已被他方換掉者不移回(他方之項目不搬到目標)而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者移回時不比對(改名不刪除任何內容)。原資料夾於入口判定其為實體資料夾之前(緊接其前；Windows具名管道路徑不取狀態)亦以lstatSync({ bigint: true })記其dev與ino(判定之後才被換掉者於就位前比對不符，記錄之後、判定之前被換掉者由判定拒收或於就位前比對不符)，commit之每次嘗試之rename前(該次attempt事件之後)重取比對：其間被他方換成連結(含junction)或他方之資料夾、檔案者不改名而回傳error說明字串'not committed: the folder was replaced by another entry'(第805項①，同fsCopyFolderSafe之暫存資料夾；他方之項目留在原路徑，取代時舊目標照常移回)；識別取不到者不比對(照常改名)。commit與restore亦於每次嘗試之rename前以lstatSync重判目標之種類(commit時先於識別之比對，restore時後於之；第805項②)：新路徑於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位，error為入口檢查同一組說明字串(opt.overwrite非true或放入者為實體資料夾：'invalid fdNew: must not already exist'，未移開者非本次判定之目標而不取代；opt.overwrite為true而放入者為檔案、連結或特殊項目：'invalid fdNew: must be a folder or not exist')，不重試(Windows之rename可把資料夾改名蓋掉既存之檔案，遇資料夾、junction回EPERM，皆不得當成占用而重試)；restore時新路徑已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers，訊息'not restored: the target already exists'。比對與重判只縮小、不能消除路徑式操作之競態(比對、重判與改名、刪除之間)
  *
- * 已知限制：取代時目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；就位前之重判與rename之間新路徑才出現者，Windows回EPERM(重試時重判即以上述種類訊息失敗)，其他平台之rename可取代空資料夾；舊目標之移開(backup)至本次新取之暫存名，不重判該暫存名(名稱含行程pid、時間與隨機碼)；只改大小寫之改名(Windows)以重疊拒收(fsRenameFolder以已存在拒收)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
+ * 已知限制：取代時目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；就位前之重判與rename之間新路徑才出現者，Windows回EPERM(重試時重判即以上述種類訊息失敗)，其他平台之rename可取代空資料夾；舊目標之移開(backup)至本次新取之暫存名，不重判該暫存名(名稱含行程pid、時間與隨機碼)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs Github}
  * @memberOf wsemi

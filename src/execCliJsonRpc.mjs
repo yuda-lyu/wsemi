@@ -19,7 +19,7 @@ let RULE_TIMEOUT_MS = { fn: 'execCliJsonRpc', name: 'opt.timeoutMs', kind: 'eint
 /**
  * 對stdio協定型CLI依序送出一行一則JSON之請求並收集回應(疊於execCliSession之上)，適用codex app-server、MCP之stdio伺服器等以換行分隔JSON之協定(LSP為Content-Length分幀，不適用)
  * 不內建任何協定知識，initialize/initialized等握手由呼叫端以請求陣列表達
- * 本函數不throw亦不reject，一律以結果物件之ok與error、errorType欄位回報成敗，error不含args與env之值；requests、opt或其選項值不可讀(getter拋錯、已撤銷之Proxy等)時不啟動子進程，errorType為params，error為固定訊息'invalid requests: must be a readable array'、'invalid requests[i]: must be a readable object'或'invalid opt: must be a readable object'(不含呼叫端所拋出之文字與錯誤碼)；command非非空字串或含NUL(空字元)時不啟動子進程，errorType為params，error為'invalid command: must be a non-empty string'或'invalid command: must not contain a NUL character'；請求之params無法序列化為JSON(如含BigInt、循環參照)時errorType亦為params，error為固定訊息'invalid requests[i].params: must be serializable to JSON'(以索引定位，不含method名稱)，已啟動之子進程照常經stop()結束
+ * 本函數不throw亦不reject，一律以結果物件之ok與error、errorType欄位回報成敗，error不含args與env之值；requests之元素或opt之任一鍵讀取拋錯(getter拋錯；opt.debug、opt.funLog除外，視為未給)時不啟動子進程，errorType為params，error為固定訊息'invalid requests: must be a readable array'、'invalid requests[i]: must be a readable object'或'invalid opt: must be a readable object'(不含呼叫端所拋出之文字與錯誤碼)；requests本身非陣列(含已撤銷之Proxy)者視為未給，opt本身非一般物件(陣列、類別實例、已撤銷之Proxy等)者整份視為未給、照預設執行，選項值為已撤銷之Proxy者視為該鍵未給；command非非空字串或含NUL(空字元)時不啟動子進程，errorType為params，error為'invalid command: must be a non-empty string'或'invalid command: must not contain a NUL character'；請求之params無法序列化為JSON(如含BigInt、循環參照)時errorType亦為params，error為固定訊息'invalid requests[i].params: must be serializable to JSON'(以索引定位，不含method名稱)，已啟動之子進程照常經stop()結束
  *
  * 規則:
  *   - 請求物件含method者為請求，自動配id(自0遞增)並等待同id之回應；含notify者為通知，不配id，送出即繼續
@@ -110,7 +110,7 @@ async function execCliJsonRpc(command, args = [], requests = [], opt = {}) {
         }
     }
 
-    //輸入之讀取與判型一律於此try內: 拋錯者(command、args、requests、opt或其選項值之getter拋錯、已撤銷之Proxy等不可讀之輸入)以errorType為params之結果物件回報, 不reject, 不啟動子進程
+    //輸入之讀取與判型一律於此try內: 讀取拋錯者(requests之元素、opt之任一鍵之getter拋錯)以errorType為params之結果物件回報, 不reject, 不啟動子進程; requests與opt本身為已撤銷之Proxy者不拋錯, 屬型別不符而視為未給
     //交給execCliSession之cwd、env、exitGraceMs亦於此讀取而原樣轉交, 其判型由execCliSession負責(不可讀之值由其以未能啟動回報, 即notfound)
     let timeoutMs = 120000
     let jsonrpc = null

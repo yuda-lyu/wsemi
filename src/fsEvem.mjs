@@ -21,6 +21,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
 import getDiag from './getDiag.mjs'
+import { getDiagEmit } from './_getDiagEmit.mjs'
 import { isMissing, statOrNull, fileId } from './_fsLink.mjs'
 import { mkErr } from './_fsRecord.mjs'
 import { BUSY_CODES, retryBusy, removeEntry, ownedId } from './_fsSafe.mjs'
@@ -263,7 +264,7 @@ function fsEvem(opt = {}) {
                 evEmitCore(ev, 'error', [{ fun: 'readEvent', name: evName, msg: e }], {
                     tag: 'fsEvem',
                     ...optDiag,
-                }, true)
+                }, true, getDiagEmit)
                 return
             }
             let diag = getDiag(optDiag)
@@ -383,7 +384,7 @@ function fsEvem(opt = {}) {
             return evEmitCore(ev, evName, [pkg, time], {
                 tag: 'fsEvem',
                 ...optDiag, //監聽器拋錯之通報經同一快照之opt.logDetail、opt.funLog
-            }, true)
+            }, true, getDiagEmit)
         }
         else {
             // console.log('攔截不回call改寫檔', evName, msg)

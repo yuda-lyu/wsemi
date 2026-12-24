@@ -27,7 +27,6 @@ import { spawn } from 'child_process'
 import fsExistsCore from '../src/fsExistsCore.mjs'
 import fsGetFileBasicHashCore from '../src/fsGetFileBasicHashCore.mjs'
 import fsGetFileHashCore from '../src/fsGetFileHashCore.mjs'
-import fsGetFileHashSyncCore from '../src/fsGetFileHashSyncCore.mjs'
 import fsGetFileXxHashCore from '../src/fsGetFileXxHashCore.mjs'
 import fsGetFilesInFolderCore from '../src/fsGetFilesInFolderCore.mjs'
 import fsGetFilesWithHashInFolderCore from '../src/fsGetFilesWithHashInFolderCore.mjs'
@@ -185,7 +184,6 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         ['fsGetFileBasicHashCore', fsGetFileBasicHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileHashCore', fsGetFileHashCore, [R('a.txt')], 'rej', real],
         ['fsGetFileXxHashCore', fsGetFileXxHashCore, [R('a.txt')], 'rej', real],
-        ['fsGetFileHashSyncCore', fsGetFileHashSyncCore, [R('a.txt')], 'thr', real], //排程第895項B7
         ['fsGetFilesInFolderCore', fsGetFilesInFolderCore, [R('d')], 'thr', real], //第2參數即opt(R-LEVEL-LIMIT-02)
         ['fsGetFoldersInFolderCore', fsGetFoldersInFolderCore, [R('d')], 'thr', real],
         ['fsTreeFolderCore', fsTreeFolderCore, [R('d')], 'thr', real],
@@ -230,7 +228,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             assert.deepStrictEqual(files.filter((n) => !covered.has(n)), [])
             //列名須為其函數之名稱(外審B 18: 只核對名稱則列名與函數可被填成不同之Core而仍通過); 以wrap3等包裝者之函數無名, 不核對
             assert.deepStrictEqual(cores.filter(([name, f]) => f.name !== '' && f.name !== name.replace(/\(.*\)$/, '')).map((c) => `${c[0]} => ${c[1].name}`), [])
-            assert.strictEqual(files.length, 44, 'R-FS-DEPS-01站點全集為44個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第895項之fsGetFileHashSyncCore、第917項之fsIsSameFileCore、第920項b輪之fsRealPathCore、第1081項⑧之fsGetEntryKindCore與fsChkFileTargetCore(R-FS-TARGET-01)、第1461項之fsIsPathOverlapCore(R-FS-PATHOVERLAP-01)
+            assert.strictEqual(files.length, 43, 'R-FS-DEPS-01站點全集為43個fs*Core') //31個加第741項之fsCopyFileSafeCore、fsCopyFolderSafeCore、fsRenameFileSafeCore、fsRenameFolderSafeCore, 再加774b之fsWriteBufferAtomicCore(R-FS-ATOMIC-02)、第917項之fsIsSameFileCore、第920項b輪之fsRealPathCore、第1081項⑧之fsGetEntryKindCore與fsChkFileTargetCore(R-FS-TARGET-01)、第1461項之fsIsPathOverlapCore(R-FS-PATHOVERLAP-01)
         })
 
         for (let [name, f, args, ch, full] of cores) {
@@ -296,6 +294,10 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsCopyFolderCore', fsCopyFolderCore, [R('d'), R('dst/d2')], 'env', 'copyFileSync'], //僅來源深層有檔時, 缺方法不得回成功
             ['fsCopyFolderCore', fsCopyFolderCore, [R('d'), R('dst/d2')], 'env', 'realpathSync'], //缺實際路徑判定不得開始複製(R-FS-OVERLAP-01)
             ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', 'renameSync'],
+            ['fsGetFileHashCore(useSync=true)', fsGetFileHashCore, [R('a.txt')], 'thr', 'lstatSync', { useSync: true }], //同步模式另須openSync、readSync、closeSync, 缺漏時同步拋出
+            ['fsGetFileHashCore(useSync=true)', fsGetFileHashCore, [R('a.txt')], 'thr', 'openSync', { useSync: true }],
+            ['fsGetFileHashCore(useSync=true)', fsGetFileHashCore, [R('a.txt')], 'thr', 'readSync', { useSync: true }],
+            ['fsGetFileHashCore(useSync=true)', fsGetFileHashCore, [R('a.txt')], 'thr', 'closeSync', { useSync: true }],
             ['fsTreeFolderCore', wrap3(fsTreeFolderCore), [R('d'), 0], 'thr', 'readdirSync'],
             ['fsGetEntryKindCore', fsGetEntryKindCore, [R('a.txt')], 'thr', 'lstatSync'], //第1081項⑧: 唯一必要方法(realpathSync、readdirSync為第二道核對之選配, 缺漏時不核對)
             ['fsChkFileTargetCore', fsChkFileTargetCore, [R('a.txt'), 'fp'], 'thr', 'statSync'],
@@ -313,6 +315,8 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('a.txt')], 'rej', 'createReadStream'], //輸出檔已存在: 缺方法時不得先截斷
             ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('a.txt')], 'rej', 'createWriteStream'],
             ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('merged.txt')], 'rej', 'unlinkSync'], //缺切片刪除方法時不得合併後回成功而切片仍在
+            ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('a.txt')], 'rej', 'openSync'], //無從核對切片能否讀取者不得逕行合併(R-FS-MERGE-CHK-01)
+            ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('a.txt')], 'rej', 'closeSync'], //開啟後無從關閉
             ['fsCleanFolderCore', fsCleanFolderCore, [R('d')], 'env', 'rmSync'], //含子資料夾: 缺方法時不得先刪其他項目
             ['fsCleanFolderCore', fsCleanFolderCore, [R('d')], 'env', 'unlinkSync'],
             ['fsCopyFolderCore(useSync=false)', fsCopyFolderCore, [R('d'), R('dst/d3')], 'envP', 'createReadStream', { useSync: false }],
@@ -1133,7 +1137,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
         }
 
         it(`上列推得之(Core, 相依鍵)組數`, function() {
-            assert.strictEqual(pairs, 79) //70加第1081項⑧之fsGetEntryKindCore(fs)與fsChkFileTargetCore(fs、path)、第1461項之fsIsPathOverlapCore(fs、path)、fsReadTextCore(useSync=false)與fsReadJsonCore兩種模式(fs)、fsWriteJsonCore(fs)
+            assert.strictEqual(pairs, 77) //70加第1081項⑧之fsGetEntryKindCore(fs)與fsChkFileTargetCore(fs、path)、第1461項之fsIsPathOverlapCore(fs、path)、fsReadTextCore(useSync=false)與fsReadJsonCore兩種模式(fs)、fsWriteJsonCore(fs), 減fsGetFileHashSyncCore移除之2組(fs、crypto)
         })
 
         it(`fsCopyFileSafeCore opt.expected時之crypto: getter拋錯同缺漏`, function() {
@@ -1351,7 +1355,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             }
         })
 
-        it(`選配之opt.path為自有者照常採用(推導上層資料夾與同一目錄項比對)`, async function() {
+        it(`選配之opt.path為自有者照常採用(推導上層資料夾)`, async function() {
             this.timeout(60000)
             let seen = []
             let rec = {
@@ -1368,7 +1372,7 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
                 ['fsRenameFileCore', fsRenameFileCore, [R('a.txt'), R('ren/a-r.txt')], 'env', { fs }, [R('ren/a-r.txt')]],
                 ['fsRenameFolderCore', fsRenameFolderCore, [R('d'), R('ren2/d-r')], 'env', { fs }, [R('ren2/d-r')]],
                 ['fsMergeFilesCore', fsMergeFilesCore, [[R('m.part1'), R('m.part2')], R('mm/merged.txt')], 'rej', { fs }, [R('mm/merged.txt')]],
-                ['fsMergeFilesCore(缺切片)', fsMergeFilesCore, [[R('m.part1'), R('m.none')], R('mm/merged.txt')], 'rej', { fs }, [R('mm/merged.txt'), R('mm/merged.txt'), R('m.none')]],
+                ['fsMergeFilesCore(缺切片)', fsMergeFilesCore, [[R('m.part1'), R('m.none')], R('mm/merged.txt')], 'rej', { fs }, []], //切片之核對先於推導上層資料夾(R-FS-MERGE-CHK-01)
                 ['fsDownloadFileCore', fsDownloadFileCore, ['http://127.0.0.1:1/x', R('dl/dl.bin')], 'rej', { fs, Readable, pipeline }, [R('dl/dl.bin')]],
             ]
             for (let [name, f, args, ch, base, exp] of list) {

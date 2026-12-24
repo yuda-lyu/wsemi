@@ -6,11 +6,12 @@ import isErr from '../src/isErr.mjs'
 import isPlainObj from '../src/isPlainObj.mjs'
 import getErrorMessage from '../src/getErrorMessage.mjs'
 import maskDiagErr from '../src/maskDiagErr.mjs'
+import corpus from '../src/_diagCases.mjs'
 import { hostileValues, withGetter, revoked, boom } from './tools/hostileValues.mjs'
 
 
 //cvErr: 把catch或reject收到之任意值轉為可傳輸(可JSON.stringify)之一般物件{ err, name?, code? }, 供伺服器端回傳給呼叫端
-//  規格: 派工ws1443之行為表與規則1~6(輸入參數之檢測機制V4、V6、V11、V19、K3、K9及§11); 規則見sgud/rule/rulebook_judge_nothrow.md R-CV-ERR-01
+//  規格: 派工ws1443之行為表與規則1~6(輸入參數之檢測機制V4、V6、V11、V19、K3、K9及§11); 規則見sgud/rule/rulebook_cverr.md R-CV-ERR-01
 //  行為表之每列至少一案(以【表】標示), 規則1~6以【規則N】標示
 
 
@@ -167,13 +168,44 @@ describe(`cvErr`, function() {
             }, K, f.bind(null), Math.max, Object.assign(function() {
                 return 'SRC-MARK-9931'
             }, { message: 'fn-message', code: 'FN' })]
-            //前提: 夾具之原始碼文字含標記, 且getErrorMessage會輸出(現行四套件之String(err)同)
-            assert.ok(String(f).includes(SRC) && getErrorMessage(f).includes(SRC) && String(K).includes(SRC))
+            assert.ok(String(f).includes(SRC) && String(K).includes(SRC)) //前提: 夾具之原始碼文字含標記(以String(err)取文字者會輸出)
             for (let v of fs2) {
                 let r = cvErr(v)
                 assert.deepStrictEqual(r, { err: '[Function]' })
             }
             assert.ok(!JSON.stringify(fs2.map(cvErr)).includes(SRC))
+        })
+
+        it(`【表】陣列無法序列化者為'[object Array]', 不輸出其元素之函數原始碼; 作為message者為'unknown error'`, function() {
+            let SRC = 'SRC-MARK-7718'
+            let fn = () => 'SRC-MARK-7718'
+            let bad = {
+                toJSON() {
+                    throw new Error('t')
+                }
+            }
+            assert.ok(String([fn, bad]).includes(SRC)) //前提: 陣列之toString會帶出函數原始碼
+            assert.deepStrictEqual(cvErr([fn, bad]), { err: '[object Array]' })
+            assert.deepStrictEqual(cvErr({ message: [fn, bad] }), { err: 'unknown error' })
+            assert.deepStrictEqual(cvErr([fn, 1]), { err: '[null,1]' }) //可序列化者照列
+        })
+
+        it(`【表】message為錯誤而該錯誤之message或name為函數、陣列者, 不輸出其元素與函數之原始碼; 錯誤自身之name為函數者亦同`, function() {
+            let SRC = 'SRC-MARK-7719'
+            let fn = () => 'SRC-MARK-7719'
+            let errOf = (o) => Object.assign(new Error(''), o)
+            for (let o of [{ message: fn }, { message: [fn] }, { message: ['a'] }, { name: fn }, { name: [fn] }, { message: 'm', name: fn }]) {
+                let label = Object.entries(o).map(([k, v]) => `${k}:${typeof v}`).join()
+                if (!label.includes('a')) {
+                    assert.ok(String(errOf(o)).includes(SRC), label) //前提: 錯誤之toString會帶出函數原始碼
+                }
+                for (let v of [{ message: errOf(o) }, errOf(o)]) {
+                    let r = cvErr(v)
+                    assert.ok(!JSON.stringify(r).includes(SRC), `${label} ${JSON.stringify(r)}`)
+                    assert.ok(typeof r.err === 'string' && r.err !== '', label)
+                }
+            }
+            assert.deepStrictEqual(cvErr({ message: errOf({ message: 'm' }) }), { err: 'Error: m' }) //兩者皆為字串者照舊
         })
 
         it(`【表】已撤銷之函數Proxy為'[Function]'(typeof為function, 不經陷阱)`, function() {
@@ -188,20 +220,27 @@ describe(`cvErr`, function() {
             assert.deepStrictEqual(cvErr(revoked({})), { err: '***', name: 'Error' })
         })
 
-        it(`非錯誤之物件其message或cause鏈上有函數亦為'[Function]'(不輸出函數原始碼)`, function() {
+        it(`非錯誤之物件其message為函數亦為'[Function]', 其cause上之函數不看(規則5: 忽略cause), 皆不輸出函數原始碼`, function() {
             let SRC = 'SRC-MARK-4417'
             let fn = function() {
                 return 'SRC-MARK-4417'
             }
-            assert.ok(getErrorMessage({ message: fn }).includes(SRC)) //前提: getErrorMessage對函數之message取String, 會輸出原始碼
+            assert.ok(String(fn).includes(SRC)) //前提: 夾具之原始碼文字含標記
             let deep = { message: '', cause: { message: '', cause: fn } }
-            let cases = [{ message: fn }, { message: '', cause: fn }, deep, { message: { x: 1 }, cause: { cause: { message: fn } } }]
-            for (let v of cases) {
-                assert.deepStrictEqual(cvErr(v), { err: '[Function]' })
+            let cases = [
+                [{ message: fn }, '[Function]'],
+                [{ message: fn, cause: new Error('c') }, '[Function]'],
+                [{ message: '', cause: fn }, 'unknown error'],
+                [deep, 'unknown error'],
+                [{ message: 'm', cause: fn }, 'm'],
+                [{ message: { x: 1 }, cause: { cause: { message: fn } } }, '{"x":1}'],
+            ]
+            for (let [v, s] of cases) {
+                assert.deepStrictEqual(cvErr(v), { err: s })
             }
             //錯誤之message、cause為函數: 不取
             assert.ok(!JSON.stringify([cvErr(Object.assign(new Error('x'), { message: fn })), cvErr(new Error('', { cause: fn }))]).includes(SRC))
-            //無函數者照常: cause鏈超過上限者不被getErrorMessage展開, 亦不查
+            //cause鏈不論多長皆不影響自身之message
             let long = { message: 'm' }
             let cur = long
             for (let i = 0; i < 12; i++) {
@@ -210,7 +249,7 @@ describe(`cvErr`, function() {
             }
             cur.cause = fn
             assert.strictEqual(cvErr(long).err, 'm')
-            //函數在cause鏈之第n層: 淺者(maskDiagErr不需處理, 原物件交給getErrorMessage)由本函數之檢查擋下; 深者(超過maskDiagErr之深度上限)已被其副本替換為'[Function]'; 兩者皆不含原始碼
+            //函數為cause鏈第n層之message: 第0層(自身)為'[Function]', 其餘忽略
             let at = (n) => {
                 let o = { message: '' }
                 let c = o
@@ -222,10 +261,131 @@ describe(`cvErr`, function() {
                 return o
             }
             for (let n of [0, 1, 3, 4, 5, 6, 8, 9, 12]) {
-                assert.ok(!cvErr(at(n)).err.includes(SRC), `message為函數於cause第${n}層`)
+                assert.strictEqual(cvErr(at(n)).err, n === 0 ? '[Function]' : 'unknown error', `message為函數於cause第${n}層`)
             }
-            assert.strictEqual(cvErr(at(1)).err, '[Function]')
-            assert.strictEqual(cvErr(at(3)).err, '[Function]')
+        })
+
+    })
+
+    describe(`行為表: 非錯誤之物件帶cause(規則5: 取訊息與轉JSON皆不帶最外層之cause)`, function() {
+
+        //CT, cause之文字標記: 出現於結果即為帶出cause
+        let CT = 'CAUSE-TEXT-7731'
+        let E = () => new Error(CT)
+
+        it(`【表】{ a: 1, cause }(cause為Error、文字、含憑證字串、物件、函數)皆為'{"a":1}'`, function() {
+            for (let cause of [E(), CT, `mongodb://user:${PW}@db.local/${CT}`, { message: CT }, { b: CT }, () => CT]) {
+                assert.deepStrictEqual(cvErr({ a: 1, cause }), { err: '{"a":1}' })
+            }
+        })
+
+        it(`【表】{ cause: E }為'{}'(同cvErr({})), { message: undefined, cause: E }亦同`, function() {
+            assert.deepStrictEqual(cvErr({}), { err: '{}' })
+            assert.deepStrictEqual(cvErr({ cause: E() }), { err: '{}' })
+            assert.deepStrictEqual(cvErr({ message: undefined, cause: E() }), { err: '{}' })
+        })
+
+        it(`【表】{ message: '', cause: E }為'unknown error'`, function() {
+            assert.deepStrictEqual(cvErr({ message: '', cause: E() }), { err: 'unknown error' })
+        })
+
+        it(`【表】{ message: 'm', cause: E }為'm', { message: null, cause: E }為'null'`, function() {
+            assert.deepStrictEqual(cvErr({ message: 'm', cause: E() }), { err: 'm' })
+            assert.deepStrictEqual(cvErr({ message: null, cause: E() }), { err: 'null' })
+        })
+
+        it(`【表】message為物件: 自身之cause與message物件最外層之cause皆不帶`, function() {
+            assert.deepStrictEqual(cvErr({ message: { x: 1 }, cause: E() }), { err: '{"x":1}' })
+            assert.deepStrictEqual(cvErr({ message: { x: 1, cause: CT } }), { err: '{"x":1}' })
+            assert.deepStrictEqual(cvErr({ message: { x: 1, cause: CT }, cause: E() }), { err: '{"x":1}' })
+        })
+
+        it(`【表】cause之getter拋錯且有a: 1為'{"a":1}'`, function() {
+            assert.deepStrictEqual(cvErr(withGetter({ a: 1 }, 'cause')), { err: '{"a":1}' })
+        })
+
+        it(`【表】cause之toJSON拋錯亦忽略該cause(不使其他欄位之文字遺失), 且不呼叫cause之toJSON`, function() {
+            let n = 0
+            let bad = () => ({
+                toJSON() {
+                    n++
+                    throw new Error('toJSON')
+                }
+            })
+            class K {
+                constructor() {
+                    this.a = 1
+                    this.cause = bad()
+                }
+            }
+            let circ = { a: 1, cause: bad() }
+            circ.self = circ
+            circ.b = { back: circ }
+            let proto = JSON.parse('{"__proto__":{"z":1},"b":2}')
+            proto.cause = bad()
+            let cases = [
+                [{ a: 1, cause: bad() }, '{"a":1}'],
+                [{ cause: bad() }, '{}'],
+                [{ message: { x: 1, cause: bad() } }, '{"x":1}'],
+                [{ message: { x: 1, cause: bad() }, cause: bad() }, '{"x":1}'],
+                [new K(), '{"a":1}'],
+                [circ, '{"a":1,"self":"[Circular]","b":{"back":"[Circular]"}}'],
+                [{ b: 1, 2: 'x', cause: bad(), 1: 'y' }, '{"1":"y","2":"x","b":1}'], //鍵序同JSON.stringify
+                [proto, '{"__proto__":{"z":1},"b":2}'],
+                [{ a: 1, toJSON: 5, cause: bad() }, '{"a":1,"toJSON":5}'], //toJSON非函數: 一般之鍵
+            ]
+            for (let [v, s] of cases) {
+                assert.deepStrictEqual(cvErr(v), { err: s })
+            }
+            assert.strictEqual(n, 0)
+            //更深處者不忽略: 整個物件無法序列化
+            assert.deepStrictEqual(cvErr({ a: 1, b: { cause: bad() } }), { err: 'unknown error' })
+        })
+
+        it(`【表】帶cause鍵而JSON不逐鍵列出者(陣列、包裝物件、不可列舉之cause)文字不變`, function() {
+            assert.deepStrictEqual(cvErr(Object.assign([1, 'b'], { cause: CT })), { err: '[1,"b"]' })
+            assert.deepStrictEqual(cvErr(Object.assign(new String('s1'), { cause: CT })), { err: 's1' }) // eslint-disable-line no-new-wrappers
+            assert.deepStrictEqual(cvErr(Object.assign(new Number(5), { cause: CT })), { err: '5' }) // eslint-disable-line no-new-wrappers
+            assert.deepStrictEqual(cvErr(Object.defineProperty({ a: 1 }, 'cause', { value: CT })), { err: '{"a":1}' })
+        })
+
+        it(`【表】只排除最外層: 更深處之cause鍵(物件之屬性、message物件之屬性、陣列元素)照列`, function() {
+            assert.deepStrictEqual(cvErr({ a: { cause: 'inner' } }), { err: '{"a":{"cause":"inner"}}' })
+            assert.deepStrictEqual(cvErr({ message: { x: { cause: 'inner' } } }), { err: '{"x":{"cause":"inner"}}' })
+            assert.deepStrictEqual(cvErr([1, { cause: 'inner' }]), { err: '[1,{"cause":"inner"}]' })
+        })
+
+        it(`【表】有toJSON之物件: 其結果再去掉最外層cause`, function() {
+            let v = {
+                toJSON() {
+                    return { b: 2, cause: CT, c: { cause: 'inner' } }
+                }
+            }
+            assert.deepStrictEqual(cvErr(v), { err: '{"b":2,"c":{"cause":"inner"}}' })
+            //自身另有cause鍵者: 仍以原物件呼叫其toJSON(toJSON可在原型上, 其this含全部之鍵)
+            class J {
+                constructor() {
+                    this.a = 1
+                    this.cause = E()
+                }
+
+                toJSON() {
+                    return { a: this.a, n: Object.keys(this).length }
+                }
+            }
+            assert.deepStrictEqual(cvErr(new J()), { err: '{"a":1,"n":2}' })
+        })
+
+        it(`【表】Error各形與原始值不變(cause不外傳, 規則4)`, function() {
+            assert.deepStrictEqual(cvErr(new Error('m', { cause: E() })), { err: 'm', name: 'Error' })
+            assert.deepStrictEqual(cvErr(new Error('', { cause: E() })), { err: 'Error', name: 'Error' })
+            assert.deepStrictEqual(cvErr('s'), { err: 's' })
+        })
+
+        it(`只有cvErr不取cause: getErrorMessage對同一輸入仍取其cause, 且以字串鍵noCause給予者無作用(非公開選項)`, function() {
+            assert.strictEqual(getErrorMessage({ message: '', cause: E() }), CT)
+            assert.strictEqual(getErrorMessage({ message: '', cause: E() }, { noCause: true, noCauseMsg: true }), CT)
+            assert.strictEqual(getErrorMessage({ message: { x: 1, cause: CT } }), `{"x":1,"cause":"${CT}"}`)
         })
 
     })
@@ -248,6 +408,17 @@ describe(`cvErr`, function() {
             let r6 = cvErr(vm.runInNewContext(`new RangeError("connect ${url}")`))
             assert.deepStrictEqual(r6, { err: 'connect mongodb://***@db.local/x', name: 'RangeError' })
             assert.ok(!JSON.stringify([r1, r2, r3, r4, r5, r6]).includes(PW))
+        })
+
+        it(`【規則1】cookie鍵之後(或其值內)另有其他憑證鍵者, 其值亦遮(語料T29、T30)`, function() {
+            let list = ['T29', 'T30'].flatMap((id) => corpus.cases.find((c) => c.id === id).make())
+            assert.strictEqual(list.length, 22)
+            for (let [s, want] of list) {
+                assert.ok(s.includes('zzA1x')) //前提: 輸入含憑證
+                assert.deepStrictEqual(cvErr(s), { err: want })
+                assert.deepStrictEqual(cvErr(new Error(s)), { err: want, name: 'Error' })
+                assert.ok(!JSON.stringify(cvErr({ m: s, code: s })).includes('zzA1x'), s)
+            }
         })
 
         it(`【規則1】toJSON、toString產出之文字(第一次遮罩看不到)於輸出時再遮罩一次`, function() {
@@ -350,7 +521,7 @@ describe(`cvErr`, function() {
             assert.deepStrictEqual(cvErr('abc'), { err: 'abc' }) //已還原
         })
 
-        it(`【規則4】函數檢測掃cause鏈之前提: maskDiagErr對深度5層以上之cause鏈(資料、不可列舉、存取器)皆已副本化而不含函數; 5層內(資料、不可列舉)為'[Function]', 皆不輸出原始碼`, function() {
+        it(`【規則5、6】非錯誤之物件其cause鏈任一深度有函數(資料、不可列舉、存取器)者皆忽略, 不輸出原始碼; maskDiagErr對深度5層以上之cause鏈已副本化而不含函數`, function() {
             let MARK = 'SRC-DEEP-1443'
             let leaf = function() {
                 return 'SRC-DEEP-1443'
@@ -413,9 +584,7 @@ describe(`cvErr`, function() {
                     if (d >= 5) {
                         assert.strictEqual(fnIn(maskDiagErr(o)), false, `${kind} ${d}`)
                     }
-                    else if (kind !== 'getter') {
-                        assert.deepStrictEqual(r, { err: '[Function]' }, `${kind} ${d}`)
-                    }
+                    assert.deepStrictEqual(r, { err: 'unknown error' }, `${kind} ${d}`)
                 }
             }
             //message為函數、位於鏈之末端亦同
@@ -428,7 +597,7 @@ describe(`cvErr`, function() {
             }
             for (let d = 0; d <= 12; d++) {
                 let r = cvErr(tailMsg(d))
-                assert.ok(!JSON.stringify(r).includes(MARK), `message ${d}`)
+                assert.deepStrictEqual(r, { err: d === 0 ? '[Function]' : 'unknown error' }, `message ${d}`)
                 if (d >= 5) {
                     assert.strictEqual(fnIn(maskDiagErr(tailMsg(d))), false, `message ${d}`)
                 }
@@ -523,6 +692,16 @@ describe(`cvErr`, function() {
             assert.ok(/import getErrorMessage from '\.\/getErrorMessage\.mjs'/.test(own) && /getErrorMessage\(/.test(own))
             assert.ok(/import maskDiagErr from '\.\/maskDiagErr\.mjs'/.test(own) && /maskDiagErr\(/.test(own))
             assert.ok(!/JSON\.stringify|instanceof Error|Object\.prototype\.toString/.test(own))
+        })
+
+        it(`不取cause之內部模式鍵不公開(守門): cvErr與getErrorMessage之公開說明不提, src/index.mjs不匯出_errMsgKey`, function() {
+            for (let f of ['cvErr', 'getErrorMessage']) {
+                let docs = fs.readFileSync(`./src/${f}.mjs`, 'utf8').match(/\/\*\*[\s\S]*?\*\//g)
+                assert.ok(docs !== null && docs.some((s) => s.includes('@memberOf wsemi')), f) //前提: 有取得公開說明
+                assert.ok(docs.every((s) => !/NO_CAUSE|noCause|_errMsgKey/.test(s)), f)
+            }
+            let idx = fs.readFileSync('./src/index.mjs', 'utf8')
+            assert.ok(idx.includes('./getErrorMessage.mjs') && !/_errMsgKey|NO_CAUSE/.test(idx))
         })
 
     })

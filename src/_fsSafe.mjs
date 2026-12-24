@@ -9,6 +9,7 @@ import { fsDiagCtxRd, fsDiagFlush, toResultErrorStep, withCause } from './_fsDia
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { rePipe, statOrNull, isRedirectDir, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
+import { fsLastName } from './_fsParentDir.mjs'
 import { tmpNameOf } from './_tmpName.mjs'
 import sleepSync from './_sleepSync.mjs'
 
@@ -309,6 +310,44 @@ function targetKind(fp, { fs }) {
         return 'other'
     }
     return kindOne(fp, fs)
+}
+
+
+//sameEntryId, 新舊路徑是否為同一目錄項之兩種寫法(如Windows之只差大小寫、8.3短名與長名; R-FS-SAFE-01規則18, 改名類四函數共用): 是者回傳其識別鍵(供就位前比對), 否者回null
+//  四項皆成立: ①兩者之最末段(去尾端分隔字元, fsLastName)字面不同, ②種類相同且為isDir所指者(targetKind經kindOne: 一般檔案或實體資料夾, 連結不算), ③lstatSync({ bigint: true })之dev與非0之ino相同(fileId), ④檔案之nlink為1(大於1者可能是另一名稱之硬連結, 分不出即不放行; 資料夾不看)
+//  不以大小寫轉換比對名稱: 與檔案系統之規則不同, 且區分大小寫者兩名稱為兩個項目(ino不同)
+//  受保護路徑(最末段為'.'、'..'等)與具名管道不取狀態(targetKind)回null; 取狀態拋錯者亦回null: 只供放行之判定, 判不出者照原流程處理(由其回報錯誤)
+//  ss為選配之[原路徑, 新路徑]之bigint狀態(呼叫端已取得者交入而不另取: 檢查之值即使用之值), 未給者自取
+function sameEntryId(fpOld, fpNew, isDir, { fs, path }, ss = null) {
+    if (fsLastName(fpOld, { path }) === fsLastName(fpNew, { path })) {
+        return null
+    }
+    let ps = [fpOld, fpNew]
+    try {
+        if (!ps.every((p) => targetKind(p, { fs }) === (isDir ? 'dir' : 'file'))) {
+            return null
+        }
+        ss = ss || ps.map((p) => statOrNull(p, { fs }, { bigint: true }))
+        let ids = ss.map((s) => (s !== null && (isDir || s.nlink === BigInt(1)) ? fileId(s) : null))
+        return ids[0] === ids[1] ? ids[0] : null
+    }
+    catch (err) {
+        return null
+    }
+}
+
+
+//renameSameEntry, 同一目錄項(sameEntryId所判定者)之改名: 直接改名(step 'commit', 經retryBusy之占用類重試), 不移開舊目標、不走覆蓋退路(目標即來源, 移開等於把來源搬走), 重試用盡即拋最後一次之錯誤; 每次嘗試前以id比對兩路徑, 其間被換成他項者不改名而拋「not committed」之訊息(同commitReplace)
+function renameSameEntry(fpOld, fpNew, isDir, id, st) {
+    let { fs, retries, trace } = st
+    let msg = isDir ? MSG_DIR_NOT_COMMITTED : MSG_FILE_NOT_COMMITTED
+    st.why = 'rename'
+    retryBusy(() => {
+        chkMoveId(fpOld, id, fs, msg)
+        chkMoveId(fpNew, id, fs, msg)
+        fs.renameSync(fpOld, fpNew)
+    }, { retries, trace, step: 'commit' })
+    st.why = 'renamed'
 }
 
 
@@ -659,6 +698,8 @@ export {
     readCoreOpt,
     kindOne,
     targetKind,
+    sameEntryId,
+    renameSameEntry,
     removeEntry,
     deleteSafe,
     removeOwned,

@@ -4,7 +4,7 @@ import maskDiagCopy from './maskDiagCopy.mjs'
 import maskDiagErr from './maskDiagErr.mjs'
 import getDiagShape from './getDiagShape.mjs'
 import { MASK, NONE, isObjLike, isProxy, gd, hasOwn, declOf, MODE_KEY, markDropped, arrVals } from './_diagKit.mjs'
-import { UNREADABLE, toLists, mergeLists, readSnap, buildEmit } from './_getDiagEmit.mjs'
+import { UNREADABLE, toLists, mergeLists, readSnap, buildEmit } from './_diagEmitCore.mjs'
 
 
 //readCfg, 讀套件宣告之一個鍵(自有資料屬性)
@@ -58,9 +58,9 @@ let strArr = (v) => {
 }
 
 
-//build, 建diag函數(snap為讀opt所得之快照, base為套件宣告, extra為with併入之來源清單): 發送核心(diag與brief)在_getDiagEmit, 此處附加shape、mask、copy、err、with
+//build, 建diag函數(snap為讀opt所得之快照, base為套件宣告, extra為with併入之來源清單): 發送核心(diag與brief)在_diagEmitCore, 此處附加shape、mask、copy、err、with
 let build = (snap, base, extra) => {
-    let { diag, getLists, pat } = buildEmit(snap, base, extra)
+    let { diag, getLists, pat } = buildEmit(snap, base, extra, maskDiagCopy)
     let patRej = { patterns: base.patterns, [MODE_KEY]: 'reject' }
 
     //秘密清單取不到時fail-closed: 文字為***、拷貝為[Uncopyable]、對外錯誤值為new Error('***')

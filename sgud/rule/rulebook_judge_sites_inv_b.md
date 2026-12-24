@@ -112,7 +112,7 @@
 | src/ltdtkeys2mat.mjs:92 | `!isstr(v[k]) && !isnum(v[k])` | 儲存格值型別分流(非字串數字者轉 JSON),非計算 |
 | src/strFindSimilar.mjs:47 | `isestr(ar) 或 isnum(ar)` | 型別分流後 cstr 轉字串,非計算 |
 | src/strFindSimilar.mjs:58 | `isnum(strkeys)` | 型別分流後 cstr 轉字串,非計算 |
-| src/strFindFuzz.mjs:51 | `isestr(arr) 或 isnum(arr)` | 型別分流後 cstr 轉字串,非計算 |
+| src/strFindFuzz.mjs:53 | `isestr(arr) 或 isnum(arr)` | 型別分流後 cstr 轉字串,非計算 |
 | src/isnnum.mjs:48 | `isnum(v)` 後判 `cdbl(v) < 0` | 判斷類函數(符號判斷)本身,其定義域沿用 isnum,屬公開 API 語意,不在計算站點 |
 | src/isn0num.mjs:49 | `isnum(v)` 後判 `<= 0` | 同上 |
 | src/ispnum.mjs:48 | `isnum(v)` 後判 `> 0` | 同上 |

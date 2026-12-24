@@ -1,4 +1,4 @@
-//execProcessList、execProcessListSync共用之測試輔助(不帶.test., 不被runner抓取): 注入用之PowerShell與ps輸出
+//execProcessList(含opt.useSync同步模式)之測試輔助(不帶.test., 不被runner抓取): 注入用之PowerShell與ps輸出
 
 
 //FT, 毫秒時間戳轉FILETIME字串(1601-01-01起之100奈秒數)

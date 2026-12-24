@@ -33,7 +33,7 @@
 - 修前紅: 以 `git archive HEAD src` 之副本跑同一批測試,外審前之 37 案中 25 案紅(其餘為正常用法與行為不改之鎖定案).變異: M1～M6、M20、M25～M29、M38～M40(15 個)皆被殺.
 - 真 Chromium(headless,不納入本套件測試;ws430 報告附): 無效輸入 0 分頁、偽裝標籤與包裝字串拒收、iframe 之真 Uint8Array 與 Blob 可開、Blob 內容與網址、59／60 秒釋放、`text/html` 之腳本以本系統來源執行且 `opener` 非 null、`openLink` 各協定;**被攔截回 null 之路徑無法以真瀏覽器重現**(headless shell 不攔彈窗),只以假 `window.open` 覆蓋;SharedArrayBuffer 於非跨源隔離頁不可用,只以 Node 單元測試覆蓋.
 
-## R-DOMALERT-01 `domAlert` 之輸入、關閉與事件綁定
+## R-DOMALERT-01 `domAlert` 之輸入、關閉、事件綁定與鍵盤到達
 
 ### 規則
 
@@ -43,10 +43,26 @@
 4. **D5b** `paddingStyle` 部分給鍵(或為非物件)時未給、無效之鍵用該鍵預設;`closeIconShift` 未給之鍵保留預設(`top:10`、`right:10`),**但同軸已給有效值者不套用另一端之預設**(給 `bottom` 不設 `top`、給 `left` 不設 `right`),以保留置於左下等之用法(主責者決定,列 ws430 報告需裁示).
 5. **D4** 關閉一律經 `closeItemByID`: 先 `pm.resolve()` 再移除;時間到與按 ✕ 同一路徑;已關閉者不再處理(`removeItemByID`／`closeItemByID` 先查佇列).
 6. **D6** 行為不改: `msg`、`opt.icon` 以 HTML 插入,字串型 opt 去分號後直接放入樣式;JSDoc 載明外部文字須先 `htmlEncode`.**〔2026-11-18 ws492e 縮限,使用者 2026-11-16「W-14:甲」〕**「行為不改」只限 HTML 插入與去分號之安全說明;四個樣式字串 opt(`textColor`／`backgroundColor`／`borderColor`／`shadowStyle`)給 `null`、非字串、包裝物件、讀取拋錯改用 JSDoc 預設(K3),**空字串為合法值(不要該樣式)**;`opt.type` 只認內建圖標之自有鍵(`'toString'` 等原型鏈名稱改 `'success'`);見 `rulebook_domarg.md` R-DOM-OPT-01.
-7. **D7** 外框、內寬層、關閉按鈕以 `createElement` 建立,`mouseenter`／`mouseleave`(淡入淡出 ✕)與 `click`(關閉)以 `addEventListener` 綁定;不得有行內事件屬性,不得掛全域函數(原 `ttWAlertCancel`／`ttWAlertFadeIn`／`ttWAlertFadeOut` 已移除;全庫下游 0 處引用,只見於他套件之打包產物).外觀、位置、淡入淡出與多則排列不變(真 Chromium 修前修後並排: 三則排列之外框尺寸與計算樣式相同、元素截圖逐像素差 0、滑鼠移入後亦 0).**附帶差異**(外審 terra 10,JSDoc 載明): msg／icon 之 HTML 解析限於內寬層內之內容容器,`msg` 含未閉合標籤(如 `'<textarea>abc'`)時修前會吞入其後之關閉按鈕(真 Chromium: 修前無 ✕、修後有 ✕),正常 HTML 不受影響.
+7. **D7** 外框、內寬層、關閉按鈕以 `createElement` 建立,外框之 `mouseenter`／`mouseleave` 與關閉按鈕之 `focus`／`blur`(淡入淡出 ✕,D8)及 `click`(關閉)以 `addEventListener` 綁定,各 1 個;不得有行內事件屬性,不得掛全域函數(原 `ttWAlertCancel`／`ttWAlertFadeIn`／`ttWAlertFadeOut` 已移除;全庫下游 0 處引用,只見於他套件之打包產物).外觀、位置、淡入淡出與多則排列不變(真 Chromium 修前修後並排: 三則排列之外框尺寸與計算樣式相同、元素截圖逐像素差 0、滑鼠移入後亦 0).**附帶差異**(外審 terra 10,JSDoc 載明): msg／icon 之 HTML 解析限於內寬層內之內容容器,`msg` 含未閉合標籤(如 `'<textarea>abc'`)時修前會吞入其後之關閉按鈕(真 Chromium: 修前無 ✕、修後有 ✕),正常 HTML 不受影響.
+8. **D8** 關閉按鈕為**原生 `button`**(`type="button"`、`aria-label="Close"`;2026-12-24,原為 `div` 而鍵盤無法到達): Tab 停駐、Enter 與空白鍵觸發 `click` 皆由瀏覽器提供,**不自寫鍵盤監聽器,不設 `tabindex`**.樣式以 `margin:0; padding:0; border:0; background:transparent` 抵銷內建外觀,**不設 `outline`**(焦點外框用瀏覽器內建者).
+   - 顯示條件: 「滑鼠在外框內」或「按鈕取得焦點」時淡入,**兩者皆否才淡出**(逐則各自判定):
+
+     | 事件 | 滑鼠在外框內 | 按鈕有焦點 | 靜止後之 ✕ |
+     |---|---|---|---|
+     | 顯示當下 | 否 | 否 | 不可見 |
+     | `mouseenter` | 是 | 任意 | 可見 |
+     | `mouseleave` | 否 | 否 | 不可見 |
+     | `mouseleave` | 否 | 是 | 可見 |
+     | `focus` | 任意 | 是 | 可見 |
+     | `blur` | 否 | 否 | 不可見 |
+     | `blur` | 是 | 否 | 可見 |
+
+   - 刻意不做: 不自動取得焦點(不打斷使用者正在輸入處)、不加 `Esc`(無從判定要關哪一則)、關閉後不移動焦點、聚焦不暫停倒數(與滑鼠移入一致;需要者給較長之 `opt.time`).
+   - 淡入與淡出於對方進行中時可隨時切換,依據 R-DOM-OPT-01 規則 5(`rulebook_domarg.md`): 後起者取代前者.
 
 ### 測試
 
+- D8(2026-12-24): `test/domAlert.test.mjs`〈關閉按鈕之鍵盤到達與顯示條件(D8)〉21 案(標籤與屬性、樣式、上表逐格、點擊關閉後再收到 `blur`、聚焦中倒數到時、多則獨立、前一次漸變開始後 495~515 毫秒逐毫秒切換五種順序).假 DOM 不能證明 Tab 停駐、Enter 與空白鍵之觸發及焦點外框,須以真瀏覽器另驗.
 - `test/domAlert.test.mjs`(26 案;含自訂標籤之 opt、debug 只於全部鍵讀完後讀一次、有效時不讀;每案以查詢字串載入新模組實例;計時以 `mock.timers` 之 `setInterval`／`setTimeout`／`Date`,以「推進虛擬時間後 Promise 是否已完成」判定;樣式以結構無關之 `styleTexts` 收集;D7 案保存並還原既有之全域描述符).
 - 修前紅 17 案(外審前之 23 案中);變異 M7～M11、M18、M19、M30～M32、M41、M42(12 個)皆被殺.
 - 真 Chromium(ws430 報告附): 外觀與位置並排相同、像素差 0;按 ✕ 修前 Promise 不完成、修後完成;嚴格 CSP 下修前 ✕ 與淡入失效(3 筆 CSP 違規)、修後可用;`time` 為 NaN／Infinity 修前永不關閉、修後 4 秒關閉;D1、D2、D5b 實測.

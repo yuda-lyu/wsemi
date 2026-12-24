@@ -309,6 +309,11 @@ describe(`execCliJsonRpc 失敗回報(R-EXEC-FAIL-01之6~14)`, function() {
             rpcEnvRevoked: { ok: true, errorType: '', error: '' }, //env為已撤銷之Proxy: 非一般物件, 視為未給而繼承環境變數(修前notfound)
             rpcOnNotifyRevoked: { ok: true, errorType: '', error: '' }, //onNotify為已撤銷之函數Proxy: 非函數, 視為未給(修前params)
             rpcRequestRevoked: { ok: false, errorType: 'params', error: 'invalid requests[0]: must be an object with a non-empty string method or notify' }, //requests之元素為已撤銷之Proxy: 非一般物件, 為無效請求而errorType params(必須參數, 不得視為未給; 錯誤訊息改為固定字串)
+            rpcRequestsRevoked: { ok: true, errorType: '', error: '' }, //JSDoc「requests本身非陣列(含已撤銷之Proxy)者視為未給」: 不送任何請求, 子進程照常啟動與結束
+            rpcRequestIndexGetter: { ok: false, errorType: 'params', error: 'invalid requests[1]: must be a readable object' }, //JSDoc「requests之元素讀取拋錯時不啟動子進程, errorType為params」: 取元素本身即拋錯(陣列索引之getter), 訊息帶該元素之索引而不含所拋出之文字
+            rpcRequestMethodGetter: { ok: false, errorType: 'params', error: 'invalid requests[1]: must be a readable object' }, //同上: 元素之method之getter拋錯
+            rpcDebugGetter: { ok: true, errorType: '', error: '' }, //JSDoc「opt.debug、opt.funLog除外, 視為未給」: 照常執行
+            rpcFunLogGetter: { ok: true, errorType: '', error: '' }, //同上
             uncaught: [], //規則13: 監聽器內不再觸及呼叫端之值
         })
         assert.strict.deepStrictEqual([r.unhandled, r.uncaught], [[], []]) //規則13: 不reject、不成為未捕捉例外

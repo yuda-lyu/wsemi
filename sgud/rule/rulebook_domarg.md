@@ -44,10 +44,18 @@
 2. **`domScrollIntoView`／`domScrollTo`**(W-05):`opt` 逐鍵檢測、不直通未知鍵給原生 API.`behavior` ∈ `auto`／`instant`／`smooth`,非預期改預設 `smooth`(原 `undefined` 會覆蓋預設而瞬間捲動,`null`／非法列舉字串使原生拋 `TypeError`);`block`／`inline` ∈ `start`／`center`／`end`／`nearest`,非預期不傳(由瀏覽器用其預設);`left`／`top`(`domScrollTo`)須為有效數字(`isenum`＋`cdbl`),非預期不傳(原生會把 `NaN` 轉成 0 而使該軸歸零).單一擁有者 `src/_scrollOpt.mjs`(內部模組不匯出):每鍵只讀一次、讀取拋錯視為未給.
 3. **`domFadeIn`／`domFadeOut`**(Q1-h):`opt.delay` 以 `isenum`(`use: 'timer'`,0~2147483647,可帶小數、數字字串)、`opt.opacityIni` 以 `isenum`(`use: 'ratio'`,0~1)判定,非預期改預設(`delay` 0;`opacityIni` In 為 0、Out 為 1),**不夾限**(原 `cdbl` 使 `null`／`'abc'`／包裝物件變 0,Out 之預設 1 因而變全透明起算而無動畫;`Infinity` 夾為 `MAX_VALUE`;超出 0~1 夾限);JSDoc 原稱 `delay` 為整數,實為計時毫秒(可帶小數).`opt.debug === true` 時固定詞彙警告(`optVal` 單一擁有者).
 4. **`domShowImages.eleGroup`**:帶預設值之位置參數視同 opt 鍵(K2/K3),見 R-DOM-ARG-01.
+5. **`domFadeIn`／`domFadeOut` 以元素之標記 `dom-fade-tag` 判定是否仍為最新之一次**(2026-12-24):每格先讀標記,與本次不符(同一元素上另有後起者)即 `clearInterval` 並**返回**,不得再寫 `opacity`、不得移除標記.故同一元素上後呼叫者自呼叫當下即取代前一次(前一次尚在 `opt.delay` 等待中者、後呼叫者自身有 `opt.delay` 者皆然),前一次不再改動 `opacity`.原只停止計時而未返回,前一次於被取代後仍寫入一次,且恰走到最後一格者會把後起者之標記刪掉,後起者於下一格即停.結果有差異之情形(實測,`duration` 為預設 500 毫秒):
+
+   | 情形 | 以前 | 現在 |
+   |---|---|---|
+   | 前一次走到最後一格之前 10 毫秒內(由 0 或 1 起算而無 `delay` 者為其後約 501～510 毫秒)再呼叫任一方向 | 停在最後一格之前(約 0.98 或 0.02) | 走完後一次 |
+   | ①元素之 `opacity` 已為前一次之終點(淡入為 1、淡出為 0),而另一方向於 10 毫秒內呼叫,或於前一次尚在 `opt.delay` 等待中時呼叫: 前一次之 `delay` 於後一次走完之後才結束者 | 最終為前一次之結果 | 最終為後一次之結果 |
+   | 同①,而前一次之 `delay` 於後一次走完之前即結束者 | 停在半途(半透明;`delay` 100～400 毫秒者為 0.8～0.2) | 最終為後一次之結果 |
+   | ②元素未設 `opacity`,先 `domFadeIn(ele)` 再 `domFadeOut(ele, { delay: 3000 })` | 等待期間為 0(隱藏),到時由 1 淡出 | 等待期間不變(可見),到時由 1 淡出 |
 
 ### 測試
 
-`test/domAlert.test.mjs`〈domAlert 樣式字串opt與type(W-14)〉(4 鍵 × 12 種非預期值 ＋ 空字串／去分號／getter 拋錯 ＋ type 5 個自有鍵與 16 種非預期值)、`test/domScrollIntoView.test.mjs`、`test/domScrollTo.test.mjs`、`test/domFadeIn.test.mjs`、`test/domFadeOut.test.mjs`(含交給 `setTimeout` 之引數之觀察:假計時器對負數與超出上限者一律改 1 毫秒而使序列相同,須以包裝觀察引數本身才能抓出夾限／直傳之變異).
+`test/domAlert.test.mjs`〈domAlert 樣式字串opt與type(W-14)〉(4 鍵 × 12 種非預期值 ＋ 空字串／去分號／getter 拋錯 ＋ type 5 個自有鍵與 16 種非預期值)、`test/domScrollIntoView.test.mjs`、`test/domScrollTo.test.mjs`、`test/domFadeIn.test.mjs`、`test/domFadeOut.test.mjs`(含交給 `setTimeout` 之引數之觀察:假計時器對負數與超出上限者一律改 1 毫秒而使序列相同,須以包裝觀察引數本身才能抓出夾限／直傳之變異).規則 5:兩檔各 5 案(標記被換後不再寫入且計時器已停;前一次開始後 495~515 毫秒、及元素之 `opacity` 已為前一次之終點時 0~12 毫秒,逐毫秒起另一方向,靜止後須為後一次之終點;前一次尚在 `opt.delay` 等待中;後一次等待期間不改動 `opacity`),另由 `test/domAlert.test.mjs` 之 D8 案經 ✕ 驗證.
 
 ## R-DL-ARG-01 下載族:同一通道,輸入無效即同步拋固定訊息,先於環境檢查
 
@@ -67,14 +75,14 @@
 ### 規則
 
 1. `amount`(`modSaturate`／`modLighten`／`modBrighten`／`modHue`)與 `w1`、`w2`(`mix`)為必須參數,須為 0~1(含端點)之有效數字(`isenum`,數字字串可),通過後 `cdbl` 轉數字再使用,否則拋 `invalid amount: must be a number from 0 to 1`、`invalid w1: …`、`invalid w2: …`(原無檢測:`undefined`／`'abc'`／`NaN` 得 `rgb(NaN, NaN, NaN)`、數字字串以 `+=` 串接、`null` 被當 0;`w2` 誤報 `w1`).單一擁有者 `toRatio`.
-2. 顏色參數無效之訊息與 console 不回顯輸入(V20;原 `console.log('color=', color)`、`can not parse color: <字串>`、`can not parse color: <整個物件之 JSON>`):`invalid color: must be a string or an object`、`invalid color: must be a valid color`;解析器自拋之固定訊息仍以 `console.log(err)` 輸出(不含輸入值).
+2. 顏色參數無效之訊息與 console 不回顯輸入(V20;原 `console.log('color=', color)`、`can not parse color: <字串>`、`can not parse color: <整個物件之 JSON>`):`invalid color: must be a string or an object`、`invalid color: must be a valid color`.**無效時只拋錯,不另輸出 console**(2026-12-24;原解析失敗與 `fmtOutput` 無效各先 `console.log` 一次再拋,呼叫端以 try/catch 判斷字串是否為顏色時留下無用輸出;R-DIAG-01 規則 20 之通道規則:已由拋錯告知者不重複輸出).唯一例外為 `interp` 之 `gradient` 無效:不拋錯而回傳灰階函數,其 `console.log` 之固定訊息為唯一提示,保留.
 3. 其餘訊息改 V19 格式:`invalid num: must be an integer`(原 `num is not an integer`)、`invalid fmtOutput: must be one of the output formats`(合併原 `fmtOutput is not a string` 與 `invalid fmtOutput`;**只認 `kpCv` 自有鍵**,原 `kpCv[fmtOutput]` 對 `'constructor'` 等為真).
 4. `toHsv`、`toHsva` 之第 2 引數 `opt.useRound`(布林,預設 `true`,輸出不變)為 `false` 時 `h`、`s`、`v` 不取整(`a` 仍 3 位),供須再轉回原色者使用;單一擁有者 `getUseRound`、`hsva2Obj`.無效值視為未給(K3;`opt.debug` 為 `true` 時警告).以兩者為 `fmtOutput` 時 `kpCv` 只給 `rgba`,恆為取整.其餘輸出函數不提供此鍵.
 5. `interp` 內部自算之權重經 `mixCore`(不檢測、維持原輸出):重複之漸變鍵使 `r0 === r1` 時權重為 `NaN`,維持得 `'rgba(NaN, NaN, NaN, NaN)'` 而不拋錯(不屬本批改動).
 
 ### 測試
 
-`test/color.test.mjs`〈color 輸入檢測(ws492e)〉(4 函數 × 24 種無效 amount、`mix` 之 w1／w2 各 24 種、數字字串等同數字、V20 console 不含輸入、26 個轉換方法之無效顏色同訊息、〈color useRound〉(預設與 `true` 同取整、`false` 往返 0 不符而取整者有不符、無效值 8 種、`opt.debug` 之警告、`fmtOutput` 不受影響、`opt` 一讀即拋錯)、`fmtOutput` 8 種、`num`、`interp` 重複鍵);既有 `invalidInputQ1`、`isenumCallersCalc`、`objIterG3Runner` 之舊訊息斷言依新訊息更新.
+`test/color.test.mjs`〈color 輸入檢測(ws492e)〉(4 函數 × 24 種無效 amount、`mix` 之 w1／w2 各 24 種、數字字串等同數字、無效顏色與無效 `fmtOutput` 只拋錯而 console 0 次〔log、info、warn、error、debug〕、訊息不含輸入值與其 getter 所拋之文字、`interp` 之漸層內含無效色者 0 次而 `gradient` 無效者恰 1 次、26 個轉換方法之無效顏色同訊息、〈color useRound〉(預設與 `true` 同取整、`false` 往返 0 不符而取整者有不符、無效值 8 種、`opt.debug` 之警告、`fmtOutput` 不受影響、`opt` 一讀即拋錯)、`fmtOutput` 8 種、`num`、`interp` 重複鍵);既有 `invalidInputQ1`、`isenumCallersCalc`、`objIterG3Runner` 之舊訊息斷言依新訊息更新.
 
 ## 已知限制與未納入(2026-11-18)
 

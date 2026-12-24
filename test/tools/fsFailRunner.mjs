@@ -249,6 +249,11 @@ function lstatBoom() {
     return { ...fs, statSync: () => ({}), lstatSync: thrower(new Error('lstat boom')) }
 }
 
+//sliceOk, 使切片'x'之lstatSync回報為既存檔案且可開啟讀取(通過合併之事前核對; 'x'不存在於磁碟, 開關不經真實fs), 其餘路徑照原替身
+function sliceOk(f) {
+    return { ...f, openSync: () => 3, closeSync: () => {}, lstatSync: (p) => (p === 'x' ? { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false } : f.lstatSync(p)) }
+}
+
 let cases = {
 
     //======== fsMergeFiles(Core) ========
@@ -276,14 +281,14 @@ let cases = {
     },
     MG05: async () => {
         let f = await imp('fsMergeFiles')
-        return { res: await run(() => f(['x'], fxp('o.bin'), { fs: lstatBoom() })) }
+        return { res: await run(() => f(['x'], fxp('o.bin'), { fs: sliceOk(lstatBoom()) })) }
     },
     //MG06: 對外函數+opt.fs之lstatSync拋message非字串之一般物件({ message: 42 }、{ message: null }; 外審 opus F15)
     MG06: async () => {
         let f = await imp('fsMergeFiles')
         let res = {}
         for (let [k, v] of [['message42', { message: 42 }], ['messageNull', { message: null }]]) {
-            res[k] = await run(() => f(['x'], fxp('o.bin'), { fs: { ...fs, statSync: () => ({}), lstatSync: thrower(v) } }))
+            res[k] = await run(() => f(['x'], fxp('o.bin'), { fs: sliceOk({ ...fs, statSync: () => ({}), lstatSync: thrower(v) }) }))
         }
         return { res }
     },

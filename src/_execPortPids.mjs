@@ -5,6 +5,7 @@ import isestr from './isestr.mjs'
 import execSysRoot from './_execSysRoot.mjs'
 import iseint from './iseint.mjs'
 import execSpawnError from './_execSpawnError.mjs'
+import { fsErrCode } from './_fsErrMsg.mjs'
 import execThrownMsg from './_execThrownMsg.mjs'
 import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
@@ -13,7 +14,7 @@ import genPm from './genPm.mjs'
 import execOptRead, { execOptChk } from './_execOptRead.mjs'
 
 
-//本檔為execProcessPortPids(含其opt.useSync同步模式)與舊名execProcessPortPidsSync共用之內部模組(不由index匯出): 輸入讀取、子指令之組成、輸出解析、判定流程(query為兩種模式之單一流程, 規格〈同步與非同步模式之統一〉S8)與執行子指令之預設函數, 兩種模式共用同一套規則
+//本檔為execProcessPortPids(含其opt.useSync同步模式)之內部模組(不由index匯出): 輸入讀取、子指令之組成、輸出解析、判定流程(query為兩種模式之單一流程, 規格〈同步與非同步模式之統一〉S8)與執行子指令之預設函數, 兩種模式共用同一套規則
 //監聽列之判定: TCP、本地埠相符、遠端位址為萬用位址且遠端埠為0、PID>0; 不依狀態欄(Windows 11 26300＋KB5127936實測狀態值錯誤為0、netstat因而整列漏列, 狀態文字亦隨語系)
 //Windows之資料來源與耗時: netstat -ano約數百毫秒, 但可能整列漏列故其查無不採信; 確認用PowerShell呼叫作業系統之GetExtendedTcpTable(Reflection.Emit動態定義P/Invoke, 不編譯C#、不產生暫存檔), 耗時為PowerShell啟動加一次查表, 不到1秒且不隨連線數明顯增加, 系統忙碌時亦無編譯階段之拖累; Reflection.Emit或API失敗(如受限語言模式)時退回Get-NetTCPConnection -LocalPort, 其耗時隨系統內TCP連線數增加(連線數千至上萬時十數秒, 可能超過逾時而得失敗)
 
@@ -466,7 +467,7 @@ function runCmdSync(prog, args, o) {
 }
 
 
-//TAG_OPT, getOptReader與警告用之標籤(同步模式、非同步模式與舊名之同步版皆用同一標籤, 警告去重表依標籤與鍵)
+//TAG_OPT, getOptReader與警告用之標籤(同步與非同步模式皆用同一標籤, 警告去重表依標籤與鍵)
 let TAG_OPT = 'wsemi execProcessPortPids'
 
 //KEYS_OPT, 於入口依序預讀之業務鍵(getOptReader規則3: 順序為keys之各鍵、debug、funLog), 使opt.debug晚於全部業務鍵、各鍵與debug皆只讀一次(V11、排程第437項①)
@@ -497,13 +498,11 @@ function readInput(port, opt, execDef) {
  * @param {*} port 輸入埠號
  * @param {*} opt 輸入設定物件
  * @param {Object} defs 輸入預設執行函數{ async, sync }，依模式擇一作為opt.exec之預設
- * @param {Boolean|null} forceSync 輸入true為強制同步(不讀opt.useSync，供舊名之同步版)，其餘由opt.useSync決定
- * @returns {Object} 回傳同readInput，另加useSync(布林，本次是否為同步模式)；opt不可讀時useSync為強制值或false
+ * @returns {Object} 回傳同readInput，另加useSync(布林，本次是否為同步模式)；opt不可讀時useSync為false
  */
-function readInputMode(port, opt, defs, forceSync) {
-    let force = forceSync === true
-    let rd = getOptReader(TAG_OPT, opt, { keys: force ? KEYS_OPT : [...KEYS_OPT, 'useSync'] })
-    let useSync = force ? true : rd('useSync', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
+function readInputMode(port, opt, defs) {
+    let rd = getOptReader(TAG_OPT, opt, { keys: [...KEYS_OPT, 'useSync'] })
+    let useSync = rd('useSync', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
     let inp = readCore(rd, port, useSync ? defs.sync : defs.async)
     inp.useSync = useSync
     return inp
@@ -561,7 +560,7 @@ function readCore(rd, port, execDef) {
         return { err: 'invalid opt: must be a readable object' } //固定訊息, 不含呼叫端getter所拋出之文字(V20)
     }
 
-    //port, 必須參數(無預設): 須為有效整數且為埠號(iseint, use: 'port', 1~65535, 數字字串亦可, 去頭尾空白後取值); 非預期(含包裝物件、小數、0、超出範圍、Infinity、'0x50'、非數字、不可讀之值)為null, 由呼叫端依原通道回報(非同步版reject、同步版回傳null)
+    //port, 必須參數(無預設): 須為有效整數且為埠號(iseint, use: 'port', 1~65535, 數字字串亦可, 去頭尾空白後取值); 非預期(含包裝物件、小數、0、超出範圍、Infinity、'0x50'、非數字、不可讀之值)為null, 由呼叫端依原通道回報(非同步模式reject、同步模式拋Error)
     //  iseint對被檢測值永不拋錯、不呼叫其任何方法、不解包包裝物件, 判定與取值(Number(port))為同一值
     let n = null
     if (iseint(port, { use: 'port' })) {
@@ -572,9 +571,9 @@ function readCore(rd, port, execDef) {
 }
 
 
-//failOf, 子指令之失敗結果
-function failOf(reason, code, detail) {
-    return { ok: false, reason, code, pids: null, detail }
+//failOf, 子指令之失敗結果; errorCode只於reason為'error'(無法啟動或輸出過大)時給: 作業系統或node之錯誤碼字串(判定同execCli之errorCode, fsErrCode), 取不到為null; 其餘原因一律null
+function failOf(reason, code, detail, errorCode = null) {
+    return { ok: false, reason, code, errorCode, pids: null, detail }
 }
 
 
@@ -587,7 +586,7 @@ function failOf(reason, code, detail) {
  * @param {*} res 輸入執行函數之結果{ status, stdout, error }
  * @param {Number} port 輸入埠號整數
  * @param {Number} timeout 輸入逾時毫秒數
- * @returns {Object} 回傳{ ok, reason, code, pids, detail }，reason為'ok'、'timeout'、'error'、'code'、'parse'、'exec'，code為離開碼數字或null，pids為PID數字陣列(失敗為null)，detail為訊息用之說明字串
+ * @returns {Object} 回傳{ ok, reason, code, errorCode, pids, detail }，reason為'ok'、'timeout'、'error'、'code'、'parse'、'exec'，code為離開碼數字或null，errorCode為reason為'error'時之錯誤碼字串(取不到與其餘情形為null)，pids為PID數字陣列(失敗為null)，detail為訊息用之說明字串
  */
 function classify(src, res, port, timeout) {
     try {
@@ -602,7 +601,7 @@ function classify(src, res, port, timeout) {
             if (e.code === 'ETIMEDOUT') {
                 return failOf('timeout', null, `timeout[${timeout}ms]`)
             }
-            return failOf('error', null, `error[${e.code}]: ${e.message}`)
+            return failOf('error', null, `error[${e.code}]: ${e.message}`, fsErrCode(error))
         }
         let text = ''
         if (Buffer.isBuffer(stdout)) {
@@ -639,7 +638,7 @@ function classify(src, res, port, timeout) {
         if (!p.ok) {
             return failOf('parse', code, 'unparseable output')
         }
-        return { ok: true, reason: 'ok', code, pids: p.pids, detail: p.pids.length > 0 ? `found ${p.pids.length}` : 'none' }
+        return { ok: true, reason: 'ok', code, errorCode: null, pids: p.pids, detail: p.pids.length > 0 ? `found ${p.pids.length}` : 'none' }
     }
     catch (err) {
         return failOf('exec', null, `exec failed: ${execThrownMsg(execSpawnError(err), err)}`)
@@ -693,9 +692,9 @@ function* plan(port, platform, useBoth) {
 }
 
 
-//sourceRec, 一個資料來源之明細(opt.returnDetail用, 排程第816項): { src, ok, reason, code, pids }, pids為新陣列(去重、由小到大), 該來源失敗為null
+//sourceRec, 一個資料來源之明細(opt.returnDetail用, 排程第816項): { src, ok, reason, code, errorCode, pids }, pids為新陣列(去重、由小到大), 該來源失敗為null
 function sourceRec(src, c) {
-    return { src, ok: c.ok, reason: c.reason, code: c.code, pids: c.ok ? c.pids.slice() : null }
+    return { src, ok: c.ok, reason: c.reason, code: c.code, errorCode: c.errorCode, pids: c.ok ? c.pids.slice() : null }
 }
 
 
@@ -714,7 +713,7 @@ function traceRun(trace, src, timeout) {
 }
 function traceResult(trace, src, c) {
     if (trace) {
-        trace('result', { src, ok: c.ok, reason: c.reason, code: c.code, count: c.ok ? c.pids.length : null })
+        trace('result', { src, ok: c.ok, reason: c.reason, code: c.code, errorCode: c.errorCode, count: c.ok ? c.pids.length : null })
     }
 }
 function traceSettle(trace, r, reason) {
@@ -724,7 +723,7 @@ function traceSettle(trace, r, reason) {
 }
 
 
-//MSG_SYNC_PROMISE, 同步模式下opt.exec回傳Promise時視為該子指令失敗之說明(文字為既有契約, 舊名execProcessPortPidsSync之測試釘住, 不改)
+//MSG_SYNC_PROMISE, 同步模式下opt.exec回傳Promise時視為該子指令失敗之說明(文字為既有契約, 不改)
 let MSG_SYNC_PROMISE = 'exec returned a Promise, which the sync version cannot wait for'
 
 
@@ -816,11 +815,10 @@ function driveSync(g, exec, timeout) {
  *
  * @param {*} port 輸入埠號
  * @param {*} opt 輸入呼叫端之設定物件
- * @param {Boolean|null} forceSync 輸入true為強制同步(不讀opt.useSync，供舊名之同步版)，其餘由opt.useSync決定(須恰為true才同步)
  * @returns {Promise|Array|Object} 同步模式回傳PID陣列(opt.returnDetail為true時回傳明細物件)，失敗拋Error(message同非同步reject之字串)；非同步模式回傳Promise，resolve同上，reject失敗說明字串，永不同步拋錯
  */
-function query(port, opt, forceSync) {
-    let inp = readInputMode(port, opt, { async: runCmd, sync: runCmdSync }, forceSync)
+function query(port, opt) {
+    let inp = readInputMode(port, opt, { async: runCmd, sync: runCmdSync })
     let sync = inp.useSync
     let pm = sync ? null : genPm()
 

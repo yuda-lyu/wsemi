@@ -1956,6 +1956,7 @@ describe(`fsDownloadFileVerify with a local server`, function() {
     })
 
     it(`R12 should not keep the process alive after settling (no leftover timers), checked in a child process`, function() {
+        this.timeout(100000) //依序4個子行程, 各20000, 加20000(R-TEST-PERF-01規則6)
         let rs = []
         for (let mode of ['s404', 'bad', 'ok', 'cut']) {
             let fp = `${fdt}/child-${mode}.bin`

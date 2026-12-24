@@ -22,6 +22,12 @@ function isWritableFilePath(v) {
 }
 
 
+//hasBlankSeg, 路徑是否含純空白之段(trim後為空而長度大於0; 第一段先去除磁碟代號'X:'): 實際可建立名稱只有空白之資料夾, 多為組路徑時帶入空白值所致; 空段('a//b'、起首或結尾之分隔字元、UNC之前置雙分隔字元)與首尾帶空白而非全空白之段不在此列
+function hasBlankSeg(v) {
+    return v.replace(/^[A-Za-z]:/, '').split(/[\\/]/).some((s) => s !== '' && s.trim() === '')
+}
+
+
 /**
  * chkPath之單一實作(內部共用不對外; chkPath與getOptReader之rd.strictPath共用, 第1081項⑫)
  *
@@ -53,6 +59,11 @@ function chkPathMsg(v, name, rd) {
     //nonBlank, 純空白(trim後為空; 含全形空白U+3000、不換行空白U+00A0、U+FEFF), 先於segment判定(排程第895項B6、第876項)
     if (nonBlank && v.trim() === '') {
         return `invalid ${nm}: must be a non-blank string`
+    }
+
+    //nonBlank, 任一段為純空白者('./  '、'a/ /b'、'C:  ')同樣拒收
+    if (nonBlank && hasBlankSeg(v)) {
+        return `invalid ${nm}: must not contain a blank path segment`
     }
 
     //segment

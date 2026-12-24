@@ -54,8 +54,8 @@ let ser = (v) => {
     return JSON.parse(JSON.stringify(v === undefined ? '__undef__' : v, (k, x) => (typeof x === 'function' ? '<fn>' : x === undefined ? '__undef__' : x)))
 }
 
-//fillOpt, 站點引數內之{ fs: null }佔位物件換成真實之{ fs, path, crypto }
-let fillOpt = (args) => args.map((a) => (a && typeof a === 'object' && !Array.isArray(a) && Object.keys(a).length === 1 && a.fs === null ? { fs, path, crypto } : a))
+//fillOpt, 站點引數內之{ fs: null }佔位物件換成真實之{ fs, path, crypto }, 其餘鍵(如useSync)保留
+let fillOpt = (args) => args.map((a) => (a && typeof a === 'object' && !Array.isArray(a) && a.fs === null ? { ...a, fs, path, crypto } : a))
 
 let mods = {}
 let getMod = async (fn) => {

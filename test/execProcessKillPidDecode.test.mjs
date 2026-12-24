@@ -21,7 +21,7 @@ let NOT_FOUND = [false, 999, 128, true, false]
 
 
 describe(`execProcessKillPid 錯誤輸出之解碼`, function() {
-    this.timeout(30000)
+    this.timeout(65000) //一案至多依序3個子行程, 各15000(runChildCase之預設), 加20000(R-TEST-PERF-01規則6)
 
     it(`should decode cp950 output of taskkill with the system code page and query it only once`, function() {
         let r = run('asyncCp950')
@@ -80,8 +80,8 @@ describe(`execProcessKillPid 錯誤輸出之解碼`, function() {
 })
 
 
-describe(`execProcessKillPidSync 錯誤輸出之解碼`, function() {
-    this.timeout(30000)
+describe(`execProcessKillPid opt.useSync 錯誤輸出之解碼`, function() {
+    this.timeout(65000) //一案至多依序3個子行程, 各15000(runChildCase之預設), 加20000(R-TEST-PERF-01規則6)
 
     it(`should decode cp950 output of taskkill with the system code page queried synchronously and only once`, function() {
         let r = run('syncCp950')

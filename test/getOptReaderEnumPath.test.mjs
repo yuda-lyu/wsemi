@@ -576,6 +576,8 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
             assert.strictEqual(msgOf(() => getOptReader('t', { n: 'nul.txt' }).strictPath('n', 'x', { segment: true })), seg)
             assert.strictEqual(getOptReader('t', { n: 'abc.json' }).strictPath('n', 'x', { segment: true }), 'abc.json')
             assert.strictEqual(msgOf(() => getOptReader('t', { n: '  ' }).strictPath('n', 'x', { nonBlank: true })), 'invalid opt.n: must be a non-blank string')
+            assert.strictEqual(msgOf(() => getOptReader('t', { n: 'a/ /b' }).strictPath('n', 'x', { nonBlank: true })), 'invalid opt.n: must not contain a blank path segment')
+            assert.strictEqual(getOptReader('t', { n: 'a/ /b' }).strictPath('n', 'x', {}), 'a/ /b')
             assert.strictEqual(getOptReader('t', { n: '  ' }).strictPath('n', 'x'), '  ') //預設收純空白
             assert.strictEqual(msgOf(() => getOptReader('t', { n: 'C:\\' }).strictPath('n', 'x', { file: true })), 'invalid opt.n: must be a file path')
             assert.strictEqual(getOptReader('t', { n: './out/a.json' }).strictPath('n', 'x', { file: true }), './out/a.json')

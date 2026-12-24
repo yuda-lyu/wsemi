@@ -41,7 +41,7 @@ function ot(v, ...args) {
 }
 
 
-//assertDayjs, dayjs不可用時拋出與ot相同之錯誤(供timemsTZ2past、timemsTZ2expire於驗證t之後、與getTimeObject: 維持「dayjs不可用即拋錯」之失敗形式; 判斷函數istime系自排程第864項起不需dayjs而不呼叫)
+//assertDayjs, dayjs不可用時拋出與ot相同之錯誤(供timemsTZ2past、timemsTZ2expire於驗證t之後、與getTimeObj: 維持「dayjs不可用即拋錯」之失敗形式; 判斷函數istime系自排程第864項起不需dayjs而不呼叫)
 function assertDayjs() {
     if (typeof dayjs !== 'function') {
         throw new Error('invalid dayjs')

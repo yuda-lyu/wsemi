@@ -1,18 +1,4 @@
-import { isObjLike } from './_diagKit.mjs'
-
-
-//readOpt, 讀設定之一個鍵(各自try; 讀取拋錯或非物件為undefined; 同getDiag之讀法)
-let readOpt = (o, k) => {
-    try {
-        if (!isObjLike(o)) {
-            return undefined
-        }
-        return o[k]
-    }
-    catch (err) {
-        return undefined
-    }
-}
+import { readOpt } from './_diagKit.mjs'
 
 
 /**

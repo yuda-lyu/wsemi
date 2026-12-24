@@ -15,7 +15,6 @@ import getErrorMessage from '../src/getErrorMessage.mjs'
 import isUserPw from '../src/isUserPw.mjs'
 import queue from '../src/queue.mjs'
 import execProcessPortPids from '../src/execProcessPortPids.mjs'
-import execProcessPortPidsSync from '../src/execProcessPortPidsSync.mjs'
 import { ok, NS, fakeExec, fakeExecAsync } from './tools/portPidsKit.mjs'
 
 
@@ -102,10 +101,10 @@ describe(`optVal.defer debug timing(排程第437項①)`, function() {
         check('isUserPw', order, warns, ['opt.numLenMin', 'opt.numLenMax', 'opt.consecutiveCharsMinMatch'])
     })
 
-    it(`execProcessPortPids (both versions): unexpected timeout reads debug once after the other keys`, async function() {
+    it(`execProcessPortPids (both modes): unexpected timeout reads debug once after the other keys`, async function() {
         for (let [lab, run] of [
             ['async', (o) => execProcessPortPids(8080, o)],
-            ['sync', (o) => execProcessPortPidsSync(8080, o)],
+            ['sync', (o) => execProcessPortPids(8080, Object.defineProperty(o, 'useSync', { value: true, enumerable: true }))],
         ]) {
             parseNumOpt.resetWarned()
             let exec = lab === 'async' ? fakeExecAsync({ netstat: ok(NS.v4) }, []) : fakeExec({ netstat: ok(NS.v4) }, [])
@@ -150,7 +149,7 @@ describe(`optVal.defer debug timing(排程第437項①)`, function() {
     })
 
     it(`should still warn before reporting an unreadable opt when a later key throws (functions that catch the read error)`, async function() {
-        //規則5之二(外審sol #07、oc-deepseek #1): 自行攔截讀取錯誤而以失敗通道回報者(execProcessPortPids兩版、execProcess、fsDownloadFileVerify), 於回報前輸出已收集之警告(同修前)
+        //規則5之二(外審sol #07、oc-deepseek #1): 自行攔截讀取錯誤而以失敗通道回報者(execProcessPortPids兩種模式、execProcess、fsDownloadFileVerify), 於回報前輸出已收集之警告(同修前)
         let mk = () => {
             let { o, order, warns } = recOpt([['timeout', 'SECRET-a']])
             Object.defineProperty(o, 'useBoth', {
@@ -167,7 +166,8 @@ describe(`optVal.defer debug timing(排程第437項①)`, function() {
         assert.strict.deepStrictEqual(a.warns.filter((m) => m.includes('invalid opt.timeout:')).length, 1, JSON.stringify(a.warns))
         parseNumOpt.resetWarned()
         let s = mk()
-        assert.strict.deepStrictEqual(execProcessPortPidsSync(8080, s.o), null)
+        Object.defineProperty(s.o, 'useSync', { value: true, enumerable: true })
+        assert.strict.throws(() => execProcessPortPids(8080, s.o), { message: 'invalid opt: must be a readable object' })
         assert.strict.deepStrictEqual(s.warns.filter((m) => m.includes('invalid opt.timeout:')).length, 1, JSON.stringify(s.warns))
         //execProcess: timeout非預期後cwd之getter拋錯 -> reject固定訊息, 之前已警告(不起子行程: opt之讀取先於prog之檢查與啟動)
         parseNumOpt.resetWarned()

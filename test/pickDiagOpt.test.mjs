@@ -4,6 +4,7 @@ import pickDiagOpt from '../src/pickDiagOpt.mjs'
 import evem from '../src/evem.mjs'
 import evEmit from '../src/evEmit.mjs'
 import genDiagFunLog from '../src/genDiagFunLog.mjs'
+import { readOpt } from '../src/_diagKit.mjs'
 
 
 //pickDiagOpt自使用端之設定物件取診斷輸出之兩鍵, 規則見sgud/rule/rulebook_diag.md之R-DIAG-01規則18(排程第610項⑦: 使用端多份自寫之取值函數收為單一實作)
@@ -68,6 +69,27 @@ describe(`pickDiagOpt`, function() {
         assert.strict.deepStrictEqual(seen, ['logDetail', 'funLog'])
         //繼承之鍵同getDiag之讀法(可讀得)
         assert.strict.deepStrictEqual(pickDiagOpt(Object.create({ logDetail: true })).logDetail, true)
+    })
+
+    it(`readOpt should return the value of an own or inherited key, and undefined for a non-object or an unreadable key`, function() {
+        //pickDiagOpt與getDiag系之發送程式共用之讀法(_diagKit之readOpt, 單一實作)
+        let { proxy, revoke } = Proxy.revocable({}, {})
+        revoke()
+        let thr = {
+            get k() {
+                throw new Error('x')
+            }
+        }
+        let fn = Object.assign(() => {}, { k: 3 })
+        let rs = [{ k: 1 }, Object.create({ k: 2 }), fn, {}, undefined, null, 5, 'str', true, thr, proxy].map((o) => readOpt(o, 'k'))
+        assert.strict.deepStrictEqual(rs, [1, 2, 3, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+    })
+
+    it(`readOpt should be defined only in _diagKit.mjs, not again in the files that read the two keys`, function() {
+        //原於pickDiagOpt與_getDiagEmit各有一份逐字相同之定義
+        let re = /(?:let|const|var|function)\s+readOpt\b/
+        let has = (f) => re.test(fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'))
+        assert.strict.deepStrictEqual(['_diagKit.mjs', 'pickDiagOpt.mjs', '_getDiagEmit.mjs', '_diagEmitCore.mjs', 'getDiag.mjs'].map(has), [true, false, false, false, false])
     })
 
     it(`P5: merged into evEmit opt, a listener throw is reported only to the picked funLog, and the caller's other keys are not overridden`, function() {

@@ -150,7 +150,7 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt, dctx) {
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFileCore.test.mjs Github}
  * @memberOf wsemi
- * @param {String} fpSrc 輸入來源檔案路徑字串
+ * @param {String} fpSrc 輸入來源檔案路徑字串，須為一般檔案：來源本身為連結(符號連結，不論其所指為何)者不跟進，回傳error說明字串'invalid fpSrc: must be an existing file'；要複製連結所指之檔案者，先以fsRealPathCore取其真實路徑再傳入
  * @param {String} fpTar 輸入目的檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)；非一般物件時useSync等其他鍵亦不採用(取預設，同步回傳)
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync，useSync為true另需copyFileSync，為false另需createReadStream、createWriteStream(目的資料夾不存在時另用mkdirSync，用到時才檢查)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，useSync=false時以Promise resolve，不reject)

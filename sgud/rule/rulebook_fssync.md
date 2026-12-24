@@ -90,15 +90,31 @@
   4. **回傳**: 差異同步之「是否同步」不計入保留之項目與不寫入之檔(只有它們時回 `false`);新增之資料夾項目照原判定計入.整份複製分支成功即回 `true`.
   5. 取不到 `ino`(未回傳或為 0,如記憶體 fs 或平台不支援)者無法判定,照常寫入與刪除;忽略 `{ bigint: true }` 而回 Number 者照樣比對(超過 2^53 之識別碼可能使不同檔被視為同一檔,結果為不寫入、不刪除,不毀檔);JSDoc 註明.判定時 `ENOENT`／`ENOTDIR` 以外之錯誤即失敗.
   6. **單一檔複製**(`fsCopyFile` 系): 寫入前以「兩路徑字串相同,或跟進連結(`statSync`)後同一檔」判定,同一檔回成功而不寫;取不到 `ino` 者只認字串相同.
-  7. **合併**(`fsMergeFiles` 系): 建立資料夾、開啟輸出與刪除任何切片之前,輸出與任一切片依規則 6 同一者,reject `invalid fpOut: must not be the same file as any of fpsIn`;尚不存在之切片與輸出為同一目錄項(輸出之上層建立後,上層同一且名稱相同;Windows 名稱依大寫比對)者於開啟輸出之前同訊息拒收;逐片讀取前再判定一次,此處判定出錯視為無法判定.切片或輸出為受保護路徑或以分隔字元結尾者先於本規則以 R-FS-PROTECTED-01(`rulebook_fssafe.md`)拒收(ws765d;輸出帶尾端分隔字元而又與切片同一目錄項者得該規則之訊息),本機具名管道之輸出不在其列(規則 8).
+  7. **合併**(`fsMergeFiles` 系): 建立資料夾、開啟輸出與刪除任何切片之前,輸出與任一切片依規則 6 同一者,reject `invalid fpOut: must not be the same file as any of fpsIn`;切片皆須既存且彼此不為同一檔由 R-FS-MERGE-CHK-01 於其後、建立資料夾之前核對(尚不存在之切片因而一律先得該規則之訊息,原「尚不存在而與輸出為同一目錄項」之另行判定於 2026-12-24 移除);逐片讀取前再判定一次,此處判定出錯視為無法判定.切片或輸出為受保護路徑或以分隔字元結尾者先於本規則以 R-FS-PROTECTED-01(`rulebook_fssafe.md`)拒收(ws765d;輸出帶尾端分隔字元而又與切片同一目錄項者得該規則之訊息),本機具名管道之輸出不在其列(規則 8).
   8. Windows 具名管道不是檔案,不取其狀態(取狀態即耗用連線).
   9. **對外 `fsIsSameFile(fpA, fpB, opt)`／`fsIsSameFileCore`**(排程第 917 項,ws917a;規格為主控任務夾之 fsIsSameFile 規格): 同一實作(`sameOfStats`、`sameFileOf`)之三態結果('same'、'diff'、'unknown')對外為布林:①無效路徑(非字串、空字串、含 NUL)`false`,先於相依檢查;②經 `path.resolve` 後字串相同 `true`(不取狀態);③任一為 Windows 具名管道 `false`(不取狀態);④以 `{ bigint: true }` 取狀態(`opt.followLink` 預設 `true` 以 `statSync`,`false` 以 `lstatSync`),任一不存在(`ENOENT`、`ENOTDIR`)`false`——**不存在優先於無法判定**(另一側出錯亦 `false`);⑤無法判定(`ino` 為 0 或缺、取狀態拋出其他錯誤、`opt.path.resolve` 拋錯或回非字串〔外審 sol #9: 原兩側同為 `undefined` 等非字串時以「字串相同」判 `true`〕)回 `opt.whenUnknown`(預設 `false`),不拋錯、不回顯路徑.`followLink`、`whenUnknown` 依 K3 寬鬆(非原始布林視為未給).Core 需 `opt.fs` 之 `statSync`、`lstatSync` 與 `opt.path.resolve`,缺者同步拋出固定訊息(R-FS-DEPS-01);對外固定內建 `fs`、`path`.內部 `isSameFileFollow`(字串相同先判、`strict` 照拋)、`isSameFilePath`(不跟進、`strict`)之語意不變(修前修後對拍 2394 組 0 差異,見 state);`followLink` 預設 `true` 與 `fsIsFile`／`fsIsFolder` 之 `followLink`(預設 `false`)不同,依用途(寫入會跟進連結)而定,JSDoc 註明.
 - **適用範圍(判準)**: 讀 A 寫 B 之 fs 函數(資料夾複製與同步之各寫檔站點與依列舉之刪除、單一檔複製、合併).刻意不套: `fsRenameFile`／`fsRenameFolder` 系(新路徑須不存在)、`fsDownloadFile`／`fsDownloadFileVerify` 系(來源為網路)、`fsEnsureBinsCore` 之分割檔串接(輸出以排他建立)、`fsWriteText` 系(寫給定內容);來源與目標巢狀重疊由 R-FS-OVERLAP-01 事前拒收.
-- **單一擁有者**: `src/_fsLink.mjs`(`sameOfStats` 為兩狀態之判定、`sameFileOf` 為兩路徑之判定——內部 `isSameFile`、`isSameFilePath`、`isSameFileFollow`、對外 `fsIsSameFileCore`(`src/fsIsSameFileCore.mjs` 之 `sameFileWith`)與 `isPathInside` 之 `opt.real` 身分判定皆經之;`fileId`、`detachHardLink`、`chkCopyTree`);刪除側 `src/fsSyncFolderCore.mjs` 之 `keptOfSource`;合併 `src/fsMergeFilesCore.mjs` 之 `isPartAtOut`;目錄項比對 `src/_fsParentDir.mjs` 之 `fsSplitEntry`.
+- **單一擁有者**: `src/_fsLink.mjs`(`sameOfStats` 為兩狀態之判定、`sameFileOf` 為兩路徑之判定——內部 `isSameFile`、`isSameFilePath`、`isSameFileFollow`、對外 `fsIsSameFileCore`(`src/fsIsSameFileCore.mjs` 之 `sameFileWith`)與 `isPathInside` 之 `opt.real` 身分判定皆經之;`fileId`、`detachHardLink`、`chkCopyTree`);刪除側 `src/fsSyncFolderCore.mjs` 之 `keptOfSource`;合併之切片彼此比對為 `src/fsMergeFilesCore.mjs` 之 `chkParts`(R-FS-MERGE-CHK-01,識別取 `fileId`).
 - **盤點指令**(Grep,範圍 `src/`): `detachHardLink|keptOfSource|fileId|isSameFile|copyFileSync\(|createWriteStream\(`;每一以讀 A 寫 B 之寫檔站點之前須有本條判定,資料夾依列舉之刪除之前須經 `keptOfSource`.
 - **站點全集**(2026-11-29): `fsCopyFolderCore` 同步與非同步之寫檔與事前走訪、`fsSyncFolderCore` 差異同步之寫檔與刪除、整份複製分支(經 `fsCopyFolderCore`)、`fsCopyFileCore`(同步、非同步)、`fsMergeFilesCore`、各包裝(經 Core)已套;`fsCleanFolderCore` 刻意不套(無來源).
 - **測試**: `test/fsIsSameFile.test.mjs`(對外函數之行為表逐列,含 junction、8.3、UNC 管理分享、硬連結、`\\?\`、具名管道之 Windows 實況;檔案符號連結無權限時略過)、`test/fsSameFile.test.mjs`(資料夾)、`test/fsSameFileSingle.test.mjs`(單一檔複製與合併;實體 fs 用帶寫入上限之 `test/tools/capFs.mjs`)、記憶體 fs `test/tools/memPathFs.mjs`.指令: `npx mocha --no-parallel test/fsSameFile.test.mjs test/fsSameFileSingle.test.mjs test/fsHardLink.test.mjs --timeout 180000`.改此邏輯時,輸出即輸入之情境只用記憶體 fs 或帶上限之 fs 實跑.
 - **行為改變**: 見破壞性變更紀錄第 89 項.
+
+## R-FS-MERGE-CHK-01 合併切片: 全部切片核對通過才建立輸出
+
+- **原缺陷**(2026-12-24 實測): `fsMergeFiles` 併入一片即刪除該片,而逐片於輪到時才判定是否存在;中間一片不存在即 reject,此時前面之切片已刪除、輸出只有前段,以同一批路徑重試則因第一片已不在而失敗,且輸出再被清空,內容完全遺失.
+- **規則**:
+  1. **先核對全部切片**: 路徑有效性、受保護路徑、相依、輸出與切片同一檔(R-FS-SAMEFILE-01 規則 7)之後,建立上層資料夾、開啟(截空)輸出與刪除任何切片之前,依序核對全部切片;不合者只報第一個,此時不建立資料夾、不開啟輸出(既有輸出之內容不變)、不刪除任何切片,補齊(或放開)後可以同一批路徑重試.
+  2. **須為既存檔案**(`fsIsFileCore`: 一般檔案,連結與資料夾不算): 不符或取狀態拋錯者 reject `invalid fpsIn[i]: must be an existing file`.
+  3. **彼此不為同一檔**: 路徑字串相同,或跟進連結後 `dev` 與非 0 之 `ino` 相同(只差大小寫之寫法、經目錄連結、硬連結)者 reject `invalid fpsIn[i]: must not repeat another item`(`i` 為後出現者): 併入一片即刪除該片,重複者輪到時已不存在.任一者取不到 `ino` 時,Windows 語意下只差大小寫者亦視為同一檔(無從分辨,不放行).
+  4. **每片只取一次識別**,以 `Set`、`Map` 比對,不兩兩比對(切片可達數萬).
+  5. **核對後仍可能失敗**: 切片於核對後才被他方刪除、占用,能開啟而內容讀不到(他程式以範圍鎖鎖住其中一段,規則 6 只核對能否開啟),或寫入出錯者中止,已併入之切片不還原;JSDoc 載明.
+  6. **能開啟讀取**(2026-12-24): 存在而不能開啟者(被他程式獨占、無讀取權限)原於輪到時才失敗,同樣留下半途之結果.每片於規則 2、3 之後以 `openSync(fp, 'r')` 開啟、隨即 `closeSync`(不讀內容),任一步拋錯即 reject,訊息沿規則 2 之句型而後附系統錯誤碼: `invalid fpsIn[i]: must be an existing file (code EBUSY)`;無系統錯誤碼(`fsErrCode` 回 `null`,如自製 `opt.fs` 拋出者)則不附.
+  7. **輸出不得為某檔之資料流**(2026-12-24): Windows 語意之路徑最末段(磁碟代號不計)含冒號者(如 `a.txt:s`、`C:\w\a::$DATA`)指某檔之資料流,隨該檔一併刪除;輸出為切片之資料流時,併入後刪除該片即連同輸出一併消失而仍回成功.於相依檢查之後、任何狀態查詢之前 reject `invalid fpOut: must be a file or not exist`,不分該檔是否為切片.不受影響者: 本機具名管道(名稱可含冒號)、以裝置寫法表示之磁碟檔案(`\\.\C:\…`、`\\?\C:\…`)、磁碟相對路徑(`C:x`)、其他平台(冒號為合法之檔名字元).
+- **單一擁有者**: `src/fsMergeFilesCore.mjs` 之 `chkParts`;比較鍵 `src/_fsParentDir.mjs` 之 `fsPathKey`;資料流之判定同檔之 `isStreamPath`(平台依 `opt.path` 之 `sep`,未給者依執行平台,同 R-FS-PARENT-01).
+- **盤點指令**: Grep `src/` 之 `chkParts\(|fsPathKey\(|isStreamPath\(`: `chkParts` 宣告與呼叫各 1(`fsMergeFilesCore`),`fsPathKey`、`isStreamPath` 各為宣告 1(`_fsParentDir`)、呼叫 1(`fsMergeFilesCore`).讀 A 寫 B 而隨即刪除 A 之函數只有本族(`fsSyncFolder` 刪的是目標之多出項目,適用 R-FS-SAMEFILE-01 規則 3).
+- **測試**: `test/fsSameFileSingle.test.mjs`〈先核對全部切片〉(`fsMergeFiles` 與其 Core: 中間切片不存在、為資料夾、為目錄連結、為懸空連結;既有輸出不變、上層未建立、切片俱在、補齊後重試成功;重複切片之同一字串、相對路徑、`.` 段、目錄連結、硬連結、只差大小寫,與取不到或每次不同之 `ino`)、`test/fsMergeFiles.test.mjs`(取狀態拋錯、核對後才被刪除者;規則 6: 各索引 × 各錯誤碼、無錯誤碼、關閉失敗、Windows 之真實占用與放開後重試、核對後才占用者中途失敗;規則 7: 各種資料流寫法零 fs 呼叫拒收,磁碟相對、裝置寫法、具名管道、其他平台照常)、`test/fsDepsFailClosed.test.mjs`、`test/fsDiagOut.test.mjs`.指令: `npx mocha --no-parallel test/fsMergeFiles.test.mjs test/fsMergeFilesStream.test.mjs test/fsSameFileSingle.test.mjs --timeout 180000`.
+- **行為改變**: 見破壞性變更紀錄(2026-12-24 之 `fsMergeFiles` 項).
 
 ## R-FS-HARDLINK-01 覆寫目標內之硬連結檔先移除再寫
 

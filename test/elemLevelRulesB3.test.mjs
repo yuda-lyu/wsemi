@@ -886,7 +886,9 @@ describe(`裁定表〈十四〉istimeTZ、istimemsTZ`, function() {
     ]
 
     it(`〈十四-1〉should accept a valid time with a time zone inside the local DST gap in Asia/Taipei (former false), and not depend on the time zone of the environment (UTC, America/New_York)`, function() {
-        for (let tz of ['Asia/Taipei', 'UTC', 'America/New_York']) {
+        let tzs = ['Asia/Taipei', 'UTC', 'America/New_York']
+        this.timeout(tzs.length * 60000 + 20000) //依序所起各子行程時限之和加20000(R-TEST-PERF-01規則6)
+        for (let tz of tzs) {
             let r = run(tz, [...gap, ...others.map(([f, v]) => [f, v])])
             assert.strict.deepStrictEqual(r.tz, tz)
             assert.strict.deepStrictEqual(r.results.slice(0, gap.length), gap.map(() => true), tz)
@@ -950,6 +952,7 @@ describe(`裁定表〈十五〉帶時區之11個轉換函數(ws430c3)`, function
         return o.results
     }
     let TZS = ['Asia/Taipei', 'UTC', 'America/New_York']
+    this.timeout(TZS.length * 60000 + 20000) //各案依時區各起1個子行程: 時限之和加20000(R-TEST-PERF-01規則6)
 
     it(`〈十五-1〉the 7 functions should take the wall-clock fields of the given string inside a local DST gap (Asia/Taipei 1979-07-01 00:xx, America/New_York 2026-03-08 02:xx), the same in every time zone`, function() {
         let calls = [

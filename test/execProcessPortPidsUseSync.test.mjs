@@ -3,15 +3,15 @@ import cp from 'child_process'
 import fs from 'fs'
 import net from 'net'
 import execProcessPortPids from '../src/execProcessPortPids.mjs'
-import execProcessPortPidsSync from '../src/execProcessPortPidsSync.mjs'
 import kit from '../src/_execPortPids.mjs'
 import getOptReader from '../src/getOptReader.mjs'
-import { ok, err, THROW, NS, PS, fakeExec, fakeExecAsync, CASES, recEvents, checkEvents } from './tools/portPidsKit.mjs'
+import { ok, err, NS, PS, fakeExec, fakeExecAsync, CASES, recEvents, checkEvents } from './tools/portPidsKit.mjs'
+import { fiveOnTrace, collectUnhandled } from './tools/execTraceKit.mjs'
 import { both, runSync, runAsync, withMode, hostileOpts, isThenable } from './tools/useSyncKit.mjs'
 
 
 //規格〈同步與非同步模式之統一〉(S1、S2、S4、S5、S6、S8、S9): execProcessPortPids新增opt.useSync(預設false非同步); 同一組輸入(判定表之全部案例、各種執行失敗、逾時、returnDetail)兩種模式之值相同、失敗訊息相同;
-//  兩種模式共用同一份指令組成、解析、判定與事件; 舊名execProcessPortPidsSync保留且契約不變(失敗回傳null、不拋錯、returnDetail為true時查詢結果回傳明細物件)
+//  兩種模式共用同一份指令組成、解析、判定與事件
 let MSG_PORT = 'invalid port: must be an integer from 1 to 65535'
 let MSG_OPT = 'invalid opt: must be a readable object'
 let MSG_PROMISE = 'exec returned a Promise, which the sync version cannot wait for'
@@ -79,27 +79,21 @@ describe(`execProcessPortPids opt.useSync: 輸入讀取與警告(S2、S8)`, func
     let DEFS = { async: () => 'A', sync: () => 'S' }
     let KEYS = ['timeout', 'useBoth', 'returnDetail', 'platform', 'exec', 'onTrace']
 
-    //S2: opt.useSync排於其餘各業務鍵之後讀、debug之前, 每鍵只讀一次; 舊名之同步版(強制同步)與readInput(只收預設執行函數)不讀opt.useSync
-    it('should read opt.useSync after the business keys and before debug, once per key, and not at all when forced', function() {
+    //S2: opt.useSync排於其餘各業務鍵之後讀、debug之前, 每鍵只讀一次; readInput(只收預設執行函數)不讀opt.useSync
+    it('should read opt.useSync after the business keys and before debug, once per key', function() {
         let l1 = []
         let r1 = kit.readInput(80, logOpt(l1), DEFS.async)
         assert.strict.deepStrictEqual(l1, [...KEYS, 'debug'])
         assert.strict.strictEqual('useSync' in r1, false)
 
-        let l2 = []
-        let r2 = kit.readInputMode(80, logOpt(l2), DEFS, true)
-        assert.strict.deepStrictEqual(l2, [...KEYS, 'debug'])
-        assert.strict.strictEqual(r2.useSync, true)
-        assert.strict.strictEqual(r2.cfg.exec, DEFS.sync)
-
         let l3 = []
-        let r3 = kit.readInputMode(80, logOpt(l3), DEFS, null)
+        let r3 = kit.readInputMode(80, logOpt(l3), DEFS)
         assert.strict.deepStrictEqual(l3, [...KEYS, 'useSync', 'debug'])
         assert.strict.strictEqual(r3.useSync, false)
         assert.strict.strictEqual(r3.cfg.exec, DEFS.async)
 
         let l4 = []
-        let r4 = kit.readInputMode(80, logOpt(l4, { useSync: true }), DEFS, null)
+        let r4 = kit.readInputMode(80, logOpt(l4, { useSync: true }), DEFS)
         assert.strict.deepStrictEqual(l4, [...KEYS, 'useSync', 'debug'])
         assert.strict.strictEqual(r4.useSync, true)
         assert.strict.strictEqual(r4.cfg.exec, DEFS.sync)
@@ -124,7 +118,7 @@ describe(`execProcessPortPids opt.useSync: 輸入讀取與警告(S2、S8)`, func
         assert.strict.deepStrictEqual(logs2, [])
     })
 
-    //警告之標籤: 新函數(兩種模式)、舊名、readInput皆為[wsemi execProcessPortPids](與其他選項同標籤)
+    //警告之標籤: 兩種模式與readInput皆為[wsemi execProcessPortPids](與其他選項同標籤)
     it('should tag the warning of an invalid opt.timeout with the function name in every entry', async function() {
         let EXP = `[wsemi execProcessPortPids] invalid opt.timeout: must be a valid number (use 'timer', gt 0), using default 10000`
         let run = async (f) => {
@@ -136,7 +130,6 @@ describe(`execProcessPortPids opt.useSync: 輸入讀取與警告(S2、S8)`, func
         }
         assert.strict.deepStrictEqual(await run((o) => execProcessPortPids(8080, o)), [EXP])
         assert.strict.deepStrictEqual(await run((o) => execProcessPortPids(8080, { ...o, useSync: true })), [EXP])
-        assert.strict.deepStrictEqual(await run((o) => execProcessPortPidsSync(8080, o)), [EXP])
 
         getOptReader.resetWarned()
         let logs = []
@@ -431,7 +424,7 @@ describe(`execProcessPortPids opt.useSync: 模式選擇(S1、S2、S5)`, function
 
     it(`should return the detail object directly in the sync mode with returnDetail`, function() {
         let d = execProcessPortPids(8080, { platform: 'linux', exec: fakeExec({ lsof: ok('321\n') }, []), useSync: true, returnDetail: true })
-        assert.strict.deepStrictEqual(d, { ok: true, src: 'lsof', pids: [321], msg: '', sources: [{ src: 'lsof', ok: true, reason: 'ok', code: 0, pids: [321] }] })
+        assert.strict.deepStrictEqual(d, { ok: true, src: 'lsof', pids: [321], msg: '', sources: [{ src: 'lsof', ok: true, reason: 'ok', code: 0, errorCode: null, pids: [321] }] })
     })
 
     it(`should take the default async mode when useSync is not the boolean true, including a throwing getter (S2)`, async function() {
@@ -500,55 +493,50 @@ describe(`execProcessPortPids opt.useSync: 本機實跑(內建執行函數)`, fu
 })
 
 
-describe(`execProcessPortPidsSync 舊名之契約不變`, function() {
+describe(`execProcessPortPids opt.useSync: 同步模式之小數逾時與觀察回調`, function() {
 
-    it(`should return the same pids as the useSync mode of execProcessPortPids for the whole decision table`, function() {
-        for (let c of CASES) {
-            let o = { platform: c.platform || 'win32', useBoth: c.useBoth, timeout: 1234 }
-            let a = execProcessPortPidsSync(8080, { ...o, exec: fakeExec(c.outs, []) })
-            assert.strict.deepStrictEqual(a, c.pids, c.name)
-            let n = runSync(() => execProcessPortPids(8080, { ...o, exec: fakeExec(c.outs, []), useSync: true }))
-            assert.strict.deepStrictEqual(n.ok ? n.value : null, a, c.name)
-        }
+    //小數之timeout無條件進位為整數(原樣交spawnSync會拋ERR_OUT_OF_RANGE而每個子指令皆失敗); 於已關閉之埠查詢, 應確認無人而非失敗
+    it(`should work with a fractional timeout and the real commands in the sync mode (spawnSync needs an integer)`, async function() {
+        let srv = net.createServer()
+        await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve))
+        let port = srv.address().port
+        await new Promise((resolve) => srv.close(resolve))
+        let r = runSync(() => execProcessPortPids(port, { useSync: true, timeout: 20000.5 }))
+        assert.strict.deepStrictEqual([r.ok, r.value], [true, []], r.message)
     })
 
-    it(`should return null (never an empty array, never throw) where the useSync mode throws`, function() {
-        let bad = [
-            ['non-zero exit code', () => ok('', 2)],
-            ['null', () => null],
-            ['throws', () => {
-                throw new Error('boom')
-            }],
-            ['rejected Promise', () => Promise.reject(new Error('later'))],
-        ]
-        for (let [name, exec] of bad) {
-            assert.strict.strictEqual(execProcessPortPidsSync(8080, { platform: 'linux', exec }), null, name)
-            assert.strict.strictEqual(runSync(() => execProcessPortPids(8080, { platform: 'linux', exec, useSync: true })).ok, false, name)
-        }
-        for (let v of [0, 65536, '80.3', undefined, 'abc']) {
-            assert.strict.strictEqual(execProcessPortPidsSync(v, { exec: () => THROW }), null)
-        }
-        let o = Object.defineProperty({}, 'platform', {
-            enumerable: true,
-            get() {
-                throw new Error('boom')
-            },
+    //觀察回調之五種寫法(未給、非函數、記錄、拋錯、回傳被拒絕之Promise)不影響結果
+    for (let [name, outs] of [
+        ['found by netstat', { netstat: ok(NS.v4) }],
+        ['found by powershell', { netstat: ok(NS.none), powershell: ok(PS.v6) }],
+        ['failure', { netstat: ok(NS.none), powershell: ok('', 1) }],
+    ]) {
+        it(`should give the identical result for five kinds of onTrace in the sync mode: ${name}`, async function() {
+            let un = collectUnhandled()
+            try {
+                let { evs, on } = recEvents()
+                let rs = []
+                for (let cb of fiveOnTrace(on)) {
+                    let opt = { platform: 'win32', exec: fakeExec(outs, []), useSync: true }
+                    if (cb !== undefined) {
+                        opt.onTrace = cb
+                    }
+                    let r = runSync(() => execProcessPortPids(8080, opt))
+                    rs.push([r.ok, r.value, r.message])
+                }
+                assert.strict.strictEqual(rs.length, 5)
+                for (let r of rs) {
+                    assert.strict.deepStrictEqual(r, rs[0])
+                }
+                assert.strict.deepStrictEqual(evs.length > 0 && evs.every((e) => Object.isFrozen(e)), true)
+                await new Promise((resolve) => setImmediate(resolve))
+                assert.strict.deepStrictEqual(un.stop(), [])
+            }
+            finally {
+                un.stop()
+            }
         })
-        assert.strict.strictEqual(execProcessPortPidsSync(8080, o), null)
-    })
-
-    it(`should return the detail object for a query failure with returnDetail, and null for an invalid port even then`, function() {
-        let d = execProcessPortPidsSync(8080, { platform: 'linux', exec: fakeExec({ lsof: ok('', 2) }, []), returnDetail: true })
-        assert.strict.deepStrictEqual([d.ok, d.pids, d.msg], [false, null, 'port[8080] listener query failed: lsof code[2]'])
-        assert.strict.strictEqual(execProcessPortPidsSync(0, { returnDetail: true }), null)
-    })
-
-    it(`should ignore opt.useSync (always sync)`, function() {
-        for (let v of [false, 'false', null, 0, 'true', 1]) {
-            let r = execProcessPortPidsSync(8080, { platform: 'linux', exec: fakeExec({ lsof: ok('321\n') }, []), useSync: v })
-            assert.strict.deepStrictEqual(r, [321], String(v))
-        }
-    })
+    }
 
 })
 
@@ -557,15 +545,17 @@ describe(`execProcessPortPids JSDoc(S3、S10)`, function() {
 
     let read = (n) => fs.readFileSync(new URL(`../src/${n}.mjs`, import.meta.url), 'utf8')
 
-    it(`should document opt.useSync with its default, both modes of @returns, a sync example, the blocking warning, and the deprecation of the old name`, function() {
+    it(`should document opt.useSync with its default, both modes of @returns, a sync example, the blocking warning, and errorCode of the sources and the result event`, function() {
         let s = read('execProcessPortPids')
         assert.strict.ok(/不能處理其他事/.test(s) && /一般情況用非同步/.test(s), 'S10')
         assert.strict.ok(/@param \{Boolean\} \[opt\.useSync=false\]/.test(s))
         assert.strict.ok(/@returns \{Promise\|Array\|Object\}/.test(s))
         assert.strict.ok(/@throws \{Error\}/.test(s))
         assert.strict.ok(/useSync: true/.test(s))
-        let o = read('execProcessPortPidsSync')
-        assert.strict.ok(/@deprecated 將於下一版移除，改用execProcessPortPids\(/.test(o))
+        //errorCode: returnDetail之sources與result事件皆載明, 並寫明以它分辨原因而不解析msg
+        assert.strict.ok(/@param \{Boolean\} \[opt\.returnDetail=false\][^\n]*errorCode/.test(s))
+        assert.strict.ok(/@param \{Function\} \[opt\.onTrace=null\][^\n]*errorCode/.test(s))
+        assert.strict.ok(/不解析msg/.test(s))
     })
 
 })

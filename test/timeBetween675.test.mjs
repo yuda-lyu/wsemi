@@ -2,11 +2,11 @@ import assert from 'assert'
 import { spawnSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import getTimeBetween from '../src/getTimeBetween.mjs'
-import getTimeObject from '../src/getTimeObject.mjs'
+import getTimeObj from '../src/getTimeObj.mjs'
 import { loadStubbed } from './tools/domStubKit.mjs'
 
 
-//排程第675項: getTimeBetween、getTimeObject改為不經本機時間之計算(同第428項之機制; 原以本機時間之dayjs物件diff與add, 於有夏令之時區跨空窗或重疊時段序列缺項或重複, 空窗內之時刻回傳null)
+//排程第675項: getTimeBetween、getTimeObj改為不經本機時間之計算(同第428項之機制; 原以本機時間之dayjs物件diff與add, 於有夏令之時區跨空窗或重疊時段序列缺項或重複, 空窗內之時刻回傳null)
 //  規格來源: 兩函數JSDoc(不含時區之牆鐘時刻, 逐欄驗證後以日曆欄位運算, 結果不受執行環境之時區影響, 各時區之結果相同)與主控派工第675項
 //  驗法: 子行程(test/tools/timeBetweenRunner.mjs)於有夏令之時區(America/New_York、Europe/London、Australia/Sydney〔空窗與重疊皆有〕、America/Sao_Paulo〔午夜起跳〕)、
 //    整日跳過之時區(Pacific/Apia 2011-12-30、Pacific/Kiritimati 1994-12-31)、曾有夏令而今無之時區(Asia/Taipei 1979)與無夏令之Asia/Taipei、UTC執行; 各時區之結果須相同且等於下列手寫之期望值
@@ -89,31 +89,31 @@ let LONG = [
 
 let OBJECT = [
     //空窗內之時刻與整日跳過之日為有效(非null), 其餘有效輸入回傳之物件牆鐘欄位同輸入
-    ['gap: New_York 02:30', ['getTimeObject', '2026-03-08T02:30:00', 'seconds'], 'nonnull'],
-    ['gap: Taipei 1979', ['getTimeObject', '1979-07-01T00:48:15', 'seconds'], 'nonnull'],
-    ['gap: Apia整日跳過', ['getTimeObject', '2011-12-30', 'days'], 'nonnull'],
-    ['gap: Kiritimati整日跳過', ['getTimeObject', '1994-12-31', 'days'], 'nonnull'],
-    ['gap: Sao_Paulo午夜起跳', ['getTimeObject', '2018-11-04', 'days'], 'nonnull'],
-    ['gap: hours單位', ['getTimeObject', '2026-03-08T02', 'hours'], 'nonnull'],
-    ['dup: New_York重疊', ['getTimeObject', '2026-11-01T01:30:00', 'seconds'], '2026-11-01T01:30:00'],
-    ['一般時刻', ['getTimeObject', '2019-01-01T12:34:56', 'seconds'], '2019-01-01T12:34:56'],
-    ['一般日', ['getTimeObject', '2019-12-31', 'days'], '2019-12-31T00:00:00'],
-    ['預設單位days', ['getTimeObject', '2019-01-01'], '2019-01-01T00:00:00'],
-    ['月', ['getTimeObject', '2019-02', 'months'], '2019-02-01T00:00:00'],
-    ['年', ['getTimeObject', '2019', 'years'], '2019-01-01T00:00:00'],
-    ['閏日', ['getTimeObject', '2020-02-29', 'days'], '2020-02-29T00:00:00'],
+    ['gap: New_York 02:30', ['getTimeObj', '2026-03-08T02:30:00', 'seconds'], 'nonnull'],
+    ['gap: Taipei 1979', ['getTimeObj', '1979-07-01T00:48:15', 'seconds'], 'nonnull'],
+    ['gap: Apia整日跳過', ['getTimeObj', '2011-12-30', 'days'], 'nonnull'],
+    ['gap: Kiritimati整日跳過', ['getTimeObj', '1994-12-31', 'days'], 'nonnull'],
+    ['gap: Sao_Paulo午夜起跳', ['getTimeObj', '2018-11-04', 'days'], 'nonnull'],
+    ['gap: hours單位', ['getTimeObj', '2026-03-08T02', 'hours'], 'nonnull'],
+    ['dup: New_York重疊', ['getTimeObj', '2026-11-01T01:30:00', 'seconds'], '2026-11-01T01:30:00'],
+    ['一般時刻', ['getTimeObj', '2019-01-01T12:34:56', 'seconds'], '2019-01-01T12:34:56'],
+    ['一般日', ['getTimeObj', '2019-12-31', 'days'], '2019-12-31T00:00:00'],
+    ['預設單位days', ['getTimeObj', '2019-01-01'], '2019-01-01T00:00:00'],
+    ['月', ['getTimeObj', '2019-02', 'months'], '2019-02-01T00:00:00'],
+    ['年', ['getTimeObj', '2019', 'years'], '2019-01-01T00:00:00'],
+    ['閏日', ['getTimeObj', '2020-02-29', 'days'], '2020-02-29T00:00:00'],
     //無效輸入(各時區皆為null)
-    ['2019-02-29', ['getTimeObject', '2019-02-29', 'days'], null],
-    ['時24', ['getTimeObject', '2019-01-01T24:00:00', 'seconds'], null],
-    ['月13', ['getTimeObject', '2019-13', 'months'], null],
-    ['格式與單位不符', ['getTimeObject', '2019-01-01', 'seconds'], null],
-    ['非標準寫法', ['getTimeObject', '2019-1-1', 'days'], null],
-    ['含時區', ['getTimeObject', '2019-01-01T12:34:56+08:00', 'seconds'], null],
-    ['非字串', ['getTimeObject', 20190101, 'days'], null],
+    ['2019-02-29', ['getTimeObj', '2019-02-29', 'days'], null],
+    ['時24', ['getTimeObj', '2019-01-01T24:00:00', 'seconds'], null],
+    ['月13', ['getTimeObj', '2019-13', 'months'], null],
+    ['格式與單位不符', ['getTimeObj', '2019-01-01', 'seconds'], null],
+    ['非標準寫法', ['getTimeObj', '2019-1-1', 'days'], null],
+    ['含時區', ['getTimeObj', '2019-01-01T12:34:56+08:00', 'seconds'], null],
+    ['非字串', ['getTimeObj', 20190101, 'days'], null],
 ]
 
 
-describe(`排程第675項: getTimeBetween、getTimeObject不經本機時間(多時區矩陣)`, function() {
+describe(`排程第675項: getTimeBetween、getTimeObj不經本機時間(多時區矩陣)`, function() {
 
     let cache = {}
     let runAll = (tz) => {
@@ -127,7 +127,11 @@ describe(`排程第675項: getTimeBetween、getTimeObject不經本機時間(多�
         return cache[tz]
     }
 
+    //preZones, 前提案所用之時區(不重複): runAll依時區快取, 而前提案先於其餘用到runAll之各案執行, 故各時區各起1個子行程
+    let preZones = [...new Set([...GAPS, ...DUPS].map((g) => g[0])), 'UTC']
+
     it(`前提: each gap input does not exist and each overlap input occurs twice as a local time in its own time zone, and none is a gap or an overlap in UTC (otherwise the matrix proves nothing)`, function() {
+        this.timeout(preZones.length * 60000 + 20000) //依序所起各子行程時限之和加20000(R-TEST-PERF-01規則6)
         let all = [...GAPS, ...DUPS]
         for (let i = 0; i < GAPS.length; i++) {
             let [tz] = GAPS[i]
@@ -161,7 +165,7 @@ describe(`排程第675項: getTimeBetween、getTimeObject不經本機時間(多�
                 }
             }
         })
-        it(`[${tz}] getTimeObject should be valid (not null) for gap and overlap times, keep the wall-clock fields of the other valid inputs, and be null for invalid inputs`, function() {
+        it(`[${tz}] getTimeObj should be valid (not null) for gap and overlap times, keep the wall-clock fields of the other valid inputs, and be null for invalid inputs`, function() {
             let r = runAll(tz).results.slice(BETWEEN.length, BETWEEN.length + OBJECT.length)
             for (let i = 0; i < OBJECT.length; i++) {
                 let exp = OBJECT[i][2]
@@ -179,13 +183,13 @@ describe(`排程第675項: getTimeBetween、getTimeObject不經本機時間(多�
         })
     }
 
-    it(`getTimeObject should still throw Error('invalid dayjs') when dayjs is not available (UMD without the dayjs global), for a valid and for an invalid string alike (the failure form before the change); getTimeBetween no longer needs dayjs`, async function() {
-        let f = await loadStubbed('getTimeObject', { noDayjs: true })
+    it(`getTimeObj should still throw Error('invalid dayjs') when dayjs is not available (UMD without the dayjs global), for a valid and for an invalid string alike (the failure form before the change); getTimeBetween no longer needs dayjs`, async function() {
+        let f = await loadStubbed('getTimeObj', { noDayjs: true })
         assert.throws(() => f('2019-01-01', 'days'), (err) => err instanceof Error && err.message === 'invalid dayjs')
         assert.throws(() => f('2019-02-30', 'days'), (err) => err instanceof Error && err.message === 'invalid dayjs')
         //非字串仍於dayjs檢查之前回null(同修前: isestr檢查先於解析)
         assert.strict.deepStrictEqual(f(20190101, 'days'), null)
-        //getTimeBetween不經dayjs(日曆欄位運算), dayjs不可用時亦得結果(修前: 經getTimeObject而拋invalid dayjs)
+        //getTimeBetween不經dayjs(日曆欄位運算), dayjs不可用時亦得結果(修前: 經getTimeObj而拋invalid dayjs)
         let g = await loadStubbed('getTimeBetween', { noDayjs: true })
         assert.strict.deepStrictEqual(g('2019-01-01', '2019-01-03', 'days'), ['2019-01-01', '2019-01-02', '2019-01-03'])
     })
@@ -193,8 +197,8 @@ describe(`排程第675項: getTimeBetween、getTimeObject不經本機時間(多�
     it(`(in-process) the current environment should give the same results`, function() {
         assert.strict.deepStrictEqual(getTimeBetween('2026-03-08T00', '2026-03-08T04', 'hours'), H('2026-03-08', 0, 4))
         assert.strict.deepStrictEqual(getTimeBetween('2011-12-29', '2012-01-01', 'days'), ['2011-12-29', '2011-12-30', '2011-12-31', '2012-01-01'])
-        assert.ok(getTimeObject('2026-03-08T02:30:00', 'seconds') !== null)
-        assert.strict.deepStrictEqual(getTimeObject('2019-02-29', 'days'), null)
+        assert.ok(getTimeObj('2026-03-08T02:30:00', 'seconds') !== null)
+        assert.strict.deepStrictEqual(getTimeObj('2019-02-29', 'days'), null)
     })
 
 })

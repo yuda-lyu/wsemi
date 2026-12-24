@@ -9,7 +9,7 @@ import { chkTargetWith } from './fsChkFileTargetCore.mjs'
  * 供耗時工作(下載、轉檔、產檔等)之前先檢查輸出路徑，不合即拒，免做完才於寫檔時失敗。回傳''表示可寫入，否則為固定訊息(不回顯輸入值)；本函數不拋錯，不建立、不修改任何檔案或資料夾
  *
  * 判定依序為：
- * ① 字面：同chkPath(fp, name, { nonBlank: true, file: true })，即非空白字串、不含NUL、不以'/'或反斜線結尾、最末段為合法之單一檔名(各平台皆套Windows之嚴格規則)、非根與裝置命名空間等；不合回chkPath之訊息
+ * ① 字面：同chkPath(fp, name, { nonBlank: true, file: true })，即非空白字串、不含純空白之段、不含NUL、不以'/'或反斜線結尾、最末段為合法之單一檔名(各平台皆套Windows之嚴格規則)、非根與裝置命名空間等；不合回chkPath之訊息
  * ② 最末段檔名超過平台上限(Windows為255個UTF-16碼元，其他平台為255個UTF-8位元組)：'invalid <name>: file name too long'；opt.nameMax為false時不檢查
  * ③ 既存之一般檔，或跟進連結後為一般檔之連結：''
  * ④ 既存之資料夾、指向資料夾之連結(含junction)、FIFO、裝置檔、socket，以及跟進不到之連結(懸空、循環、權限不足等，不論錯誤碼)：'invalid <name>: must be a file or not exist'

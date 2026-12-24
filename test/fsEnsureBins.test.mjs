@@ -813,6 +813,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should not let processes read a half-written file when they get the same file at once (temp file and atomic rename)`, async function() {
+        this.timeout(70000) //3個子行程並行, 取最大者50000, 加20000(R-TEST-PERF-01規則6)
         let root = fx('procs')
         let fpm = path.join(root, 'manifest.json')
         fs.writeFileSync(fpm, JSON.stringify(mf([fTool(), fK6()])))

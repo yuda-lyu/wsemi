@@ -498,7 +498,7 @@ async function drainExec() {
 }
 
 
-//--- execProcessPortPids / execProcessPortPidsSync 之 opt.timeout(經readInput讀取) ---
+//--- execProcessPortPids 之 opt.timeout(經readInput讀取) ---
 
 async function portPidsTimeout(v, extra) {
     return kitPortPids.readInput(80, { timeout: v, ...extra }, () => {}).cfg.timeout

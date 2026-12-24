@@ -1541,8 +1541,8 @@ describe(`R-FS-DIAG-01 corrections after the external reviews (ws1043b)`, functi
         assert.strict.deepStrictEqual(got, [['EISDIR', 1], ['EISDIR', 1]])
     })
 
-    //C3(外審C第6條): 建立資料夾失敗時, 修前其後照常進行之固定訊息判定仍優先(R-FS-MKDIR-CHK-01規則之例外: 說明字串不變)
-    it(`C3 fsMergeFilesCore: a missing part being the output (another spelling) whose parent can not be created still rejects the same-file message`, async function() {
+    //C3(外審C第6條): 上層資料夾無法建立時, 固定訊息之判定仍優先(R-FS-MERGE-CHK-01: 切片之核對先於建立上層資料夾; 尚不存在之切片不論是否為輸出之另一寫法, 皆為「須為既存檔案」)
+    it(`C3 fsMergeFilesCore: a missing part being the output (another spelling) whose parent can not be created still rejects the fixed message of the part`, async function() {
         let root = mk('C3-mg')
         put(root, { 'blk': 'f' }) //上層為檔案: 建立得EEXIST
         let fpOut = path.join(root, 'blk', 'out.bin')
@@ -1554,7 +1554,7 @@ describe(`R-FS-DIAG-01 corrections after the external reviews (ws1043b)`, functi
         catch (e) {
             err = e
         }
-        assert.strict.deepStrictEqual(err, 'invalid fpOut: must not be the same file as any of fpsIn')
+        assert.strict.deepStrictEqual(err, 'invalid fpsIn[0]: must be an existing file')
         assert.strict.deepStrictEqual(fs.readFileSync(path.join(root, 'blk'), 'utf8'), 'f')
     })
 
@@ -1938,7 +1938,7 @@ describe(`R-FS-DIAG-01 批2(ws1043c): Safe系與原子寫入之診斷出口`, fu
             assert.strict.deepStrictEqual(lg.calls, []) //固定訊息不出診斷
         })
 
-        //F03(R-FS-DIAG-01規則5): 內層之淨化點(fsGetFileHashSyncCore)所得之錯誤, 外層之診斷出口交原錯誤
+        //F03(R-FS-DIAG-01規則5): 內層之淨化點(fsGetFileHashCore之同步模式)所得之錯誤, 外層之診斷出口交原錯誤
         it(`F03 a read failure while verifying opt.expected.sha256 gives the diag the original error with syscall (fsCopyFileSafeCore)`, function() {
             let root = mk('F03')
             put(root, { 'a.txt': 'a' })

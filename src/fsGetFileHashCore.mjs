@@ -33,7 +33,7 @@ import run from './_fsGetFileHashRun.mjs'
  *
  */
 function fsGetFileHashCore(fp, opt = {}) {
-    return run(fp, opt, null)
+    return run(fp, opt)
 }
 
 

@@ -542,9 +542,9 @@ describe('optVal timer/flow functions (ws272a)', function() {
     })
 
 
-    //--- _execPortPids(execProcessPortPids、execProcessPortPidsSync 之 opt.timeout) ---
+    //--- _execPortPids(execProcessPortPids 之 opt.timeout) ---
 
-    describe('execProcessPortPids / execProcessPortPidsSync opt.timeout', function() {
+    describe('execProcessPortPids opt.timeout', function() {
 
         // timeout: opt類(預設10000), isenum(gt: 0, use: 'timer'), 小數無條件進位為整數(spawnSync須整數), 非預期(含Infinity、超過上限)改用預設, 不夾至上限
         defineParam({

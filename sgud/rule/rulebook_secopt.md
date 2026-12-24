@@ -26,17 +26,19 @@
 - **測試**: `test/fsSecurityOpts.test.mjs`〈fsEnsureBins(Core) 之opt(W-09)〉16 個無效值案(皆斷言 `E_ARG`、固定訊息、未發請求、未建任何檔)、`names: []`、非安全 opt 忽略、`undefined`／`null` 視為未給、Core 同規則;〈fsDownloadFileVerify 之安全相關參數〉(`opt.fetch` 非函數、包裝物件 4 種);`test/fsDownloadFileVerify.test.mjs`(包裝物件不解包、布林取預設,依新契約更新)、`test/fsEnsureBins.test.mjs`(`argBads`、`argIgnored`、`names: []`).
 - **已知限制**: ①`fsDownloadFileVerify` 之 `retryOnMismatch`／`useShare`／`useSkipIfMatch` 是否亦屬安全相關,主控未列,依 K3 處理(`useSkipIfMatch` 之預設 `false` 為每次下載,偏安全方向);②下游經查 `names` 皆非空字面陣列、`offline` 皆字面布林,無站點受影響;w-canvas 原樣轉傳 `offline`／`mirror`／`cacheDir`(依賴本層檢查,與新行為相符);③規格 §10.5 之 `fsEnsureBins(E_ARG)` 範本依 §11 改寫(dspec 由主控改).
 
-## R-SEC-OPT-02 `u8arr2obj` 之 `opt.maxNodes`: 收取外來封包之元素數上限為安全相關 opt,給了而無效即失敗,不當成不限制
+## R-SEC-OPT-02 `u8arr2obj`、`j2o` 之 `opt.maxNodes`: 收取外來封包或 JSON 文字之元素數上限為安全相關 opt,給了而無效即失敗,不當成不限制
 
 - **來源**: 排程第 1536 項(使用端回饋): 只限位元組數時,內容為大量極小元素之封包解析後之記憶體為封包之數十倍.2026-12-23 ws1526.
 - **規則**:
-  1. **計數**: 主區塊之 JSON 文字(二進位段已移除)中,字串以外之 `{`、`[`、`,` 之個數;於 `JSON.parse` 之前以位元組計,超過即失敗而不解析.分塊資訊(標頭)之 JSON 於解析之前先以「上限加 1」檢查一次,不與主區塊合計: 加 1 為主區塊自己之長度,k 個二進位段者主區塊至少計 k、分塊資訊計 k+1,界線不加 1 則主區塊恰為上限之合法封包會被拒.單一擁有者 `src/_isJsonNodesOver.mjs`.
+  1. **計數**: 主區塊之 JSON 文字(二進位段已移除)中,字串以外之 `{`、`[`、`,` 之個數;於 `JSON.parse` 之前以位元組計,超過即失敗而不解析.分塊資訊(標頭)之 JSON 於解析之前先以「上限加 1」檢查一次,不與主區塊合計: 加 1 為主區塊自己之長度,k 個二進位段者主區塊至少計 k、分塊資訊計 k+1,界線不加 1 則主區塊恰為上限之合法封包會被拒.單一擁有者 `src/_isJsonNodesOver.mjs`.`j2o`(2026-12-24,晚於 1.9.125)之輸入為文字,以同一規則計於 `src/_isJsonTextNodesOver.mjs`(逐字元讀取,不先編碼為位元組;兩版對同一段文字之結果相同,以測試對拍),為整段輸入之計數,無分塊資訊.
   2. **有效值**: 正整數,數字字串經 `iseint` 同規則轉換;`undefined`、`null` 為未給(不限制,行為逐位同前).其餘(0、負數、小數、`NaN`、`Infinity`、布林、物件、BigInt、非數字字串、讀取拋錯)為無效,先於讀取封包而失敗.
-  3. **讀取**: 一般物件只讀自有屬性(污染之 `Object.prototype` 不採);非一般物件之 opt(類別實例等)照 `in` 讀取而採用;判定有無此鍵時拋錯者(已撤銷之 Proxy、`getPrototypeOf` 或 `getOwnPropertyDescriptor` 陷阱拋錯)視為未給——沿既有之 `test/optHostile663.test.mjs` 斷言,較 V4 丙寬鬆.非一般物件之 opt 於 `Object.prototype` 被污染時會讀到污染值(同本函數之其他鍵;方向為多限制,不會放行).
-  4. **失敗通道**同該函數既有: 預設回 `{}`,`returnWithStateAndMsg` 為 `{ state: 'error', msg }`;訊息 `invalid u8a: must not have more than opt.maxNodes elements`、`invalid opt.maxNodes: must be a positive integer`.
+  3. **讀取**: 一般物件只讀自有屬性(污染之 `Object.prototype` 不採);非一般物件之 opt(類別實例等)照 `in` 讀取而採用;判定有無此鍵時拋錯者(已撤銷之 Proxy、`getPrototypeOf` 或 `getOwnPropertyDescriptor` 陷阱拋錯)視為未給——沿既有之 `test/optHostile663.test.mjs` 斷言,較 V4 丙寬鬆.非一般物件之 opt 於 `Object.prototype` 被污染時會讀到污染值(同本函數之其他鍵;方向為多限制,不會放行).單一實作 `src/_readMaxNodes.mjs`(含「上限無效」之訊息),兩函數共用;`j2o` 之讀取在 `src/j2o.mjs`,經內部本體 `_j2oBase` 之第 4 引數於 `JSON.parse` 之前執行,直接用本體之內部呼叫端(`b642obj`、`pb642obj`、`oo`、`fsEvem`)不讀此鍵.
+  4. **失敗通道**同該函數既有: 預設回 `{}`,`returnWithStateAndMsg` 為 `{ state: 'error', msg }`;訊息 `invalid u8a: must not have more than opt.maxNodes elements`、`invalid opt.maxNodes: must be a positive integer`.`j2o` 超過時為 `invalid v: must not have more than opt.maxNodes elements`,先後為: `v` 非有效字串 → 上限無效 → 超過上限 → 解析失敗;超過與無效皆不經診斷出口(`opt.funLog`、`opt.logDetail` 只用於解析失敗).
+  5. **啟用與否屬產品層**: 本套件不設預設上限;解析遠端送來之文字或封包之套件自行決定上限值並給入.
 - **成本**(約 40 MB 之封包,佔解碼耗時): 只有數字 2.3%、約 60 位元組之字串 5.1%、一般記錄 8% 至 11%、長字串 14.4%、內容多為跳脫引號之字串 20.6%.最末一種逾 15% 為已知限制: 每個跳脫引號都須判斷其前之反斜線.
-- **站點**: `src/u8arr2obj.mjs`(`readMaxNodes` 與兩處 `isJsonNodesOver`).盤點指令: `git grep --untracked -n "isJsonNodesOver(" -- src`(定義 1、呼叫 2).
-- **測試**: `test/u8arr2objMaxNodes.test.mjs`(上限之界線、字串內之符號與跳脫、二進位段不計、分塊資訊、無效值逐一、`JSON.parse` 未被呼叫、計數與參考狀態機以固定種子對拍).
+- **成本**(`j2o`,約 5~7 百萬字元之文字,文字版計數): 每次約 14~40 ms,與 `JSON.parse` 同一文字之耗時同一量級(量測時機器忙碌,比值 0.5~2.1);未給 `maxNodes` 者不計數,只多一次鍵之判定.
+- **站點**: `src/u8arr2obj.mjs`(`readMaxNodes` 與兩處 `isJsonNodesOver`)、`src/j2o.mjs`(`readMaxNodes` 與一處 `isJsonTextNodesOver`).盤點指令: `git grep --untracked -n -E "(isJsonNodesOver|isJsonTextNodesOver|readMaxNodes)\(" -- src`(定義 3、呼叫 5).判準: 新增以 `JSON.parse` 解析外來內容之公開函數時,須提供同名、同語意之鍵.
+- **測試**: `test/u8arr2objMaxNodes.test.mjs`(上限之界線、字串內之符號與跳脫、二進位段不計、分塊資訊、無效值逐一、`JSON.parse` 未被呼叫、計數與參考狀態機以固定種子對拍)、`test/j2oMaxNodes.test.mjs`(同上各項之文字版,另驗先後、不經診斷出口、內部本體不讀此鍵;文字版、位元組版與參考狀態機三者對拍;變異 21/21 殺).
 
 ## R-OPT-WRITE-TARGET-01 決定寫入目標之路徑型 opt 鍵為 K3 之例外: 未給取預設,給了而無效即同步拋錯(不改用預設),以 `getOptReader` 之 `rd.strict` 讀取
 

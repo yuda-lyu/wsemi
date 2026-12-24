@@ -4,10 +4,15 @@ import path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import getDiagSecrets from '../src/getDiagSecrets.mjs'
 import maskDiagErr from '../src/maskDiagErr.mjs'
+import maskDiagText from '../src/maskDiagText.mjs'
 import diagSuite from './tools/diagSuite.mjs'
 
 
 let dirThis = path.dirname(fileURLToPath(import.meta.url))
+
+
+//b64, 文字(UTF-8)之base64
+let b64 = (s) => Buffer.from(s, 'utf8').toString('base64')
 
 
 //getDiagSecrets由套件宣告之秘密來源導出detail與reject兩份清單, 規則見sgud/rule/rulebook_diag.md之R-DIAG-01
@@ -113,7 +118,6 @@ describe(`getDiagSecrets`, function() {
 
     describe(`userinfo as written with tab, CR or LF (R-DIAG-01規則28)`, function() {
         //URL解析器讀取前剔除網址中之tab、CR、LF, 請求與錯誤值內之config.url等仍可為原字面; 帳密段含此類字元時, 原字面與剔除後(實際送出者)兩種寫法之密碼、帳號:密碼與其base64皆入清單
-        let b64 = (s) => Buffer.from(s, 'utf8').toString('base64')
         let cases = [
             ['backslashes', 'http:\\\\usr:PWD-Ss12\t34Tt-TAIL@h.example/a.bin', 'PWD-Ss12\t34Tt-TAIL'],
             ['backslashes, LF', 'http:\\\\usr:PWD-Ss12\n34Tt-TAIL@h.example', 'PWD-Ss12\n34Tt-TAIL'],
@@ -148,10 +152,140 @@ describe(`getDiagSecrets`, function() {
         })
 
         it(`should not take userinfo from a tab outside the userinfo`, function() {
-            //tab只在帳密段之外者, 清單與未含該分支時相同(本分支只在帳密段含tab、CR、LF時衍生)
-            let r = getDiagSecrets({ urls: ['http:\\\\usr:PWD-Ss12-TAIL@h.example/a\tb'] })
-            assert.strict.deepStrictEqual(r.reject.includes(b64('usr:PWD-Ss12-TAIL')), false)
+            //tab只在帳密段之外者不衍生(衍生只在帳密段含tab、CR、LF時): 其清單扣除整串網址各形後, 與無tab之同一網址相同
+            let us = ['http:\\\\usr:PWD-Ss12-TAIL@h.example/a\tb', 'http:\\\\usr:PWD-Ss12-TAIL@h.example/ab']
+            let [r, r0] = us.map((u) => getDiagSecrets({ urls: [u] }))
+            let whole = (x) => x.includes('h.example') //整串網址各形(原樣、解析後、去tab)皆含主機名稱, 帳密各形不含
+            for (let k of ['detail', 'reject']) {
+                assert.ok(r[k].some(whole) && r[k].some((x) => !whole(x)), k) //前提: 兩類皆有
+                assert.strict.deepStrictEqual(r[k].filter((x) => !whole(x)).sort(), r0[k].filter((x) => !whole(x)).sort(), k)
+            }
         })
+
+    })
+
+    describe(`a URL with missing slashes or backslashes: Basic form (R-DIAG-01規則28)`, function() {
+
+        //省略斜線、以反斜線代斜線之網址, 請求程式庫仍可解析而送出Basic標頭: 清單含帳號:密碼與其base64(同一般網址)
+        let cases = [
+            ['http:/usr:Pw123-Kk@h.example/a', true], //單獨帳號另由「帳號:密碼@主機」之寫法取得(視為帳號http、密碼/usr…, 不變)
+            ['http:usr:Pw123-Kk@h.example/a', false],
+            ['http:\\\\usr:Pw123-Kk@h.example/a', false],
+            ['http:\\usr:Pw123-Kk@h.example/a', false],
+        ]
+        for (let [u, userInReject] of cases) {
+            it(`should list the password, user:password and its base64 for ${JSON.stringify(u)}`, function() {
+                let r = getDiagSecrets({ urls: [u] })
+                for (let s of ['Pw123-Kk', 'usr:Pw123-Kk', b64('usr:Pw123-Kk')]) {
+                    assert.strict.deepStrictEqual([s, r.detail.includes(s), r.reject.includes(s)], [s, true, true])
+                }
+                assert.strict.deepStrictEqual([r.detail.includes('usr'), r.reject.includes('usr')], [true, userInReject]) //本形所得之單獨帳號不列入reject
+            })
+        }
+
+        it(`should list the base64 of the decoded user:password for a percent-encoded userinfo`, function() {
+            let r = getDiagSecrets({ urls: ['http:/u%40x:P%23w1@h.example/a'] })
+            for (let s of ['u@x:P#w1', b64('u@x:P#w1')]) {
+                assert.strict.deepStrictEqual([s, r.detail.includes(s), r.reject.includes(s)], [s, true, true])
+            }
+        })
+
+        it(`should not list a user without password in reject, nor 'user:'`, function() {
+            let r = getDiagSecrets({ urls: ['http:\\\\only-usr-Zz@h.example/a'] })
+            assert.strict.deepStrictEqual([r.detail.includes('only-usr-Zz'), r.reject.includes('only-usr-Zz')], [true, false])
+            assert.strict.deepStrictEqual([...r.detail, ...r.reject].filter((s) => s === 'only-usr-Zz:' || s === b64('only-usr-Zz:')), [])
+        })
+
+        it(`should contain every userinfo form of the ordinary URL`, function() {
+            for (let [u, u0] of [['http:/usr:Pw123-Kk@h.example/a', 'http://usr:Pw123-Kk@h.example/a'], ['https:\\u%40x:P%23w1@h.example/a', 'https://u%40x:P%23w1@h.example/a']]) {
+                let [r, r0] = [u, u0].map((x) => getDiagSecrets({ urls: [x] }))
+                for (let k of ['detail', 'reject']) {
+                    let forms = r0[k].filter((s) => !s.includes('h.example')) //整串網址以外者即帳密各形
+                    assert.ok(forms.length >= 3, k) //前提
+                    assert.strict.deepStrictEqual(forms.filter((s) => !r[k].includes(s)), [], `${u} ${k}`)
+                }
+            }
+        })
+
+    })
+
+    describe(`values: surrounding spaces and the auth scheme name (R-DIAG-01規則28)`, function() {
+
+        //plain, 還原清單各項之百分比編碼、+與換行跳脫形(清單對每一秘密皆另列此等變體)
+        let plain = (s) => decodeURIComponent(s.replace(/\+/g, ' ')).replace(/\\n/g, '\n')
+
+        //added, 較原值另列之秘密(detail、reject), 變體併為一項
+        let added = (v) => {
+            let r = getDiagSecrets({ values: [v] })
+            return [r.detail, r.reject].map((x) => [...new Set(x.map(plain))].filter((s) => s !== v).sort())
+        }
+        let cases = [
+            ['  tk_abcdef \n', ['tk_abcdef'], ['tk_abcdef']],
+            ['Bearer sk-abcdef', ['sk-abcdef'], ['sk-abcdef']],
+            ['bearer   sk-abcdef', ['sk-abcdef'], ['sk-abcdef']], //名稱不分大小寫, 其後空白不限一個
+            ['Basic dXNyOnB3', ['dXNyOnB3'], ['dXNyOnB3']],
+            ['Token tk-1234', ['tk-1234'], ['tk-1234']],
+            ['Digest dg-1234', ['dg-1234'], ['dg-1234']],
+            ['Negotiate ng-1234', ['ng-1234'], ['ng-1234']],
+            [' Bearer sk-abcdef ', ['Bearer sk-abcdef', 'sk-abcdef'], ['Bearer sk-abcdef', 'sk-abcdef']],
+            ['Bearer ab', [], []], //去前綴後不足3字元
+            ['Bearer abc', ['abc'], []], //reject至少4字元
+            [' xyz ', ['xyz'], []],
+            ['Bearer ', [], []], //恰為方案名稱者不列, 否則文字內每個Bearer皆被遮
+            ['Bearer token', [], []],
+            ['token basic', [], []],
+            ['Bearer', [], []],
+            ['sk-abcdef', [], []], //無空白與方案名稱者不變
+            ['Bearersk-abcdef', [], []], //方案名稱後無空白者不視為前綴
+            ['', [], []],
+        ]
+        for (let [v, d, rj] of cases) {
+            it(`should add ${JSON.stringify(d)} to detail and ${JSON.stringify(rj)} to reject for ${JSON.stringify(v)}`, function() {
+                assert.strict.deepStrictEqual(added(v), [d, rj])
+                if (v !== '') { //原值照列
+                    let r = getDiagSecrets({ values: [v] })
+                    assert.strict.deepStrictEqual(r.detail.includes(v), true)
+                }
+            })
+        }
+
+        it(`should keep skipping non-string items, and keep the fail-closed list when an item cannot be read`, function() {
+            let vs = [null, undefined, true, { a: 1 }, 'Bearer sk-abcdef']
+            assert.strict.deepStrictEqual([...new Set(getDiagSecrets({ values: vs }).detail.map(plain))].sort(), ['Bearer sk-abcdef', 'sk-abcdef'])
+            Object.defineProperty(vs, 1, {
+                enumerable: true,
+                get: () => {
+                    throw new Error('getter')
+                },
+            })
+            assert.strict.deepStrictEqual(maskDiagText('any text', getDiagSecrets({ values: vs }).detail), '***') //清單不完整時整段遮(不變)
+        })
+
+        it(`should mask the bare token, and not the words of the scheme names, with the lists`, function() {
+            let r = getDiagSecrets({ values: ['Bearer sk-abcdef', 'Bearer token'] })
+            assert.strict.deepStrictEqual(maskDiagText('x sk-abcdef y; the token expired', r.detail), 'x *** y; the token expired')
+        })
+
+    })
+
+    describe(`URLs with two slashes keep their lists (R-DIAG-01規則28)`, function() {
+
+        //一般網址之清單不因少斜線網址改走同一路徑而變: 期望值依規則逐項列出; 各秘密之百分比編碼形併為一項
+        let P = 'Pw123-Kk'
+        let cases = [
+            [`http://usr:${P}@h.example/a`, ['usr', P, `usr:${P}`, b64(`usr:${P}`)], [P, `usr:${P}`, b64(`usr:${P}`)]],
+            [`postgres://usr:${P}@h.example/db`, ['usr', P, `usr:${P}`, b64(`usr:${P}`)], [P, `usr:${P}`, b64(`usr:${P}`)]],
+            ['ftp://usr@h.example/', ['usr'], []],
+            [`http://:${P}@h.example/`, [P, `:${P}`, b64(`:${P}`)], [P, `:${P}`, b64(`:${P}`)]],
+            [`mongodb://usr:${P}@h.example,h2.example/db`, ['usr', P, `usr:${P}`, b64(`usr:${P}`)], [P, `usr:${P}`, b64(`usr:${P}`)]],
+        ]
+        for (let [u, d, rj] of cases) {
+            it(`should keep the exact lists of ${u}`, function() {
+                let r = getDiagSecrets({ urls: [u] })
+                let forms = (x) => [...new Set(x.map((s) => decodeURIComponent(s)))].filter((s) => s !== u).sort()
+                assert.strict.deepStrictEqual([forms(r.detail), forms(r.reject)], [[...d].sort(), [...rj].sort()])
+            })
+        }
 
     })
 
@@ -239,7 +373,6 @@ describe(`getDiagSecrets`, function() {
 
     describe(`minimum lengths and boundaries of userinfo and query values (R-DIAG-01規則4、28)`, function() {
         //detail: 密碼不設長度下限、單獨帳號至少3字元; reject: 帳:密各形與其base64、密碼與查詢值至少4字元
-        let b64 = (s) => Buffer.from(s, 'utf8').toString('base64')
         let get = (u, opt) => getDiagSecrets({ urls: [u] }, opt)
         let all = (u) => get(u, { queryValues: 'all' })
         let both = (r, s) => [r.detail.includes(s), r.reject.includes(s)]

@@ -636,7 +636,7 @@ describe(`pmKeyMutex 等候計時器與續行之時序(排程第917項b輪, 第9
     //②「fn落定後, 同key之下一個fn於微任務中即開始(其同步部分先執行), 先於本次呼叫端在await run(...)之後之續行; 互斥只涵蓋fn本身」
 
     it(`①前面之fn等待永不落定之Promise(不佔事件迴圈)時, 等候者仍於waitMs後reject而行程不提前結束(子行程); 未給waitMs者行程照常結束而不等候`, async function() {
-        this.timeout(60000)
+        this.timeout(80000) //依序2個子行程, 各30000, 加20000(R-TEST-PERF-01規則6)
         let { spawnSync } = await import('child_process')
         let url = new URL('../src/pmKeyMutex.mjs', import.meta.url).href
         let code = (w) => `import pmKeyMutex from ${JSON.stringify(url)}; let mx = pmKeyMutex(); mx('k', () => new Promise(() => {})); let t0 = Date.now(); mx('k', () => 'never', ${w}).then((v) => console.log('RESOLVED ' + v), (e) => console.log('REJECTED ' + e + ' ' + (Date.now() - t0 >= 150 ? 'late' : 'early')))`

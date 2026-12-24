@@ -95,7 +95,7 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
 
         let bads = [
             undefined, null, 1, {}, [], '', '   ', '\u3000', 'a\0b', 'x/', 'x\\', '.', '..', 'd/..', '/', 'C:\\', 'C:',
-            '\\\\.\\NUL', '\\\\.\\pipe\\x', '\\\\srv\\share', '\\\\srv\\pipe\\x', 'nul', 'dir/con.txt', 'a<b', 'dir/a:b', 'a.', 'a ',
+            '\\\\.\\NUL', '\\\\.\\pipe\\x', '\\\\srv\\share', '\\\\srv\\pipe\\x', 'nul', 'dir/con.txt', 'a<b', 'dir/a:b', 'a.', 'a ', 'a/ /b.txt', './  /b.txt',
         ]
 
         it(`各類字面不合之訊息同chkPath(公開版與Core), 且不以任何fs方法查詢`, function() {
@@ -116,6 +116,7 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
 
         it(`固定字面(列舉): 純空白、含NUL、以分隔字元結尾、非合法檔名、裝置命名空間`, function() {
             assert.strict.strictEqual(fsChkFileTarget('   '), 'invalid fp: must be a non-blank string')
+            assert.strict.strictEqual(fsChkFileTarget('a/ /b.txt'), 'invalid fp: must not contain a blank path segment')
             assert.strict.strictEqual(fsChkFileTarget('a\0b'), 'invalid fp: must not contain a NUL character')
             assert.strict.strictEqual(fsChkFileTarget('x/'), 'invalid fp: must be a file path')
             assert.strict.strictEqual(fsChkFileTarget('nul'), 'invalid fp: must be a file path')

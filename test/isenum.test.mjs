@@ -960,4 +960,24 @@ describe(`isenum`, function() {
         })
     })
 
+    //JSDoc【字串之寫法】所列之收與不收, 逐一驗證(與JSDoc同一份清單)
+    describe(`string forms listed in JSDoc`, function() {
+        let oks = ['12', '+12', '-12', ' 12 ', '\u300012\u3000', '\n12\n', '\uFEFF12', '12.0', '12.', '1.2e1', '1E3', '007', '-0', '.5', '1e-5']
+        let ngs = ['', ' ', '\u3000', '0x10', '0b1', '1,234', '1_000', '\uFF11\uFF12', 'Infinity', 'NaN', '1e400', '1e-400']
+        for (let v of oks) {
+            it(`should accept ${JSON.stringify(v)}`, function() {
+                assert.strict.deepStrictEqual(isenum(v), true)
+            })
+        }
+        for (let v of ngs) {
+            it(`should reject ${JSON.stringify(v)}`, function() {
+                assert.strict.deepStrictEqual(isenum(v), false)
+            })
+        }
+        it(`should be combined with /^[0-9]+$/ when only digit characters are accepted`, function() {
+            let f = (v) => /^[0-9]+$/.test(v) && iseint(v, { min: 1, max: 100 })
+            assert.strict.deepStrictEqual(['12', '007', '+12', '1e1', ' 12 ', '12.0', '0', '101', ''].map(f), [true, true, false, false, false, false, false, false, false])
+        })
+    })
+
 })

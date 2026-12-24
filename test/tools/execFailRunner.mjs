@@ -721,6 +721,18 @@ let cases = {
         out.rpcEnvRevoked = await fr({ env: revoked() })
         out.rpcOnNotifyRevoked = await fr({ onNotify: revoked(), timeoutMs: 60000 })
         out.rpcRequestRevoked = await fr({}, [revoked()])
+        out.rpcRequestsRevoked = await fr({}, revoked())
+        let qi = [{ method: 'initialize' }]
+        Object.defineProperty(qi, 1, {
+            enumerable: true,
+            get: () => {
+                throw new Error('getter boom index')
+            },
+        })
+        out.rpcRequestIndexGetter = await fr({}, qi)
+        out.rpcRequestMethodGetter = await fr({}, [{ method: 'initialize' }, getterOpt('method')])
+        out.rpcDebugGetter = await fr(getterOpt('debug'))
+        out.rpcFunLogGetter = await fr(getterOpt('funLog'))
         await sleep(100)
         out.uncaught = uniq()
         return out

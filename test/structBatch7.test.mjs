@@ -32,7 +32,7 @@ import flattenTree from '../src/flattenTree.mjs'
 import getExcelU8ArrFromData from '../src/getExcelU8ArrFromData.mjs'
 import strFindFuzz from '../src/strFindFuzz.mjs'
 import getTimeBetween from '../src/getTimeBetween.mjs'
-import getTimeObject from '../src/getTimeObject.mjs'
+import getTimeObj from '../src/getTimeObj.mjs'
 import getFileAccept from '../src/getFileAccept.mjs'
 import oc from '../src/color.mjs'
 
@@ -42,7 +42,7 @@ import oc from '../src/color.mjs'
 //  W-19(比照第三批): 單一空元素之陣列([null]、[{}]、[''])視為一個元素, 依各函數語意保留、佔位或拋錯, 不得靜默丟棄
 //  W-06: 簽名預設或JSDoc []才算opt, 簽名、JSDoc、行為一致(execCliJsonRpc.requests; domCompareText.title)
 //  W-13: 超出範圍一律改用預設(K3): color.spreadHue/spreadMonochromatic之num(use: 'count'且>=1)、domDrag.timeDragStartDelay、domConvertToPic.scale(此二者之案例於各自測試檔)
-//  N-B: 帶預設值之位置參數視同opt(binstr.mode、getTimeBetween.unit、getTimeObject.unit、getFileAccept.groupBy、strFindFuzz.strkey之數值)
+//  N-B: 帶預設值之位置參數視同opt(binstr.mode、getTimeBetween.unit、getTimeObj.unit、getFileAccept.groupBy、strFindFuzz.strkey之數值)
 //  對應規格: dspec〈輸入參數之檢測機制〉§11(C7第1參數、W-13、N-B)、K2、K3、K4、K7、V10、V19、V20、V22(JSDoc)
 let dirTest = dirname(fileURLToPath(import.meta.url))
 let readSrc = (name) => readFileSync(join(dirTest, '..', 'src', `${name}.mjs`), 'utf8')
@@ -488,7 +488,7 @@ describe(`N-B: 帶預設值之位置參數視同opt(ws492h)`, function() {
 
     })
 
-    describe(`getTimeBetween.unit and getTimeObject.unit: an unexpected unit is treated as not given (default 'days')`, function() {
+    describe(`getTimeBetween.unit and getTimeObj.unit: an unexpected unit is treated as not given (default 'days')`, function() {
 
         let BAD = [['null', null], ['undefined', undefined], ['5', 5], ['true', true], ['{}', {}], ['[]', []], [`'foo'`, 'foo'], [`'Days'`, 'Days'], [`''`, ''], ['NaN', NaN], [`new String('days')`, new String('days')], [`'constructor'`, 'constructor']] // eslint-disable-line no-new-wrappers
 
@@ -499,11 +499,11 @@ describe(`N-B: 帶預設值之位置參數視同opt(ws492h)`, function() {
                 assert.strict.deepStrictEqual(getTimeBetween('2019', '2021', v), []) //格式與days不符(非unit無效)
             })
 
-            it(`getTimeObject: should use 'days' when unit is ${lb}`, function() {
-                let o = getTimeObject('2019-01-01', v)
+            it(`getTimeObj: should use 'days' when unit is ${lb}`, function() {
+                let o = getTimeObj('2019-01-01', v)
                 assert.ok(o !== null)
                 assert.strict.deepStrictEqual(o.format('YYYY-MM-DD'), '2019-01-01')
-                assert.strict.deepStrictEqual(getTimeObject('2019', v), null) //格式與days不符
+                assert.strict.deepStrictEqual(getTimeObj('2019', v), null) //格式與days不符
             })
         }
 
@@ -513,15 +513,15 @@ describe(`N-B: 帶預設值之位置參數視同opt(ws492h)`, function() {
             assert.strict.deepStrictEqual(getTimeBetween('2019-01-01T01', '2019-01-01T03', 'hours'), ['2019-01-01T01', '2019-01-01T02', '2019-01-01T03'])
             assert.strict.deepStrictEqual(getTimeBetween('2019-01-01T01:01', '2019-01-01T01:03', 'minutes').length, 3)
             assert.strict.deepStrictEqual(getTimeBetween('2019-01-01T01:01:01', '2019-01-01T01:01:03', 'seconds').length, 3)
-            assert.ok(getTimeObject('2019-01-01T12:34:56', 'seconds') !== null)
-            assert.strict.deepStrictEqual(getTimeObject('2019-01-01', 'hours'), null)
+            assert.ok(getTimeObj('2019-01-01T12:34:56', 'seconds') !== null)
+            assert.strict.deepStrictEqual(getTimeObj('2019-01-01', 'hours'), null)
         })
 
         it(`should still return [] / null for an invalid time (t, tstart, tend)`, function() {
             assert.strict.deepStrictEqual(getTimeBetween('x', '2019-01-03'), [])
             assert.strict.deepStrictEqual(getTimeBetween('2019-01-01', 5), [])
-            assert.strict.deepStrictEqual(getTimeObject(5), null)
-            assert.strict.deepStrictEqual(getTimeObject('2019-13-45'), null)
+            assert.strict.deepStrictEqual(getTimeObj(5), null)
+            assert.strict.deepStrictEqual(getTimeObj('2019-13-45'), null)
         })
 
     })

@@ -91,9 +91,9 @@ describe(`execKillAbsPath (R-EXEC-ABSPATH-01)`, function() {
             //POSIX之ps: 依PATH(Linux/macOS無SystemRoot之等價物, 系統程式位置因發行版而異, 且行程列舉失敗時fail-closed回報);
             //chcp: 經cmd.exe之exec取系統字碼頁(列於規則帳本R-EXEC-ABSPATH-01之待改清單, 改法須同步改execProcess之stub斷言)
             assert.strict.deepStrictEqual(bare.sort(), [
+                '_execKillSync.mjs spawnSync ps',
                 '_execProcessCodec.mjs exec chcp',
                 'execProcessKillPid.mjs spawn ps',
-                'execProcessKillPidSync.mjs spawnSync ps',
             ])
         })
 
@@ -106,7 +106,7 @@ describe(`execKillAbsPath (R-EXEC-ABSPATH-01)`, function() {
         //runCase, 於夾具資料夾(cwd與PATH前端)以子行程執行案例; 夾具為System32\whoami.exe之複本, 命名taskkill.exe
         let runCase = (name) => {
             let fd = path.join(fdBase, name)
-            fs.rmSync(fd, { recursive: true, force: true })
+            fs.rmSync(fd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
             fs.mkdirSync(fd, { recursive: true })
             fs.copyFileSync(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'whoami.exe'), path.join(fd, 'taskkill.exe'))
             let env = { ...process.env, WSEMI_KILLABS_SRC: SRC }
@@ -119,11 +119,11 @@ describe(`execKillAbsPath (R-EXEC-ABSPATH-01)`, function() {
             if (!isWin) {
                 this.skip()
             }
-            fs.rmSync(fdBase, { recursive: true, force: true })
+            fs.rmSync(fdBase, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         })
 
         after(function() {
-            fs.rmSync(fdBase, { recursive: true, force: true })
+            fs.rmSync(fdBase, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         })
 
         it(`control: the bare name 'taskkill' resolves to the planted exe (hijack is in effect), so the cases below are meaningful`, function() {
@@ -139,7 +139,7 @@ describe(`execKillAbsPath (R-EXEC-ABSPATH-01)`, function() {
             assert.strict.deepStrictEqual(r, { ready: true, ok: true, victimGone: true, grandGone: true })
         })
 
-        it(`execProcessKillPidSync should kill the victim and its detached grandchild`, function() {
+        it(`execProcessKillPid with useSync should kill the victim and its detached grandchild`, function() {
             this.timeout(130000)
             let r = runCase('killSync')
             assert.strict.deepStrictEqual(r, { ready: true, ok: true, victimGone: true, grandGone: true })

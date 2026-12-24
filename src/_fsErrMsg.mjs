@@ -10,7 +10,7 @@ import { opFailedMsg, opFailedErr } from './_opFailed.mjs'
 let PLAIN = new WeakSet()
 
 
-//SAN_ORIG, fsErrSan淨化所得之Error → 最內層之原錯誤(WeakMap: 不影響回收, 不改動錯誤物件; ws1043c外審B F03: 內層之淨化點〔如fsGetFileHashSyncCore〕所得之錯誤經外層之診斷出口時改交原錯誤)
+//SAN_ORIG, fsErrSan淨化所得之Error → 最內層之原錯誤(WeakMap: 不影響回收, 不改動錯誤物件; ws1043c外審B F03: 內層之淨化點〔如fsGetFileHashCore之同步模式〕所得之錯誤經外層之診斷出口時改交原錯誤)
 let SAN_ORIG = new WeakMap()
 
 

@@ -1,7 +1,8 @@
 import assert from 'assert'
 import { mock } from 'node:test'
 import domFadeIn from '../src/domFadeIn.mjs'
-import { mkQueryEnv, fadeTrace } from './tools/domArgKit.mjs'
+import domFadeOut from '../src/domFadeOut.mjs'
+import { mkQueryEnv, fadeTrace, fadeSwitch, fadeStale } from './tools/domArgKit.mjs'
 
 
 //ws492e: N-B(主控定): domFadeIn之opt.delay與opt.opacityIni原以cdbl轉換代判定('abc'、null、包裝物件靜默變0, Infinity夾為MAX_VALUE, 超出0至1夾限), 改為isenum判定(Q1-h): delay須為0至2147483647之有效數字(可帶小數)、opacityIni須為0至1之有效數字, 非預期視為未給改用預設(delay 0、opacityIni 0), 不夾限、不報錯(K3超出範圍亦同), 通過者以Number轉換後使用(K4)
@@ -113,6 +114,68 @@ describe(`domFadeIn`, function() {
             assert.strict.deepStrictEqual(typeof t[firstSet(t)], 'number')
         })
     }
+
+    //spec(R-DOM-OPT-01規則5): 同一元素後起之淡入淡出取代前一次: 前一次即停止計時器, 不再寫opacity、不移除後起者之標記
+    it(`should stop writing opacity and keep the tag once another fade has replaced its tag`, function() {
+        assert.strict.deepStrictEqual(fadeStale(mock, domFadeIn, env), ['mark', 'tag-other', 1])
+    })
+
+    //前一次恰於最後一格附近被取代時(預設500ms, 逐毫秒), 後起者仍須走完
+    it(`should let a following domFadeOut finish at 0 when it starts 495 to 515 ms after this fade-in`, function() {
+        let bad = []
+        for (let d = 495; d <= 515; d++) {
+            let r = fadeSwitch(mock, domFadeIn, domFadeOut, env, d)
+            if (r[0] !== 0 || r[1] !== null) {
+                bad.push([d, ...r])
+            }
+        }
+        assert.strict.deepStrictEqual(bad, [])
+    })
+
+    //前一次尚未走到第一格(每格10毫秒)即被取代時(逐毫秒): 元素之opacity已為前一次之終點1者, 前一次於第一格即視為走完, 不得因此停掉後起者
+    it(`should let a following domFadeOut finish at 0 when it starts 0 to 12 ms after this fade-in on an element whose opacity is already 1`, function() {
+        let bad = []
+        let first = (ele) => {
+            ele.style.opacity = 1
+            domFadeIn(ele)
+        }
+        for (let d = 0; d <= 12; d++) {
+            let r = fadeSwitch(mock, first, domFadeOut, env, d)
+            if (r[0] !== 0 || r[1] !== null) {
+                bad.push([d, ...r])
+            }
+        }
+        assert.strict.deepStrictEqual(bad, [])
+    })
+
+    //前一次尚在opt.delay等待中即被取代: 其等待結束後不得再改動opacity(後起者約510毫秒走完, 前一次於600毫秒才起跑)
+    it(`should leave the result of a following domFadeOut alone when this fade-in is still waiting for its delay`, function() {
+        let first = (ele) => {
+            ele.style.opacity = 1
+            domFadeIn(ele, { delay: 600 })
+        }
+        assert.strict.deepStrictEqual(fadeSwitch(mock, first, domFadeOut, env, 0), [0, null])
+    })
+
+    //前一次之delay於後起者走完之前即結束: 前一次起跑時已被取代, 不得使後起者停在半途
+    it(`should let a following domFadeOut run to its end when the delay of this fade ends before that`, function() {
+        let first = (ele) => {
+            ele.style.opacity = 1
+            domFadeIn(ele, { delay: 200 })
+        }
+        assert.strict.deepStrictEqual(fadeSwitch(mock, first, domFadeOut, env, 0), [0, null])
+    })
+
+    //後起者尚在opt.delay等待中: 自呼叫當下即已取代前一次, 等待期間opacity維持呼叫前之樣子(此處為未設定)
+    it(`should not touch opacity while a following domFadeOut waits for its delay`, function() {
+        let both = (ele) => {
+            domFadeIn(ele)
+            domFadeOut(ele, { delay: 3000 })
+        }
+        let t = fadeTrace(mock, both, env, undefined, 370)
+        assert.strict.deepStrictEqual(t.slice(0, 300).filter((v) => v !== undefined), [])
+        assert.strict.deepStrictEqual(t[t.length - 1], 0)
+    })
 
     //spec: 不改寫呼叫端之opt
     it(`should not modify the caller's opt`, function() {

@@ -67,8 +67,8 @@ describe(`execProcessPortPids`, function() {
             await settled(execProcessPortPids(8080, { platform: 'win32', exec: fakeExecAsync({ netstat: ok(NS.none), powershell: ok(PS.errCmd, 3) }, []), onTrace: on }))
             let rs = evs.filter((e) => e.type === 'result')
             assert.strict.deepStrictEqual(rs, [
-                { type: 'result', src: 'netstat', ok: true, reason: 'ok', code: 0, count: 0 },
-                { type: 'result', src: 'powershell', ok: false, reason: 'code', code: 3, count: null },
+                { type: 'result', src: 'netstat', ok: true, reason: 'ok', code: 0, errorCode: null, count: 0 },
+                { type: 'result', src: 'powershell', ok: false, reason: 'code', code: 3, errorCode: null, count: null },
             ])
             assert.strict.deepStrictEqual(evs[0], { type: 'run', src: 'netstat', timeout: 10000 })
         })

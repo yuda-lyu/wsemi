@@ -4,7 +4,6 @@ import join from 'lodash-es/join.js'
 import map from 'lodash-es/map.js'
 import mean from 'lodash-es/mean.js'
 import every from 'lodash-es/every.js'
-import iser from './iser.mjs'
 import isestr from './isestr.mjs'
 import isnum from './isnum.mjs'
 import isarr from './isarr.mjs'
@@ -19,8 +18,8 @@ import sep from './sep.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/strFindFuzz.test.mjs Github}
  * @memberOf wsemi
  * @param {Array|String|Number} arr 輸入資料，若輸入陣列則自動join成字串；非字串、非數字且非陣列(含空陣列)視為無資料而回傳false(bscore為true時回傳0)；單一空元素之陣列([null]、['']、[undefined]、[[]]、[{}]、[NaN])視為一個元素，依join串成文字(null、''、undefined、[]為空字串，{}為'[object Object]'，NaN為'NaN')而不被當成空陣列，故關鍵字為''時回傳true(bscore為true時回傳100)
- * @param {String|Number} strkey 查找arr內是否含有關鍵字，多關鍵字係以空白區分；有限數字視同其字串寫法(3與'3'結果相同)
- * @param {Boolean} [bscore=false] 是否回傳分數，當設定為true時回傳值為百分比數值，設定為false時回傳值為布林值(預設)
+ * @param {String|Number} strkey 查找arr內是否含有關鍵字，多關鍵字係以空白區分；有限數字視同其字串寫法(3與'3'結果相同)；空字串為不限關鍵字而回傳true(bscore為true時回傳100)，純空白同空字串；其餘型別(NaN、Infinity、布林、null、undefined、物件、陣列、函數、包裝物件、BigInt、Symbol等)視為無有效關鍵字而回傳false(bscore為true時回傳0)，不拋錯、不呼叫其toString
+ * @param {Boolean} [bscore=false] 是否回傳分數，須恰為true才回傳百分比數值(恆為有限數字)，其餘(含'true'、1、{}等)視為未給而回傳布林值，預設false
  * @returns {Boolean|Number} 輸出資料，回傳值為分數或是否
  * @example
  *
@@ -46,6 +45,9 @@ import sep from './sep.mjs'
  */
 function strFindFuzz(arr, strkey, bscore = false) {
 
+    //bscore, 須恰為true才回傳分數, 其餘視為未給
+    bscore = bscore === true
+
     //自動將陣列轉字串
     let c = ''
     if (isestr(arr) || isnum(arr)) {
@@ -68,21 +70,23 @@ function strFindFuzz(arr, strkey, bscore = false) {
         strkey = cstr(strkey)
     }
 
-    //check
-    if (strkey === '') {
-        if (bscore) {
-            return 100
-        }
-        else {
-            return true
-        }
-    }
-    else if (iser(strkey)) {
+    //check, 非原始字串者視為無有效關鍵字, 不轉字串(轉換會呼叫toString而可能拋錯, 且物件轉出之'[object Object]'非使用者之關鍵字)
+    if (typeof strkey !== 'string') {
         if (bscore) {
             return 0
         }
         else {
             return false
+        }
+    }
+
+    //check, 空字串與純空白為不限關鍵字(純空白切分後無任何關鍵字, 續算則平均分數為NaN)
+    if (strkey.trim() === '') {
+        if (bscore) {
+            return 100
+        }
+        else {
+            return true
         }
     }
 

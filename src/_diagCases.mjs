@@ -196,6 +196,13 @@ let verify = (c, out, ctx) => {
 let jeq = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 let has = (o, k) => o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)
 let eq = (a, b) => (a === b ? true : `expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`)
+let jsonIn = (v, n) => { //v字串化n次之文字(n為1即一般JSON, 2為JSON字串內之JSON)
+    let r = v
+    for (let i = 0; i < n; i++) {
+        r = JSON.stringify(r)
+    }
+    return r
+}
 let b64 = (s) => {
     let bs = new TextEncoder().encode(s)
     let bin = ''
@@ -204,6 +211,36 @@ let b64 = (s) => {
     }
     return btoa(bin)
 }
+
+//ckTexts, cookie鍵之後(或其值內)另有其他憑證鍵之文字: 每項為[輸入, 應得之輸出]; 其他憑證鍵之值亦遮, 不因其鍵名已在cookie之值段內而漏出
+//由T29、T30之make取用, 各出口之測試(含串流遮罩器與cvErr)亦以make()取同一份
+let ckTexts = [
+    ['set cookie: none; token: zzA1x', 'set cookie: *** ***'],
+    ['cookie: none; password: zzA1x', 'cookie: *** ***'],
+    ['cookie: enabled; password: "zzA1x"', 'cookie: *** "***"'],
+    ['cookie = null; token = \'zzA1x\'', 'cookie = *** = \'***\''],
+    ['COOKIE=abc; TOKEN=\'zzA1x\'; curl http://x', 'COOKIE=***\'***\'; curl http://x'],
+    ['cookie=1;Password=\'zzA1x\'', 'cookie=***\'***\''],
+    ['useCookie=true;Pwd=\'zzA1x\';Host=h', 'useCookie=***\'***\';Host=h'],
+    ['{useCookie:true,password:"zzA1x"}', '{useCookie:***"***"}'],
+    ['{useCookie:true,password:\'zzA1x\'}', '{useCookie:***\'***\'}'],
+    ['{cookie:{token:"zzA1x"}}', '{cookie:***"***"}}'],
+    ['useCookie=true,password=\'zzA1x\'', 'useCookie=***\'***\''],
+    ['failed cookie: token: zzA1x', 'failed cookie: *** ***'],
+    ['invalid cookie: x; authorization: Basic zzA1x', 'invalid cookie: *** ***'],
+    ['invalid cookie: x; api-key: zzA1x', 'invalid cookie: *** ***'],
+    ['no cookie: a; b; c; secret: zzA1x', 'no cookie: *** ***'],
+    ['session cookie: missing;\ttoken : zzA1x', 'session cookie: *** : ***'],
+]
+//ckQuoted, 同上, 而cookie鍵位於引號內之結尾, 或其值為引號值, 或憑證鍵之分隔在cookie值段之外, 或下一列另有cookie鍵
+let ckQuoted = [
+    ['msg="invalid cookie:" token="zzA1x" n=1', 'msg="invalid cookie:"***"***" n=1'],
+    ['level=warn msg=\'bad cookie:\' password=\'zzA1x\' n=1', 'level=warn msg=\'bad cookie:\'***\'***\' n=1'],
+    ['"cookie":"a; token="zzA1x" n=1', '"cookie":"***"***" n=1'],
+    ['cookie=token = zzA1x; n=1', 'cookie=*** ***; n=1'],
+    ['cookie: basic token="zzA1x" n=1', 'cookie: ***"***" n=1'],
+    ['cookie: token\nCookie: sid=zzA1x\nHost: x', 'cookie: ***\nCookie: ***\nHost: x'],
+]
 
 //呼叫捷徑
 let txt = (api, ctx, s, list, opt) => api.maskDiagText(s, list === undefined ? api.getDiagSecrets(ctx.src()) : list, opt)
@@ -409,6 +446,42 @@ add('T24', 'maskDiagText', '秘密清單之項: 包裝字串解包後列入; 其
     },
     expect: { check: (out) => jeq(out, ['x ***', 'x ***', 'x ***', 'x 1234 true ***', ['***', '***', '[Uncopyable]'], '***', '***', '***']) || JSON.stringify(out) },
 })
+add('T25', 'maskDiagText', '兩層字串化之JSON, 密碼含雙引號: 整個值遮罩, 結果等於以***為密碼之同層JSON(文字與對外值)', {
+    call: (api) => {
+        let s = jsonIn({ user: 'svc-a', password: 'zz"A1x', n: 1 }, 2)
+        return [api.maskDiagText(s, []), api.maskDiagErr(s, [])]
+    },
+    expect: { check: (out) => jeq(out, [0, 1].map(() => jsonIn({ user: 'svc-a', password: '***', n: 1 }, 2))) || JSON.stringify(out) },
+})
+add('T26', 'maskDiagText', '三層字串化之JSON(一般密碼、含雙引號與反斜線之密碼): 整個值遮罩, 結果等於以***為密碼之同層JSON', {
+    call: (api) => ['zzA1x', 'zz"B2\\y'].map((password) => api.maskDiagText(jsonIn({ user: 'svc-a', password, n: 1 }, 3), [])),
+    expect: { check: (out) => jeq(out, [0, 1].map(() => jsonIn({ user: 'svc-a', password: '***', n: 1 }, 3))) || JSON.stringify(out) },
+})
+add('T27', 'maskDiagText', '三層字串化之JSON, 憑證鍵之陣列值: 整個陣列內容遮罩, 其後之鍵保留', {
+    call: (api) => api.maskDiagText(jsonIn({ user: 'svc-a', password: ['zzA1x', 'zz]"B2y'], n: 1 }, 3), []),
+    expect: { check: (out) => out === jsonIn({ user: 'svc-a', password: ['@'], n: 1 }, 3).replace(/\\*"@\\*"/, '***') || out },
+})
+add('T28', 'maskDiagText', 'Cookie、Set-Cookie標頭之文字: 整列之值遮罩(含以雙引號包住之值與其後各項), 下一列保留; JSON內之cookie鍵只遮其值', {
+    call: (api) => [
+        api.maskDiagText('Cookie: sid=zzA1x; tk="zzB2y zz"; c=zzC3z\r\nHost: h.example', []),
+        api.maskDiagText('Set-Cookie: sid=zzA1x; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/, tk=zzB2y\nHost: h.example', []),
+        api.maskDiagText('{"cookie":"sid=zzA1x; tk=zzB2y","n":1}', []),
+    ],
+    expect: { check: (out) => jeq(out, ['Cookie: ***\r\nHost: h.example', 'Set-Cookie: ***\nHost: h.example', '{"cookie":"***","n":1}']) || JSON.stringify(out) },
+})
+for (let [id, label, list] of [
+    ['T29', 'cookie鍵之後另有其他憑證鍵(以;、逗號、大括號或空白相連, 等號前後有空白, 值帶方案名稱): 兩者之值皆遮(文字、對外值、細節)', ckTexts],
+    ['T30', 'cookie鍵位於引號內之結尾、其值為引號值、憑證鍵之分隔在cookie值段之外、或下一列另有cookie鍵: 其後各鍵之值亦遮(文字、對外值、細節)', ckQuoted],
+]) {
+    add(id, 'maskDiagText', label, {
+        make: () => list.map((x) => [...x]),
+        call: (api, ctx) => {
+            ctx.extra.push('zzA1x')
+            return list.map(([s]) => [api.maskDiagText(s, []), api.maskDiagErr(s, []), api.maskDiagErr(new Error(s), []).message, api.maskDiagCopy({ m: s }, []).m])
+        },
+        expect: { noSecret: 'detail', check: (out) => jeq(out, list.map(([, r]) => [r, r, r, r])) || JSON.stringify(out) },
+    })
+}
 
 
 //K 鍵
@@ -473,6 +546,13 @@ add('K09', 'maskDiagCopy', '憑證鍵名之值(未登錄秘密)整體***', {
 add('K10', 'maskDiagCopy', 'Map之非字串鍵解包後相同(1與new Number(1)、true與new Boolean(true))者各筆保留', {
     call: (api) => [...api.maskDiagCopy(new Map([[1, 'A'], [new Number(1), 'B'], [true, 'C'], [new Boolean(true), 'D']]), []).entries()],
     expect: { check: (out) => jeq(out, [[1, 'A'], ['1', 'B'], [true, 'C'], ['true', 'D']]) || JSON.stringify(out) },
+})
+add('K11', 'maskDiagCopy', '鍵名含cookie之值(請求之Cookie、回應之set-cookie陣列、其他含該字之鍵)整體***', {
+    call: (api, ctx) => {
+        ctx.extra.push('zzunreg1', 'zzunreg2')
+        return api.maskDiagCopy({ headers: { 'Cookie': 'sid=zzunreg1; a=1', 'set-cookie': ['tk=zzunreg2; Path=/'] }, cookieCount: 3, id: 'u-1' }, [])
+    },
+    expect: { noSecret: 'detail', check: (out) => jeq(out, { headers: { 'Cookie': '***', 'set-cookie': '***' }, cookieCount: '***', id: 'u-1' }) || JSON.stringify(out) },
 })
 
 

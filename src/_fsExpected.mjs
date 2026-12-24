@@ -1,7 +1,7 @@
 import plainKind from './_plainKind.mjs'
 import iseint from './iseint.mjs'
 import readNewKey from './_optNewKey.mjs'
-import fsGetFileHashSyncCore from './fsGetFileHashSyncCore.mjs'
+import fsGetFileHashCore from './fsGetFileHashCore.mjs'
 
 
 //本檔為內部使用, 不由index匯出: fsCopyFileSafe系之opt.expected(就位前以預期之雜湊與大小驗證; 排程第895項B10)
@@ -65,7 +65,7 @@ function verifyExpected(fp, expected, { fs, crypto }) {
         }
     }
     if (expected.sha256 !== null) {
-        if (fsGetFileHashSyncCore(fp, { fs, crypto, type: 'sha256' }) !== expected.sha256) {
+        if (fsGetFileHashCore(fp, { fs, crypto, type: 'sha256', useSync: true }) !== expected.sha256) {
             return MSG_SHA
         }
     }

@@ -68,7 +68,9 @@ describe(`execProcessKillPid posix(排程第487項①)`, function() {
 
     it(`should not treat a partly unparseable, oversized-pid or stream-error listing as complete, and signal only the pid itself`, function() {
         //規格④: 任一列無法解析、超過pid_t上限、stdout串流錯誤 -> 無法得知子孫, 只對pid本身發signal後reject
-        for (let name of ['psPartial', 'psHuge', 'psStreamError']) {
+        let names = ['psPartial', 'psHuge', 'psStreamError']
+        this.timeout(names.length * 60000 + 20000) //依序所起各子行程時限之和加20000(R-TEST-PERF-01規則6)
+        for (let name of names) {
             let o = runCase(name)
             assert.strict.deepStrictEqual([o.s, o.kills], ['reject', [[100, 'SIGKILL']]], name)
             assert.strict.deepStrictEqual(o.v.includes('only pid 100 was signalled'), true, `${name}: ${o.v}`)

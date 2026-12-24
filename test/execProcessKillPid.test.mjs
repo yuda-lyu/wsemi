@@ -403,7 +403,7 @@ describe(`execProcessKillPid opt.returnDetail, opt.timeout (排程第895項B5)`,
         let c = spawnIdle()
         let r = await execProcessKillPid(c.pid, { returnDetail: true })
         await exited(c)
-        assert.strict.deepStrictEqual(r, { ok: true, pid: c.pid, code: process.platform === 'win32' ? 0 : null, notFound: false, timedOut: false, msg: '' })
+        assert.strict.deepStrictEqual(r, { ok: true, pid: c.pid, code: process.platform === 'win32' ? 0 : null, notFound: false, mismatch: false, timedOut: false, msg: '' })
         let f = await execProcessKillPid(2147483646, { returnDetail: true })
         assert.strict.deepStrictEqual([f.pid, f.notFound, f.timedOut], [2147483646, true, false])
         if (process.platform === 'win32') {

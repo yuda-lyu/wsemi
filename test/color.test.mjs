@@ -1821,7 +1821,7 @@ describe(`color`, function() {
 
 describe(`color.interp 使用端物件之迭代(R-OBJ-ITER-01)`, function() {
 
-    //interp與parseColor於丟錯前會console.log, 測試中靜音
+    //interp於gradient無效時會console.log(不拋錯而回傳灰階函數), 測試中靜音
     let quiet = (f) => {
         let ol = console.log
         console.log = () => {}
@@ -2220,6 +2220,25 @@ describe(`color.interp 讀值與解析順序(R-OBJ-ITER-01 外審補測)`, funct
 //  規格: dspec〈輸入參數之檢測機制〉K2、K4、V19、V20、§5.3 C8(color屬數值計算依§5.1一律拋錯)
 describe(`color 輸入檢測(ws492e)`, function() {
 
+    //capCon, 執行同步函數並收集console各輸出方法之呼叫, 回傳[[方法名, ...參數], ...]
+    let capCon = (f) => {
+        let ks = ['log', 'info', 'warn', 'error', 'debug']
+        let raws = ks.map((k) => console[k])
+        let calls = []
+        ks.forEach((k) => {
+            console[k] = (...args) => calls.push([k, ...args])
+        })
+        try {
+            f()
+        }
+        finally {
+            ks.forEach((k, i) => {
+                console[k] = raws[i]
+            })
+        }
+        return calls
+    }
+
     let AMOUNT_FNS = ['modSaturate', 'modLighten', 'modBrighten', 'modHue']
     let BAD = [
         ['undefined', undefined],
@@ -2295,24 +2314,70 @@ describe(`color 輸入檢測(ws492e)`, function() {
         assert.strict.deepStrictEqual(oc.mix('red', 0, 'blue', 1, 'toRgbString'), oc.mix('red', '0', 'blue', '1', 'toRgbString'))
     })
 
-    //spec(V20): 顏色參數無效之訊息與console皆不含輸入值
-    it(`should not echo an invalid color (string or object) in the error message or in console output`, function() {
-        let logs = []
-        let raw = console.log
-        console.log = (...a) => {
-            logs.push(a.map((x) => (x instanceof Error ? x.message : typeof x === 'string' ? x : JSON.stringify(x))).join(' '))
-        }
-        try {
+    //spec(V20、R-COLOR-ARG-01第2點): 顏色參數無效之訊息不含輸入值, 且只拋錯、不另輸出console
+    it(`should not echo an invalid color (string or object) in the error message, nor print anything`, function() {
+        let logs = capCon(() => {
             assert.throws(() => oc.toRgb('secretvalue-9f3a'), { message: 'invalid color: must be a valid color' })
             assert.throws(() => oc.toRgb({ r: 'secretobj-9f3a', g: 1, b: 2 }), { message: 'invalid color: must be a valid color' })
             assert.throws(() => oc.toRgb(null), { message: 'invalid color: must be a string or an object' })
             assert.throws(() => oc.toRgb(12345678), { message: 'invalid color: must be a string or an object' })
             assert.throws(() => oc.toRgb(['secretarr-9f3a']), { message: 'invalid color: must be a string or an object' })
-        }
-        finally {
-            console.log = raw
-        }
-        assert.strict.deepStrictEqual(logs.some((s) => s.includes('secret') || s.includes('12345678')), false)
+        })
+        assert.strict.deepStrictEqual(logs, [])
+    })
+
+    //spec: 無法解析之字串(含純空白)與物件(含讀取即拋錯者)於各轉換方法皆只拋同一訊息, console各方法皆0次; 訊息不含getter所拋之文字
+    for (let [label, c] of [
+        [`'zzz'`, 'zzz'],
+        [`'   '`, '   '],
+        ['{ x: 1 }', { x: 1 }],
+        ['an object whose getter throws', {
+            get r() {
+                throw new Error('SENSITIVE')
+            },
+            g: 1,
+            b: 2,
+        }],
+    ]) {
+        it(`should only throw the fixed message and print nothing when the color is ${label}`, function() {
+            let msgs = new Set()
+            let n = 0
+            let logs = capCon(() => {
+                for (let k of Object.keys(oc).filter((k) => /^to/.test(k))) {
+                    n++
+                    try {
+                        oc[k](c)
+                        msgs.add(`${k}: no throw`)
+                    }
+                    catch (err) {
+                        msgs.add(err.message)
+                    }
+                }
+            })
+            assert.strict.deepStrictEqual([n >= 26, [...msgs], logs], [true, ['invalid color: must be a valid color'], []])
+        })
+    }
+
+    //spec: 非字串亦非一般物件、空字串、空物件為另一固定訊息, 同樣不輸出
+    it(`should only throw the type message and print nothing for '', {}, null and 5`, function() {
+        let logs = capCon(() => {
+            for (let c of ['', {}, null, 5]) {
+                assert.throws(() => oc.toRgbaString(c), { message: 'invalid color: must be a string or an object' })
+            }
+        })
+        assert.strict.deepStrictEqual(logs, [])
+    })
+
+    //spec: interp之漸層內含無效色者同為只拋錯; gradient本身無效者不拋錯, 其固定訊息為唯一提示, 故保留輸出1次
+    it(`should only throw for an invalid color in the gradient of interp, but print once and return a gray function for an invalid gradient`, function() {
+        let logs1 = capCon(() => {
+            assert.throws(() => oc.interp({ 0: '#000', 1: 'zzz' }), { message: 'invalid color: must be a valid color' })
+        })
+        let gray = null
+        let logs2 = capCon(() => {
+            gray = oc.interp({})
+        })
+        assert.strict.deepStrictEqual([logs1, logs2, gray(0.2)], [[], [['log', 'invalid gradient: must be a non-empty object']], 'rgb(51,51,51)'])
     })
 
     //spec: 28個轉換方法與mod、spread、mix皆經同一解析, 顏色無效一律同訊息
@@ -2331,29 +2396,18 @@ describe(`color 輸入檢測(ws492e)`, function() {
             if (k === 'mix') {
                 args = ['not-a-color-zzz', 0.5, 'red', 0.5]
             }
-            let raw = console.log
-            console.log = () => {}
-            try {
-                assert.throws(() => oc[k](...args), { message: 'invalid color: must be a valid color' }, k)
-            }
-            finally {
-                console.log = raw
-            }
+            assert.throws(() => oc[k](...args), { message: 'invalid color: must be a valid color' }, k)
         }
     })
 
     //spec: fmtOutput須為輸出格式名稱(自有鍵), 非字串與原型鏈成員名('constructor'等)亦無效, 同一V19訊息
     for (let [label, v] of [[`'toXxx'`, 'toXxx'], [`'constructor'`, 'constructor'], [`'toString'`, 'toString'], [`'__proto__'`, '__proto__'], ['5', 5], ['null', null], ['{}', {}], [`''`, '']]) {
-        it(`should throw invalid fmtOutput when fmtOutput is ${label}`, function() {
-            let raw = console.log
-            console.log = () => {}
-            try {
+        it(`should throw invalid fmtOutput and print nothing when fmtOutput is ${label}`, function() {
+            let logs = capCon(() => {
                 assert.throws(() => oc.modLighten('red', 0.5, v), { message: 'invalid fmtOutput: must be one of the output formats' })
                 assert.throws(() => oc.mix('red', 0.5, 'blue', 0.5, v), { message: 'invalid fmtOutput: must be one of the output formats' })
-            }
-            finally {
-                console.log = raw
-            }
+            })
+            assert.strict.deepStrictEqual(logs, [])
         })
     }
 
@@ -2483,14 +2537,7 @@ describe(`color useRound`, function() {
                 return false
             }
         }
-        let raw = console.log
-        console.log = () => {}
-        try {
-            assert.throws(() => oc.toHsv('zz', opt), { message: 'invalid color: must be a valid color' })
-        }
-        finally {
-            console.log = raw
-        }
+        assert.throws(() => oc.toHsv('zz', opt), { message: 'invalid color: must be a valid color' })
         assert.strict.strictEqual(n, 0)
     })
 

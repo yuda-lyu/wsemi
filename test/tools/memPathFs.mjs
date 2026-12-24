@@ -228,6 +228,14 @@ function makeMemFs(p, init = {}) {
                 addDir(k)
             }
         },
+        openSync: (fp) => { //只供唯讀開啟(核對能否讀取): 不存在者拋錯, 其餘回一代號, 不記入ops
+            let k = real(fp)
+            if (!files.has(k) && !dirs.has(k)) {
+                throw missing(k)
+            }
+            return 3
+        },
+        closeSync: () => {},
         createReadStream: (fp) => {
             let node = files.get(real(fp))
             if (node === undefined) {

@@ -380,6 +380,74 @@ describe(`pmTimeout`, function() {
         assert.strict.deepStrictEqual(at, [0, 100, 100])
     })
 
+    it(`should end the wait early with settle(pm) and never notify timeout when a per-call stop promise is raced with pm (JSDoc example)`, async function() {
+        //JSDoc: 「要提早結束等待者，傳入Promise.race([pm, pmStop])，pmStop落定時本函數即以其結果落定並清除計時器」
+        let clock = useFakeClock()
+        try {
+            let tr = traceRec()
+            let stops = new Set()
+            let runOnce = async () => {
+                let pmStop = genPm()
+                stops.add(pmStop)
+                try {
+                    return await pmTimeout(Promise.race([genPm(), pmStop]), 2000, { onTrace: tr.on }) //pm永不落定
+                }
+                finally {
+                    stops.delete(pmStop)
+                }
+            }
+            let ps = [toR(runOnce()), toR(runOnce())]
+            setTimeout(() => {
+                for (let pmStop of stops) {
+                    pmStop.resolve('stopped')
+                }
+            }, 100)
+            await clock.advance(101)
+            assert.strict.deepStrictEqual(await Promise.all(ps.map(settled)), [['resolve', 'stopped'], ['resolve', 'stopped']])
+            assert.strict.deepStrictEqual(stops.size, 0)
+            await clock.advance(3000) //再推進至時限之後: 計時器已清除, 不出現timeout
+            assert.strict.deepStrictEqual(tr.events.map(fmt), ['start2000', 'start2000', 'settle:pm:ok', 'settle:pm:ok'])
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
+    it(`should allow turning only its own timeout into a value: a TIMEOUT error of pm itself is told apart by the timeout event (JSDoc example)`, async function() {
+        //JSDoc: 「pm自身亦可能以code為'TIMEOUT'之錯誤reject(如巢狀之pmTimeout)，須確知是否為本層逾時者以opt.onTrace之timeout事件判定」
+        let toValue = (pm, ms) => {
+            let isTimeout = false
+            let onTrace = (e) => {
+                if (e.type === 'timeout') {
+                    isTimeout = true
+                }
+            }
+            return pmTimeout(pm, ms, { onTrace })
+                .catch((err) => {
+                    if (isTimeout) {
+                        return 'no response'
+                    }
+                    throw err
+                })
+        }
+        let clock = useFakeClock()
+        try {
+            let ps = [
+                toR(toValue(genPm(), 100)), //本層逾時
+                toR(toValue(pmTimeout(genPm(), 50, { label: 'inner' }), 100)), //內層逾時, code同為'TIMEOUT'
+                toR(toValue(Promise.reject('strErr'), 100)), // eslint-disable-line prefer-promise-reject-errors
+                toR(toValue(Promise.resolve('ok'), 100)),
+            ]
+            await clock.advance(200)
+            assert.strict.deepStrictEqual(await Promise.all(ps.map(settled)), [
+                ['resolve', 'no response'], ['reject', 'TIMEOUT:inner timeout[50ms]'], ['reject', 'strErr'], ['resolve', 'ok']
+            ])
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
     it(`should let pm win at ms-1 and the timeout win at ms+1 (boundary of the timeout threshold)`, async function() {
         //逾時門檻之邊界: pm於99ms完成(門檻100ms)則pm勝出且不通知timeout; 於101ms完成則逾時勝出
         let a = await go('pmJustBefore')

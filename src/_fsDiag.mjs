@@ -112,7 +112,7 @@ function withCause(res) {
 
 
 //sanitize, toResultErrorDiag與toResultErrorStep之單一實作: 先組回傳值, 回傳為新建之Error(原生錯誤被淨化)者以mkDetail(原錯誤)為細節出診斷(dctx帶佇列者先存入, 由fsDiagFlush送出)
-//  原錯誤取fsErrSan所登記者(r為toResultError經fsErrSan所建; 內層已淨化而再拋出者為其最內層之原錯誤, 如fsCopyFolderCore之prepareGuard、fsCleanFolderCore經fsCreateFolderCore建立、fsCopyFileSafe之sha256驗證經fsGetFileHashSyncCore; R-FS-DIAG-01規則5、6)
+//  原錯誤取fsErrSan所登記者(r為toResultError經fsErrSan所建; 內層已淨化而再拋出者為其最內層之原錯誤, 如fsCopyFolderCore之prepareGuard、fsCleanFolderCore經fsCreateFolderCore建立、fsCopyFileSafe之sha256驗證經fsGetFileHashCore之同步模式; R-FS-DIAG-01規則5、6)
 function sanitize(err, dctx, mkDetail) {
     let r = toResultError(err)
     if (r !== err && typeof r === 'object') {

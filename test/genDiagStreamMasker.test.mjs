@@ -3,6 +3,7 @@ import assert from 'assert'
 import genDiagStreamMasker from '../src/genDiagStreamMasker.mjs'
 import maskDiagText from '../src/maskDiagText.mjs'
 import getDiagSecrets from '../src/getDiagSecrets.mjs'
+import corpus from '../src/_diagCases.mjs'
 
 
 //genDiagStreamMasker為串流遮罩器, 規則見sgud/rule/rulebook_diag.md之R-DIAG-02(排程第486項: 兩個自有套件各寫一份串流遮罩, 收為單一實作)
@@ -401,6 +402,94 @@ describe(`genDiagStreamMasker`, function() {
         }
         o += m.flush()
         assert.strict.deepStrictEqual(o, `${'y'.repeat(99990)} *** ${'z'.repeat(99990)}`)
+    })
+
+    //R-DIAG-01規則4: 任意層字串化之JSON與cookie之值(標頭形遮至所在引號或列尾), 於串流亦同
+    let jsonIn = (v, n) => {
+        let r = v
+        for (let i = 0; i < n; i++) {
+            r = JSON.stringify(r)
+        }
+        return r
+    }
+
+    it(`S1: nested JSON texts of 1 to 5 levels equal per-line maskDiagText for various chunk sizes, with no password left`, function() {
+        let text = ''
+        for (let lv = 1; lv <= 5; lv++) {
+            text += `line ${lv} ${jsonIn({ user: 'svc-a', password: 'SECRET"1]x', token: ['SECRET2', 'SECRET"3'], n: 1 }, lv)} end\n`
+        }
+        let want = byLine([], undefined, text)
+        assert.strict.deepStrictEqual([want.includes('SECRET'), want.split(' end\n').length], [false, 6]) //前提: 逐列遮罩已無密碼且各列之其後文字保留
+        for (let step of [1, 2, 3, 7, 16, 61, 256, 1000]) {
+            let cuts = []
+            for (let c = step; c < text.length; c += step) {
+                cuts.push(c)
+            }
+            assert.strict.deepStrictEqual(run([], undefined, text, cuts), want, String(step))
+        }
+    })
+
+    it(`S1: cookie headers equal per-line maskDiagText for every 2-cut split`, function() {
+        let text = 'Cookie: a="SECRET1 x"; b=SECRET2\r\nHost: x\nSet-Cookie: s=SECRET3; Path=/, t=SECRET4\n"cookie=SECRET5; u" z'
+        let want = 'Cookie: ***\r\nHost: x\nSet-Cookie: ***\n"cookie=***" z'
+        assert.strict.deepStrictEqual(byLine([], undefined, text), want)
+        assert.strict.deepStrictEqual(badCuts([], undefined, text, want, 3), [])
+    })
+
+    //語料T29、T30: cookie鍵之後(或其值內)另有其他憑證鍵, 每項為[輸入, 應得之輸出]
+    let ckTexts = ['T29', 'T30'].flatMap((id) => corpus.cases.find((c) => c.id === id).make())
+
+    it(`S1: a credential key after (or inside) a cookie value is masked for every 2-cut split (corpus T29, T30)`, function() {
+        assert.strict.deepStrictEqual(ckTexts.length, 22)
+        for (let [text, want] of ckTexts) {
+            assert.strict.deepStrictEqual(text.includes('zzA1x') && !want.includes('zzA1x'), true) //前提: 輸入含憑證而期望不含
+            assert.strict.deepStrictEqual(badCuts([], undefined, `${text}\n`, `${want}\n`), [], text)
+        }
+    })
+
+    it(`S4: a credential key after a cookie value never leaks wherever the forced cut of a long line falls (output independent of chunking)`, function() {
+        //切點候選為前16000字元內之最後一個空白: 逐一加長其前之文字, 使切點落在該段文字之每一個位置
+        for (let [text] of ckTexts.filter((x) => !x[0].includes('\n'))) {
+            for (let d = 0; d <= text.length + 4; d++) {
+                let line = `${'b'.repeat(15998 - d)} ${text} ${'c'.repeat(9000)}\nnext\n`
+                let o = run([], undefined, line, [])
+                assert.strict.deepStrictEqual([o.includes('zzA1x'), o.endsWith('\nnext\n')], [false, true], `${text} ${d}`)
+                if (d % 8 === 0) {
+                    assert.strict.deepStrictEqual(run([], undefined, line, [100, 15999, 16001, 20002]), o, `${text} ${d}`)
+                }
+            }
+        }
+    })
+
+    it(`S4: a cookie longer than the window never leaks its later items, wherever the window ends (80 lengths, output independent of chunking)`, function() {
+        //窗尾落在值內任一位置(含分號與其後之空白)時, 該列其餘皆以一個***取代, 不得當成值已結束而切開; 每項18字元, 第一項之值逐一加1字元, 涵蓋所有相對位置
+        //(變動鍵之前之文字無效: 切點即在鍵之前之空白, 窗自該處起算, 窗尾與各項之相對位置不變)
+        let items = ''
+        for (let i = 0; items.length < 30000; i++) {
+            items += `; c${String(i).padStart(4, '0')}=SECRET${String(i).padStart(4, '0')}`
+        }
+        let heads = [[(v) => `Cookie: a=${v}`, ''], [(v) => `Cookie: a="1 ${v}"`, ''], [(v) => `mycookie=a=${v}`, 'my'], [(v) => `Cookie: ${v}`, '']] //第二項為鍵之起點(cookie字樣)之前之文字, 照留
+        //末一種之第一段非名=值, 不屬標頭形(標頭形遮至窗尾): 值止於最後一個分號之前, 窗尾恰為分號(或其後之空白)時須視為延伸至窗尾
+        for (let [mk, pre] of heads) {
+            for (let d = 1; d <= 20; d++) {
+                let head = mk('1'.repeat(d))
+                let line = `p ${head}${items}`
+                let want = `p ${pre}***\nHost: x\n`
+                for (let cuts of [[], [16000, 16001], [5, 19990, 20001, 20020]]) {
+                    let o = run([], undefined, `${line}\nHost: x\n`, cuts)
+                    assert.strict.deepStrictEqual(o, want, `${head} cuts=${cuts}`)
+                }
+            }
+        }
+    })
+
+    it(`S4: a cookie that ends within the window lets the text after it be output`, function() {
+        let items = '; k=SECRET12'.repeat(1000)
+        let text = `curl -H "Cookie: a=1${items}" ${'b'.repeat(20000)} end\nnext\n`
+        let want = `curl -H "Cookie: ***" ${'b'.repeat(20000)} end\nnext\n`
+        for (let cuts of [[], [100, 12000, 16001, 20001]]) {
+            assert.strict.deepStrictEqual(run([], undefined, text, cuts), want)
+        }
     })
 
 })

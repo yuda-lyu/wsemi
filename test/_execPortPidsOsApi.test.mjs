@@ -5,7 +5,6 @@ import net from 'net'
 import path from 'path'
 import kit from '../src/_execPortPids.mjs'
 import execProcessPortPids from '../src/execProcessPortPids.mjs'
-import execProcessPortPidsSync from '../src/execProcessPortPidsSync.mjs'
 import { withGuard, waitExit, reapTree } from './tools/execTraceKit.mjs'
 
 
@@ -15,7 +14,9 @@ import { withGuard, waitExit, reapTree } from './tools/execTraceKit.mjs'
 //  ⑤(wu316)不編譯C#、不產生暫存檔: 正常結束與被逾時強制結束後暫存夾皆無遺留檔
 describe(`_execPortPids OS API(wu312 wu316, Windows)`, function() {
 
-    this.timeout(180000)
+    //案之時限不小於依序所起各子行程時限之和加20000(R-TEST-PERF-01規則6): psQuery每次60000, 對外API之useBoth每次20000(2個子指令, 各為預設之10000);
+    //  最多者為「6 successful runs」之3次psQuery加3次同步API(240000)加1次非同步API(以withGuard之60000計), 其次為4次psQuery
+    this.timeout(320000)
 
     let isWin = process.platform === 'win32'
     let SR = kit.readInput(80, {}, null).cfg.sysRoot
@@ -187,8 +188,8 @@ describe(`_execPortPids OS API(wu312 wu316, Windows)`, function() {
                 try {
                     assert.strict.deepStrictEqual(apiPids(port), [ch.info.pid], `${h}:${port}`)
                     assert.strict.notDeepStrictEqual(ch.info.pid, process.pid)
-                    //對外API(useBoth: 兩個資料來源聯集)亦得同一結果, 同步與非同步版相同
-                    let sp = execProcessPortPidsSync(port, { useBoth: true })
+                    //對外API(useBoth: 兩個資料來源聯集)亦得同一結果, 同步與非同步模式相同
+                    let sp = execProcessPortPids(port, { useBoth: true, useSync: true })
                     assert.strict.deepStrictEqual(sp, [ch.info.pid])
                     let ap = await withGuard(execProcessPortPids(port, { useBoth: true }), 60000, 'async api')
                     assert.strict.deepStrictEqual(ap, [ch.info.pid])
@@ -223,7 +224,7 @@ describe(`_execPortPids OS API(wu312 wu316, Windows)`, function() {
                 try {
                     let want = [a.info.pid, b.info.pid].sort((x, y) => x - y)
                     assert.strict.deepStrictEqual(apiPids(port), want, `both ${h4} + ${h6} :${port}`)
-                    assert.strict.deepStrictEqual(execProcessPortPidsSync(port, { useBoth: true }), want)
+                    assert.strict.deepStrictEqual(execProcessPortPids(port, { useBoth: true, useSync: true }), want)
                     //B結束後只剩A(v4), A結束後無人
                     await b.stop()
                     assert.strict.deepStrictEqual(apiPids(port), [a.info.pid], `v4 only`)
@@ -626,7 +627,7 @@ describe(`_execPortPids OS API(wu312 wu316, Windows)`, function() {
                 process.env.TEMP = dir
                 process.env.TMP = dir
                 for (let i = 0; i < 3; i++) {
-                    assert.strict.deepStrictEqual(execProcessPortPidsSync(port, { useBoth: true }), [process.pid])
+                    assert.strict.deepStrictEqual(execProcessPortPids(port, { useBoth: true, useSync: true }), [process.pid])
                 }
                 assert.strict.deepStrictEqual(await withGuard(execProcessPortPids(port, { useBoth: true }), 60000, 'async api'), [process.pid])
             }

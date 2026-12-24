@@ -1,10 +1,10 @@
 {
   "name": "wsemi",
-  "version": "1.9.125",
+  "version": "1.9.126",
   "description": "自有套件之基礎函數庫:型別、資料轉換、時間、檔案、程序與DOM處理",
   "main": "dist/wsemi.umd.js",
   "engines": {
-    "node": "^20.16.0 || >=22.3.0"
+    "node": ">=24"
   },
   "dependencies": {
     "@zumer/snapdom": "^3.10.2",

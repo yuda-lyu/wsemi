@@ -13,6 +13,9 @@ import getTrace from './getTrace.mjs'
  * 該Error之message為'timeout[ms數ms]'(有label時置於前綴)，並帶有code為'TIMEOUT'與timeout為逾時毫秒數等欄位，供呼叫端辨別為逾時而非pm自身之錯誤
  * 注意JavaScript無法中止已啟動之Promise，逾時僅代表不再等待其結果，pm內之工作仍會繼續執行至自然結束，若需一併中止內部工作(如子進程)須由pm自行處理
  * 本函數為async function，參數錯誤亦以reject傳出而非同步throw，故可與逾時錯誤一併由.catch或try/catch接住
+ * 逾時計時器不unref：pm未落定時行程會存活至逾時
+ * 要提早結束等待者(如服務停止)，傳入Promise.race([pm, pmStop])，pmStop落定時本函數即以其結果落定並清除計時器；pmStop須每次呼叫各建一個、停止時逐一resolve，共用同一個長期未落定之Promise會使各次呼叫之回呼持續累積於其上
+ * pm自身亦可能以code為'TIMEOUT'之錯誤reject(如巢狀之pmTimeout)，須確知是否為本層逾時者以opt.onTrace之timeout事件判定
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/pmTimeout.test.mjs Github}
  * @memberOf wsemi
@@ -58,6 +61,43 @@ import getTrace from './getTrace.mjs'
  *         console.log('r4', err.message, err.code)
  *         // => r4 mine undefined
  *     }
+ *
+ *     //提早結束: 每次呼叫各建一個pmStop並登記, 停止時逐一resolve, 結束後移除登記
+ *     let stops = new Set()
+ *     let runOnce = async () => {
+ *         let pmStop = genPm()
+ *         stops.add(pmStop)
+ *         try {
+ *             return await pmTimeout(Promise.race([delay(3000), pmStop]), 2000)
+ *         }
+ *         finally {
+ *             stops.delete(pmStop)
+ *         }
+ *     }
+ *     setTimeout(() => {
+ *         for (let pmStop of stops) {
+ *             pmStop.resolve('stopped')
+ *         }
+ *     }, 100)
+ *     console.log('r5', await runOnce())
+ *     // => r5 stopped
+ *
+ *     //逾時改回指定值: 只轉換本層之逾時, 其他錯誤照拋
+ *     let isTimeout = false
+ *     let onTrace = (e) => {
+ *         if (e.type === 'timeout') {
+ *             isTimeout = true
+ *         }
+ *     }
+ *     let r6 = await pmTimeout(delay(3000).then(() => 'ok'), 100, { onTrace })
+ *         .catch((err) => {
+ *             if (isTimeout) {
+ *                 return 'no response'
+ *             }
+ *             throw err
+ *         })
+ *     console.log('r6', r6)
+ *     // => r6 no response
  *
  * }
  * test()

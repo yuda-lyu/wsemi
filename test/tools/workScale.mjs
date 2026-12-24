@@ -8,6 +8,8 @@
 //  與庫內既有寫法一致(maskDiagText、getDiag、maskDiagErr之「兩規模之CPU時間比」)
 //  記憶體限額(--max-old-space-size)與CPU比須分開量(第1493項): 大規模之輸入使堆積貼近限額時, GC(含其並行執行緒)之CPU時間計入行程而占大半, 小規模則幾乎無GC,
 //  比值被GC放大而貼近上限(clearXSS之100萬層實測16~38, 上限30; 全機忙碌時即轉紅, 而演算法為線性). 限額子行程只驗離開碼、結果與heapMB, CPU比另以ARGV_SCALE起子行程量(同例實測8~18)
+//  大小規模須同樣取多次之最小(第1522項): 全機忙碌時單次讀值可膨脹數成至一倍, 只有小規模取最小而大規模只量1次者, 膨脹只進分子, 比值因而貼近上限;
+//  退化之實作每次都慢, 取最小不會使其漏判. 自行量測者(不經minCpuUs)亦同, 且輸入之建構不得計入
 
 //ARGV_SCALE, 量CPU比之子行程所用之Node參數: 新生代與堆積皆大於受測規模所需, 使GC不隨規模放大
 let ARGV_SCALE = ['--expose-gc', '--max-old-space-size=2048', '--max-semi-space-size=256', '--min-semi-space-size=256']

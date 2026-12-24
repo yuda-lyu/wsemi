@@ -75,7 +75,7 @@ function trimTailSep(s) {
 }
 
 
-//nameKey, Windows目錄項名稱之比較鍵: 只轉大寫(不分大小寫, 同fsSplitEntry); 尾端點與空白照字面保留: Node之fs照字面處理('t'與't.'為兩個目錄項), 去除即把指向同層't.'之連結't'判為同名而漏判
+//nameKey, Windows目錄項名稱之比較鍵: 只轉大寫(不分大小寫, 同_fsParentDir之fsPathKey); 尾端點與空白照字面保留: Node之fs照字面處理('t'與't.'為兩個目錄項), 去除即把指向同層't.'之連結't'判為同名而漏判
 function nameKey(s) {
     return s.toUpperCase()
 }

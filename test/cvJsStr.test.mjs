@@ -6,7 +6,7 @@ import { hostileValues, revoked, withGetter } from './tools/hostileValues.mjs'
 
 
 //規格: sgud/rule/rulebook_helper.md R-CVJS-01, 各案標明對應之條
-//  T1 須跳脫之碼元(C0、DEL、C1、U+200E、U+200F、U+2028、U+2029、U+202A~U+202E、U+2066~U+2069、孤立之代理碼元、反斜線)一律寫為跳脫: 有簡寫者用簡寫, 其餘<=0xff為\xHH, 以上為4碼之u跳脫
+//  T1 須跳脫之碼元(C0、DEL、C1、U+061C、U+200E、U+200F、U+2028、U+2029、U+202A~U+202E、U+2066~U+2069、孤立之代理碼元、反斜線)一律寫為跳脫: 有簡寫者用簡寫, 其餘<=0xff為\xHH, 以上為4碼之u跳脫
 //  T2 不須跳脫之碼元(含緊鄰上列範圍之邊界、成對之代理碼元、空白、中文)原樣置於引號內
 //  T3 引號只跳脫所用者; opt.quote未給或非預期之值用預設單引號
 //  T4 v非原始字串拋錯, 訊息固定且不含值
@@ -26,14 +26,14 @@ let evalLit = (lit) => vm.runInNewContext(lit) //輸入為本檔固定之夾具,
 let MUST = [
     ['C0(含NUL、換行、tab)', range(0x00, 0x1f)],
     ['DEL與C1', range(0x7f, 0x9f)],
-    ['U+200E、U+200F(方向標記)', [0x200e, 0x200f]],
+    ['U+061C、U+200E、U+200F(方向標記)', [0x61c, 0x200e, 0x200f]],
     ['U+2028、U+2029(行分隔與段分隔)', [0x2028, 0x2029]],
     ['U+202A~U+202E(雙向嵌入與覆寫)', range(0x202a, 0x202e)],
     ['U+2066~U+2069(雙向隔離)', range(0x2066, 0x2069)],
     ['反斜線', [0x5c]],
 ]
 
-let PLAIN = [0x7e, 0xa0, 0xff, 0x200d, 0x2010, 0x2027, 0x202f, 0x2030, 0x2065, 0x206a, 0x20, 0xfffd, 0x4e2d, 0xd7ff, 0xe000, 0x30, 0x60, 0x2f]
+let PLAIN = [0x7e, 0xa0, 0xff, 0x61b, 0x61d, 0x200d, 0x2010, 0x2027, 0x202f, 0x2030, 0x2065, 0x206a, 0x20, 0xfffd, 0x4e2d, 0xd7ff, 0xe000, 0x30, 0x60, 0x2f]
 
 
 describe(`cvJsStr`, function() {
@@ -49,6 +49,22 @@ describe(`cvJsStr`, function() {
             }
         })
     }
+
+    it(`T1: Unicode之Bidi_Control(雙向控制字元)全部寫為跳脫, 輸出皆不含原字元`, function() {
+        let ns = []
+        for (let n = 0; n <= 0x10ffff; n++) {
+            if ((n < 0xd800 || n > 0xdfff) && /\p{Bidi_Control}/u.test(String.fromCodePoint(n))) {
+                ns.push(n)
+            }
+        }
+        assert.strict.deepStrictEqual(ns, [0x61c, 0x200e, 0x200f, ...range(0x202a, 0x202e), ...range(0x2066, 0x2069)]) //執行中之Node之Unicode資料日後增列時轉紅, 須同步RE_ESC
+        for (let n of ns) {
+            for (let quote of ['\'', '"']) {
+                let r = cvJsStr(`a${ch(n)}b`, { quote })
+                assert.strict.deepStrictEqual([n, r.includes(ch(n)), r], [n, false, `${quote}a${u4(n)}b${quote}`])
+            }
+        }
+    })
 
     it(`T1、T5: 孤立之代理碼元(高、低、顛倒、結尾之高代理、連續兩個)寫為跳脫`, function() {
         let H = 0xd800

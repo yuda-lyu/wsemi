@@ -169,4 +169,39 @@ function fadeTrace(mock, fn, env, opt, steps = 40, step = 10) {
 }
 
 
-export { NOT_ELE, NOT_ESTR, mkQueryEnv, mkDownloadEnv, mkEvent, fadeTrace }
+//fadeSwitch, 同一元素先呼叫fnA, 經d毫秒後呼叫fnB(皆用預設500ms; 假計時器同fadeTrace), 逐毫秒推進至靜止後回傳[元素之opacity, dom-fade-tag標記(已移除為null)]
+function fadeSwitch(mock, fnA, fnB, env, d) {
+    let ele = env.mk('div')
+    let adv = (ms) => {
+        for (let i = 0; i < ms; i++) {
+            mock.timers.tick(1)
+        }
+    }
+    fnA(ele)
+    adv(d)
+    fnB(ele)
+    adv(700)
+    return [ele.style.opacity, ele.getAttribute('dom-fade-tag')]
+}
+
+
+//fadeStale, 呼叫fn後100毫秒把標記換成他者之標記並設opacity為記號, 再推進700毫秒, 回傳[opacity, 標記, 其間讀取標記之次數]: 前一次之淡入淡出不得再改動兩者, 且於下一格讀到標記已換即停止計時器(次數恰為1)
+function fadeStale(mock, fn, env) {
+    let ele = env.mk('div')
+    fn(ele)
+    mock.timers.tick(100)
+    ele.setAttribute('dom-fade-tag', 'tag-other')
+    ele.style.opacity = 'mark'
+    let n = 0
+    let raw = ele.getAttribute
+    ele.getAttribute = function(...args) {
+        n++
+        return raw.apply(this, args)
+    }
+    mock.timers.tick(700)
+    ele.getAttribute = raw
+    return [ele.style.opacity, ele.getAttribute('dom-fade-tag'), n]
+}
+
+
+export { NOT_ELE, NOT_ESTR, mkQueryEnv, mkDownloadEnv, mkEvent, fadeTrace, fadeSwitch, fadeStale }

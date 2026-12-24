@@ -170,7 +170,7 @@ describe(`execCli opt.failOnTruncated (第1186項②, R-EXEC-REASON-01)`, functi
         let out = (name) => join(fdFix, name)
 
         before(function() {
-            fs.rmSync(fdFix, { recursive: true, force: true })
+            fs.rmSync(fdFix, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
             fs.mkdirSync(fdFix, { recursive: true })
             //噪音腳本: 向stdout寫出約12MiB(超過預設maxBuffer 10MiB, 其後被丟棄), 另把結果寫入最後一個引數之路徑
             fs.writeFileSync(join(fdFix, 'noisy.mjs'), [
@@ -182,7 +182,7 @@ describe(`execCli opt.failOnTruncated (第1186項②, R-EXEC-REASON-01)`, functi
         })
 
         after(function() {
-            fs.rmSync(fdFix, { recursive: true, force: true })
+            fs.rmSync(fdFix, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         })
 
         it(`should return the result file content although stdout exceeds maxBuffer and failOnTruncated is true (the option is not forwarded)`, async function() {

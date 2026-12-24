@@ -10,6 +10,8 @@ import { thrower, revoked } from './tools/codecThrown.mjs'
 import { settleShown } from './tools/caseKit.mjs'
 import { runFsFail, ev, ev0, itOptUnreadable } from './tools/fsFailRun.mjs'
 import { recFs, PROTECTED, NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
+import { mkRoot, rmRoot, put, tree, holdLocked } from './tools/fsSafeKit.mjs'
+import makeMemFs from './tools/memPathFs.mjs'
 
 
 describe(`fsMergeFiles`, function() {
@@ -164,13 +166,29 @@ describe(`fsMergeFiles error paths`, function() {
         assert.strict.deepStrictEqual(fs.existsSync(`${fdt}/b_0`), true) //失敗時不得誤刪切片
     })
 
-    it(`should reject when a slice is missing and destroy the write stream (release fd)`, async function() {
+    it(`should reject when a slice is missing without opening the output, keeping every slice (R-FS-MERGE-CHK-01)`, async function() {
+        let { fsProxy, st } = mkProxy()
+        fs.writeFileSync(`${fdt}/m_0`, 'AAA')
+        let r = await settle(fsMergeFilesCore([`${fdt}/m_0`, `${fdt}/m_1`], `${fdt}/m.out`, { fs: fsProxy }))
+        assert.strict.deepStrictEqual(r, { state: 'reject', e: 'invalid fpsIn[1]: must be an existing file' }) //缺少之切片為第2片(索引1), 訊息只帶索引不帶路徑(V19、V20)
+        assert.strict.deepStrictEqual({ ws: st.ws, out: fs.existsSync(`${fdt}/m.out`), slice: fs.readFileSync(`${fdt}/m_0`, 'utf8') }, { ws: null, out: false, slice: 'AAA' })
+    })
+
+    it(`should reject when a slice is deleted by others after the check and destroy the write stream (release fd)`, async function() {
         let { fsProxy, st } = mkProxy()
         fs.writeFileSync(`${fdt}/c_0`, 'AAA')
+        fs.writeFileSync(`${fdt}/c_1`, 'BBB')
+        //事前核對之後、併入前切片才消失: 於開啟輸出時刪除第2片
+        let open = fsProxy.createWriteStream
+        fsProxy.createWriteStream = (p) => {
+            fs.unlinkSync(`${fdt}/c_1`)
+            return open(p)
+        }
         let r = await settle(fsMergeFilesCore([`${fdt}/c_0`, `${fdt}/c_1`], `${fdt}/c.out`, { fs: fsProxy }))
         // console.log('missing r', r, st.ws.destroyed, st.ws.fd)
         assert.strict.deepStrictEqual(r.state, 'reject')
-        assert.strict.deepStrictEqual(r.e, 'invalid fpsIn[1]: must be an existing file') //缺少之切片為第2片(索引1), 訊息只帶索引不帶路徑(V19、V20)
+        assert.strict.deepStrictEqual(r.e, 'invalid fpsIn[1]: must be an existing file') //逐片讀取前再判
+        assert.strict.deepStrictEqual(fs.existsSync(`${fdt}/c_0`), false) //已併入者已刪除(JSDoc載明)
         //throw路徑之寫入流已成功開檔, 若未destroy則fd殘留: 等寫入流close(open完成後隨destroy關閉fd; 已關閉者即成立), 取代原固定delay(300)等open完成; 未destroy者永不close, 防懸置上限後reject
         await streamClosed(st.ws)
         assert.strict.deepStrictEqual(st.ws.destroyed, true)
@@ -301,9 +319,12 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
     let fpIn = 'fake/in.bin'
     let fpOut = 'fake/out.bin'
     let statFolder = { isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false }
+    let statFileP = { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false }
     let mkFs = ({ createWriteStream, lstatSync = () => statFolder }) => ({
         statSync: () => ({}),
         lstatSync,
+        openSync: () => 3, //切片皆可開啟(核對能否讀取, R-FS-MERGE-CHK-01)
+        closeSync: () => {},
         createWriteStream,
         createReadStream: () => {
             throw new Error('unused: 本案之注入點先於切片讀取') //第492項第2批: 合併須於開啟輸出檔前齊備createReadStream與unlinkSync(R-FS-DEPS-01), 替身補齊但本組案例未走到
@@ -316,7 +337,7 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
     //注入點1: fs.createWriteStream拋出(寫入流尚未建立)
     for (let c of mergeCases) {
         it(`${c.same ? '(守門) ' : ''}should reject with '${c.msg}' when fs.createWriteStream throws ${c.name} [R-CODEC-ERR-01之2]`, async function() {
-            let fsFake = mkFs({ createWriteStream: thrower(c.mk()) })
+            let fsFake = mkFs({ createWriteStream: thrower(c.mk()), lstatSync: (p) => (p === fpIn ? statFileP : statFolder) }) //切片須為既存檔案才走到開啟輸出(R-FS-MERGE-CHK-01)
             let r = await settleShown(fsMergeFilesCore([fpIn], fpOut, { fs: fsFake }))
             assert.strict.deepStrictEqual(r, { s: 'reject', v: c.msg })
         })
@@ -324,7 +345,6 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
 
     //注入點2: 寫入流已建立後, 開啟切片之讀取流(fs.createReadStream)拋出: reject同上, 且寫入流須destroy(釋放fd)
     //  排程第917項第3項: 原注入於切片檢查(fsIsFileCore內fs.lstatSync), 判定函數改為lstatSync任何錯誤皆回false而不再拋出(破壞性變更第114項①), 該處已無拋出值可轉換, 改注入於其後同一try內之讀取流
-    let statFileP = { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false }
     for (let c of mergeCases) {
         it(`${c.same ? '(守門) ' : ''}should reject with '${c.msg}' and destroy the write stream when fs.createReadStream throws ${c.name} for the slice after the write stream was created [R-CODEC-ERR-01之2]`, async function() {
             let ws = new Writable({
@@ -343,6 +363,39 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
         })
     }
 
+    //R-FS-MERGE-CHK-01: 事前核對時切片之狀態讀取拋出(任何值; lstatSync或跟進連結之statSync), 以固定訊息reject(只帶索引不帶路徑), 不開啟輸出、不刪除任何切片
+    for (let c of mergeCases) {
+        for (let key of ['lstatSync', 'statSync']) {
+            it(`should reject 'invalid fpsIn[0]: must be an existing file' without opening the output when fs.${key} throws ${c.name} for the slice during the check`, async function() {
+                let thrown = thrower(c.mk())
+                let calls = []
+                let fsFake = mkFs({
+                    createWriteStream: (p) => {
+                        calls.push(['open', p])
+                        return new Writable({ write: (chunk, enc, cb) => cb() })
+                    },
+                    lstatSync: (p) => (p === fpIn ? statFileP : statFolder),
+                })
+                fsFake.unlinkSync = (p) => calls.push(['unlink', p])
+                fsFake.mkdirSync = (p) => calls.push(['mkdir', p])
+                let org = fsFake[key]
+                let nSlice = 0
+                fsFake[key] = (p, o) => {
+                    if (p === fpIn) {
+                        nSlice++
+                        //statSync之第1次為輸出與切片同一檔之判定(其錯誤照原通道回報), 只使其後之核對拋出
+                        if (key === 'lstatSync' || nSlice > 1) {
+                            thrown()
+                        }
+                    }
+                    return org(p, o)
+                }
+                let r = await settleShown(fsMergeFilesCore([fpIn], fpOut, { fs: fsFake }))
+                assert.strict.deepStrictEqual({ r, calls }, { r: { s: 'reject', v: 'invalid fpsIn[0]: must be an existing file' }, calls: [] })
+            })
+        }
+    }
+
     //排程第917項第3項(ds916回饋#10, 破壞性變更第114項①): 寫入流已建立後, 切片檢查之fs.lstatSync拋出(任何值), 判定函數回false而不拋出, 以固定訊息reject(只帶索引不帶路徑), 寫入流須destroy, 不刪除任何切片
     for (let c of mergeCases) {
         it(`should reject 'invalid fpsIn[0]: must be an existing file' and destroy the write stream when fs.lstatSync throws ${c.name} for the slice after the write stream was created (排程第917項第3項)`, async function() {
@@ -352,13 +405,17 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
                 },
             })
             let thrown = thrower(c.mk())
+            let opened = false
             let fsFake = mkFs({
-                createWriteStream: () => ws,
+                createWriteStream: () => {
+                    opened = true
+                    return ws
+                },
                 lstatSync: (p) => {
-                    if (p === fpIn) {
+                    if (p === fpIn && opened) {
                         thrown()
                     }
-                    return statFolder
+                    return p === fpIn ? statFileP : statFolder
                 },
             })
             let unlinked = []
@@ -457,7 +514,7 @@ describe(`fsMergeFiles 失敗回報(R-FS-REJECT-01)`, function() {
         let res = r.out.res
         let rj = (v) => ({ s: 'reject', k: 'string', v })
         //R-FS-DEPS-01 規則7: Core之相依讀取拋錯(任何值)同相依缺漏, 固定說明字串
-        let miss = rj('invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync')
+        let miss = rj('invalid opt.fs: must be an object providing statSync, lstatSync, openSync, closeSync, createReadStream, createWriteStream, unlinkSync')
         assert.strict.deepStrictEqual(Object.keys(res).filter((k) => JSON.stringify(res[k].core) !== JSON.stringify(miss)), [])
         //R-FS-REJECT-01 規則1、R-CODEC-ERR-01 規則2(改訂): 對外之展開失敗, message為字串者取message(Error不帶'Error: '前綴), 否則_errToStr(null得'null'、字串原樣、一般物件得'[object Object]'、無原型物件讀字串message)
         assert.strict.deepStrictEqual(Object.fromEntries(Object.entries(res).map(([k, o]) => [k, o.outer])), {
@@ -494,11 +551,18 @@ describe(`fsMergeFilesCore 受保護路徑與以分隔字元結尾之切片與�
     //settleOf, 統一結果: { s: 'resolve'|'reject', v }
     let settleOf = (p) => p.then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v }))
 
-    //mergeRec, 只記錄之替身(fsDelSafeKit之recFs: statSync、lstatSync皆回報為檔案, 不刪除任何東西)加串流: createReadStream回單一chunk('x')之可讀流, createWriteStream回不寫任何檔之可寫流(onOpen於其被呼叫時執行), 皆記入calls
+    //mergeRec, 只記錄之替身(fsDelSafeKit之recFs: statSync、lstatSync皆回報為檔案, 不刪除任何東西)加開關與串流: openSync回代號3, createReadStream回單一chunk('x')之可讀流, createWriteStream回不寫任何檔之可寫流(onOpen於其被呼叫時執行), 皆記入calls
     let mergeRec = (onOpen = null) => {
         let rec = recFs('file')
         let f = {
             ...rec.fs,
+            openSync: (p) => {
+                rec.calls.push(['openSync', p])
+                return 3
+            },
+            closeSync: (h) => {
+                rec.calls.push(['closeSync', h])
+            },
             createReadStream: (p) => {
                 rec.calls.push(['createReadStream', p])
                 return Readable.from([Buffer.from('x')])
@@ -621,6 +685,266 @@ describe(`fsMergeFilesCore 受保護路徑與以分隔字元結尾之切片與�
             assert.strict.deepStrictEqual({ r, st: state() }, { r: { s: 'resolve', v: { filename: 'out.txt', path: out } }, st: { 'out.txt': 'AB' } })
         })
 
+    })
+
+})
+
+
+describe(`fsMergeFiles 核對各切片能否讀取(R-FS-MERGE-CHK-01)`, function() {
+
+    let MSG = (i, code) => `invalid fpsIn[${i}]: must be an existing file${code ? ` (code ${code})` : ''}`
+    let settleOf = (p) => p.then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v }))
+    let mkErr = (code) => Object.assign(new Error(`${code}: resource busy or locked, open '/w/p1'`), { code })
+
+    //mk, 記憶體fs(三片與既有輸出); openSync、closeSync改為記錄並可注入失敗, 輸出、上層資料夾與刪除之操作由m.ops得知
+    let mk = ({ onOpen = () => {}, onClose = () => {} } = {}) => {
+        let m = makeMemFs(path.posix, { files: { '/w/p0': 'A', '/w/p1': 'B', '/w/p2': 'C', '/w/out': 'OLD' } })
+        let calls = []
+        let h = 100
+        let fsx = {
+            ...m.fs,
+            openSync: (...a) => {
+                calls.push(['open', ...a])
+                onOpen(a[0])
+                h++
+                return h
+            },
+            closeSync: (...a) => {
+                calls.push(['close', ...a])
+                onClose(a[0])
+            },
+        }
+        return { m, calls, merge: (out = '/w/out') => settleOf(fsMergeFilesCore(['/w/p0', '/w/p1', '/w/p2'], out, { fs: fsx, path: path.posix })) }
+    }
+
+    it(`should open every slice for reading and close what was opened, in order, before the output folder is created or the output is opened`, async function() {
+        let k = mk({ onOpen: () => assert.strict.deepStrictEqual(k.m.ops, []) })
+        let r = await k.merge('/w/up/out')
+        assert.strict.deepStrictEqual(r, { s: 'resolve', v: { filename: 'out', path: '/w/up/out' } })
+        assert.strict.deepStrictEqual(k.calls, [['open', '/w/p0', 'r'], ['close', 101], ['open', '/w/p1', 'r'], ['close', 102], ['open', '/w/p2', 'r'], ['close', 103]])
+        assert.strict.deepStrictEqual(k.m.read('/w/up/out'), 'ABC')
+    })
+
+    for (let i of [0, 1, 2]) {
+        for (let code of ['EBUSY', 'EACCES', 'EPERM', 'ENOENT']) {
+            it(`should reject with the index and the code ${code} when slice ${i} can not be opened, without creating the folder, opening the output or deleting any slice`, async function() {
+                for (let out of ['/w/out', '/w/up/out']) {
+                    let { m, calls, merge } = mk({
+                        onOpen: (p) => {
+                            if (p === `/w/p${i}`) {
+                                throw mkErr(code)
+                            }
+                        },
+                    })
+                    let b0 = m.snapshot()
+                    assert.strict.deepStrictEqual(await merge(out), { s: 'reject', v: MSG(i, code) })
+                    assert.strict.deepStrictEqual({ ops: m.ops, all: m.snapshot() }, { ops: [], all: b0 })
+                    assert.strict.deepStrictEqual(calls.filter((c) => c[0] === 'open').length, i + 1) //只報第一個不合者, 其後不再核對
+                    assert.strict.deepStrictEqual(calls.filter((c) => c[0] === 'close').length, i) //已開啟者皆已關閉
+                }
+            })
+        }
+    }
+
+    it(`should reject without a code when the value thrown by the injected openSync carries no system code`, async function() {
+        for (let v of [new Error('boom'), 'boom', null, undefined, { code: 'EBUSY' }, Object.create(null), revoked(), Object.assign(new Error('x'), { code: 5 })]) {
+            let { m, merge } = mk({ onOpen: thrower(v) })
+            assert.strict.deepStrictEqual(await merge(), { s: 'reject', v: MSG(0) })
+            assert.strict.deepStrictEqual(m.ops, [])
+        }
+    })
+
+    it(`should reject when the opened slice can not be closed`, async function() {
+        let { m, merge } = mk({ onClose: thrower(mkErr('EIO')) })
+        assert.strict.deepStrictEqual(await merge(), { s: 'reject', v: MSG(0, 'EIO') })
+        assert.strict.deepStrictEqual(m.ops, [])
+    })
+
+    it(`should check the slices one by one: existing, not repeated, then readable; only the first bad one is reported`, async function() {
+        for (let [fps, want, opened] of [
+            [['/w/none', '/w/p1'], MSG(0), []],
+            [['/w/p1', '/w/none'], MSG(0, 'EBUSY'), ['/w/p1']],
+            [['/w/p0', '/w/p0', '/w/p1'], 'invalid fpsIn[1]: must not repeat another item', ['/w/p0']],
+            [['/w/p0', '/w/p1', '/w/p0'], MSG(1, 'EBUSY'), ['/w/p0', '/w/p1']],
+        ]) {
+            let { m } = mk()
+            let calls = []
+            let openSync = (p) => {
+                calls.push(p)
+                if (p === '/w/p1') {
+                    throw mkErr('EBUSY')
+                }
+                return 3
+            }
+            let fsx = { ...m.fs, openSync }
+            let r = await settleOf(fsMergeFilesCore(fps, '/w/out', { fs: fsx, path: path.posix }))
+            assert.strict.deepStrictEqual({ r, calls, ops: m.ops }, { r: { s: 'reject', v: want }, calls: opened, ops: [] })
+        }
+    })
+
+    describe(`真實fs: 被他程式獨占之切片(Windows)`, function() {
+        this.timeout(60000)
+
+        let NAME = 'mergeLocked'
+        let root = null
+
+        before(function() {
+            if (process.platform !== 'win32') {
+                this.skip() //其他平台之開啟不受他程式占用影響
+            }
+            root = mkRoot(NAME)
+        })
+
+        after(function() {
+            if (root !== null) {
+                rmRoot(NAME)
+            }
+        })
+
+        let nBox = 0
+        let box = () => {
+            nBox++
+            put(root, { [`b${nBox}/p0`]: 'A', [`b${nBox}/p1`]: 'B', [`b${nBox}/p2`]: 'C', [`s${nBox}`]: null })
+            let fd = path.join(root, `b${nBox}`)
+            return { fd, sig: path.join(root, `s${nBox}`), J: (n) => path.join(fd, n) }
+        }
+
+        for (let [name, merge] of [['fsMergeFiles', (a, b) => settleOf(fsMergeFiles(a, b))], ['fsMergeFilesCore', (a, b) => settleOf(fsMergeFilesCore(a, b, { fs }))]]) {
+            it(`${name} should keep every slice and the existing output when a later slice is held by another process, and merge the same paths once it is released`, async function() {
+                let { fd, sig, J } = box()
+                fs.writeFileSync(J('out'), 'OLD')
+                let b0 = tree(fd)
+                let fps = [J('p0'), J('p1'), J('p2')]
+                let hold = await holdLocked(J('p1'), sig)
+                try {
+                    assert.strict.throws(() => fs.openSync(J('p1'), 'r'), { code: 'EBUSY' }) //前提: 此切片確實不能開啟
+                    for (let out of [J('out'), path.join(fd, 'up', 'out')]) {
+                        assert.strict.deepStrictEqual(await merge(fps, out), { s: 'reject', v: MSG(1, 'EBUSY') })
+                    }
+                }
+                finally {
+                    assert.strict.deepStrictEqual(hold.release(), true)
+                    await hold.exited
+                }
+                assert.strict.deepStrictEqual(tree(fd), b0) //切片俱在、輸出不變、未建上層資料夾
+                assert.strict.deepStrictEqual(await merge(fps, J('out')), { s: 'resolve', v: { filename: 'out', path: J('out') } })
+                assert.strict.deepStrictEqual(tree(fd), ['f out=ABC'])
+            })
+        }
+
+        it(`fsMergeFilesCore may still fail halfway when a slice is held only after the check (stated in the JSDoc): merged slices are gone, the others are kept`, async function() {
+            let { fd, J } = box()
+            //核對完成後、逐片併入前才占用第2片: 於開啟輸出時以不共用存取之旗標(同holdLocked)同步開啟
+            let h = null
+            let createWriteStream = (p) => {
+                h = fs.openSync(J('p1'), fs.constants.O_RDONLY | 0x10000000)
+                return fs.createWriteStream(p)
+            }
+            let fsx = { ...fs, createWriteStream }
+            try {
+                let r = await settleOf(fsMergeFilesCore([J('p0'), J('p1'), J('p2')], J('out'), { fs: fsx }))
+                assert.strict.deepStrictEqual(r, { s: 'reject', v: 'operation failed (code EBUSY)' })
+                assert.strict.deepStrictEqual([fs.existsSync(J('p0')), fs.existsSync(J('p1')), fs.existsSync(J('p2'))], [false, true, true])
+                assert.strict.deepStrictEqual(fs.readFileSync(J('out'), 'utf8'), 'A')
+            }
+            finally {
+                if (h !== null) {
+                    fs.closeSync(h)
+                }
+            }
+            assert.strict.deepStrictEqual(tree(fd), ['f out=A', 'f p1=B', 'f p2=C'])
+        })
+
+    })
+
+})
+
+
+describe(`fsMergeFiles 輸出為某檔之資料流(R-FS-MERGE-CHK-01規則7)`, function() {
+
+    let MSG = 'invalid fpOut: must be a file or not exist'
+    let settleOf = (p) => p.then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v }))
+
+    //rec, 只記錄之替身: 任何fs呼叫皆記入calls(狀態一律回報為檔案), 開檔之路徑另記入
+    let rec = () => {
+        let r = recFs('file')
+        let log = (m, v) => (p) => {
+            r.calls.push([m, p])
+            return v()
+        }
+        let f = {
+            ...r.fs,
+            openSync: log('openSync', () => 3),
+            closeSync: log('closeSync', () => undefined),
+            createReadStream: log('createReadStream', () => Readable.from([Buffer.from('x')])),
+            createWriteStream: log('createWriteStream', () => new Writable({ write: (c, e, cb) => cb() })),
+        }
+        return { fs: f, calls: r.calls }
+    }
+    let IN = 'C:\\w\\a'
+    //Windows語意而最末段(磁碟代號不計)含冒號者
+    let STREAMS = ['C:\\w\\a:o', 'C:/w/a:o', 'C:\\w\\a::$DATA', 'C:\\w\\a:o:$DATA', 'C:\\w\\a:', 'C:\\w\\.:o', 'aa:o', 'a.txt:o', '.\\a:o', 'C:a:o', '\\\\?\\C:\\w\\a:o', '\\\\.\\C:\\w\\a:o', '\\\\srv\\share\\a:o', 'C:\\w\\notslice:o', 'C:\\w\\:o']
+    //不為資料流: 磁碟相對路徑(含單字母起首之'a:o')、只在上層段含冒號者、裝置路徑寫法之磁碟檔案、名稱含冒號之本機管道
+    let NOT = ['C:\\w\\out', 'C:out', 'a:o', '\\\\.\\C:\\w', '\\\\?\\C:\\w\\out', '\\\\.\\pipe\\x', '\\\\.\\pipe\\a:b', '\\\\?\\pipe\\a:b:c']
+
+    it(`should reject every output that names a stream of a file under Windows rules, without any fs call`, async function() {
+        for (let out of STREAMS) {
+            let k = rec()
+            let r = await settleOf(fsMergeFilesCore([IN], out, { fs: k.fs, path: path.win32 }))
+            assert.strict.deepStrictEqual({ out, r, calls: k.calls }, { out, r: { s: 'reject', v: MSG }, calls: [] })
+        }
+    })
+
+    it(`control: other outputs under Windows rules (drive relative paths, device spelling of a drive, local named pipes whose name has a colon) are still opened`, async function() {
+        for (let out of NOT) {
+            let k = rec()
+            let r = await settleOf(fsMergeFilesCore([IN], out, { fs: k.fs, path: path.win32 }))
+            assert.strict.deepStrictEqual({ out, s: r.s, open: k.calls.filter((c) => c[0] === 'createWriteStream') }, { out, s: 'resolve', open: [['createWriteStream', out]] })
+        }
+    })
+
+    it(`control: a colon is an ordinary character of a name under other rules`, async function() {
+        let m = makeMemFs(path.posix, { files: { '/w/a': 'A', '/w/b': 'B' } })
+        assert.strict.deepStrictEqual(await settleOf(fsMergeFilesCore(['/w/a', '/w/b'], '/w/a:o', { fs: m.fs, path: path.posix })), { s: 'resolve', v: { filename: 'a:o', path: '/w/a:o' } })
+        assert.strict.deepStrictEqual(m.read('/w/a:o'), 'AB')
+    })
+
+    it(`should follow the platform when opt.path is not given`, async function() {
+        let k = rec()
+        let r = await settleOf(fsMergeFilesCore(['w/a'], 'w/aa:o', { fs: k.fs }))
+        let want = process.platform === 'win32' ? { s: 'reject', opened: 0 } : { s: 'resolve', opened: 1 }
+        assert.strict.deepStrictEqual({ s: r.s, opened: k.calls.filter((c) => c[0] === 'createWriteStream').length }, want)
+    })
+
+    it(`should report an invalid opt.fs, a protected path and an invalid slice path before the stream`, async function() {
+        let k = rec()
+        for (let [fps, out, o, want] of [
+            [[IN], 'C:\\w\\a:o', {}, 'invalid opt.fs: must be an object providing statSync, lstatSync, openSync, closeSync, createReadStream, createWriteStream, unlinkSync'],
+            [[IN], 'C:\\w\\a:o\\', { fs: k.fs }, 'invalid fpOut: must be a file path'],
+            [[IN, ''], 'C:\\w\\a:o', { fs: k.fs }, 'invalid fpsIn[1]: must be a non-empty string'],
+        ]) {
+            assert.strict.deepStrictEqual(await settleOf(fsMergeFilesCore(fps, out, { path: path.win32, ...o })), { s: 'reject', v: want })
+        }
+        assert.strict.deepStrictEqual(k.calls, [])
+    })
+
+    it(`真實fs(Windows): fsMergeFiles should keep the slice when the output is a stream of it`, async function() {
+        if (process.platform !== 'win32') {
+            this.skip()
+        }
+        let root = mkRoot('mergeStream')
+        try {
+            put(root, { a: 'A', b: 'B' })
+            let [a, b] = [path.join(root, 'a'), path.join(root, 'b')]
+            for (let [fps, out] of [[[a, b], `${a}:o`], [[a, b], `${b}:o`], [[a], `${a}:o`], [[a, b], `${a}::$DATA`]]) {
+                assert.strict.deepStrictEqual(await settleOf(fsMergeFiles(fps, out)), { s: 'reject', v: MSG }, out)
+                assert.strict.deepStrictEqual(tree(root), ['f a=A', 'f b=B'], out)
+                assert.strict.deepStrictEqual(fs.existsSync(`${a}:o`) || fs.existsSync(`${b}:o`), false, out) //未建立資料流
+            }
+        }
+        finally {
+            rmRoot('mergeStream')
+        }
     })
 
 })

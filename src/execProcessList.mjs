@@ -22,7 +22,7 @@ import kit from './_execProcList.mjs'
  * @param {Number} [opt.timeout=30000] 輸入子指令之逾時毫秒數，須為大於0至2147483647之有效數字(可為字串型數字)，小數無條件進位；非預期視為未給，兩種模式之預設相同，預設30000
  * @param {String} [opt.platform=process.platform] 輸入作業系統字串，'win32'走PowerShell，其餘走ps，供測試，預設process.platform
  * @param {Function} [opt.exec=null] 輸入執行子指令之函數，供測試以固定輸出驗證，格式為(prog, args, { src, timeout, maxBuffer })=>result(非同步模式可回傳Promise；同步模式回傳Promise視為查詢失敗，因無法等待)，src為'powershell'或'ps'，result為與child_process.spawnSync同形之物件{ status, stdout, error }，stdout為字串或Buffer；拋錯、rejected或回傳非物件視為查詢失敗。預設null為內建執行函數(非同步模式為spawn，同步模式為spawnSync)
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }：'run'(即將執行子指令；src、timeout)、'result'(子指令已結束並判定；src、ok、reason為'ok'|'timeout'|'error'|'code'|'parse'|'exec'、code離開碼、via為Windows之取得方式'api'|'cim'(其他平台與失敗為'')、count筆數)、'settle'(即將resolve或reject；ok、reason、src、count、msg失敗訊息，成功為空字串)；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }：'run'(即將執行子指令；src、timeout)、'result'(子指令已結束並判定；src、ok、reason為'ok'|'timeout'|'error'|'code'|'parse'|'exec'、code離開碼、errorCode為reason為'error'時之作業系統或node錯誤碼字串如'ENOENT'(取不到錯誤碼、其餘reason與成功皆為null；以它分辨失敗原因，不解析msg)、via為Windows之取得方式'api'|'cim'(其他平台與失敗為'')、count筆數)、'settle'(即將resolve或reject；ok、reason、src、count、msg失敗訊息，成功為空字串)；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt之鍵非預期時輸出警告布林值，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，同getOptReader，預設null
  * @returns {Promise|Array} 非同步模式(預設)回傳Promise，resolve回傳程序陣列[{ pid, ppid, name, startMs, memBytes, cpuMs }]，依pid由小到大；reject回傳字串，格式為'process list query failed: <src> <原因>'，原因如'timeout[30000ms]'、'error[ENOENT]: ...'、'code[1]'、'unparseable output'、'exec failed: ...'；opt.useSync為true時直接回傳同一程序陣列，查詢失敗拋Error，其message為上列reject之字串(不回傳null、不以空陣列表示失敗)
@@ -60,7 +60,7 @@ import kit from './_execProcList.mjs'
  *
  */
 function execProcessList(opt = {}) {
-    return kit.list('execProcessList', opt, null)
+    return kit.list('execProcessList', opt)
 }
 
 

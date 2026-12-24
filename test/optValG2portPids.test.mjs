@@ -1,14 +1,13 @@
 import assert from 'assert'
 import execProcessPortPids from '../src/execProcessPortPids.mjs'
-import execProcessPortPidsSync from '../src/execProcessPortPidsSync.mjs'
 import kit from '../src/_execPortPids.mjs'
 import { INVALID } from './tools/enumInputs.mjs'
 import { resetWarned, capture, stubWarn } from './tools/numOptKit.mjs'
 
 
-//execProcessPortPids、execProcessPortPidsSync(共用內部_execPortPids.readInput) 之 port:
+//execProcessPortPids(兩種模式, 共用內部_execPortPids之讀取) 之 port:
 //  必須參數(無預設、無回退): iseint(port, { use: 'port' }) 判定(有效整數且在1~65535, 數字字串亦可, 去頭尾空白), 取值Number(port); 非預期(含包裝物件、小數、0、超出範圍、Infinity、'0x50'、非數字、不可讀之值)報錯, 不視為未給、不改用預設
-//  處置不變(訊息改為V19固定格式): 非同步版reject 'invalid port: must be an integer from 1 to 65535'; 同步版回傳null且訊息由onTrace之settle事件取得; 皆不拋錯、不執行子指令(exec不被呼叫)
+//  處置不變(訊息改為V19固定格式): 非同步模式reject 'invalid port: must be an integer from 1 to 65535'; 同步模式拋同一訊息之Error; 訊息亦由onTrace之settle事件取得; 皆不執行子指令(exec不被呼叫)
 //  原: 包裝物件(new Number、new String)以原型之valueOf拆包後判定而接受, 且'0x50'等經isint被接受; 現iseint不解包、不收其他進位寫法
 const MSG = 'invalid port: must be an integer from 1 to 65535'
 
@@ -88,15 +87,15 @@ function mkExec() {
 }
 
 
-describe('optVal execProcessPortPids / execProcessPortPidsSync port (required parameter)', function() {
+describe('optVal execProcessPortPids port (required parameter)', function() {
 
     describe('valid ports are used as the converted number (K4)', function() {
 
         for (let [label, v, n] of VALID) {
 
-            it(`execProcessPortPidsSync: should query the port ${n} for ${label}`, function() {
+            it(`execProcessPortPids useSync: should query the port ${n} for ${label}`, function() {
                 let { exec, rec } = mkExec()
-                let r = execProcessPortPidsSync(v, { platform: 'linux', exec })
+                let r = execProcessPortPids(v, { useSync: true, platform: 'linux', exec })
                 assert.strict.deepStrictEqual(r, [42])
                 assert.strict.deepStrictEqual(rec.length, 1)
                 assert.strict.deepStrictEqual(rec[0].args, ['-nP', `-iTCP:${n}`, '-sTCP:LISTEN', '-t'])
@@ -122,14 +121,10 @@ describe('optVal execProcessPortPids / execProcessPortPidsSync port (required pa
 
         for (let [label, v] of INVALID_PORT) {
 
-            it(`execProcessPortPidsSync: should return null with the settle message and not run any command for ${label}`, function() {
+            it(`execProcessPortPids useSync: should throw the message, give it in the settle event and not run any command for ${label}`, function() {
                 let { exec, rec } = mkExec()
                 let evs = []
-                let r
-                assert.doesNotThrow(() => {
-                    r = execProcessPortPidsSync(v, { platform: 'linux', exec, onTrace: (e) => evs.push(e) })
-                })
-                assert.strict.deepStrictEqual(r, null)
+                assert.strict.throws(() => execProcessPortPids(v, { useSync: true, platform: 'linux', exec, onTrace: (e) => evs.push(e) }), (e) => e instanceof Error && e.message === MSG)
                 assert.strict.deepStrictEqual(rec.length, 0)
                 assert.strict.deepStrictEqual(evs, [{ type: 'settle', ok: false, reason: 'port', src: null, count: null, msg: MSG }])
             })
@@ -168,7 +163,7 @@ describe('optVal execProcessPortPids / execProcessPortPidsSync port (required pa
         resetWarned()
         let { funLog, logs } = capture()
         let { warns } = stubWarn(() => {
-            execProcessPortPidsSync('abc', { debug: true, funLog })
+            assert.strict.throws(() => execProcessPortPids('abc', { useSync: true, debug: true, funLog }), { message: MSG })
         })
         await execProcessPortPids('abc', { debug: true, funLog }).catch(() => {})
         assert.strict.deepStrictEqual(logs.length, 0)

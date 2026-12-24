@@ -8,7 +8,11 @@ import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, 
  *
  * 規則見sgud/rule/rulebook_diag.md之R-DIAG-01。全部規則在原文上求命中區間、相交者合併後一次取代(不依序取代，故自訂樣式與已知秘密跨界重疊、長短秘密首尾重疊皆無殘留片段)：
  * ①已知秘密(secrets之全部出現處，含彼此重疊者；百分比編碼之十六進位大小寫不分；各秘密另內建其JSON跳脫形JSON.stringify(秘密).slice(1, -1)與再跳脫一次之兩層形(JSON字串內再嵌JSON，如派工之stream-json夾帶工具結果)，使含引號、反斜線、換行之秘密於JSON文字內(含兩層巢狀)仍被遮，三層以上之巢狀不內建(getDiagSecrets之清單原已含一層形，其項各再增兩層，故涵蓋至三層))；②網址帳密scheme://帳密@(帳密含@時取至最後一個@，不跨空白、/、?、#，引號亦屬帳密段；寧可多遮緊湊JSON之片段)；
- * ③憑證鍵值對(鍵名password、passwd、pwd、secret、token、authorization、api-key、x-api-key、__sysToken__不分大小寫，後接:或=，值可為雙引號、單引號、跳脫之雙引號、陣列或無引號，只遮值)與獨立之Bearer憑證；④opt.patterns所宣告之樣式
+ * ③憑證鍵值對(鍵名password、passwd、pwd、secret、token、authorization、api-key、x-api-key、__sysToken__、cookie(含set-cookie)不分大小寫，後接:或=，值可為雙引號、單引號、陣列或無引號，只遮值)與獨立之Bearer憑證；④opt.patterns所宣告之樣式
+ *
+ * 憑證鍵值對之值之範圍：引號與中括號前之反斜線不限層數(JSON字串內再嵌JSON，不論幾層)，取至同一層之結束引號或對應之]，值內之引號、反斜線、換行、中括號皆屬該值，未閉合者遮至文字結尾；開引號前之反斜線照留。
+ * 鍵名含cookie而值無引號者，以;相連之各項為同一個值(值內以雙引號包住之部分可含空白與;)；其中Cookie、Set-Cookie標頭之形(鍵恰為cookie或set-cookie，且值之第一段為「名=值」)遮至所在引號或該列之結尾(值內可有空白、多個Set-Cookie可以逗號合併，寧可多遮)；
+ * cookie之值段內另有其他憑證鍵者，該鍵之值亦遮，不因其鍵名已在cookie之值段內而漏出(如'set cookie: none; token: abc'得'set cookie: *** ***')
  *
  * 長度：超過20000字元者先截至「20000＋最長秘密長度＋1024」再遮(跨截點之秘密在窗內被遮)，只輸出原文位置20000之前之內容(起於截點前之遮罩照輸出；以原文位置計，遮後變短亦不輸出截點後之原文)並接…(len=原長)
  *
@@ -33,7 +37,10 @@ import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, 
  *
  * opt.credPatterns須恰為false才不用內建之憑證樣式(上列②網址帳密、③憑證鍵值對與Bearer)，只遮①已知秘密與④opt.patterns，供不宜以樣式判定之文字(如模型輸出之程式範例含password=字樣)只精確遮罩已登錄之秘密；未給或非false之值皆為預設true(只讀自有資料屬性)
  *
- * 已知限制: 未登錄之秘密只依網址帳密、鍵值對與Bearer之樣式盡力遮罩；鍵值對之鍵名為子字串比對(如mytoken=亦遮)
+ * 已知限制: 未登錄之秘密只依網址帳密、鍵值對與Bearer之樣式盡力遮罩；鍵值對之鍵名為子字串比對(如mytoken=亦遮，cookie:之後為說明文字者亦遮一段)；
+ * 標頭之名稱與值分列於陣列者(如['Cookie', 'a=1'])不遮；Cookie標頭之第一段非「名=值」者不視為標頭，其值遇空白即止(以;相連者除外)；opt.oneline為true時換行於遮罩前壓成空白，標頭形之cookie遮至所在引號或全文之結尾；
+ * 物件經util.inspect成單引號字串、其內再含JSON且密碼含雙引號者，反斜線之層數不合JSON之算式，仍可能漏出該密碼之後半；
+ * 憑證鍵之值為物件之文字(如'{"password":{"value":"x"}}'、'"cookie":{"sid":"x"}')只遮其開頭之{，其內之值照原樣輸出(其內另有憑證鍵者仍遮該鍵之值)：值為物件者請以原物件改用maskDiagCopy，憑證鍵名之值不論型別整體遮罩
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/maskDiagText.test.mjs Github}
  * @memberOf wsemi
@@ -53,6 +60,9 @@ import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, 
  *
  * console.log(maskDiagText('{"password":"x9","n":1} Bearer abc.def'))
  * // => '{"password":"***","n":1} Bearer ***'
+ *
+ * console.log(maskDiagText('Cookie: sid=abc123; theme=dark\nHost: h.example'))
+ * // => 'Cookie: ***\nHost: h.example'
  *
  * console.log(maskDiagText(`PRAGMA key='k1'`, [], { patterns: ['pragmaKey'] }))
  * // => "PRAGMA key='***'"

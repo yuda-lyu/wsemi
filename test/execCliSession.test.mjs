@@ -229,7 +229,7 @@ describe(`execCliSession`, function() {
     })
 
     after(function() {
-        fs.rmSync(fdTmp, { recursive: true, force: true })
+        fs.rmSync(fdTmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     it(`should not throw and should report errors without args or env values when spawn throws synchronously`, async function() {

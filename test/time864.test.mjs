@@ -119,6 +119,7 @@ describe(`time864 (排程第864項)`, function() {
         let CZ = ['Asia/Taipei', 'America/New_York', 'Asia/Kathmandu', 'UTC']
 
         it(`iso8, stamp8, date8 should equal the reference (Intl longOffset, offset to the nearest minute, fields of the instant plus that offset) for the years 0000, 0050, 0099, 0100 and 2026`, function() {
+            this.timeout(NOWS.length * 60000 + 20000) //依序所起各子行程時限之和加20000(R-TEST-PERF-01規則6, 下同)
             for (let now of NOWS) {
                 let calls = []
                 for (let z of CZ) {
@@ -148,7 +149,9 @@ describe(`time864 (排程第864項)`, function() {
         let NOW = msOf(2026, 12, 4, 1, 2, 3, 456)
 
         it(`should give ASCII strings equal to the reference while the global dayjs has preParsePostFormat and the Arabic locale (Asia/Taipei, America/New_York, Asia/Kathmandu)`, function() {
-            for (let tz of ['Asia/Taipei', 'America/New_York', 'Asia/Kathmandu']) {
+            let tzs = ['Asia/Taipei', 'America/New_York', 'Asia/Kathmandu']
+            this.timeout(tzs.length * 60000 + 20000)
+            for (let tz of tzs) {
                 let r = run(tz, { now: NOW, dayjsLocale: true, calls: [['__dayjsFormat', NOW, 'YYYY'], ...CALLS], probe: PROBE })
                 //鑑別前提: 子行程內之全域dayjs確已輸出在地字形
                 assert.strict.ok(r[0] !== '2026', `plugin not active: ${r[0]}`)
@@ -160,7 +163,9 @@ describe(`time864 (排程第864項)`, function() {
         })
 
         it(`should write the exact local offset to the nearest minute (not rounded to 15 minutes) and keep the instant (Asia/Kathmandu 1900 +05:41, Africa/Monrovia 1900 -00:43, Australia/Lord_Howe +10:30)`, function() {
-            for (let [tz, now] of [['Asia/Kathmandu', msOf(1900, 1, 1, 6)], ['Africa/Monrovia', msOf(1900, 1, 1, 6)], ['Australia/Lord_Howe', msOf(2026, 7, 1)]]) {
+            let tzNows = [['Asia/Kathmandu', msOf(1900, 1, 1, 6)], ['Africa/Monrovia', msOf(1900, 1, 1, 6)], ['Australia/Lord_Howe', msOf(2026, 7, 1)]]
+            this.timeout(tzNows.length * 60000 + 20000)
+            for (let [tz, now] of tzNows) {
                 let r = run(tz, { now, calls: CALLS, probe: PROBE })
                 let iso = zoneIsoRef(tz, now, 'ms')
                 assert.strict.deepStrictEqual(r[1], iso, tz)
@@ -242,6 +247,7 @@ describe(`time864 (排程第864項)`, function() {
         }
 
         it(`should give the reference values in every system time zone (calls are the same; the system zone must not matter)`, function() {
+            this.timeout(ZONES.length * 60000 + 20000)
             let rows = cases()
             let calls = rows.map((x) => x[0])
             let want = rows.map((x) => x[1])
@@ -254,6 +260,7 @@ describe(`time864 (排程第864項)`, function() {
         })
 
         it(`date2str and datems2str should follow the system time zone and equal the reference of that zone (instants at DST changes, LMT, years 0000~0099 and 9999)`, function() {
+            this.timeout(ZONES.length * 60000 + 20000)
             let insts = [msOf(2026, 3, 8, 7), msOf(2026, 11, 1, 5, 30), msOf(2011, 12, 30, 10), msOf(2026, 10, 3, 15, 30), msOf(1900, 1, 1, 6), msOf(50, 6, 1, 12, 0, 0, 7), msOf(0, 1, 1, 12), msOf(9999, 12, 31, 12), msOf(10000, 1, 1, 12)]
             for (let tz of ZONES) {
                 let calls = []

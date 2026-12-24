@@ -326,7 +326,7 @@ describe(`domAlert`, function() {
             'margin-right:10px;',
             'display:flex;',
             'position:absolute; top:10px; right:10px;',
-            'display:flex; cursor:pointer; opacity:0;',
+            'display:flex; margin:0; padding:0; border:0; background:transparent; cursor:pointer; opacity:0;',
         ]
         assert.strict.deepStrictEqual(e.filter((s) => !sts.includes(s)), [])
         mock.timers.tick(5000)
@@ -472,7 +472,7 @@ describe(`domAlert`, function() {
         let btn = findCancel(panel)
         assert.ok(btn, 'close button element exists')
         let box = panel.children[0]
-        let ns = [btn.nListeners('click'), box.nListeners('mouseenter'), box.nListeners('mouseleave')]
+        let ns = [btn.nListeners('click'), btn.nListeners('focus'), btn.nListeners('blur'), box.nListeners('mouseenter'), box.nListeners('mouseleave')]
         //淡入淡出於事件當下才建立計時器(setTimeout再setInterval), 假時鐘以小步推進使其依序觸發
         let advance = (ms) => {
             for (let t = 0; t < ms; t += 10) {
@@ -485,7 +485,7 @@ describe(`domAlert`, function() {
         box.dispatch('mouseleave')
         advance(700)
         let o2 = btn.style.opacity
-        assert.strict.deepStrictEqual([ns, o1, o2], [[1, 1, 1], 1, 0])
+        assert.strict.deepStrictEqual([ns, o1, o2], [[1, 1, 1, 1, 1], 1, 0])
         mock.timers.tick(5000)
     })
 
@@ -528,6 +528,158 @@ describe(`domAlert`, function() {
         parseNumOpt.resetWarned()
         mock.timers.tick(5000)
     })
+
+})
+
+
+//R-DOMALERT-01之D8: 關閉按鈕為原生button, 可由Tab到達並於聚焦時顯示, Enter與空白鍵由瀏覽器觸發click
+//  本檔以假DOM派送focus、blur、click驗證監聽器之行為; 「Tab停駐」「Enter與空白鍵觸發click」「焦點外框」為瀏覽器對原生button之語義, 非假DOM所能驗證, 以「標籤為BUTTON且type為button、無tabindex、無自寫之鍵盤監聽器」判定
+describe(`domAlert 關閉按鈕之鍵盤到達與顯示條件(D8)`, function() {
+
+    let env = null
+    let domAlert = null
+
+    beforeEach(async function() {
+        domAlert = await load()
+        env = mkBrowserFake()
+        mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 0 })
+    })
+
+    afterEach(function() {
+        mock.timers.reset()
+        clearBrowserFake()
+        env = null
+    })
+
+    //advance, 逐毫秒推進(淡入淡出於事件當下才建立計時器)
+    let advance = (ms) => {
+        for (let t = 0; t < ms; t++) {
+            mock.timers.tick(1)
+        }
+    }
+
+    //show, 顯示一則, 回傳{ st, panel, box, btn, on }; on為四種事件之派送
+    let show = (time = 60000) => {
+        let st = track(domAlert('msg', { time }))
+        let panel = env.body.children[env.body.children.length - 1]
+        let btn = findCancel(panel)
+        let box = panel.children[0]
+        let on = {
+            enter: () => box.dispatch('mouseenter'),
+            leave: () => box.dispatch('mouseleave'),
+            focus: () => btn.dispatch('focus'),
+            blur: () => btn.dispatch('blur'),
+        }
+        return { st, panel, box, btn, on }
+    }
+
+    //play, 依序派送事件與推進時間(數字為毫秒), 靜止後回傳✕之opacity(未曾淡入淡出者為undefined, 即樣式字串所設之0)
+    let play = (o, evs) => {
+        for (let e of evs) {
+            if (typeof e === 'number') {
+                advance(e)
+            }
+            else {
+                o.on[e]()
+            }
+        }
+        advance(700)
+        return o.btn.style.opacity
+    }
+
+    it(`should build the close button as a native button with a fixed accessible name`, function() {
+        let { panel, btn } = show()
+        assert.strict.deepStrictEqual([btn.tagName, btn.getAttribute('type'), btn.getAttribute('aria-label'), btn.id.startsWith('alt-')], ['BUTTON', 'button', 'Close', true])
+        //位置與內容不變: 為平移外層之唯一子元素, 內含12×12之svg
+        assert.strict.deepStrictEqual([btn.parentNode.children.length, btn.parentNode.getAttribute('style').startsWith('position:absolute;'), btn.innerHTML.includes('width:12px; height:12px;')], [1, true, true])
+        //不自寫鍵盤監聽器、不改Tab順序; 提示容器不加role(屬通知, 不搶焦點: 假元素無focus方法, 呼叫即拋錯)
+        assert.strict.deepStrictEqual([btn.listeners.map((l) => l.name).sort(), btn.getAttribute('tabindex'), panel.getAttribute('role')], [['blur', 'click', 'focus'], null, null])
+    })
+
+    it(`should cancel the built-in look of the button but keep the browser's focus outline`, function() {
+        let s = show().btn.getAttribute('style')
+        assert.strict.deepStrictEqual(['display:flex;', 'margin:0;', 'padding:0;', 'border:0;', 'background:transparent;', 'cursor:pointer;', 'opacity:0;'].filter((v) => !s.includes(v)), [])
+        assert.strict.deepStrictEqual(s.includes('outline'), false)
+    })
+
+    //行為表: 事件序列 → 靜止後✕之opacity
+    for (let [label, evs, want] of [
+        ['neither hovered nor focused', [], undefined],
+        ['hovered', ['enter'], 1],
+        ['hovered then left', ['enter', 700, 'leave'], 0],
+        ['focused', ['focus'], 1],
+        ['focused then blurred', ['focus', 700, 'blur'], 0],
+        ['focused, and the pointer leaves the panel', ['enter', 700, 'focus', 700, 'leave'], 1],
+        ['focused, the pointer leaves, then blurred', ['enter', 700, 'focus', 700, 'leave', 700, 'blur'], 0],
+        ['blurred while the pointer is still inside', ['enter', 700, 'focus', 700, 'blur'], 1],
+        ['blurred while inside, then the pointer leaves', ['enter', 700, 'focus', 700, 'blur', 700, 'leave'], 0],
+        ['focused first, then hovered and left', ['focus', 700, 'enter', 700, 'leave'], 1],
+    ]) {
+        it(`should end with opacity ${want === undefined ? '0 from the style (untouched)' : want} when ${label}`, function() {
+            let o = show()
+            assert.strict.deepStrictEqual([play(o, evs), o.st.v, o.panel.isConnected], [want, 'pending', true])
+        })
+    }
+
+    it(`should close and resolve on click while focused, and stay quiet when the browser fires blur for the removed button`, async function() {
+        //Enter與空白鍵由瀏覽器觸發click; 部分瀏覽器於移除聚焦中之元素時另觸發blur
+        let o = show()
+        play(o, ['focus'])
+        o.btn.click()
+        assert.strict.deepStrictEqual([o.panel.isConnected, env.body.children.length], [false, 0])
+        play(o, ['blur'])
+        await flush()
+        assert.strict.deepStrictEqual([o.st.v, env.body.children.length], ['resolved', 0])
+    })
+
+    it(`should still close when opt.time is reached while focused (focus does not pause the countdown)`, async function() {
+        let o = show(1000)
+        o.on.focus()
+        advance(950)
+        let c1 = o.panel.isConnected
+        advance(150)
+        await flush()
+        assert.strict.deepStrictEqual([c1, o.panel.isConnected, o.st.v], [true, false, 'resolved'])
+    })
+
+    it(`should not close when the button is focused without a click (pressed, dragged out and released)`, function() {
+        let o = show()
+        let v1 = play(o, ['enter', 'focus', 700, 'leave'])
+        let c1 = o.panel.isConnected
+        let v2 = play(o, ['blur'])
+        assert.strict.deepStrictEqual([v1, c1, v2, o.panel.isConnected], [1, true, 0, true])
+    })
+
+    it(`should keep separate hover and focus states for each panel`, function() {
+        let a = show()
+        let b = show()
+        assert.strict.deepStrictEqual([play(a, ['focus']), b.btn.style.opacity], [1, undefined])
+        assert.strict.deepStrictEqual([play(b, ['enter', 700, 'leave']), a.btn.style.opacity], [0, 1])
+        a.btn.click()
+        assert.strict.deepStrictEqual([a.panel.isConnected, b.panel.isConnected, play(b, ['focus'])], [false, true, 1])
+    })
+
+    //前一次淡入淡出(500ms)將結束時切換, 不得停在半途(逐毫秒); 依據domFadeIn、domFadeOut之標記不符即停止
+    for (let [label, evs, want] of [
+        ['focus → blur', (d) => ['focus', d, 'blur'], 0],
+        ['blur → focus', (d) => ['focus', 700, 'blur', d, 'focus'], 1],
+        ['mouseenter → mouseleave', (d) => ['enter', d, 'leave'], 0],
+        ['mouseleave → mouseenter', (d) => ['enter', 700, 'leave', d, 'enter'], 1],
+        ['mouseenter → focus', (d) => ['enter', d, 'focus'], 1],
+    ]) {
+        it(`should settle at ${want} when ${label} happens 495 to 515 ms after the previous fade started`, function() {
+            let bad = []
+            for (let d = 495; d <= 515; d++) {
+                let o = show()
+                let v = play(o, evs(d))
+                if (v !== want) {
+                    bad.push([d, v])
+                }
+                o.btn.click()
+            }
+            assert.strict.deepStrictEqual(bad, [])
+        })
+    }
 
 })
 

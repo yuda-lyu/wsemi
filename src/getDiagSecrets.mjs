@@ -1,5 +1,5 @@
 import { RE_HOSTPORT } from './_diagCodes.mjs'
-import { NONE, tryCall, isObjLike, isProxy, gd, hasOwn, declOf, isIndexKey, ownPlain, LIST_FAIL_ITEM } from './_diagKit.mjs'
+import { NONE, tryCall, isObjLike, isProxy, gd, hasOwn, declOf, isIndexKey, ownPlain, LIST_FAIL_ITEM, CRED_SCHEME_SRC } from './_diagKit.mjs'
 
 
 //查詢參數中, 參數名稱含下列字樣者其值視為憑證(不含單獨之key: 如checkKeys為布林選項)
@@ -13,6 +13,10 @@ const RE_CRED_QKEY = /pass|pwd|secret|token|credential|api[_-]?key/i
 let rejMin = (k) => {
     return RE_CRED_QKEY.test(k) ? 4 : Infinity
 }
+
+//憑證前之方案名稱(值為「方案 憑證」者, 如Authorization標頭之值): 開頭之方案與其後之空白; 恰為方案名稱者
+const RE_SCHEME = new RegExp(`^(?:${CRED_SCHEME_SRC})\\s+`, 'i')
+const RE_SCHEME_ONLY = new RegExp(`^(?:${CRED_SCHEME_SRC})$`, 'i')
 
 //路徑須至少含一個非路徑符號、非空白之字元(如'.'、'./'會吞掉大量無關文字)
 const RE_PATH_OK = /[^./\\\s:]/
@@ -285,6 +289,19 @@ let addAllQuery = (u, add) => {
 }
 
 
+//addValue, opt之values之一項: 原樣; 另列去頭尾空白者與再去開頭之方案名稱者(如'Bearer sk-1'之sk-1, 輸出中常只有憑證本身), 與原樣不同才列(detail至少3字元、reject至少4字元, 同查詢參數);
+//所得恰為方案名稱者不列(如'Bearer '、'Bearer token'), 否則文字內之該字皆被遮
+let addValue = (v, add) => {
+    add(v, 1, 4)
+    let t = v.trim()
+    for (let x of [t, t.replace(RE_SCHEME, '')]) {
+        if (x !== v && !RE_SCHEME_ONLY.test(x)) {
+            add(x, 3, 4)
+        }
+    }
+}
+
+
 //fromUrl, 連線字串之秘密(add(s, detail最短長度, reject最短長度), 最短長度為Infinity者不列入該清單)
 let fromUrl = (u, add) => {
     add(u, 1, 1) //整串
@@ -390,11 +407,7 @@ let fromUrl = (u, add) => {
         for (let cs of [u, u.replace('@/', '@___DUMMY___/')]) {
             let o = tryDo((x) => new URL(x, 'postgres://base'), cs)
             if (o !== null) {
-                add(o.password, 1, 4)
-                add(o.username, 3, Infinity)
-                if (o.password !== '') { //有密碼才列並列形式(只有帳號者之「帳號:」屬單獨帳號, reject不列)
-                    add(`${o.username}:${o.password}`, 1, 1)
-                }
+                addInfo(o.password !== '' ? `${o.username}:${o.password}` : o.username, add) //解析所得之帳號與密碼其:皆已編碼, 可再依:切分
                 break
             }
         }
@@ -408,7 +421,7 @@ let fromUrl = (u, add) => {
  * 規則見sgud/rule/rulebook_diag.md之R-DIAG-01(跨套件規格為主控dspec〈診斷輸出與遮罩〉)。來源皆可省略，值為字串、包裝字串或其陣列(帳密亦收有限數字與bigint)：
  *
  * urls: 連線字串之整串、帳密段(嚴格與寬鬆兩種解析)、帳號:密碼並列形式與其base64(Basic認證)、密碼、帳號、無@時權限段整段與有@時不合主機:埠樣式之主機項(反向筆誤)、畸形網址之片段、
- * 查詢參數名稱含pass/pwd/secret/token/credential/user/api-key者之值(原樣、+視為空白、寬鬆解碼、以;分段；值為true/false/null不列)、查詢之帳號與密碼(各取首個)之並列形式與其base64、authMechanismProperties內之秘密屬性值、WHATWG URL解析所得之帳密(有密碼者才列並列形式)；
+ * 查詢參數名稱含pass/pwd/secret/token/credential/user/api-key者之值(原樣、+視為空白、寬鬆解碼、以;分段；值為true/false/null不列)、查詢之帳號與密碼(各取首個)之並列形式與其base64、authMechanismProperties內之秘密屬性值、WHATWG URL解析所得之帳密(省略斜線、以反斜線代斜線之寫法亦可取得；有密碼者才列並列形式與其base64)；
  * 帳號只列detail(含畸形網址片段等於帳號或其解碼形者)；帳號之後為空密碼(帳號:@)者不列並列形式
  *
  * 帳密段含tab、CR、LF者: URL解析器讀取前剔除此類字元(請求仍照常送出)，但錯誤值內之config.url等仍可為原字面，故原字面與剔除後兩種寫法之密碼、帳號:密碼與其base64皆列(含反斜線、省略斜線等解析器容許之寫法)
@@ -416,7 +429,7 @@ let fromUrl = (u, add) => {
  * 查詢參數值依名稱判斷(opt.queryValues預設'named')。簽章網址(sig、s、k等)、一次性下載碼等名稱無從判斷者給'all': urls(與conns之連線字串)之每個查詢值皆視為秘密，
  * 衍生形式同上，另取URL解析後(請求實際送出)之編碼形，兩份清單皆列(reject至少4字元)，值為true、false、null者不列；'named'以外之其他值、非一般物件之opt、存取器皆視為'named'(任何輸入皆不拋錯)
  *
- * username、password(單值或陣列，各項皆列): 帳號、密碼、帳號:密碼與其base64(依原索引成對〔空洞與轉不成字串之項不使其後之項錯位〕，一方只有一項者與另一方之每一項成對；密碼為空者不列)；paths: 儲存路徑(由套件以path模組算好之原樣、正規化、絕對、暫存檔路徑)，本函數只加正反斜線、磁碟機代號大小寫、UNC兩式等字串變體，全為路徑符號者不收；values: 原樣(如權杖)；
+ * username、password(單值或陣列，各項皆列): 帳號、密碼、帳號:密碼與其base64(依原索引成對〔空洞與轉不成字串之項不使其後之項錯位〕，一方只有一項者與另一方之每一項成對；密碼為空者不列)；paths: 儲存路徑(由套件以path模組算好之原樣、正規化、絕對、暫存檔路徑)，本函數只加正反斜線、磁碟機代號大小寫、UNC兩式等字串變體，全為路徑符號者不收；values: 原樣(如權杖)，另列去頭尾空白者與再去開頭之方案名稱(Bearer、Basic、Digest、Negotiate、Token，不分大小寫)者(detail至少3字元、reject至少4字元；所得恰為方案名稱者不列)；
  * conns: 連線位址(ORM等之設定可為連線字串或檔案型資料庫之位置者)，各項依其字串(包裝字串解包)分類：含'://'或'@'者為連線字串，同urls(帳密為憑證，兩份清單皆列)，其餘為儲存路徑，同paths(只列detail，對外錯誤值不遮儲存路徑，dspec Q3)；
  * 與套件自行分類後分別給urls、paths之結果相同(取代各套件各寫一份之分類，如w-serv-orm之getUrlSecrets)
  *
@@ -567,7 +580,7 @@ function getDiagSecrets(src, opt = {}) {
             }
         }
         for (let v of each('values')) {
-            add(v, 1, 4)
+            addValue(v, add)
         }
     }
     catch (err) {

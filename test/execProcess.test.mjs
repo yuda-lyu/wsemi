@@ -59,7 +59,7 @@ describe(`execProcess`, function() {
 
     //各案自刪其子夾後會留下空的根, 測試結束時一併移除
     after(function() {
-        fs.rmSync(fdGate, { recursive: true, force: true })
+        fs.rmSync(fdGate, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     //isData, 判斷data事件: 來源which與解碼後字串text
@@ -956,7 +956,7 @@ describe(`execProcess opt.cwd`, function() {
     let js = 'process.stdout.write(process.cwd())'
 
     before(function() {
-        fs.rmSync(fd, { recursive: true, force: true })
+        fs.rmSync(fd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         fs.mkdirSync(fdSub, { recursive: true })
         fs.writeFileSync(fpFile, 'x')
         fs.symlinkSync(fdSub, fdLink, 'junction')
@@ -968,7 +968,7 @@ describe(`execProcess opt.cwd`, function() {
             fs.unlinkSync(fdLink)
         }
         catch (err) {}
-        fs.rmSync(fd, { recursive: true, force: true })
+        fs.rmSync(fd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     //run, 以node印出子進程之工作目錄; exec模式經shell, node路徑與腳本須自行加引號

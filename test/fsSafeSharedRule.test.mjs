@@ -228,7 +228,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
         assert.deepStrictEqual(sites, {
             'fsBuildWriteStreamText.mjs': { isLocalPipeOut: 1 },
             'fsCopyFileCore.mjs': { isLocalPipeOut: 1 },
-            'fsMergeFilesCore.mjs': { isLocalPipeOut: 1 },
+            'fsMergeFilesCore.mjs': { isLocalPipeOut: 2 }, //輸出之受保護判定與資料流判定(R-FS-MERGE-CHK-01規則7: 管道名稱可含冒號)各1
             'fsWriteJsonCore.mjs': { isLocalPipeOut: 1 },
             'fsWriteTextCore.mjs': { isLocalPipeOut: 1 },
         })

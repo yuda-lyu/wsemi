@@ -3,7 +3,7 @@ import fsIsFileCore from './fsIsFileCore.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { statOrNull, fileId, isProtectedFilePath } from './_fsLink.mjs'
-import { BUSY_CODES, codeOnce, retryBusy, readCoreOpt, targetKind, backupPathOf, commitReplace, finish, newState, resultErrorOf } from './_fsSafe.mjs'
+import { BUSY_CODES, codeOnce, retryBusy, readCoreOpt, targetKind, sameEntryId, renameSameEntry, backupPathOf, commitReplace, finish, newState, resultErrorOf } from './_fsSafe.mjs'
 
 
 //固定訊息(不帶路徑): 新路徑已存在而未同意取代(或覆蓋退路就位前其間出現一般檔案)、新路徑之種類不合(入口與就位前之重判共用)
@@ -62,20 +62,34 @@ function work(fpOld, fpNew, opt, st, fixed) {
         return { error: 'invalid fpOld: must be an existing file' }
     }
 
-    //check, 新路徑已存在: 未同意取代者回錯(同fsRenameFileCore); 同意取代者須為一般檔案(含他檔之硬連結: 改名只取代此一目錄項, 其他硬連結維持舊內容), 且不可與原路徑為同一檔(同一目錄項之其他寫法、或其硬連結: 各平台之rename結果不同)
+    //check, 新路徑已存在: 未同意取代者回錯(同fsRenameFileCore); 同意取代者須為一般檔案(含他檔之硬連結: 改名只取代此一目錄項, 其他硬連結維持舊內容), 且不可與原路徑為同一檔(同一路徑、或其硬連結: 各平台之rename結果不同)
     let kind = targetKind(fpNew, { fs })
     let idOld = null //原檔與既存目標之識別(覆蓋退路就位、移回與清除前比對)
     let idTar = null
     let bakPath = '' //opt.backupName所命名之移開位置, ''為現行之暫存名
     if (kind !== 'none') {
+
+        //ss, 原檔與既存目標之狀態, 同一目錄項、同一檔判定與清除前比對用同一次取得之值(檢查之值即使用之值: 其後換入之他方檔案不當成移開之舊目標而刪除)
+        let ss = null
+        if (overwrite && kind === 'file') {
+            ss = [fpOld, fpNew].map((p) => statOrNull(p, { fs }, { bigint: true }))
+            idOld = fileId(ss[0])
+            idTar = fileId(ss[1])
+        }
+
+        //id, 新路徑為原路徑同一目錄項之另一寫法(如Windows之只差大小寫)者直接改名(不依opt.overwrite, 不呼叫opt.backupName、不走覆蓋退路)
+        let id = kind === 'file' ? sameEntryId(fpOld, fpNew, false, { fs, path }, ss) : null
+        if (id !== null) {
+            renameSameEntry(fpOld, fpNew, false, id, st)
+            return { success: 'done: ' + fpNew }
+        }
+
         if (!overwrite) {
             return { error: MSG_NEW_EXISTS }
         }
         if (kind !== 'file') {
             return { error: MSG_NEW_KIND }
         }
-        idOld = fileId(statOrNull(fpOld, { fs }, { bigint: true }))
-        idTar = fileId(statOrNull(fpNew, { fs }, { bigint: true })) //同一檔判定與清除前比對用同一次取得之值(檢查之值即使用之值: 其後換入之他方檔案不當成移開之舊目標而刪除)
         if (idOld !== null && idOld === idTar) {
             return { error: 'invalid fpNew: must not be the same file as fpOld' }
         }
@@ -119,7 +133,9 @@ function work(fpOld, fpNew, opt, st, fixed) {
  *
  * 以rename搬移目錄項，故不會出現半份之目標檔；opt.overwrite為true時以rename取代既存之目標檔(取代目錄項而非就地覆寫：目標原為他檔之硬連結者，其他硬連結維持舊內容)
  *
- * fpNew已存在時：opt.overwrite非true回傳error說明字串'invalid fpNew: must not already exist'(同fsRenameFile)；opt.overwrite為true時，fpNew須為一般檔案，為資料夾、連結(符號連結、junction、掛載點型目錄連結；不取代連結本身亦不經之寫入)或特殊項目者回傳'invalid fpNew: must be a file or not exist'，與fpOld為同一檔(dev與ino相同：同一目錄項之其他寫法如Windows之大小寫不同、或其硬連結)者回傳'invalid fpNew: must not be the same file as fpOld'，皆不改名
+ * fpNew已存在時：opt.overwrite非true回傳error說明字串'invalid fpNew: must not already exist'(同fsRenameFile)；opt.overwrite為true時，fpNew須為一般檔案，為資料夾、連結(符號連結、junction、掛載點型目錄連結；不取代連結本身亦不經之寫入)或特殊項目者回傳'invalid fpNew: must be a file or not exist'，與fpOld為同一檔(dev與ino相同：同一路徑、或其硬連結)者回傳'invalid fpNew: must not be the same file as fpOld'，皆不改名
+ *
+ * fpNew為fpOld同一目錄項之另一寫法者(如Windows之只差大小寫、8.3短名改為長名)直接改名，不依opt.overwrite：須最末段字面不同，兩者之lstatSync({ bigint: true })之dev與非0之ino相同，且硬連結數為1(大於1者可能是另一名稱之硬連結，分不出即依前段拒收；取不到ino者亦同)。此時不移開舊目標、不走覆蓋退路、不呼叫opt.backupName；改名遇占用類錯誤照下段重試，用盡即回傳error，原檔不動
  *
  * Windows下目標檔或原檔被其他行程以不允許更名之方式開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒)；非占用類錯誤(含跨磁碟之EXDEV，不退回複製加刪除)立即停止不重試。重試用盡即回傳error，原檔與目標檔皆不動(下述覆蓋退路開啟者除外)
  *
@@ -127,14 +143,14 @@ function work(fpOld, fpNew, opt, st, fixed) {
  *
  * 覆蓋退路之任何失敗路徑皆不遺失目標：backup失敗時兩檔皆不動；commit失敗時舊目標移回原名；移回失敗、或因識別不符、新路徑已被他方放入項目而不移回時，舊目標留在移開之位置(不刪除)，結果物件之leftovers記其路徑；cleanup失敗時新內容已就位而結果為成功，舊目標留在移開之位置，結果物件之leftovers記其路徑。移開之舊目標於清除與移回前比對判定種類時所記之dev與ino，原檔於就位前亦比對，已被他方換掉者不刪除、不移回、不就位(訊息'not committed: the file was replaced by another entry'、'not restored: the file was replaced by another entry'；清除時不刪者記入leftovers，訊息'not removed: the temporary file was replaced by another entry'，取不到識別者'not removed: the temporary file identity is unavailable')；就位前與移回前另重判目標之種類，目標於其間被他方放入項目者不就位、不移回(移回者記'not restored: the target already exists')
  *
- * 已知限制：檢查fpNew不存在之後、rename之前被他方建立之檔，rename依作業系統直接取代(Node無排他之rename，同fsRenameFile)；只改大小寫之改名(Windows)以同一檔拒收(fsRenameFile以已存在拒收)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
+ * 已知限制：檢查fpNew不存在之後、rename之前被他方建立之檔，rename依作業系統直接取代(Node無排他之rename，同fsRenameFile)；有其他硬連結之檔案只改大小寫者以已存在或同一檔拒收；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFileSafe.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fpOld 輸入檔案原本路徑非空字串，必須給定，須為既存之一般檔案(以lstatSync判定，連結不算檔案)
  * @param {String} fpNew 輸入檔案更名路徑非空字串，必須給定；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可)
  * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、mkdirSync、renameSync，opt.overwrite與opt.useBackupFallback皆為true時另需unlinkSync(刪除覆蓋退路移開之舊目標)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
+ * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供statSync、lstatSync、mkdirSync、renameSync，opt.overwrite與opt.useBackupFallback皆為true時另需unlinkSync(刪除覆蓋退路移開之舊目標)；lstatSync(含以第2參數{ bigint: true }呼叫者)須提供dev、非0之ino與nlink(同Node)，否則無從判定新舊路徑是否為同一檔或同一目錄項，亦無從確認移開之舊目標仍為本次所移開者，不刪除而列入leftovers，成功之結果亦可能帶leftovers；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(同fsWriteTextAtomicCore)
  * @param {Boolean} [opt.overwrite=false] 輸入fpNew已存在時是否取代布林值，只有原始布林true才啟用('true'、1、new Boolean(true)等皆視為未給)，預設false
  * @param {Boolean} [opt.useBackupFallback=false] 輸入是否開啟覆蓋退路布林值(目標移開→原檔就位→刪除移開者，見上述覆蓋退路)，只有原始布林true才開啟('true'、1、new Boolean(true)等皆視為未給)，僅於opt.overwrite為true時有作用，預設false(維持rename之原子取代：目標全程存在，重試用盡即回傳error，原檔與目標檔皆不動)

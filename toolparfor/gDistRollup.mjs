@@ -49,8 +49,9 @@ rollupFile({
 })
 
 
+//供內嵌於他套件之worker產物, 用只出安全摘要之精簡進入點(R-BUNDLE-LOWER-01規則5)
 rollupFile({
-    fn: '../../src/evEmit.mjs',
+    fn: 'evEmitBrief.mjs',
     fdSrc,
     fdTar,
     hookNameDist: () => 'wpf_evEmit',

@@ -44,6 +44,6 @@
 ## R-TIME-NODAYJS-01 判斷函數與 now2str 系不需 dayjs
 
 - **出處**: 排程第 864 項評估 4(使用端回報只用判斷函數之 UMD 內嵌 dayjs,約 +9 KB).
-- **規則**: `isday`、`istime`、`istimems`、`ismonth`、`istimeTZ`、`istimemsTZ`(連帶 `isDate`)與 now2str 系不 import `_dayjs`／`dayjs`,dayjs 不可用時不再拋 `invalid dayjs`.仍經 dayjs 解析者(`timemsTZ2past`／`expire`、`timeTZ2past`／`expire`、`getTimeObject`、`addMonth`)維持 dayjs 不可用時之失敗形式: `timemsTZ2past`／`expire` 於 t 驗證**之後**自呼叫 `_dayjs.assertDayjs()`(無效之 t 仍回其錯誤物件,同修前;外審 sol 第 3 條).
+- **規則**: `isday`、`istime`、`istimems`、`ismonth`、`istimeTZ`、`istimemsTZ`(連帶 `isDate`)與 now2str 系不 import `_dayjs`／`dayjs`,dayjs 不可用時不再拋 `invalid dayjs`.仍經 dayjs 解析者(`timemsTZ2past`／`expire`、`timeTZ2past`／`expire`、`getTimeObj`、`addMonth`)維持 dayjs 不可用時之失敗形式: `timemsTZ2past`／`expire` 於 t 驗證**之後**自呼叫 `_dayjs.assertDayjs()`(無效之 t 仍回其錯誤物件,同修前;外審 sol 第 3 條).
 - **證據**: 變更函數之匯入閉包(67 檔)之裸匯入只有 `lodash-es`;迷你 UMD(dayjs 不列 external,模擬下游打包): `isday`＋`istime` 16388 → 10828 位元組、`istimemsTZ` 16376 → 10837,皆不再內嵌 dayjs;`now2str` 7575 → 10914(不再內嵌 dayjs,但 `_tz` 較大,只用 now2str 者體積增加);完整 UMD 於無 dayjs 全域之 vm 環境呼叫上列函數皆不拋錯.
 - **變異**: M12(`isday` 改回修前)、M13(`assertDayjs` 移回 t 驗證前)皆殺.

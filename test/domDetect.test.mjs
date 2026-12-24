@@ -2700,86 +2700,93 @@ describe(`domDetect`, function() {
     it(`should never call a listener while the element is hidden, and end with the actual size, under hides, refreshes and sync`, async function() {
         //逐幀模型(尺寸未變即不回報), 以固定種子之亂數穿插: 變化、隱藏(於量測與發出之間亦然)、於下一幀前恢復顯示、refresh、推進一幀、推進時間, 於延後、sync、有無getBase四種模式須滿足:
         //  (1) 監聽器被呼叫時元素當下必被繪製 (2) 恢復顯示並靜止後, 最後一次發出之尺寸(有給getBase者為使用端所套用之尺寸)與實際尺寸之差不超過容許誤差(無永久漏發, 亦不以過期尺寸收尾)
-        let seed = 20260926
-        let rnd = () => {
-            seed = (seed + 0x6D2B79F5) | 0
-            let v = Math.imul(seed ^ (seed >>> 15), 1 | seed)
-            v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v
-            return ((v ^ (v >>> 14)) >>> 0) / 4294967296
-        }
-        for (let [mode, sync, useBase] of [['deferred', false, false], ['sync', true, false], ['deferredGetBase', false, true], ['syncGetBase', true, true]]) {
-            for (let k = 0; k < 40; k++) {
-                let env = mkEnv()
-                let tol = k % 3
-                let el = new Ele(300, 40)
-                let base = { w: 300, h: 40 }
-                let opt = { tolerancePixel: tol, sync }
-                if (useBase) {
-                    opt.getBase = () => ({ width: base.w, height: base.h })
-                }
-                let r = env.dd(() => el, opt)
-                let bad = 0
-                r.d.on('resize', (m) => {
-                    if (!(el.display !== 'none' && el.offsetWidth > 0 && el.offsetHeight > 0)) {
-                        bad++
+        //假時鐘(R-TRACE-01 P5): 全案約2,500次等待, 以真實計時器各等3ms者於忙碌時可逾單案時限; 只需推進延後發出之計時, 時間本身非本案之規格
+        let clock = useFakeClock()
+        try {
+            let seed = 20260926
+            let rnd = () => {
+                seed = (seed + 0x6D2B79F5) | 0
+                let v = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+                v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v
+                return ((v ^ (v >>> 14)) >>> 0) / 4294967296
+            }
+            for (let [mode, sync, useBase] of [['deferred', false, false], ['sync', true, false], ['deferredGetBase', false, true], ['syncGetBase', true, true]]) {
+                for (let k = 0; k < 40; k++) {
+                    let env = mkEnv()
+                    let tol = k % 3
+                    let el = new Ele(300, 40)
+                    let base = { w: 300, h: 40 }
+                    let opt = { tolerancePixel: tol, sync }
+                    if (useBase) {
+                        opt.getBase = () => ({ width: base.w, height: base.h })
                     }
-                    base.w = m.snew.offsetWidth
-                    base.h = m.snew.offsetHeight
-                })
-                let w = 300
-                let h = 40
-                let visible = true
-                let ops = []
-                env.frame()
-                await sleep(3)
-                for (let i = 0; i < 24; i++) {
-                    let x = rnd()
-                    if (x < 0.2) {
-                        visible = false
-                        hide(el)
-                        ops.push('hide')
-                    }
-                    else if (x < 0.4) {
-                        visible = true
-                        show(el, w, h)
-                        ops.push('show')
-                    }
-                    else if (x < 0.5) {
-                        r.d.refresh()
-                        ops.push('refresh')
-                    }
-                    else {
-                        w = Math.max(1, w + Math.floor(rnd() * 41) - 20)
-                        h = Math.max(1, h + Math.floor(rnd() * 11) - 5)
-                        if (visible) {
-                            el.size(w, h)
+                    let r = env.dd(() => el, opt)
+                    let bad = 0
+                    r.d.on('resize', (m) => {
+                        if (!(el.display !== 'none' && el.offsetWidth > 0 && el.offsetHeight > 0)) {
+                            bad++
                         }
-                        ops.push(`size${w}x${h}`)
-                    }
-                    if (rnd() < 0.6) {
-                        env.frame()
-                        ops.push('frame')
-                    }
-                    if (rnd() < 0.5) {
-                        await sleep(3)
-                        ops.push('tick')
-                    }
-                }
-                show(el, w, h)
-                for (let j = 0; j < 3; j++) {
+                        base.w = m.snew.offsetWidth
+                        base.h = m.snew.offsetHeight
+                    })
+                    let w = 300
+                    let h = 40
+                    let visible = true
+                    let ops = []
                     env.frame()
-                    await sleep(3)
-                }
-                let last = r.resize[r.resize.length - 1]
-                let fw = useBase ? base.w : (last ? last.snew.offsetWidth : 0)
-                let fh = useBase ? base.h : (last ? last.snew.offsetHeight : 0)
-                let msg = `mode=${mode} run=${k} final=${fw}x${fh} real=${w}x${h} ops=${ops.join(',')}`
-                assert.strict.deepStrictEqual(bad, 0, msg)
-                assert.ok(Math.abs(fw - w) <= tol && Math.abs(fh - h) <= tol, msg)
-                for (let d of env.dds) {
-                    d.clear()
+                    await clock.advance(3)
+                    for (let i = 0; i < 24; i++) {
+                        let x = rnd()
+                        if (x < 0.2) {
+                            visible = false
+                            hide(el)
+                            ops.push('hide')
+                        }
+                        else if (x < 0.4) {
+                            visible = true
+                            show(el, w, h)
+                            ops.push('show')
+                        }
+                        else if (x < 0.5) {
+                            r.d.refresh()
+                            ops.push('refresh')
+                        }
+                        else {
+                            w = Math.max(1, w + Math.floor(rnd() * 41) - 20)
+                            h = Math.max(1, h + Math.floor(rnd() * 11) - 5)
+                            if (visible) {
+                                el.size(w, h)
+                            }
+                            ops.push(`size${w}x${h}`)
+                        }
+                        if (rnd() < 0.6) {
+                            env.frame()
+                            ops.push('frame')
+                        }
+                        if (rnd() < 0.5) {
+                            await clock.advance(3)
+                            ops.push('tick')
+                        }
+                    }
+                    show(el, w, h)
+                    for (let j = 0; j < 3; j++) {
+                        env.frame()
+                        await clock.advance(3)
+                    }
+                    let last = r.resize[r.resize.length - 1]
+                    let fw = useBase ? base.w : (last ? last.snew.offsetWidth : 0)
+                    let fh = useBase ? base.h : (last ? last.snew.offsetHeight : 0)
+                    let msg = `mode=${mode} run=${k} final=${fw}x${fh} real=${w}x${h} ops=${ops.join(',')}`
+                    assert.strict.deepStrictEqual(bad, 0, msg)
+                    assert.ok(Math.abs(fw - w) <= tol && Math.abs(fh - h) <= tol, msg)
+                    for (let d of env.dds) {
+                        d.clear()
+                    }
                 }
             }
+        }
+        finally {
+            clock.restore()
         }
     })
 

@@ -401,13 +401,13 @@ let B = {}
     ]
 }
 
-//execProcessKillPid、execProcessKillPidSync
-for (let [name, file, isSync] of [['execProcessKillPid', 'execProcessKillPid.mjs', false], ['execProcessKillPidSync', 'execProcessKillPidSync.mjs', true]]) {
+//execProcessKillPid之非同步與同步模式(useSync為自有屬性)
+for (let [name, file, isSync] of [['execProcessKillPid', 'execProcessKillPid.mjs', false], ['execProcessKillPidUseSync', 'execProcessKillPid.mjs', true]]) {
     let kp = async (opt) => {
         let f = await imp(file)
         let v = victim()
         try {
-            return killSum(isSync ? f(v.pid, opt) : await f(v.pid, opt))
+            return killSum(isSync ? f(v.pid, { ...opt, useSync: true }) : await f(v.pid, opt))
         }
         catch (err) {
             return { kind: 'threw', text: normText(err) }
@@ -415,14 +415,15 @@ for (let [name, file, isSync] of [['execProcessKillPid', 'execProcessKillPid.mjs
     }
     B[name] = [
         { key: 'returnDetail', poison: () => true, go: async () => await kp({}) },
+        { key: 'startMs', poison: () => 1, go: async () => await kp({}) }, //毒值若被讀取即核對不符而不終止(失敗)
         { key: 'onTrace', poison: (h) => h.rec('onTrace'), go: async () => await kp({}) },
         { key: 'debug', poison: () => true, go: async () => await kp({ timeout: 'abc' }) },
         { key: 'funLog', poison: (h) => h.rec('funLog'), go: async () => await kp({ debug: true, timeout: 'abc' }) },
     ]
 }
 
-//execProcessPortPids、execProcessPortPidsSync(以假exec觀察, 不起真實子指令; 回傳固定之netstat與lsof輸出)
-for (let [name, file, isSync] of [['execProcessPortPids', 'execProcessPortPids.mjs', false], ['execProcessPortPidsSync', 'execProcessPortPidsSync.mjs', true]]) {
+//execProcessPortPids之非同步與同步模式(以假exec觀察, 不起真實子指令; 回傳固定之netstat與lsof輸出)
+for (let [name, file, isSync] of [['execProcessPortPids', 'execProcessPortPids.mjs', false], ['execProcessPortPidsUseSync', 'execProcessPortPids.mjs', true]]) {
     let NETSTAT = '  TCP    0.0.0.0:8080           0.0.0.0:0              LISTENING       4242\r\n'
     let mkExec = (calls) => (prog, args, o) => {
         calls.push(`${o.src}:${o.timeout}`)
@@ -435,7 +436,7 @@ for (let [name, file, isSync] of [['execProcessPortPids', 'execProcessPortPids.m
         let calls = []
         let res
         try {
-            res = await f(8080, { exec: mkExec(calls), ...opt })
+            res = await f(8080, { exec: mkExec(calls), ...opt, ...(isSync ? { useSync: true } : {}) })
         }
         catch (err) {
             res = { rej: String(err).slice(0, 80) }
@@ -453,8 +454,8 @@ for (let [name, file, isSync] of [['execProcessPortPids', 'execProcessPortPids.m
     ]
 }
 
-//execProcessList、execProcessListSync(以假exec回傳無法解析之輸出, 結果為固定之拒絕訊息; 以呼叫紀錄觀察src與timeout)
-for (let [name, file, isSync] of [['execProcessList', 'execProcessList.mjs', false], ['execProcessListSync', 'execProcessListSync.mjs', true]]) {
+//execProcessList之非同步與同步模式(以假exec回傳無法解析之輸出, 結果為固定之拒絕訊息; 以呼叫紀錄觀察src與timeout)
+for (let [name, file, isSync] of [['execProcessList', 'execProcessList.mjs', false], ['execProcessListUseSync', 'execProcessList.mjs', true]]) {
     let mkExec = (calls) => (prog, args, o) => {
         calls.push(`${o.src}:${o.timeout}`)
         let r = { status: 0, stdout: 'garbage' }
@@ -465,7 +466,7 @@ for (let [name, file, isSync] of [['execProcessList', 'execProcessList.mjs', fal
         let calls = []
         let res
         try {
-            res = await f({ exec: mkExec(calls), ...opt })
+            res = await f({ exec: mkExec(calls), ...opt, ...(isSync ? { useSync: true } : {}) })
         }
         catch (err) {
             res = { rej: String(err).slice(0, 80) }
@@ -532,28 +533,29 @@ let S = {}
             let f = await imp('execProcess.mjs'); await f(node, ['-e', '1'], own)
         }
     }]
-    for (let [name, file, isSync] of [['execProcessKillPid', 'execProcessKillPid.mjs', false], ['execProcessKillPidSync', 'execProcessKillPidSync.mjs', true]]) {
+    let modeOf = (isSync) => (isSync ? { useSync: true } : {}) //同步模式之列另以自有屬性給useSync
+    for (let [name, file, isSync] of [['execProcessKillPid', 'execProcessKillPid.mjs', false], ['execProcessKillPidUseSync', 'execProcessKillPid.mjs', true]]) {
         S[name] = [{
             name: 'all',
-            keys: ['returnDetail', 'timeout', 'onTrace', 'funLog'],
-            own: { debug: true },
+            keys: ['returnDetail', 'startMs', 'timeout', 'onTrace', 'funLog'],
+            own: { debug: true, ...modeOf(isSync) },
             go: async (own) => {
                 let f = await imp(file)
                 let v = victim()
                 try {
-                    await (isSync ? f(v.pid, own) : f(v.pid, own))
+                    await f(v.pid, own)
                 }
                 catch (err) {}
             },
         }]
     }
-    for (let [name, file, isSync] of [['execProcessPortPids', 'execProcessPortPids.mjs', false], ['execProcessPortPidsSync', 'execProcessPortPidsSync.mjs', true]]) {
+    for (let [name, file, isSync] of [['execProcessPortPids', 'execProcessPortPids.mjs', false], ['execProcessPortPidsUseSync', 'execProcessPortPids.mjs', true]]) {
         let fakeExec = (prog, args, o) => (isSync ? { status: 0, stdout: '' } : Promise.resolve({ status: 0, stdout: '' }))
         S[name] = [
             {
                 name: 'all-but-exec',
                 keys: ['timeout', 'useBoth', 'returnDetail', 'platform', 'onTrace', 'funLog'],
-                own: { debug: true, exec: fakeExec },
+                own: { debug: true, exec: fakeExec, ...modeOf(isSync) },
                 go: async (own) => {
                     let f = await imp(file); await f(8080, own)
                 }
@@ -561,20 +563,20 @@ let S = {}
             {
                 name: 'exec',
                 keys: ['exec'],
-                own: { debug: true, platform: 'linux' },
+                own: { debug: true, platform: 'linux', ...modeOf(isSync) },
                 go: async (own) => {
                     let f = await imp(file); await f(0, own)
                 }
             }, //埠號不合法: 不起真實子指令, 讀取在檢查之前
         ]
     }
-    for (let [name, file, isSync] of [['execProcessList', 'execProcessList.mjs', false], ['execProcessListSync', 'execProcessListSync.mjs', true]]) {
+    for (let [name, file, isSync] of [['execProcessList', 'execProcessList.mjs', false], ['execProcessListUseSync', 'execProcessList.mjs', true]]) {
         let fakeExec = (prog, args, o) => (isSync ? { status: 0, stdout: 'garbage' } : Promise.resolve({ status: 0, stdout: 'garbage' }))
         S[name] = [
             {
                 name: 'all-but-exec',
                 keys: ['timeout', 'platform', 'onTrace', 'funLog'],
-                own: { debug: true, exec: fakeExec },
+                own: { debug: true, exec: fakeExec, ...modeOf(isSync) },
                 go: async (own) => {
                     let f = await imp(file); try {
                         await f(own)
@@ -585,7 +587,7 @@ let S = {}
             {
                 name: 'exec',
                 keys: ['exec'],
-                own: { debug: true, platform: 'linux' },
+                own: { debug: true, platform: 'linux', ...modeOf(isSync) },
                 go: async (own) => {
                     let f = await imp(file); try {
                         await f(own)

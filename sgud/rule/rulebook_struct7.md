@@ -48,7 +48,7 @@
 ### 規則
 
 1. **超出範圍亦同**(使用者 2026-10-31 K3;本批 W-13): `domDrag.opt.timeDragStartDelay` 負數(原視為 0)改預設 120;`domConvertToPic.opt.scale` 小於 1(原 `Promise.reject('opt.scale can not less then 1')`)改預設 1;`color.spreadHue`／`spreadMonochromatic` 之 `num`——**必須參數**,非整數與非數字仍拋 `invalid num: must be an integer`(V19),整數但超出 1~4294967295(0、負數、超過上限;修前超過上限者迴圈無上限而耗盡記憶體)視為未給改用預設 1,回傳只含輸入色一色之陣列且**依 `fmtOutput` 轉出**(修前回未轉出之 rgba 物件且不檢測 `fmtOutput`).
-2. **帶預設值之位置參數視同 opt**(K2/K3): `binstr.mode`(非 `'anyone'`／`'all'` → `'anyone'`)、`getTimeBetween.unit`／`getTimeObject.unit`(不在 `years`／`months`／`days`／`hours`／`minutes`／`seconds` → `'days'`,判定用 `getTimeFromUnit(unit) !== ''`)、`getFileAccept.groupBy`(不在 `''`／`name`／`group`／`acp`／`exec` → `''`,不群組化).`getDataFromExcelFileU8Arr` 之 `opt.fmt`(非 `ltdt`／`csv`／`array` → `'ltdt'`)與 `opt.valueToString`(非布林 → `true`)非安全相關,由回 `{ error }` 改用預設.`strFindFuzz.strkey` 之有限數字依其字串寫法(`3` 與 `'3'` 同).
+2. **帶預設值之位置參數視同 opt**(K2/K3): `binstr.mode`(非 `'anyone'`／`'all'` → `'anyone'`)、`getTimeBetween.unit`／`getTimeObj.unit`(不在 `years`／`months`／`days`／`hours`／`minutes`／`seconds` → `'days'`,判定用 `getTimeFromUnit(unit) !== ''`)、`getFileAccept.groupBy`(不在 `''`／`name`／`group`／`acp`／`exec` → `''`,不群組化).`getDataFromExcelFileU8Arr` 之 `opt.fmt`(非 `ltdt`／`csv`／`array` → `'ltdt'`)與 `opt.valueToString`(非布林 → `true`)非安全相關,由回 `{ error }` 改用預設.`strFindFuzz.strkey` 之有限數字依其字串寫法(`3` 與 `'3'` 同);2026-12-24(晚於 1.9.125)起,空字串與純空白為不限關鍵字(`true`／`100`;純空白原使分數為 `NaN`),其餘型別(`NaN`、`Infinity`、布林、`null`、物件、陣列、函數、包裝物件、BigInt、Symbol 等)為無有效關鍵字(`false`／`0`),不轉字串、不呼叫 `toString`、不拋錯;`bscore` 須恰為 `true` 才回分數,分數恆為 0~100 之有限數字(`test/strFindFuzz.test.mjs`〈strkey and bscore〉).
 3. **安全相關者不適用**(W-08／W-09,給了而無效即拒絕): `fsGetBinManifestEntry` 之 `name`／`path`／`url` 維持拒絕.
 
 ### N-B 19 列處置(2026-11-19 以現行碼逐列核對)
@@ -66,9 +66,9 @@
 | `downloadFileFromText` | 已處理(`withBOM`,批 4) | `src/downloadFileFromText.mjs:40-42` |
 | `execCliCore` | 已處理(`buildSpawnEnv`,批 2) | `src/execCliCore.mjs:395-418` |
 | `binstr` | 本批改(`mode`) | `src/binstr.mjs:29-32` |
-| `strFindFuzz` | 本批改(`strkey` 數字) | `src/strFindFuzz.mjs:66-69` |
+| `strFindFuzz` | 本批改(`strkey` 數字);2026-12-24 再改(`strkey` 之其他型別與純空白、`bscore`) | `src/strFindFuzz.mjs:48-91` |
 | `arrSep` | 本批改(R-ARRSEP-OBJ-01) | `src/arrSep.mjs:72-99` |
-| `getTimeBetween`／`getTimeObject` | 本批改(`unit`) | `src/getTimeBetween.mjs:36-40`、`src/getTimeObject.mjs:52-56` |
+| `getTimeBetween`／`getTimeObj` | 本批改(`unit`) | `src/getTimeBetween.mjs:36-40`、`src/getTimeObj.mjs:52-56` |
 | `getDataFromExcelFileU8Arr` | 本批改(`fmt`、`valueToString`) | `src/getDataFromExcelFileU8Arr.mjs:244-254`(第 670 項新增之 `keepEmptyHeader` 另在 `:256-260`) |
 | `getFileAccept` | 本批改(`groupBy`) | `src/getFileAccept.mjs:33-42` |
 

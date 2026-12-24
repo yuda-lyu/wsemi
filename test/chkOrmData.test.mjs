@@ -1171,17 +1171,21 @@ describe('chkOrmData 成本(規則7)', function() {
     //第四欄為小規模CPU時間之下限(微秒): process.cpuUsage於Windows之解析度約15.6ms(一個排程時間片), 小規模實耗不足一片者讀為0或1片, 故下限不低於16000; array、wide、deep之小規模實耗約30~50ms(全規模約420~750ms), 下限取70000; 線性比約10~16、平方級約90~100, 故取30
     for (let [name, mb, factor, floorUs] of [['array', 92, 30, 70000], ['wide', 64, 30, 70000], ['deep', 128, 30, 70000], ['dag', 64, 8, 16000], ['sparse', 64, 20, 16000], ['map', 64, 30, 16000], ['set', 64, 30, 16000]]) {
         it(`should walk the ${name} stress input in a child process with a ${mb} MB heap (no per-element retention, finds the bad string)`, function() {
-            this.timeout(120000)
+            //array、wide於限額下GC占CPU時間之大半(比值21~22, 忙碌時更高), 其CPU比另以不受限額之子行程量(ARGV_SCALE, 第1493項; 實測9~15)
+            let useScale = name === 'array' || name === 'wide'
+            this.timeout((useScale ? 2 : 1) * 100000 + 20000) //依序所起各子行程時限之和加20000(R-TEST-PERF-01規則6)
             let { r } = runChildCase(fpRunner, name, { execArgv: [`--max-old-space-size=${mb}`], timeout: 100000 })
             assert.deepStrictEqual(r.ok, true, JSON.stringify(r))
             assert.deepStrictEqual(r.clean, null)
             assert.deepStrictEqual(r.dirty.reason, LONE)
-            //array、wide於限額下GC占CPU時間之大半(比值21~22, 忙碌時更高), 其CPU比另以不受限額之子行程量(ARGV_SCALE, 第1493項; 實測9~15)
-            if (name === 'array' || name === 'wide') {
+            if (useScale) {
                 r = runChildCase(fpRunner, name, { execArgv: ARGV_SCALE, timeout: 100000 }).r
                 assert.deepStrictEqual(r.ok, true, JSON.stringify(r))
                 assert.deepStrictEqual(r.dirty.reason, LONE)
             }
+            //第1522項: 全規模亦取3輪之最小(見test/tools/workScale.mjs檔首)
+            assert.deepStrictEqual(r.cpuBigs.length, 3)
+            assert.deepStrictEqual(r.cpuBig, Math.min(...r.cpuBigs))
             let sc = scaleOk(r.cpuSmall, r.cpuBig, factor, floorUs)
             assert.ok(sc.ok, `${name}: ${sc.msg}`)
         })

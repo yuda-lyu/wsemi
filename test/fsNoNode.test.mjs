@@ -10,7 +10,7 @@ import hooksMode from './tools/hooksMode.mjs'
 
 //注入相依之fs*Core於沒有Node內建模組且沒有Node全域變數(process、Buffer、global、setImmediate、clearImmediate)、沒有SharedArrayBuffer、Atomics.wait拋錯之環境(如打包至瀏覽器)可載入並執行(R-FS-DEPS-01)
 //  於子行程執行(test/tools/fsNoNodeRunner.mjs), 預期值由本行程以Node之crypto另行計算
-//  封鎖內建模組須用module.registerHooks: 較舊而仍在package.json之engines範圍內之Node沒有者略過(標題寫明原因), 主版本24以上而沒有者以失敗案報出(見hooksMode)
+//  封鎖內建模組須用module.registerHooks: 主版本24以上(package.json之engines範圍)而沒有者以失敗案報出, 低於24者沒有時略過(標題寫明原因, 見hooksMode)
 let mode = hooksMode(process.versions.node, mod.registerHooks)
 
 describe(`condition to skip the cases that need module.registerHooks`, function() {
@@ -46,7 +46,7 @@ des(`fs*Core without Node built-in modules and Node globals${mode === 'run' ? ''
         this.timeout(60000)
         let rs = await run('load')
         let names = fs.readdirSync('./src').filter((n) => /^fs.*Core\.mjs$/.test(n))
-        assert.strict.ok(names.length >= 44)
+        assert.strict.ok(names.length >= 43) //2026-12-24移除fsGetFileHashSyncCore(R-SYNC-ASYNC-01規則9)
         assert.strict.deepStrictEqual(rs, Object.fromEntries(names.map((n) => [n, 'function'])))
     })
 

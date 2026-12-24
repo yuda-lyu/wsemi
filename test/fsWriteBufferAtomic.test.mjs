@@ -51,12 +51,12 @@ describe(`fsWriteBufferAtomic`, function() {
     this.timeout(120000)
 
     before(function() {
-        fs.rmSync(fdFix, { recursive: true, force: true })
+        fs.rmSync(fdFix, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         fs.mkdirSync(fdFix, { recursive: true })
     })
 
     after(function() {
-        fs.rmSync(fdFix, { recursive: true, force: true })
+        fs.rmSync(fdFix, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     it(`should be exported by index from its own module (with its Core)`, function() {

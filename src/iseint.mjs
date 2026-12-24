@@ -109,6 +109,11 @@ let SPEC = {
  * 4. 數字以Number.isSafeInteger判定; 字串轉換後須無精度遺失(見下列〈用法〉第3點);
  * 5. BigInt一律false(JS中BigInt與Number為互不相容之算術域)。
  *
+ * 【字串之寫法】
+ * - 收: '12'、'+12'、'-12'、' 12 '(去頭尾空白, 含全形空白、換行、BOM)、'12.0'、'12.'、'1.2e1'、'1E3'、'007'、'-0'。
+ * - 不收: ''、純空白、'0x10'、'0b1'、'1,234'、'1_000'、全形數字、'Infinity'、'NaN'、'1e400'(溢位)、'1e-400'(下溢), 以及有小數者('1.5'、'.5'、'1e-5')與轉換後精度遺失者('9007199254740993')。
+ * - 只收純數字字元者(如命令列之筆數)先以/^[0-9]+$/.test(v)判定, 再以iseint判範圍。
+ *
  * 與isint之差異: isint屬定義上之「是否為整數」, 先經cdbl、lodash isInteger, 故isint(Infinity)為true、isint('0x10')為true、isint(2 ** 60)為true(判斷函數只收原始值，isint(new Number(5))與iseint一致為false);
  * iseint一律不收這些(Infinity、'0x10'、非安全整數、包裝物件皆false)。計算類函數判定整數參數請用iseint, 不要用isint、ispint、isp0int、cint、parseInt。
  * 不要求整數者請用isenum。
@@ -171,6 +176,12 @@ let SPEC = {
  *
  * console.log(iseint(' 12 '))
  * // => true
+ *
+ * console.log(iseint('1e3'))
+ * // => true (科學記號, 取值為1000)
+ *
+ * console.log(iseint('+4'))
+ * // => true (正號, 取值為4)
  *
  * console.log(iseint('1.0'))
  * // => true

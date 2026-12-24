@@ -8,15 +8,15 @@ import { hostileValues, revoked, withGetter } from './tools/hostileValues.mjs'
 
 
 //規格: 排程第1005項 sanitizeFileName(name, opt) (R-NAME-SANITIZE-01, sgud/rule/rulebook_helper.md); 每案標明對應之列
-//  不變式: 回傳非空字串且isFileName(r, { platform: 'win32', win32Strict: true })為true
+//  不變式: 回傳非空字串且isFileName(r, { platform: 'win32', win32Strict: true })為true, 不含DEL; 惟def給''而無可用名稱時回''
 //  列1 name非原始字串 → def
-//  列2 取最末段('/'與'\'皆為分隔)
-//  列3 < > : " | ? *、U+0000~U+001F與孤立之代理碼元各換'_'
+//  列2 取最末有效段('/'與'\'皆為分隔; 自後往前略過空段、'.'、'..')
+//  列3 < > : " | ? *、U+0000~U+001F、U+007F與孤立之代理碼元各換'_'
 //  列4 去尾端之點與半形空格
 //  列5 結果'' → def
 //  列6 保留裝置名前加'_'
 //  列7 maxLength: 碼位截斷、保留副檔名、截後仍守不變式
-//  opt: def須符合不變式否則'unknown'; maxLength正整數(數字字串亦可)否則不截; 永不拋錯
+//  opt: def須為''或符合不變式否則'unknown'; maxLength正整數(數字字串亦可)否則不截; 永不拋錯
 
 
 let STRICT = { platform: 'win32', win32Strict: true }
@@ -49,7 +49,7 @@ describe(`sanitizeFileName`, function() {
         }
     })
 
-    it(`列2: 取最末段(不分平台), 末段為空者回def`, function() {
+    it(`列2: 取最末有效段(不分平台), 自後往前略過空段、'.'、'..', 無有效段者回def`, function() {
         eq('../a/b.docx', {}, 'b.docx')
         eq('a\\b', {}, 'b')
         eq('a/b\\c', {}, 'c')
@@ -57,10 +57,24 @@ describe(`sanitizeFileName`, function() {
         eq('..\\..\\x', {}, 'x')
         eq('C:\\dir\\f.txt', {}, 'f.txt')
         eq('/etc/passwd', {}, 'passwd')
-        eq('a/b/', {}, 'unknown')
-        eq('a\\', { def: 'd' }, 'd')
-        eq('/', {}, 'unknown')
-        eq('a/..', {}, 'unknown')
+        eq('a/b/', {}, 'b')
+        eq('x/y/b.txt', {}, 'b.txt')
+        for (let s of ['a/', 'a\\', 'a//', 'a\\/', 'a/.', 'a/..', 'a/../', 'a\\..\\.\\', '../a/./..//']) {
+            eq(s, {}, 'a')
+            eq(s, { def: 'd' }, 'a')
+        }
+        for (let s of ['/', '\\', '//', '.', '..', './..', '..\\../', '']) {
+            eq(s, {}, 'unknown')
+            eq(s, { def: 'd' }, 'd')
+            eq(s, { def: '' }, '')
+        }
+        //最末有效段清洗後為空者不再往前取
+        eq('a/...', {}, 'unknown')
+        eq('a/ ', { def: '' }, '')
+        //略過之後照其餘規則: 保留裝置名、長度、保留字元
+        eq('a/CON/', {}, '_CON')
+        eq('a/abcdef/..', { maxLength: 3 }, 'abc')
+        eq('C:\\', {}, 'C_')
     })
 
     it(`列3: 保留字元與控制字元一字換一字`, function() {
@@ -75,8 +89,12 @@ describe(`sanitizeFileName`, function() {
             assert.strict.deepStrictEqual([i, sanitizeFileName(`x${c}y`)], [i, 'x_y'])
             assert.strict.deepStrictEqual([i, sanitizeFileName(`x${c}`)], [i, 'x_']) //先換後去尾端, 故尾端之Tab為'_'
         }
-        //不在替換之列: DEL、C1控制字元、雙向控制字元、全形空格、其他符號照原樣
-        for (let c of ['\u{7f}', '\u{85}', '\u{9f}', '\u{202e}', '\u{200b}', '\u{3000}', '\u{a0}', '%', '#', '&', ';', '=', '\'', '`', '~', '!', '(', ')', '[', ']', '{', '}', '^', '+', ',', '@', '$']) {
+        //DEL(U+007F)同其他控制字元
+        eq('a\u{7f}b', {}, 'a_b')
+        eq('\u{7f}\u{7f}', {}, '__')
+        eq('x\u{7f}', { def: '' }, 'x_')
+        //不在替換之列: C1控制字元、雙向控制字元、全形空格、其他符號照原樣
+        for (let c of ['\u{80}', '\u{85}', '\u{9f}', '\u{202e}', '\u{200b}', '\u{3000}', '\u{a0}', '%', '#', '&', ';', '=', '\'', '`', '~', '!', '(', ')', '[', ']', '{', '}', '^', '+', ',', '@', '$']) {
             eq(`x${c}y`, {}, `x${c}y`)
         }
     })
@@ -215,7 +233,13 @@ describe(`sanitizeFileName`, function() {
         for (let d of ['noname', '_', '..a', '.x', ' x', '中文', 'a'.repeat(300)]) {
             assert.strict.deepStrictEqual(sanitizeFileName('', { def: d }), d)
         }
-        for (let d of ['', 'a/b', 'a\\b', 'CON', 'nul.txt', 'x.', 'x ', '.', '..', 'a:b', 'a*', 'a\u{0}', 'a\tb', 1, 0, true, null, undefined, {}, [], ['x'], new String('x'), () => 'x', Symbol('x'), 1n]) {
+        //空字串採用: 沒有可用之名稱時回空字串(各種無可用名稱之情形), 有可用之名稱時不影響
+        for (let v of ['', '/', '..', './..', '...', ' ', null, 123, undefined]) {
+            assert.strict.deepStrictEqual([String(v), sanitizeFileName(v, { def: '' })], [String(v), ''])
+        }
+        eq(' . .a', { maxLength: 2, def: '' }, '')
+        eq('CON', { def: '' }, '_CON')
+        for (let d of ['a/b', 'a\\b', 'CON', 'nul.txt', 'x.', 'x ', '.', '..', 'a:b', 'a*', 'a\u{0}', 'a\tb', 'a\u{7f}b', '\u{7f}', 1, 0, true, null, undefined, {}, [], ['x'], new String('x'), () => 'x', Symbol('x'), 1n]) {
             assert.strict.deepStrictEqual([String(typeof d), sanitizeFileName('', { def: d })], [String(typeof d), 'unknown'])
         }
         for (let h of hostileValues()) {
@@ -308,7 +332,7 @@ describe(`sanitizeFileName`, function() {
         }
         let atoms = ['a', 'b', 'x1', ' ', ' ', '.', '.', '..', '/', '\\', '<', '>', ':', '"', '|', '?', '*', '\u{0}', '\u{1}', '\t', '\n', '\u{1f}', '\u{7f}', '\u{1F600}', '\u{20BB7}', '\u{d800}', '\u{dc00}', '中', '-', '_', '$', '.txt', '.docx', '\u{3000}', 'e\u{301}']
         let devs = [...DEVICES, 'con', 'Nul', 'cOnIn$']
-        let stat = { total: 0, def: 0, dev: 0, cut: 0, surrogate: 0, lone: 0 }
+        let stat = { total: 0, empty: 0, def: 0, dev: 0, cut: 0, surrogate: 0, lone: 0 }
         let loneSurrogate = (s) => Array.from(s).some((c) => c.length === 1 && c >= '\u{d800}' && c <= '\u{dfff}')
         for (let t = 0; t < 4000; t++) {
             let s = ''
@@ -332,11 +356,17 @@ describe(`sanitizeFileName`, function() {
             if (rnd(4) === 0) {
                 opt.def = ['d', 'fb.txt', 'CON', 'a/b', ''][rnd(5)]
             }
-            let def = opt.def === 'd' || opt.def === 'fb.txt' ? opt.def : 'unknown'
+            let def = opt.def === 'd' || opt.def === 'fb.txt' || opt.def === '' ? opt.def : 'unknown'
             let r = sanitizeFileName(s, opt)
             let ctx = `${t} ${JSON.stringify(s)} ${JSON.stringify(opt)} → ${JSON.stringify(r)}`
+            if (opt.def === '' && r === '') {
+                //沒有可用之名稱: 換一個def即得該def
+                assert.strict.deepStrictEqual([ctx, sanitizeFileName(s, { ...opt, def: 'zz-def' })], [ctx, 'zz-def'])
+                stat.empty++
+                continue
+            }
             assert.strict.ok(typeof r === 'string' && r !== '', ctx)
-            assert.strict.ok(isFileName(r, STRICT), ctx)
+            assert.strict.ok(isFileName(r, STRICT) && !r.includes('\u{7f}'), ctx)
             if (opt.maxLength !== undefined && r !== def) {
                 assert.strict.ok(Array.from(r).length <= opt.maxLength, ctx)
             }
@@ -351,8 +381,8 @@ describe(`sanitizeFileName`, function() {
             stat.cut += opt.maxLength !== undefined && Array.from(r).length === opt.maxLength ? 1 : 0
             stat.surrogate += r.includes('\u{1F600}') || r.includes('\u{20BB7}') ? 1 : 0
         }
-        assert.strict.deepStrictEqual(stat.total, 4000)
-        assert.strict.ok(stat.def >= 100 && stat.dev >= 100 && stat.cut >= 300 && stat.surrogate >= 300 && stat.lone >= 300, JSON.stringify(stat))
+        assert.strict.deepStrictEqual(stat.total + stat.empty, 4000)
+        assert.strict.ok(stat.empty >= 5 && stat.def >= 100 && stat.dev >= 100 && stat.cut >= 300 && stat.surrogate >= 300 && stat.lone >= 300, JSON.stringify(stat))
     })
 
     it(`長輸入(大量空格後接其他字元)為線性時間`, function() {
@@ -361,6 +391,8 @@ describe(`sanitizeFileName`, function() {
         assert.strict.deepStrictEqual(sanitizeFileName(s).length, 600001)
         assert.strict.deepStrictEqual(sanitizeFileName(s, { maxLength: 5 }), 'unknown')
         assert.strict.deepStrictEqual(sanitizeFileName('a' + ' .'.repeat(300000)), 'a')
+        assert.strict.deepStrictEqual(sanitizeFileName('a' + '/'.repeat(600000)), 'a') //略過大量空段
+        assert.strict.deepStrictEqual(sanitizeFileName('a' + '\\..'.repeat(200000)), 'a')
     })
 
 })

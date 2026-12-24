@@ -24,7 +24,7 @@ import timemsTZ2time from '../src/timemsTZ2time.mjs'
 import timemsTZ2past from '../src/timemsTZ2past.mjs'
 import timemsTZ2expire from '../src/timemsTZ2expire.mjs'
 import getTimeRange from '../src/getTimeRange.mjs'
-import getTimeObject from '../src/getTimeObject.mjs'
+import getTimeObj from '../src/getTimeObj.mjs'
 import { loadStubbed } from './tools/domStubKit.mjs'
 
 
@@ -225,14 +225,14 @@ describe(`date strings of year 0000 to 0099 (ws272c)`, function() {
         assert.strict.deepStrictEqual(timemsTZ2past(t, tNow).err, '')
     })
 
-    it(`getTimeObject should return the dayjs object of the real year for 0050 and 0099, and null for an invalid day`, function() {
-        let o = getTimeObject('0050-03-04T12:34:56', 'seconds')
+    it(`getTimeObj should return the dayjs object of the real year for 0050 and 0099, and null for an invalid day`, function() {
+        let o = getTimeObj('0050-03-04T12:34:56', 'seconds')
         assert.strict.deepStrictEqual([o.year(), o.month(), o.date(), o.hour(), o.format('YYYY-MM-DDTHH:mm:ss')], [50, 2, 4, 12, '0050-03-04T12:34:56'])
-        let d = getTimeObject('0099-12-31', 'days')
+        let d = getTimeObj('0099-12-31', 'days')
         assert.strict.deepStrictEqual([d.year(), d.add(1, 'day').format('YYYY-MM-DD')], [99, '0100-01-01'])
-        assert.strict.deepStrictEqual(getTimeObject('0050-02-30', 'days'), null)
-        assert.strict.deepStrictEqual(getTimeObject('0100-02-29', 'days'), null)
-        assert.strict.deepStrictEqual(getTimeObject('0000-02-29', 'days').year(), 0)
+        assert.strict.deepStrictEqual(getTimeObj('0050-02-30', 'days'), null)
+        assert.strict.deepStrictEqual(getTimeObj('0100-02-29', 'days'), null)
+        assert.strict.deepStrictEqual(getTimeObj('0000-02-29', 'days').year(), 0)
     })
 
     it(`timemsTZ2past should count the elapsed years from the real year (0050 and 0100), not from 1950`, function() {

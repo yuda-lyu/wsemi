@@ -9,13 +9,11 @@ import execCliJsonFile from '../src/execCliJsonFile.mjs'
 import execCliCore from '../src/execCliCore.mjs'
 import execProcess from '../src/execProcess.mjs'
 import execProcessKillPid from '../src/execProcessKillPid.mjs'
-import execProcessKillPidSync from '../src/execProcessKillPidSync.mjs'
 import execProcessPortPids from '../src/execProcessPortPids.mjs'
-import execProcessPortPidsSync from '../src/execProcessPortPidsSync.mjs'
 
 
 //execOwnOpt.test.mjs: 第1176項(dspec V4, R-EXEC-OWNOPT-01) opt只讀自有屬性
-//  規格: execCli、execCliSession、execCliJsonRpc、execCliJsonFile、execCliCore(buildSpawnArgs)、execProcess、execProcessKillPid/Sync、execProcessList/Sync、execProcessPortPids/Sync
+//  規格: execCli、execCliSession、execCliJsonRpc、execCliJsonFile、execCliCore(buildSpawnArgs)、execProcess、execProcessKillPid、execProcessList、execProcessPortPids(後三者含opt.useSync之同步模式, 列名以UseSync結尾)
 //        之opt只讀自有屬性, 不經原型鏈: 於(子行程內之)Object.prototype汙染各鍵後, 每個鍵之結果須與未汙染相同; 非一般物件(類別實例等)視為未給; 未知鍵之getter不被呼叫
 //  兩種證據(見test/tools/ownOptRunner.mjs之檔頭):
 //    behavior: 該鍵之毒值若被讀取即改變結果(逾時、錯誤、回調被呼叫、輸出不同), 比對clean與dirty兩次之摘要(結果、回調紀錄、警告紀錄)逐位相同
@@ -35,12 +33,12 @@ let DOC = {
     execCliJsonFile: ['script', 'outputPath', 'args', 'exe', 'onProgress', 'progressPrefix', 'onTrace', 'timeoutMs', 'cwd', 'maxRetries', 'retryDelayMs', 'env', 'validate', 'stopRetryIf', 'beforeRetry', 'debug', 'funLog'],
     buildSpawnArgs: ['cwd', 'env'],
     execProcess: ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'onTrace', 'debug', 'funLog'],
-    execProcessKillPid: ['returnDetail', 'timeout', 'onTrace', 'debug', 'funLog'],
-    execProcessKillPidSync: ['returnDetail', 'timeout', 'onTrace', 'debug', 'funLog'],
+    execProcessKillPid: ['returnDetail', 'startMs', 'timeout', 'onTrace', 'debug', 'funLog'],
+    execProcessKillPidUseSync: ['returnDetail', 'startMs', 'timeout', 'onTrace', 'debug', 'funLog'],
     execProcessPortPids: ['timeout', 'useBoth', 'returnDetail', 'platform', 'exec', 'onTrace', 'debug', 'funLog'],
-    execProcessPortPidsSync: ['timeout', 'useBoth', 'returnDetail', 'platform', 'exec', 'onTrace', 'debug', 'funLog'],
+    execProcessPortPidsUseSync: ['timeout', 'useBoth', 'returnDetail', 'platform', 'exec', 'onTrace', 'debug', 'funLog'],
     execProcessList: ['timeout', 'platform', 'exec', 'onTrace', 'debug', 'funLog'],
-    execProcessListSync: ['timeout', 'platform', 'exec', 'onTrace', 'debug', 'funLog'],
+    execProcessListUseSync: ['timeout', 'platform', 'exec', 'onTrace', 'debug', 'funLog'],
 }
 
 //只以spy涵蓋之鍵(毒值不可行或只在特定路徑才讀, 理由見ownOptRunner.mjs): 以此表釘住, 日後若補了behavior列須自表中移除
@@ -49,17 +47,21 @@ let SPY_ONLY = {
     buildSpawnArgs: ['cwd', 'env'],
     execProcess: ['useChcp', 'timeout'],
     execProcessKillPid: ['timeout'],
-    execProcessKillPidSync: ['timeout'],
+    execProcessKillPidUseSync: ['timeout'],
     execProcessPortPids: ['exec'],
-    execProcessPortPidsSync: ['exec'],
+    execProcessPortPidsUseSync: ['exec'],
     execProcessList: ['exec'],
-    execProcessListSync: ['exec'],
+    execProcessListUseSync: ['exec'],
 }
 
 //SPY_ERR, spy情境預期之失敗(被測函數之拒絕或失敗物件之訊息); 未列之情境須不拋錯
 let SPY_ERR = {
     execCliJsonFile: { all: /^invalid opt\.script: must be a non-empty string$/ }, //script未給: 回報缺漏之失敗, 讀取在檢查之前
-    execProcessPortPids: { //非同步版以字串拒絕; 同步版回null而不拋錯
+    execProcessPortPids: { //非同步模式以字串拒絕
+        'all-but-exec': /^port\[8080\] listener query failed: /,
+        'exec': /^invalid port: must be an integer from 1 to 65535$/,
+    },
+    execProcessPortPidsUseSync: { //同步模式拋Error
         'all-but-exec': /^port\[8080\] listener query failed: /,
         'exec': /^invalid port: must be an integer from 1 to 65535$/,
     },
@@ -71,12 +73,12 @@ describe(`opt只讀自有屬性(第1176項, dspec V4, R-EXEC-OWNOPT-01)`, functi
     this.timeout(300000)
 
     before(function() {
-        fs.rmSync(fdFix, { recursive: true, force: true })
+        fs.rmSync(fdFix, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         fs.mkdirSync(fdFix, { recursive: true })
     })
 
     after(function() {
-        fs.rmSync(fdFix, { recursive: true, force: true })
+        fs.rmSync(fdFix, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     it(`should detect reads through the prototype chain by non-node code and ignore the reads of node itself (self-test of the spy)`, function() {
@@ -182,23 +184,21 @@ describe(`opt只讀自有屬性(第1176項, dspec V4, R-EXEC-OWNOPT-01)`, functi
         }
         let MSG = 'invalid opt: must be a readable object'
 
-        it(`should report the fixed message for execCliJsonFile (failure object), execProcess and execProcessPortPids (rejection string), execProcessPortPidsSync (null), and throw it from buildSpawnArgs on win32`, async function() {
+        it(`should report the fixed message for execCliJsonFile (failure object), execProcess and execProcessPortPids (rejection string), and throw it from buildSpawnArgs on win32`, async function() {
             //修前此類函數於讀第一個鍵時即因opt本身不可讀而回報固定訊息(execCli、execCliSession、execCliJsonRpc則依批6裁定③視為未給, 由各自之測試釘住)
             assert.strict.deepStrictEqual(await execCliJsonFile(revoked()), { status: 'error', message: MSG })
             assert.strict.deepStrictEqual(await execProcess('node', ['-v'], revoked()).then(() => 'resolved', (e) => e), MSG)
             assert.strict.deepStrictEqual(await execProcessPortPids(8080, revoked()).then(() => 'resolved', (e) => e), MSG)
-            assert.strict.deepStrictEqual(execProcessPortPidsSync(8080, revoked()), null)
             if (process.platform === 'win32') {
                 //非Windows於讀opt之前即直接回傳, 不涉及opt
                 assert.strict.throws(() => execCliCore.buildSpawnArgs('node', [], revoked()), { message: MSG })
             }
         })
 
-        it(`should treat it as unset for execProcessKillPid and execProcessKillPidSync (the invalid pid is reported, no kill is attempted)`, async function() {
+        it(`should treat it as unset for execProcessKillPid (the invalid pid is reported, no kill is attempted)`, async function() {
             //pid無效(字串)於讀opt之後判定, 結果只能來自pid之檢查而非opt: opt不可讀視為未給, 不拋出
             let a = await execProcessKillPid('abc', revoked()).then(() => 'resolved', (e) => e)
             assert.strict.deepStrictEqual(a, 'invalid pid: must be an integer from 1 to 2147483647')
-            assert.strict.deepStrictEqual(execProcessKillPidSync('abc', revoked()), false)
         })
 
     })

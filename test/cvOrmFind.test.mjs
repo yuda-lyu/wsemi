@@ -2398,6 +2398,9 @@ describe('cvOrmFind 極大輸入(子行程, R-FIND-01)', function() {
     //無同路徑且較小之twin者(執行器回cpuSmall為null)只限下列, 由拒收訊息、heapMB等決定性斷言負責(ws836外審sol #11)
     let NO_TWIN = ['dag:40', 'andlen:1001', 'str:5000000']
     let cpuRatioOk = (name, r, factor = 20, floorUs = 25000) => {
+        //第1522項: 受測規模亦取3次之最小(見test/tools/workScale.mjs檔首)
+        assert.strictEqual(r.cpuBigs.length, 3, name)
+        assert.strictEqual(r.cpuBig, Math.min(...r.cpuBigs), name)
         if (r.cpuSmall === null) {
             assert.ok(NO_TWIN.includes(name), `${name}: no twin is allowed only for ${NO_TWIN.join(', ')}`)
             return
@@ -2426,6 +2429,7 @@ describe('cvOrmFind 極大輸入(子行程, R-FIND-01)', function() {
     })
 
     it('should reject arrays whose length reads 4294967295 (Proxy and sparse) without allocating or iterating', function() {
+        this.timeout(320000) //依序5個子行程, 各60000, 加20000(R-TEST-PERF-01規則6)
         rejectedFast('inlen:4294967295', 'array is too large')
         rejectedFast('inlen:100001', 'array is too large')
         rejectedFast('sparse:4294967295', 'array is too large')
@@ -2442,6 +2446,7 @@ describe('cvOrmFind 極大輸入(子行程, R-FIND-01)', function() {
     })
 
     it('should treat length as an ordinary column name even for huge values (no iteration, no allocation)', function() {
+        this.timeout(260000) //依序4個子行程, 各60000, 加20000(R-TEST-PERF-01規則6)
         for (let n of [4294967295, 9007199254740991, 1e9, 3]) {
             let { r, status } = run(`lenkey:${n}`)
             assert.strictEqual(status, 0)

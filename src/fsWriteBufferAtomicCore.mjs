@@ -15,7 +15,7 @@ import fsWriteAtomic, { KIND_BUF } from './_fsWriteAtomic.mjs'
  * @param {String} fp 輸入檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立(mkdirSync recursive，上層為連結亦可；opt.createParent為false者不建立)
  * @param {Uint8Array} buf 輸入檔案內容，必須給定且為可讀之Uint8Array(Node之Buffer屬之)；字串、null、ArrayBuffer、DataView與其他TypedArray皆為無效，回傳error說明字串'invalid buf: must be a Uint8Array'，不隱含轉換(字串請用fsWriteTextAtomicCore)
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性且每鍵只讀一次(經getOptReader)；未給或為null時各鍵取預設，非一般物件或不可讀時各鍵視為未給(opt.fs亦取不到而為相依無效)，預設{}
- * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供lstatSync、mkdirSync、writeFileSync(第3參數為{ flag: 'wx' })、renameSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
+ * @param {Object} opt.fs 輸入注入之fs模組，必須給定，須提供lstatSync(不存在須以錯誤碼ENOENT或ENOTDIR回報，其餘錯誤使本次失敗；{ bigint: true }時須提供dev與非0之ino，否則就位時不比對識別、失敗時暫存檔不刪除而記入leftovers)、mkdirSync、writeFileSync(第3參數為{ flag: 'wx' }，須依flag排他建立)、renameSync、unlinkSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，回傳error為說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值)，不動任何檔案
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(同fsWriteTextAtomicCore)
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可，轉換後使用)，非預期輸入或讀取拋錯視為未給，預設3
  * @param {Boolean} [opt.createParent=true] 輸入上層資料夾不存在時是否自動建立布林值，只有原始布林false才不建立(同fsWriteTextAtomicCore)，預設true(自動建立)

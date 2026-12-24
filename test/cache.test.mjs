@@ -1,4 +1,5 @@
 import assert from 'assert'
+import { mock } from 'node:test'
 import { spawnSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import cache from '../src/cache.mjs'
@@ -1359,7 +1360,7 @@ describe(`cache removeWhenExpired與timeSweep(過期key之自動移除)`, functi
         return ms
     }
 
-    it(`未設定removeWhenExpired者(預設)過期後不移除, get依現行重新執行 [相容]`, async function() {
+    it(`未設定removeWhenExpired者(預設)過期後不移除, get依現行重新執行(本實例無removeWhenExpired之key, 未啟用掃描) [相容]`, async function() {
         await withClock(async (clock) => {
             let r = rec()
             let oc = cache({ onTrace: r.on, timeSweep: 10 })
@@ -1780,6 +1781,106 @@ describe(`cache removeWhenExpired與timeSweep(過期key之自動移除)`, functi
         finally {
             process.removeListener('unhandledRejection', onUn)
         }
+    })
+
+    for (let [lab, keys] of [['先設定保留者', ['keep', 'drop']], ['先設定移除者', ['drop', 'keep']]]) {
+        it(`同一實例(已啟用掃描)內混用兩種key: 掃描只移除removeWhenExpired者, 未設定者過期後仍在並重新執行(${lab})`, async function() {
+            await withClock(async (clock) => {
+                let r = rec()
+                let oc = cache({ onTrace: r.on, timeSweep: 10 })
+                let n = { keep: 0, drop: 0 }
+                let opts = { keep: {}, drop: { removeWhenExpired: true } }
+                for (let k of keys) {
+                    oc.set(k, { fun: async () => ++n[k], inputs: [], timeExpired: 100, ...opts[k] })
+                    assert.strict.deepStrictEqual(await oc.get(k), 1)
+                }
+                await clock.advance(1000)
+                assert.strict.deepStrictEqual(await oc.getProxy('z', { fun: async () => 'Z', inputs: [], timeExpired: 100 }), 'Z') //以他key之取用觸發掃描
+                assert.strict.deepStrictEqual(r.lines(['expire']), ['1000 drop: expire:1000'])
+                assert.strict.deepStrictEqual([await oc.get('keep'), await oc.get('drop')], [2, null])
+                assert.strict.deepStrictEqual(n, { keep: 2, drop: 1 })
+            })
+        })
+    }
+
+    //timeFrom為'start'(預設)之快取時間自呼叫fun之前一刻起算: 掃描與觀察回調發生於過期判定之後、fun開始之前, 其耗時不得計入, 否則快取提早過期
+    //  以觀察回調於事件當下推進假時鐘表示耗時; 量測以fun開始之時刻(tFun)為準
+    for (let type of ['expire', 'get', 'start']) {
+        for (let timeFrom of [undefined, 'start', 'abc']) {
+            it(`timeFrom ${timeFrom}: 自呼叫fun起算, 不含觀察回調於'${type}'事件之耗時`, async function() {
+                await withClock(async (clock) => {
+                    let armed = false
+                    let n = 0
+                    let tFun = null
+                    let modes = []
+                    let oc = cache({
+                        timeSweep: 10,
+                        onTrace: (e) => {
+                            if (armed && e.type === type) {
+                                armed = false
+                                mock.timers.tick(3000) //同步推進, 等同回調執行3000ms
+                            }
+                            if (e.type === 'get' && e.key === 'k') {
+                                modes.push(e.mode)
+                            }
+                        }
+                    })
+                    oc.set('old', { fun: async () => 0, inputs: [], timeExpired: 100, removeWhenExpired: true })
+                    oc.set('k', {
+                        fun: async () => {
+                            tFun = Date.now()
+                            return ++n
+                        },
+                        inputs: [],
+                        timeExpired: 5000,
+                        timeFrom
+                    })
+                    await clock.advance(200) //old過期, 其後k之get先掃描移除old再執行fun
+                    armed = true
+                    assert.strict.deepStrictEqual(await oc.get('k'), 1)
+                    assert.strict.deepStrictEqual([armed, tFun], [false, 3200]) //前提: 耗時確已發生於fun開始之前
+                    await clock.advance(2500)
+                    assert.strict.deepStrictEqual(await oc.get('k'), 1)
+                    await clock.advance(2500) //恰為timeExpired, 未過期
+                    assert.strict.deepStrictEqual(await oc.get('k'), 1)
+                    await clock.advance(1) //逾1ms, 過期
+                    assert.strict.deepStrictEqual(await oc.get('k'), 2)
+                    assert.strict.deepStrictEqual(modes, ['first', 'cache', 'cache', 'expired'])
+                })
+            })
+        }
+    }
+
+    it(`timeFrom start含fun自身同步階段之耗時(取於呼叫fun之前); timeFrom end自fun落定起算, 不受觀察回調之耗時影響`, async function() {
+        await withClock(async (clock) => {
+            let run = async (timeFrom) => {
+                let n = 0
+                let oc = cache({
+                    onTrace: (e) => {
+                        if (e.type === 'start' && n === 0) {
+                            mock.timers.tick(3000)
+                        }
+                    }
+                })
+                let fun = async () => {
+                    mock.timers.tick(1000) //fun同步階段耗時1000ms
+                    return ++n
+                }
+                oc.set('k', { fun, inputs: [], timeExpired: 5000, timeFrom })
+                await oc.get('k')
+                let rs = []
+                for (let ms of [4000, 1, 999, 1]) { //自fun開始起算為5000、5001, 自fun落定起算為4000、4001、5000、5001; 已重新執行即止
+                    if (rs.includes(2)) {
+                        break
+                    }
+                    await clock.advance(ms)
+                    rs.push(await oc.get('k'))
+                }
+                return rs
+            }
+            assert.strict.deepStrictEqual(await run('start'), [1, 2])
+            assert.strict.deepStrictEqual(await run('end'), [1, 1, 1, 2])
+        })
     })
 
     it(`不以計時器掃描: 子行程建立實例並使用removeWhenExpired後, 不需任何清理即可自然結束`, function() {

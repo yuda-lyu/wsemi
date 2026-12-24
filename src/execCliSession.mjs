@@ -29,7 +29,7 @@ let RULE_STDERR_KEEP = { fn: 'execCliSession', name: 'opt.stderrKeep', kind: 'ei
 /**
  * 建立互動式stdio工作階段(session)，用於stdio協定型之長駐CLI(如MCP之stdio伺服器、codex app-server等一行一則JSON之程式)，與execCli「寫完input即關閉stdin並等待結束」之一次性契約不同，本函數維持stdin開啟，由呼叫端逐次write，直到呼叫stop()才關閉stdin並等待子進程自行退出，逾寬限期則以execProcessKillPid樹殺
  * Windows下npm全域安裝之命令為.cmd批次檔，內部經execCliCore.buildSpawnArgs解析為以node執行其JS入口，不使用shell:true，故樹殺可確實涵蓋子孫程序
- * 本函數不throw亦不reject，spawn失敗(如ENOENT)以onExit與stop()之結果物件回報，其error不含args與env之值；opt或其選項值不可讀(getter拋錯、已撤銷之Proxy等)時亦不spawn，同樣以onExit與stop()之結果回報(pid為null，error為固定訊息'invalid opt: must be a readable object'，不含呼叫端所拋出之文字與錯誤碼，args之元素不可讀(含陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者)為'invalid args: must be a readable array'，opt.env不可讀為'invalid opt.env: must be a readable object'；onExit本身不可讀時僅以stop()回報)；command非非空字串或含NUL(空字元)時亦不spawn，error為'invalid command: must be a non-empty string'或'invalid command: must not contain a NUL character'
+ * 本函數不throw亦不reject，spawn失敗(如ENOENT)以onExit與stop()之結果物件回報，其error不含args與env之值；opt之任一鍵讀取拋錯(getter拋錯；opt.debug、opt.funLog除外，視為未給)時亦不spawn，同樣以onExit與stop()之結果回報(pid為null，error為固定訊息'invalid opt: must be a readable object'，不含呼叫端所拋出之文字與錯誤碼，args之元素不可讀(含陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者)為'invalid args: must be a readable array'，opt.env不可讀為'invalid opt.env: must be a readable object'；onExit本身讀取拋錯時僅以stop()回報)；opt本身非一般物件(陣列、類別實例、已撤銷之Proxy等)者整份視為未給、照預設執行，選項值為已撤銷之Proxy者視為該鍵未給；command非非空字串或含NUL(空字元)時亦不spawn，error為'invalid command: must be a non-empty string'或'invalid command: must not contain a NUL character'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execCliSession.test.mjs Github}
  * @memberOf wsemi
@@ -91,7 +91,7 @@ let RULE_STDERR_KEEP = { fn: 'execCliSession', name: 'opt.stderrKeep', kind: 'ei
  */
 function execCliSession(command, args = [], opt = {}) {
 
-    //輸入之讀取與判型一律於try內: 拋錯者(command、args、opt或其選項值之getter拋錯、已撤銷之Proxy等不可讀之輸入)不throw, 記於errInput, 於下方以onExit與stop()之結果回報(同spawn同步錯誤)
+    //輸入之讀取與判型一律於try內: 讀取拋錯者(args之元素、opt之任一鍵之getter拋錯)不throw, 記於errInput, 於下方以onExit與stop()之結果回報(同spawn同步錯誤); 已撤銷之Proxy不拋錯, 屬型別不符而視為未給(command則為無效)
     //是否出錯以布林旗標bErrInput判定, 不以errInput之值為哨兵(拋出之值可為null、undefined); 多處拋錯時記第一個
     //各選項先讀為暫存v再判型, 判型通過才指定, 拋錯時保留預設值; 回調於此即判型(非函數者為undefined), 其後監聽器與計時器內之判型不再觸及呼叫端之值
     let cwd = process.cwd()

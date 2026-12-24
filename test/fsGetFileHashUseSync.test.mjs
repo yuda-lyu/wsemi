@@ -4,14 +4,12 @@ import crypto from 'crypto'
 import { Readable } from 'stream'
 import fsGetFileHash from '../src/fsGetFileHash.mjs'
 import fsGetFileHashCore from '../src/fsGetFileHashCore.mjs'
-import fsGetFileHashSync from '../src/fsGetFileHashSync.mjs'
-import fsGetFileHashSyncCore from '../src/fsGetFileHashSyncCore.mjs'
 import readUseSync, { omitUseSync } from '../src/_readUseSync.mjs'
 import { both, runSync, runAsync, withMode, hostileOpts } from './tools/useSyncKit.mjs'
 
 
 //規格〈同步與非同步模式之統一〉(S1、S2、S4、S5、S6、S8、S9): fsGetFileHash與fsGetFileHashCore新增opt.useSync; 同一組輸入(有效、無效、執行失敗)兩種模式之成功值相同、失敗訊息相同;
-//  同步不支援xxhash64(S6, 拋Error); 舊名fsGetFileHashSync、fsGetFileHashSyncCore保留且契約不變(失敗本即拋錯)
+//  同步不支援xxhash64(S6, 拋Error)
 
 
 describe(`fsGetFileHash opt.useSync`, function() {
@@ -386,24 +384,8 @@ describe(`fsGetFileHash opt.useSync`, function() {
         }
     })
 
-    //舊名: 契約不變(本即拋錯), 與新寫法同值同訊息
-    it(`should keep the old names fsGetFileHashSync and fsGetFileHashSyncCore with unchanged contracts, equal to the useSync mode`, async function() {
-        assert.strict.strictEqual(fsGetFileHashSync(fp, { type: 'sha256' }), fsGetFileHash(fp, { type: 'sha256', useSync: true }))
-        assert.strict.strictEqual(fsGetFileHashSync(big), sha('sha512', bigBuf))
-        let dep = { fs, crypto }
-        assert.strict.strictEqual(fsGetFileHashSyncCore(fp, dep), fsGetFileHashCore(fp, { ...dep, useSync: true }))
-        for (let [f, opt] of [['', {}], [`${fd}/none`, {}], [`${fd}/sub`, {}], [fp, { type: 'xxhash64' }], [fp, { type: 'nope' }]]) {
-            let o = runSync(() => fsGetFileHashSync(f, opt))
-            let n = runSync((u) => fsGetFileHash(f, withMode(opt, u)))
-            assert.strict.deepStrictEqual([o.ok, o.message], [n.ok, n.message], `${f} ${JSON.stringify(opt)}`)
-        }
-        //舊名不讀opt.useSync: 永遠同步(給false亦同)
-        let r = fsGetFileHashSync(fp, { useSync: false })
-        assert.strict.strictEqual(typeof r, 'string')
-    })
-
     //S3、S10: JSDoc寫明預設值與兩種模式之回傳、同步模式阻塞整個執行緒
-    it(`should document opt.useSync, both modes of @returns, the blocking warning and the deprecation of the old names (S3、S10)`, function() {
+    it(`should document opt.useSync, both modes of @returns, and the blocking warning (S3、S10)`, function() {
         let read = (n) => fs.readFileSync(new URL(`../src/${n}.mjs`, import.meta.url), 'utf8')
         for (let n of ['fsGetFileHash', 'fsGetFileHashCore']) {
             let s = read(n)
@@ -412,11 +394,6 @@ describe(`fsGetFileHash opt.useSync`, function() {
             assert.strict.ok(/@returns \{Promise\|String\}/.test(s), n)
             assert.strict.ok(/@throws \{Error\}/.test(s), n)
             assert.strict.ok(/useSync: true/.test(s), `${n} sync example`)
-        }
-        for (let [n, to] of [['fsGetFileHashSync', 'fsGetFileHash'], ['fsGetFileHashSyncCore', 'fsGetFileHashCore']]) {
-            let s = read(n)
-            assert.strict.ok(/@deprecated 將於下一版移除，改用/.test(s), n)
-            assert.strict.ok(s.includes(`${to}(`), n)
         }
     })
 

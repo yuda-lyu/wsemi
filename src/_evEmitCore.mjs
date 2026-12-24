@@ -1,5 +1,4 @@
 import isfun from './isfun.mjs'
-import getDiag from './getDiag.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
 import pmMarkHandled, { pmOnRejected } from './_pmMarkHandled.mjs'
 import evDispatch, { findEmitProto, plainEeProto, evEntries } from './_evDispatch.mjs'
@@ -10,7 +9,8 @@ import evDispatch, { findEmitProto, plainEeProto, evEntries } from './_evDispatc
 
 
 //evEmitCore, evEmit之本體; bForce為true者不判定ev之形狀而一律逐一派發, 且不呼叫ev.emit(內部用: 已覆寫ev.emit之fsEvem本地派發, 其ev為evem所建立者)
-function evEmitCore(ev, name, args, opt, bForce) {
+//  genDiag, 建診斷出口之函數genDiag(o, safeKeys), 由進入點傳入(evEmit、fsEvem傳getDiagEmit; 供內嵌之toolparfor/src/evEmitBrief.mjs傳只出安全摘要者), 本檔不得匯入getDiag或getDiagEmit, 亦不得以其為本參數之預設值: 否則內嵌產物會帶入細節遮罩之相依(R-BUNDLE-LOWER-01規則5)
+function evEmitCore(ev, name, args, opt, bForce, genDiag) {
 
     let funSettle = opt.funSettle
     //funError, 只讀一次
@@ -51,10 +51,10 @@ function evEmitCore(ev, name, args, opt, bForce) {
         return od
     }
 
-    //reportDouble, 通報本身亦拋錯(error監聽器拋錯或ev已損壞): 摘要含此拋錯與原拋錯之類型, 細節為[此拋錯, 原拋錯]; getDiag永不拋錯, 外層try為最後防線
+    //reportDouble, 通報本身亦拋錯(error監聽器拋錯或ev已損壞): 摘要含此拋錯與原拋錯之類型, 細節為[此拋錯, 原拋錯]; diag永不拋錯, 外層try為最後防線
     let reportDouble = (err2, err) => {
         try {
-            let diag = getDiag(optDiag(), { safeKeys: ['origErrType', 'origErrCode'] })
+            let diag = genDiag(optDiag(), ['origErrType', 'origErrCode'])
             let b0 = diag.brief(err)
             let safe = { ...diag.brief(err2), origErrType: b0.errType }
             if (b0.errCode !== undefined) {
@@ -68,7 +68,7 @@ function evEmitCore(ev, name, args, opt, bForce) {
 
     //report, 通報一個拋出值, 本身不拋錯: funError、'error'事件、診斷輸出三擇一
     //  對error事件本身之監聽器拋錯者不再重發, 避免無限遞迴
-    //  診斷輸出經getDiag(R-DIAG-01): 預設只出固定詞彙label與安全摘要, 拋出值只在logDetail或funLog時以遮罩後細節交出; 事件名不入label(可能帶識別)只入細節
+    //  診斷輸出經genDiag所建之出口(R-DIAG-01): 預設只出固定詞彙label與安全摘要, 拋出值只在logDetail或funLog時以遮罩後細節交出; 事件名不入label(可能帶識別)只入細節
     let report = (err) => {
         try {
             if (bFunError) {
@@ -90,7 +90,7 @@ function evEmitCore(ev, name, args, opt, bForce) {
                     return
                 }
             }
-            let diag = getDiag(optDiag())
+            let diag = genDiag(optDiag(), [])
             diag(`[wsemi ${tag}] listener threw`, diag.brief(err), () => ({ event: name, err }), 'error')
         }
         catch (err2) {

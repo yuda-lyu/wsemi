@@ -1,4 +1,4 @@
-//本檔為內部使用, 不由index匯出: execProcessList(含其opt.useSync同步模式)與舊名execProcessListSync共用之指令、解析、判定與流程(解析與事件欄位之單一擁有者; list為兩種模式之單一流程, 規格〈同步與非同步模式之統一〉S8)
+//本檔為內部使用, 不由index匯出: execProcessList(含其opt.useSync同步模式)之指令、解析、判定與流程(解析與事件欄位之單一擁有者; list為兩種模式之單一流程, 規格〈同步與非同步模式之統一〉S8)
 //  Windows: PowerShell一次取得全部程序(優先以Reflection.Emit動態定義P/Invoke呼叫NtQuerySystemInformation, 不編譯C#、不產生暫存檔, 不需逐一開啟程序故權限不足之系統程序亦有; 失敗、受限語言模式或32位元PowerShell退回Get-CimInstance Win32_Process, 欄位與語意相同)
 //  其他平台: env LC_ALL=C.UTF-8 TZ=UTC0 ps -A -o pid= -o ppid= -o rss= -o time= -o lstart= -o comm=
 //    固定語系使lstart可解析(LC_ALL=C會把非ASCII之行程名印成?, C.UTF-8不存在之系統退回C); 固定UTC使lstart無夏令時間重複時段之歧義; 各欄各用一個-o(procps手冊: 合併寫法隨personality而異)
@@ -9,6 +9,7 @@ import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
 import execSysRoot from './_execSysRoot.mjs'
 import execSpawnError from './_execSpawnError.mjs'
+import { fsErrCode } from './_fsErrMsg.mjs'
 import execThrownMsg from './_execThrownMsg.mjs'
 import portKit from './_execPortPids.mjs'
 import { isNativePm } from './_pmMarkHandled.mjs'
@@ -216,9 +217,9 @@ function parsePs(text) {
 }
 
 
-//failOf, 子指令之失敗結果
-function failOf(reason, code, detail) {
-    return { ok: false, reason, code, via: '', rows: null, detail }
+//failOf, 子指令之失敗結果; errorCode同_execPortPids之failOf(只於reason為'error'時給錯誤碼字串, 其餘為null)
+function failOf(reason, code, detail, errorCode = null) {
+    return { ok: false, reason, code, errorCode, via: '', rows: null, detail }
 }
 
 
@@ -236,7 +237,7 @@ function classify(src, res, timeout) {
             if (e.code === 'ETIMEDOUT') {
                 return failOf('timeout', null, `timeout[${timeout}ms]`)
             }
-            return failOf('error', null, `error[${e.code}]: ${e.message}`)
+            return failOf('error', null, `error[${e.code}]: ${e.message}`, fsErrCode(error))
         }
         let text = ''
         if (Buffer.isBuffer(stdout)) {
@@ -257,7 +258,7 @@ function classify(src, res, timeout) {
             return failOf('parse', code, 'unparseable output')
         }
         p.rows.sort((a, b) => a.pid - b.pid)
-        return { ok: true, reason: 'ok', code, via: p.via, rows: p.rows, detail: '' }
+        return { ok: true, reason: 'ok', code, errorCode: null, via: p.via, rows: p.rows, detail: '' }
     }
     catch (err) {
         return failOf('exec', null, `exec failed: ${execThrownMsg(execSpawnError(err), err)}`)
@@ -312,7 +313,7 @@ function traceRun(trace, src, timeout) {
 }
 function traceResult(trace, src, c) {
     if (trace) {
-        trace('result', { src, ok: c.ok, reason: c.reason, code: c.code, via: c.via, count: c.ok ? c.rows.length : null })
+        trace('result', { src, ok: c.ok, reason: c.reason, code: c.code, errorCode: c.errorCode, via: c.via, count: c.ok ? c.rows.length : null })
     }
 }
 function traceSettle(trace, src, c) {
@@ -339,17 +340,16 @@ let execDefSync = (prog, args, o) => {
 /**
  * 列出本機程序之單一流程(兩種模式共用，內部共用不對外)：讀opt、組指令、執行、判定、事件，同步與非同步只差執行(等待)之方式
  *
- * @param {String} fn 輸入函數名(警告訊息之標籤，如'execProcessList'、'execProcessListSync')
+ * @param {String} fn 輸入函數名(警告訊息之標籤，如'execProcessList')
  * @param {*} opt 輸入呼叫端之設定物件
- * @param {Boolean|null} forceSync 輸入true為強制同步(不讀opt.useSync，供舊名之同步版)，其餘由opt.useSync決定(須恰為true才同步，只讀自有屬性，非布林視為未給)
  * @returns {Promise|Array} 同步模式回傳程序陣列或拋Error(message同非同步reject之字串)；非同步模式回傳Promise，resolve程序陣列，reject說明字串
  */
-function list(fn, opt, forceSync) {
+function list(fn, opt) {
 
     let rd = getOptReader(`wsemi ${fn}`, opt)
 
     //useSync, 先於其餘鍵讀取(其值決定預設執行函數); 非布林視為未給取預設false
-    let useSync = forceSync === true ? true : rd('useSync', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
+    let useSync = rd('useSync', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
     let { timeout, platform, exec, trace } = readInputRd(rd, useSync ? execDefSync : execDefAsync)
 
     let src = platform === 'win32' ? 'powershell' : 'ps'
@@ -377,7 +377,7 @@ function list(fn, opt, forceSync) {
                     }
                     catch (err) {}
                 }
-                c = classifyThrown('exec returned a Promise, which the sync version cannot wait for') //訊息文字為既有契約(舊名execProcessListSync之測試釘住), 不改
+                c = classifyThrown('exec returned a Promise, which the sync version cannot wait for') //訊息文字為既有契約, 不改
             }
             else {
                 c = classify(cmd.src, res, timeout)

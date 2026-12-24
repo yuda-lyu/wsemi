@@ -121,6 +121,7 @@ describe(`loadTrial (test tool)`, function() {
     })
 
     it(`should delete the --diag snapshot of a passing run and keep the __ltDiagDump snapshot of a failing run`, function() {
+        this.timeout(320000) //依序2次trial, 各150000, 加20000(R-TEST-PERF-01規則6)
         let rp = trial('diagpass', ['--diag'], 'pass.test.mjs')
         let rd = trial('diagdump', ['--diag'], 'dump.test.mjs')
         let dirDump = path.join(rd.out, 'diag1')
@@ -130,6 +131,7 @@ describe(`loadTrial (test tool)`, function() {
     })
 
     it(`should run --guard before every run without NODE_OPTIONS, and stop with exit code 3 when the guard fails`, function() {
+        this.timeout(320000) //同上
         //loadTrial本身帶NODE_OPTIONS(如呼叫端之--no-warnings)啟動, guard仍不帶
         let ok = trial('guardok', ['--runs', '2', '--guard', fx('guardOk.mjs')], 'pass.test.mjs', { ...process.env, NODE_OPTIONS: '--no-warnings' })
         let bad = trial('guardbad', ['--runs', '2', '--guard', fx('guardFail.mjs')], 'pass.test.mjs')
@@ -152,7 +154,9 @@ describe(`loadTrial (test tool)`, function() {
     })
 
     it(`should reject unknown options and invalid values without running mocha`, function() {
-        let rs = [['--bogus', '1'], ['--hang-sec', '0'], ['--run-max', '-1'], ['--lag', 'x']].map((own) => {
+        let owns = [['--bogus', '1'], ['--hang-sec', '0'], ['--run-max', '-1'], ['--lag', 'x']]
+        this.timeout(owns.length * 150000 + 20000) //依序所起各子行程時限之和加20000(R-TEST-PERF-01規則6)
+        let rs = owns.map((own) => {
             let r = trial(`bad${own[0].replace(/-/g, '')}`, own, 'pass.test.mjs')
             return [r.status, r.summary === null]
         })

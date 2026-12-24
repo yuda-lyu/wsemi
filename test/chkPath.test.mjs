@@ -245,6 +245,40 @@ describe(`chkPath opt.nonBlank (排程第895項B6、第876項)`, function() {
         assert.strict.deepStrictEqual(chkPath(null, 'p', { nonBlank: true }), 'invalid p: must be a non-empty string')
     })
 
+    //逐段判定: 任一段(長度大於0)為純空白即拒
+    let MSG_SEG = 'invalid p: must not contain a blank path segment'
+    let blankSegs = [
+        './  ', '.\\\t', 'a/ /b', 'a\\ \\b', 'a/ ', ' /a', '/ /a', 'a/\u{3000}/b', 'C:/\u{3000}/x', 'C:\\x\\\u{a0}',
+        'C:  ', 'C: /a', 'c:\t\\a', '\\\\srv\\share\\ ', '\\\\srv\\ \\a', '\\\\?\\C:\\ \\a', 'a\\b/ \\c', '../ /a', 'a//  //b',
+    ]
+    let okSegs = [
+        'a//b', '/a', '\\a', 'a/', 'a\\', '\\\\srv\\share', '\\\\srv\\share\\a.txt', '//srv/share', 'C:\\', 'C:/', 'C:', 'C:a', 'C:\\a', '/', './', '../a',
+        ' a', 'a ', 'a /b', ' a/b', 'a/ b', 'C: a', 'C:\\a b\\c', '\u{3000}a/b', '.', '..',
+    ]
+
+    it(`should reject a path with a blank segment when nonBlank is true, and accept it otherwise`, function() {
+        for (let v of blankSegs) {
+            assert.strict.deepStrictEqual([v, chkPath(v, 'p', { nonBlank: true })], [v, MSG_SEG])
+            for (let o of [undefined, {}, { nonBlank: false }, { nonBlank: 'true' }, { nonBlank: 1 }, { nonBlank: null }]) {
+                assert.strict.deepStrictEqual([v, chkPath(v, 'p', o)], [v, ''])
+            }
+        }
+    })
+
+    it(`should accept empty segments and segments with leading or trailing spaces when nonBlank is true`, function() {
+        for (let v of okSegs) {
+            assert.strict.deepStrictEqual([v, chkPath(v, 'p', { nonBlank: true })], [v, ''])
+        }
+    })
+
+    it(`order: the whole blank string first, then the blank segment, then segment and file`, function() {
+        assert.strict.deepStrictEqual(chkPath('  ', 'p', { nonBlank: true, segment: true, file: true }), MSG)
+        assert.strict.deepStrictEqual(chkPath('a/ /b/', 'p', { nonBlank: true, segment: true, file: true }), MSG_SEG)
+        assert.strict.deepStrictEqual(chkPath('a/ /b/', 'p', { nonBlank: true, file: true }), MSG_SEG)
+        assert.strict.deepStrictEqual(chkPath('a/ /b\0', 'p', { nonBlank: true }), 'invalid p: must not contain a NUL character')
+        assert.strict.deepStrictEqual(chkPath('a/b/', 'p', { nonBlank: true, file: true }), 'invalid p: must be a file path')
+    })
+
 })
 
 

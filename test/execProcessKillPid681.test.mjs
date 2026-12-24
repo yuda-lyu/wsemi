@@ -52,6 +52,7 @@ describe(`排程第681項: execProcessKillPid之子行程不開視窗(windowsHid
         })
 
         it(`should reject 'pid[N] kill failed: ...' when taskkill cannot be started (spawn error event), and settle only once when error and close both fire`, function() {
+            this.timeout(260000) //依序2個子行程, 各120000, 加20000(R-TEST-PERF-01規則6)
             let o1 = runCase('spawnerr')
             assert.strict.deepStrictEqual(o1.r.s, 'reject')
             assert.ok(o1.r.v.startsWith('pid[424242] kill failed: '), o1.r.v)
@@ -114,13 +115,13 @@ describe(`排程第681項: execProcessKillPid之子行程不開視窗(windowsHid
             assert.strict.deepStrictEqual(notHidden, [])
             //站點數(新增或消失皆須審視): execProcessKillPid於修前不直接呼叫child_process(經tree-kill), 修後1處
             assert.strict.deepStrictEqual(found, {
+                '_execKillSync.mjs': 4, //execProcessKillPid之同步原語(spawnSync): taskkill、ps, 與核對起始時刻(opt.startMs)之PowerShell、含lstart之ps各1處
                 '_execPortPids.mjs': 2,
                 '_execProcessCodec.mjs': 2, //查系統字碼頁: 非同步版exec與同步版spawnSync(issue #338)各1處
                 'execCli.mjs': 1,
                 'execCliSession.mjs': 1,
                 'execProcess.mjs': 3,
-                'execProcessKillPid.mjs': 2, //taskkill(Windows)與ps(Linux/macOS, 排程第487項①起不經tree-kill)各1處
-                'execProcessKillPidSync.mjs': 2, //同步版(排程第895項B5): spawnSync之taskkill與ps各1處
+                'execProcessKillPid.mjs': 4, //taskkill(Windows)與ps(Linux/macOS, 排程第487項①起不經tree-kill), 與核對起始時刻(opt.startMs)之PowerShell、含lstart之ps各1處
             })
         })
 

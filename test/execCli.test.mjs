@@ -360,7 +360,7 @@ describe(`execCli`, function() {
         //原案以子進程setInterval 5ms分20次寫出, 負載下父行程首次讀取晚於子進程全程而2000字元併成單一chunk則誤判; 改為事件閘門(R-TRACE-01 P1):
         //  子進程每寫一塊(100字元)便等標記檔gate-<已寫塊數>出現才寫下一塊, 父行程於onTrace收到第k個data事件後才建立gate-k, 故每塊必為獨立之chunk, 「達上限後停止累積」由因果決定, 與讀取時序無關
         let fdGate = fileURLToPath(new URL('./_tmp/execCli-maxBuffer/', import.meta.url))
-        fs.rmSync(fdGate, { recursive: true, force: true })
+        fs.rmSync(fdGate, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         fs.mkdirSync(fdGate, { recursive: true })
         let sc = [
             'const fs=require("fs")',
@@ -396,7 +396,7 @@ describe(`execCli`, function() {
             assert.strict.deepStrictEqual(r.stdout.length, 100)
         }
         finally {
-            fs.rmSync(fdGate, { recursive: true, force: true })
+            fs.rmSync(fdGate, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         }
     })
 
@@ -428,7 +428,7 @@ describe(`execCli`, function() {
     })
 
     after(function() {
-        fs.rmSync(fdTmp, { recursive: true, force: true })
+        fs.rmSync(fdTmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     it(`should resolve ok=false with pid undefined, without args and without retry when spawn throws synchronously`, async function() {

@@ -1,6 +1,6 @@
 //chkOrmDataRunner.mjs: chkOrmData之極大輸入子行程執行器(經runChildCase, 以--max-old-space-size限制堆積, 各案之上限見test/chkOrmData.test.mjs)
-//  node chkOrmDataRunner.mjs <案例名> -> 輸出一行@@R@@{ ok, clean, dirty, ms }
-//  clean為合格輸入之結果(須為null), dirty為同形狀但末端含孤立代理之結果({ reason, path })
+//  node chkOrmDataRunner.mjs <案例名> -> 輸出一行@@R@@{ ok, clean, dirty, ms, cpuSmall, cpuBig, cpuBigs }
+//  clean為合格輸入之結果(須為null), dirty為同形狀但末端含孤立代理之結果({ reason, path }), 皆取第1輪者; cpuBigs為全規模3輪各自之微秒數, cpuBig為其最小
 import chkOrmData from '../../src/chkOrmData.mjs'
 
 
@@ -90,6 +90,23 @@ let cpuOf = (bad, f) => {
     return { r, us: d.user + d.system }
 }
 
+//rounds, 以規模比例f量3輪, 每輪為合格與不合格各一之和; 回傳{ clean, dirty, us }, clean與dirty為第1輪之結果, us為各輪微秒數之陣列
+let rounds = (f) => {
+    let clean = null
+    let dirty = null
+    let us = []
+    for (let i = 0; i < 3; i++) {
+        let a = cpuOf(false, f)
+        let b = cpuOf(true, f)
+        if (i === 0) {
+            clean = a.r
+            dirty = b.r
+        }
+        us.push(a.us + b.us)
+    }
+    return { clean, dirty, us }
+}
+
 let name = process.argv[2]
 let mk = makers[name]
 //管線輸出為非同步, 寫畢才結束(否則結果行可能被截斷)
@@ -102,14 +119,9 @@ if (!mk) {
 }
 else {
     let t0 = Date.now()
-    //第167項: 同一行程內先量小規模(合格與不合格各一, 取3輪之最小和)之CPU時間(cpuSmall), 再量全規模之CPU時間(cpuBig, 合格與不合格各一之和); 不以牆鐘門檻(ms含造輸入, 僅供參考)
-    let cpuSmall = Infinity
-    for (let i = 0; i < 3; i++) {
-        let a = cpuOf(false, smallFrac[name])
-        let b = cpuOf(true, smallFrac[name])
-        cpuSmall = Math.min(cpuSmall, a.us + b.us)
-    }
-    let a = cpuOf(false, 1)
-    let b = cpuOf(true, 1)
-    finish({ ok: true, clean: a.r, dirty: b.r, ms: Date.now() - t0, cpuSmall, cpuBig: a.us + b.us }, 0)
+    //第167項: 同一行程內先量小規模(cpuSmall)再量全規模(cpuBig)之CPU時間; 不以牆鐘門檻(ms含造輸入, 僅供參考)
+    //第1522項: 兩規模皆取3輪之最小(全規模原只量1輪, 全機忙碌造成之膨脹只進分子)
+    let small = rounds(smallFrac[name])
+    let big = rounds(1)
+    finish({ ok: true, clean: big.clean, dirty: big.dirty, ms: Date.now() - t0, cpuSmall: Math.min(...small.us), cpuBig: Math.min(...big.us), cpuBigs: big.us }, 0)
 }

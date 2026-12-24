@@ -1056,11 +1056,12 @@ describe(`genFspObj`, function() {
                     miss[name] = m ? m[1].split(', ').filter((n) => !has(n)).join(' ') : `unexpected: ${v.err}`
                 }
             }
+            let nameHashSync = 'fsGetFileHashCore useSync true'
             eq(miss, {
                 fsReadTextCore: 'readFileSync',
                 fsReadJsonCore: 'readFileSync',
                 fsRealPathCore: 'readlinkSync',
-                fsGetFileHashSyncCore: 'openSync readSync closeSync',
+                [nameHashSync]: 'openSync readSync closeSync',
                 fsCleanFolderCore: 'rmSync unlinkSync',
                 fsCopyFileCore: 'copyFileSync',
                 fsCopyFileSafeCore: 'mkdirSync copyFileSync renameSync unlinkSync',
@@ -1075,7 +1076,7 @@ describe(`genFspObj`, function() {
                 fsDownloadFileCore: 'createWriteStream renameSync',
                 fsDownloadFileVerifyCore: 'mkdirSync openSync closeSync createWriteStream createReadStream renameSync unlinkSync',
                 fsEnsureBinsCore: 'mkdirSync openSync closeSync writeSync readFileSync createReadStream createWriteStream renameSync unlinkSync rmSync',
-                fsMergeFilesCore: 'createReadStream createWriteStream unlinkSync',
+                fsMergeFilesCore: 'openSync closeSync createReadStream createWriteStream unlinkSync',
                 fsRenameFileCore: 'renameSync',
                 fsRenameFileSafeCore: 'mkdirSync renameSync',
                 fsRenameFolderCore: 'renameSync',
@@ -1092,7 +1093,7 @@ describe(`genFspObj`, function() {
     })
 
 
-    //封鎖內建模組須用module.registerHooks, 較舊而仍在package.json之engines範圍內之Node沒有者略過(標題寫明原因), 主版本24以上而沒有者以失敗案報出(見hooksMode)
+    //封鎖內建模組須用module.registerHooks, 主版本24以上(package.json之engines範圍)而沒有者以失敗案報出, 低於24者沒有時略過(標題寫明原因, 見hooksMode)
     let mode = hooksMode(process.versions.node, mod.registerHooks)
     if (mode === 'fail') {
         it(`this Node.js (${process.versions.node}) should provide module.registerHooks`, function() {

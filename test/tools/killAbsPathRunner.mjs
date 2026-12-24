@@ -179,11 +179,11 @@ let cases = {
         return { ready: v.ids !== null, ok: d.ok, ...g }
     },
 
-    //killSync: execProcessKillPidSync
+    //killSync: execProcessKillPid之同步模式
     async killSync() {
-        let execProcessKillPidSync = await imp('execProcessKillPidSync.mjs')
+        let execProcessKillPid = await imp('execProcessKillPid.mjs')
         let v = await startVictim()
-        let d = execProcessKillPidSync(v.pid, { returnDetail: true, timeout: 10000 })
+        let d = execProcessKillPid(v.pid, { useSync: true, returnDetail: true, timeout: 10000 })
         let g = await verdict(v.pid, v.ids ? v.ids.gpid : 0)
         return { ready: v.ids !== null, ok: d.ok, ...g }
     },

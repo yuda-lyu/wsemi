@@ -320,7 +320,7 @@ describe(`genClockTZ`, function() {
     //規格(建議檔§1/§6.2): 偏移與日期取自注入時區, 不隨系統時區(子行程以TZ環境變數設定系統時區)
     describe(`不隨系統時區(R:建議檔§6.2)`, function() {
 
-        this.timeout(120000)
+        this.timeout(260000) //一案至多依序4個子行程, 各60000, 加20000(R-TEST-PERF-01規則6)
 
         let run = (caseName, tzEnv) => {
             let cp = spawnSync(process.execPath, [runner, caseName], { encoding: 'utf8', env: { ...process.env, TZ: tzEnv }, timeout: 60000 })

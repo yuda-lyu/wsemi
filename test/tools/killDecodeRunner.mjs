@@ -79,10 +79,10 @@ let asyncKill = async (opt) => {
     return await kill(999, opt).then((v) => ({ ok: true, v }), (v) => ({ ok: false, v }))
 }
 
-//syncKill, 執行一次execProcessKillPidSync並回傳明細
+//syncKill, 以同步模式執行一次execProcessKillPid並回傳明細
 let syncKill = async (opt = {}) => {
-    let kill = await imp('execProcessKillPidSync.mjs')
-    return kill(999, { returnDetail: true, ...opt })
+    let kill = await imp('execProcessKillPid.mjs')
+    return kill(999, { useSync: true, returnDetail: true, ...opt })
 }
 
 
@@ -147,7 +147,7 @@ let cases = {
     async syncCp950() {
         let detail = await syncKill()
         let n1 = nChcp('spawnSync')
-        let ok = (await imp('execProcessKillPidSync.mjs'))(999)
+        let ok = (await syncKill()).ok
         let n2 = nChcp('spawnSync')
         return { detail, ok, n1, n2, chcpCall: calls.find((c) => /chcp/i.test(c.prog)), sysRoot: process.env.SystemRoot || 'C:\\Windows' }
     },

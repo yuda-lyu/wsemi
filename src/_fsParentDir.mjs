@@ -200,10 +200,16 @@ function getRule(opt) {
 }
 
 
-//fsSplitEntry, 路徑所指之目錄項: dir為上層資料夾(同一平台之dirname語意, 純檔名者為'.'), name為去尾端分隔字元後之最末段(Windows不分大小寫而轉大寫, 同NTFS之比對; 轉小寫會依詞尾變出不同字母), 供尚不存在之兩路徑比對是否同一目錄項
-function fsSplitEntry(fp, opt = {}) {
-    let { dirname, win32 } = getRule(opt)
-    let sep = win32 ? isSep : (c) => c === '/'
+//fsPathKey, 路徑字串之比較鍵: Windows語意(同fsParentDir之平台判定)者不分大小寫而轉大寫(同NTFS之比對; 轉小寫會依詞尾變出不同字母), 其餘原樣; 只供取不到檔案識別時之字面比對
+function fsPathKey(fp, opt = {}) {
+    return getRule(opt).win32 ? fp.toUpperCase() : fp
+}
+
+
+//fsLastName, 路徑去尾端分隔字元後之最末段(分隔字元依fsParentDir之平台判定: Windows語意為'/'與反斜線, 其餘只有'/'; Windows語意之磁碟代號不屬名稱); 根、磁碟代號本身回''
+function fsLastName(fp, opt = {}) {
+    let win32 = getRule(opt).win32
+    let sep = (c) => c === '/' || (win32 && c === '\\')
     let i = fp.length
     while (i > 0 && sep(fp[i - 1])) {
         i--
@@ -212,16 +218,16 @@ function fsSplitEntry(fp, opt = {}) {
     while (j > 0 && !sep(fp[j - 1])) {
         j--
     }
-    let name = fp.slice(j, i)
-    if (win32) {
-        if (j === 0) {
-            name = name.replace(/^[A-Za-z]:/, '') //'C:f': 磁碟代號不屬名稱
-        }
-        name = name.toUpperCase()
-    }
-    return { dir: dirname(fp), name }
+    let s = fp.slice(j, i)
+    return win32 && j === 0 ? s.replace(/^[A-Za-z]:/, '') : s
 }
 
 
-export { dirnamePosix, dirnameWin32, rootWin32, fsSplitEntry }
+//isStreamPath, Windows語意(同fsParentDir之平台判定)之路徑其最末段(fsLastName; 磁碟代號不計, 故'C:x'不屬之)是否含冒號: 指某檔之資料流('a.txt:s'), 隨該檔一併刪除, 不是獨立之檔案; 其他語意之冒號為合法之檔名字元, 恆為false
+function isStreamPath(fp, opt = {}) {
+    return getRule(opt).win32 && fsLastName(fp, opt).includes(':')
+}
+
+
+export { dirnamePosix, dirnameWin32, rootWin32, fsPathKey, fsLastName, isStreamPath }
 export default fsParentDir

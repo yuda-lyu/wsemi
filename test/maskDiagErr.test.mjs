@@ -273,6 +273,53 @@ describe(`maskDiagErr`, function() {
         }
     })
 
+    it(`should mask the Cookie of an axios-like error in a copy, and leave the original untouched`, function() {
+        //R-DIAG-01規則3: 鍵名含cookie者其值整體***; 副本保留類別、code與其他欄位
+        let mk = () => Object.assign(new TypeError('Request failed with status code 401'), {
+            code: 'ERR_BAD_REQUEST',
+            config: { url: 'https://h.example/a', headers: { Accept: '*/*', Cookie: 'sid=SECRET1; t="SECRET2"' } },
+            response: { status: 401, headers: { 'content-type': 'text/html', 'set-cookie': ['sid=SECRET3; Path=/', 'tk=SECRET4'] } },
+        })
+        let e = mk()
+        let r = maskDiagErr(e)
+        assert.strict.deepStrictEqual([r !== e, r instanceof TypeError, r.code, r.message], [true, true, 'ERR_BAD_REQUEST', 'Request failed with status code 401'])
+        assert.strict.deepStrictEqual(r.config, { url: 'https://h.example/a', headers: { Accept: '*/*', Cookie: '***' } })
+        assert.strict.deepStrictEqual(r.response, { status: 401, headers: { 'content-type': 'text/html', 'set-cookie': '***' } })
+        assert.ok(!util.inspect(r, { depth: 9, showHidden: true }).includes('SECRET'))
+        assert.strict.deepStrictEqual([e.config, e.response], [mk().config, mk().response])
+        //標頭列於訊息者同樣遮罩
+        assert.strict.deepStrictEqual(maskDiagErr(new Error('sent Cookie: a=SECRET1; b=SECRET2')).message, 'sent Cookie: ***')
+    })
+
+    it(`should return a copy when a key contains cookie (its value is masked), and the same object otherwise`, function() {
+        //R-DIAG-01規則3: 鍵名含該字即算(cookieCount、cookieName); 值不論型別皆***, 故回傳副本而非原物件
+        for (let k of ['cookie', 'Set-Cookie', 'cookieCount', 'cookieName', 'cookies']) {
+            let e = Object.assign(new Error('x'), { [k]: 3 })
+            let r = maskDiagErr(e)
+            assert.strict.deepStrictEqual([k, r !== e, r[k], r.message], [k, true, '***', 'x'])
+        }
+        for (let k of ['cook', 'cookName', 'count']) { //對照: 不含該字者原樣
+            let e = Object.assign(new Error('x'), { [k]: 3 })
+            assert.strict.deepStrictEqual([k, maskDiagErr(e) === e], [k, true])
+        }
+    })
+
+    it(`should treat empty, nullish and unreadable values under a cookie key as those under password`, function() {
+        //值為空、getter拋錯者依各出口既有規則: 與password鍵逐值相同
+        let vs = ['', null, undefined, 0, false, [], {}]
+        for (let v of vs) {
+            let [a, b] = ['cookie', 'password'].map((k) => Object.values(maskDiagErr({ [k]: v, id: 1 })))
+            assert.strict.deepStrictEqual(a, b)
+        }
+        let [a, b] = ['cookie', 'password'].map((k) => Object.values(maskDiagErr(Object.defineProperty({ id: 1 }, k, {
+            get() {
+                throw new Error('getter')
+            },
+            enumerable: true,
+        }))))
+        assert.strict.deepStrictEqual(a, b)
+    })
+
     diagSuite('maskDiagErr')
 
 })

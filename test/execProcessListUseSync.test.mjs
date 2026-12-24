@@ -3,7 +3,6 @@ import cp from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import execProcessList from '../src/execProcessList.mjs'
-import execProcessListSync from '../src/execProcessListSync.mjs'
 import portKit from '../src/_execPortPids.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { FT, winRow, winOut, ok, PS_REAL } from './tools/procListKit.mjs'
@@ -11,7 +10,7 @@ import { both, runSync, runAsync, withMode, recorder, hostileOpts } from './tool
 
 
 //規格〈同步與非同步模式之統一〉(S1、S2、S4、S5、S8、S9): execProcessList新增opt.useSync(預設false非同步); 同一組輸入(有效、執行失敗、逾時)兩種模式之值相同、失敗訊息相同;
-//  兩種模式共用同一份指令組成、解析與事件; 舊名execProcessListSync保留且契約不變(失敗回傳null、不拋錯)
+//  兩種模式共用同一份指令組成、解析與事件
 
 
 let T0 = Date.UTC(2026, 11, 4, 14, 0, 0, 123)
@@ -43,8 +42,7 @@ describe(`execProcessList opt.useSync: 接線(傳給執行函數之選項、內�
         }
         execProcessList({ platform: 'linux', exec, timeout: 7000, useSync: true })
         await execProcessList({ platform: 'linux', exec, timeout: 7000 })
-        execProcessListSync({ platform: 'linux', exec, timeout: 7000 })
-        assert.strict.deepStrictEqual(seen, Array.from({ length: 3 }, () => ({ src: 'ps', timeout: 7000, maxBuffer: 64 * 1024 * 1024 })))
+        assert.strict.deepStrictEqual(seen, Array.from({ length: 2 }, () => ({ src: 'ps', timeout: 7000, maxBuffer: 64 * 1024 * 1024 })))
         seen.length = 0
         let exec2 = (prog, args, o) => {
             seen.push(o)
@@ -73,9 +71,8 @@ describe(`execProcessList opt.useSync: 接線(傳給執行函數之選項、內�
         try {
             let a = await execProcessList({ platform: 'linux' })
             let s = execProcessList({ platform: 'linux', useSync: true })
-            let o = execProcessListSync({ platform: 'linux' })
-            assert.strict.deepStrictEqual(used, ['async', 'sync', 'sync'])
-            for (let rows of [a, s, o]) {
+            assert.strict.deepStrictEqual(used, ['async', 'sync'])
+            for (let rows of [a, s]) {
                 assert.strict.deepStrictEqual(rows.map((p) => [p.pid, p.ppid, p.name]), [[4242, 1, '程序甲']])
             }
         }
@@ -85,8 +82,8 @@ describe(`execProcessList opt.useSync: 接線(傳給執行函數之選項、內�
         }
     })
 
-    //警告以函數名為標籤(兩種模式與舊名各自之名), funLog收到之fn同; useSync給了非布林者警告其種類與預設
-    it(`should tag the invalid-option warnings with the function name in both modes and for the old name`, async function() {
+    //警告以函數名為標籤(兩種模式相同), funLog收到之fn同; useSync給了非布林者警告其種類與預設
+    it(`should tag the invalid-option warnings with the function name in both modes`, async function() {
         let ex = () => ok(PS_REAL)
         let collect = async (call) => {
             getOptReader.resetWarned()
@@ -96,12 +93,10 @@ describe(`execProcessList opt.useSync: 接線(傳給執行函數之選項、內�
         }
         let a = await collect((f) => execProcessList({ platform: 'linux', exec: ex, timeout: -1, debug: true, funLog: f }))
         let s = await collect((f) => execProcessList({ platform: 'linux', exec: ex, timeout: -1, debug: true, funLog: f, useSync: true }))
-        let o = await collect((f) => execProcessListSync({ platform: 'linux', exec: ex, timeout: -1, debug: true, funLog: f }))
-        assert.strict.deepStrictEqual([a.length, s.length, o.length], [1, 1, 1])
+        assert.strict.deepStrictEqual([a.length, s.length], [1, 1])
         assert.strict.ok(a[0][0].startsWith('[wsemi execProcessList] invalid opt.timeout: '), a[0][0])
         assert.strict.ok(s[0][0].startsWith('[wsemi execProcessList] invalid opt.timeout: '), s[0][0])
-        assert.strict.ok(o[0][0].startsWith('[wsemi execProcessListSync] invalid opt.timeout: '), o[0][0])
-        assert.strict.deepStrictEqual([a[0][1].fn, s[0][1].fn, o[0][1].fn], ['wsemi execProcessList', 'wsemi execProcessList', 'wsemi execProcessListSync'])
+        assert.strict.deepStrictEqual([a[0][1].fn, s[0][1].fn], ['wsemi execProcessList', 'wsemi execProcessList'])
 
         //useSync給了非布林: 警告固定詞彙(不含輸入值)並取預設(非同步)
         let u = await collect((f) => execProcessList({ platform: 'linux', exec: ex, useSync: 'SECRET-true', debug: true, funLog: f }))
@@ -217,6 +212,9 @@ describe(`execProcessList opt.useSync: 同一組輸入兩種模式(S4、S5)`, fu
         try {
             let s = runSync(() => execProcessList({ platform: 'win32', useSync: true, exec: () => Promise.reject(new Error('later')) }))
             assert.strict.deepStrictEqual([s.ok, s.message], [false, 'process list query failed: powershell exec failed: exec returned a Promise, which the sync version cannot wait for'])
+            //原型為null之原生Promise(無then屬性)亦視為Promise並承接其拒絕
+            let z = runSync(() => execProcessList({ platform: 'win32', useSync: true, exec: () => Object.setPrototypeOf(Promise.reject(new Error('null proto')), null) }))
+            assert.strict.deepStrictEqual([z.ok, z.message], [false, s.message])
             let a = await runAsync(() => execProcessList({ platform: 'win32', exec: () => Promise.resolve(WIN_OK()) }))
             assert.strict.deepStrictEqual([a.ok, a.value.length], [true, 2])
             await new Promise((resolve) => setImmediate(resolve))
@@ -226,6 +224,41 @@ describe(`execProcessList opt.useSync: 同一組輸入兩種模式(S4、S5)`, fu
         finally {
             process.off('unhandledRejection', onRej)
         }
+    })
+
+    //非原生之thenable(如其他Promise實作)以自身之then掛上拒絕處理器
+    it(`should attach a rejection handler to a non-native thenable returned by exec in the sync mode`, function() {
+        let handlers = []
+        let r = runSync(() => execProcessList({ platform: 'win32', useSync: true, exec: () => ({ then: (a, b) => handlers.push([a, b]) }) }))
+        assert.strict.strictEqual(r.ok, false)
+        assert.strict.strictEqual(handlers.length, 1)
+        assert.strict.strictEqual(typeof handlers[0][1], 'function')
+    })
+
+    //規格(JSDoc opt.onTrace): result事件之errorCode為reason為'error'時之錯誤碼字串, 取不到錯誤碼、其餘reason與成功皆為null; 兩種模式相同
+    it(`should give the system error code in errorCode of the result event only for the reason 'error', in both modes`, async function() {
+        let mkErr = (e) => () => ({ status: null, stdout: '', error: e })
+        let rows = [
+            ['cannot start', mkErr(Object.assign(new Error('spawn x ENOENT'), { code: 'ENOENT' })), 'error', null, 'ENOENT'],
+            ['output exceeds the limit', mkErr(Object.assign(new Error('x'), { code: 'ENOBUFS' })), 'error', null, 'ENOBUFS'],
+            ['error without a code', mkErr(new Error('x')), 'error', null, null],
+            ['timeout', mkErr(Object.assign(new Error('x'), { code: 'ETIMEDOUT' })), 'timeout', null, null],
+            ['exit code', () => ({ status: 3, stdout: '', error: null }), 'code', 3, null],
+            ['unparseable output', () => ok('nonsense'), 'parse', 0, null],
+            ['exec throws', () => {
+                throw new Error('boom')
+            }, 'exec', null, null],
+        ]
+        for (let [name, exec, reason, code, errorCode] of rows) {
+            let s = recorder()
+            let a = recorder()
+            await both((u) => execProcessList(withMode({ platform: 'linux', exec, onTrace: (u ? s : a).on }, u)), name)
+            assert.strict.deepStrictEqual(s.events[1], { type: 'result', src: 'ps', ok: false, reason, code, errorCode, via: '', count: null }, name)
+            assert.strict.deepStrictEqual(a.events, s.events, name)
+        }
+        let s = recorder()
+        runSync(() => execProcessList({ platform: 'linux', exec: () => ok(PS_REAL), useSync: true, onTrace: s.on }))
+        assert.strict.deepStrictEqual(s.events[1], { type: 'result', src: 'ps', ok: true, reason: 'ok', code: 0, errorCode: null, via: '', count: 4 })
     })
 
 })
@@ -303,56 +336,18 @@ describe(`execProcessList opt.useSync: 本機實跑(內建執行函數)`, functi
 })
 
 
-describe(`execProcessListSync 舊名之契約不變`, function() {
-
-    it(`should return the same rows as the useSync mode of execProcessList`, async function() {
-        for (let [platform, exec] of [['win32', WIN_OK], ['linux', () => ok(PS_REAL)]]) {
-            let o = execProcessListSync({ platform, exec })
-            let n = execProcessList({ platform, exec, useSync: true })
-            assert.strict.deepStrictEqual(o, n, platform)
-        }
-    })
-
-    it(`should return null (never an empty array, never throw) where the useSync mode throws`, function() {
-        let bad = [
-            () => ({ status: 1, stdout: '', error: null }),
-            () => ok(winOut([])),
-            () => ok('nonsense'),
-            () => null,
-            () => {
-                throw new Error('boom')
-            },
-            () => Promise.reject(new Error('later')),
-        ]
-        for (let exec of bad) {
-            assert.strict.strictEqual(execProcessListSync({ platform: 'win32', exec }), null)
-            assert.strict.strictEqual(runSync(() => execProcessList({ platform: 'win32', exec, useSync: true })).ok, false)
-        }
-    })
-
-    it(`should ignore opt.useSync (always sync) and still call the same shared flow`, function() {
-        for (let v of [false, 'false', null, 0]) {
-            let r = execProcessListSync({ platform: 'win32', exec: WIN_OK, useSync: v })
-            assert.strict.ok(Array.isArray(r), String(v))
-        }
-    })
-
-})
-
-
 describe(`execProcessList JSDoc(S3、S10)`, function() {
 
     let read = (n) => fs.readFileSync(new URL(`../src/${n}.mjs`, import.meta.url), 'utf8')
 
-    it(`should document opt.useSync with its default, both modes of @returns, a sync example, the blocking warning, and the deprecation of the old name`, function() {
+    it(`should document opt.useSync with its default, both modes of @returns, a sync example, the blocking warning, and errorCode of the result event`, function() {
         let s = read('execProcessList')
         assert.strict.ok(/不能處理其他事/.test(s) && /一般情況用非同步/.test(s), 'S10')
         assert.strict.ok(/@param \{Boolean\} \[opt\.useSync=false\]/.test(s))
         assert.strict.ok(/@returns \{Promise\|Array\}/.test(s))
         assert.strict.ok(/@throws \{Error\}/.test(s))
         assert.strict.ok(/useSync: true/.test(s))
-        let o = read('execProcessListSync')
-        assert.strict.ok(/@deprecated 將於下一版移除，改用execProcessList\(/.test(o))
+        assert.strict.ok(/@param \{Function\} \[opt\.onTrace=null\][^\n]*errorCode/.test(s))
     })
 
 })

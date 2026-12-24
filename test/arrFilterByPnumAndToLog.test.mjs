@@ -1,5 +1,6 @@
 import assert from 'assert'
 import arrFilterByPnumAndToLog from '../src/arrFilterByPnumAndToLog.mjs'
+import arrFilterByENum from '../src/arrFilterByENum.mjs'
 
 
 describe(`arrFilterByPnumAndToLog`, function() {
@@ -50,6 +51,13 @@ describe(`arrFilterByPnumAndToLog`, function() {
         let r = arrFilterByPnumAndToLog(NaN)
         let rr = []
         assert.strict.deepStrictEqual(r, rr)
+    })
+
+    it(`should keep Infinity and an overflowing string as Number.MAX_VALUE and a hexadecimal string as its value, unlike arrFilterByENum (JSDoc example)`, function() {
+        let arr = [1, Infinity, '1e400', '0x10', -Infinity]
+        assert.strict.deepStrictEqual(arrFilterByPnumAndToLog(arr), [0, 709.782712893384, 709.782712893384, 2.772588722239781])
+        assert.strict.deepStrictEqual(arrFilterByPnumAndToLog(['Infinity', '-Infinity']), [709.782712893384])
+        assert.strict.deepStrictEqual(arrFilterByENum(arr).filter((v) => v > 0), [1]) //供計算者之寫法
     })
 
 })

@@ -487,7 +487,7 @@ let fix = (v, c, depth) => {
  *
  * 規則見sgud/rule/rulebook_diag.md之R-DIAG-01：只用於外來值(套件自身以固定詞彙組成之reject不經遮罩)；secrets可為字串陣列或getDiagSecrets之結果(取reject清單：只含憑證，不含單獨帳號與儲存路徑；opt.patterns之路徑類樣式不用)
  *
- * 字串回傳遮罩後字串(同maskDiagText)；物件遞迴檢查全部自有屬性(字串、陣列、純物件、巢狀錯誤、Date與包裝物件、函數等之自有屬性；含鍵、Symbol描述與憑證鍵名之值；深度5、節點2000，同一物件之結果沿用，指回進行中祖先之子物件於該祖先之同一次檢查內沿用)：
+ * 字串回傳遮罩後字串(同maskDiagText)；物件遞迴檢查全部自有屬性(字串、陣列、純物件、巢狀錯誤、Date與包裝物件、函數等之自有屬性；含鍵、Symbol描述與憑證鍵名之值〔鍵名同maskDiagCopy，如HTTP用戶端錯誤之config.headers.Cookie、response.headers之set-cookie；鍵名含該字而有值者不論內容皆為需處理〕；深度5、節點2000，同一物件之結果沿用，指回進行中祖先之子物件於該祖先之同一次檢查內沿用)：
  * 無應處理者回傳原物件(身分不變)；有者回傳副本——錯誤以Reflect.construct(內建錯誤類別, [遮罩後message], NewTarget)建立，具[[ErrorData]](util.types.isNativeError為真)且instanceof同類，
  * 自有屬性逐一定義(字串遮罩、巢狀錯誤與陣列遞迴、其餘需處理之物件以maskDiagCopy同規則複製、不需處理者同參照、循環指向副本、同名鍵以序號保留)，stack為遮罩後字串(不可讀時為「類別名: 遮罩後message」)；
  * 副本之上限：錯誤與陣列之鍵數合計2000(超過加[Truncated]鍵)，其內以maskDiagCopy複製之子物件合計5000節點、各自深度8(故副本總深度至多5+8)；

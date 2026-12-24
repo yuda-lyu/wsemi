@@ -9,20 +9,21 @@
 - 規則:
   1. 回傳事件物件(evem)且由實例持有重複計時器(setInterval)之模組,須提供公開之 `ev.clear` 釋放:清除計時器、取消已排定而未發出之事件計時器,其後不再發出事件,可重複呼叫不拋錯.內部骨架 `_detector` 用 `dispose`,不對外.
   2. 計時器為惰性建立者(如 alive 之 trigger 會重建偵測 interval),釋放須為終態:其後之觸發不建立計時器、不發事件,需重新偵測者另建實例.否則停止後才到之觸發會再撐住行程.
-  3. 釋放途中可能由監聽器呼叫(派發中重入),逐筆派發之迴圈每次派發後須檢查已釋放並立即停止.
+  3. 釋放途中可能由監聽器呼叫(派發中重入),逐筆派發之迴圈每次派發後須檢查已釋放並立即停止.派發前執行到之使用端程式(`onTrace` 之回調、複製資料時之存取器)亦可呼叫釋放,故派發前須再檢查一次,已由 `clear` 回傳之單元不得再派發.
   4. 釋放本身不發事件;使用端需補發者由回傳值提供(alive.clear 回傳已發出 enter 且尚未 leave 之 `[{ key, data }]`),回傳值與同族不同時須於 JSDoc 寫明.
 - 盤點指令: `git grep -l "evem()" -- src`,對所得各檔以 `git grep -n -E "setInterval\(|ev\.(clear|dispose|off)\s*=" -- <檔>` 比對有無釋放.
 - 站點全集與判準(2026-10-13 盤點,src 內 setInterval 共 17 處):
-  - `src/alive.mjs`: 已套(2026-10-13 新增 clear,終態、回傳已 enter 者、逐出迴圈重入防護).
+  - `src/alive.mjs`: 已套(2026-10-13 新增 clear,終態、回傳已 enter 者、逐出迴圈重入防護;2026-12-24 起另有: 單元數以計數器累計而不逐次列舉全部鍵,同時進出 n 個單元之耗時與 n 成正比;`leave` 事件、`get`、`clear` 之資料逐單元以同一函數 `copyData` 複製,複製拋錯者該單元之資料為 `null`,不拋錯、不影響其他單元與偵測之停止).
   - `src/cacheSt.mjs`、`src/fsTask.mjs`、`src/fsWatchFile.mjs`、`src/fsWatchFolder.mjs`、`src/domDetect.mjs`(2 處): 已套(ev.clear).
   - `src/domIsStable.mjs`(event 模式): 經 `_detector` 之 dispose,已套.
   - `src/domDropFiles.mjs`: 僅一次性 setTimeout,釋放為 `off`(DOM 監聽),不適用.
   - `src/pmThrottle.mjs`: 事件物件只在內部使用、不回傳,不適用.
   - debounce、domAlert、domDragPreview、domFadeIn、domFadeOut、domTooltip、pmDebounce、waitFun: 不回傳事件物件且有自行 clearInterval 之路徑(做完即停),不適用.
 - 已知限制: (2026-10-13 已修,見 R-KEYMAP-01)alive 之佇列原為一般物件.
-- 測試: `test/alive.test.mjs`(範例 test1 序列不變、test2 clear 範例、clear 段 9 項:回傳已 enter 者、立即 clear 取消 enter、只回傳已 enter、離開後再觸發未 enter 不回傳、重複呼叫、clear 後 trigger 無效、enter 派發中 clear、leave 派發中 clear 不拋錯並停止本輪、子行程驗無遺留計時器且立即結束).指令: `npx mocha --no-parallel test/alive.test.mjs --timeout 180000`.子行程查 `process.getActiveResourcesInfo()` 須於呼叫 clear 之計時器回呼結束後(setImmediate)再查.
+- 測試: `test/alive.test.mjs`(範例 test1 序列不變、test2 clear 範例、clear 段 9 項:回傳已 enter 者、立即 clear 取消 enter、只回傳已 enter、離開後再觸發未 enter 不回傳、重複呼叫、clear 後 trigger 無效、enter 派發中 clear、leave 派發中 clear 不拋錯並停止本輪、子行程驗無遺留計時器且立即結束).指令: `npx mocha --no-parallel test/alive.test.mjs --timeout 180000`.子行程查 `process.getActiveResourcesInfo()` 須於呼叫 clear 之計時器回呼結束後(setImmediate)再查.2026-12-24 增〈now〉7 案(同時進出與再進入時每筆事件之單元數、特殊鍵名、停止後重新計數、`onTrace` 之 enter 與 leave 回調及資料存取器內呼叫 clear 三案、大量單元之耗時隨個數線性〔以同機之小量基準換算〕)與〈data〉4 案(不可複製者恰派發一次 leave 且資料為 null 而後停止偵測、子行程無未捕捉例外、`get` 與 `clear` 只有該單元為 null、各種可複製值與函數、Error、Promise 之參照).
 - 變更紀錄:
   - 2026-10-13: 依 w-serv-broadcast 之建議wsemi修正.md,alive 新增 clear;原版一次 trigger 即撐住行程至 timeAlive 後(預設約 10016ms 才結束),改版於 100ms 時 clear 後行程隨即結束(自啟動起約 108ms);變異測試 8 項皆被抓到.同日修 evEmit 說明之 `evEmitDefer` 為 `evEmitDelay`.
+  - 2026-12-24(晚於 1.9.125): alive 每派發一筆即以 `size(q)` 列舉全部鍵,大量單元同時進出之耗時與個數平方成正比,改為計數器;複製不可複製之資料原會於計時器回呼內拋出未捕捉例外,改為 `null`;`onTrace` 或資料之存取器內呼叫 clear 後仍派發已由 clear 回傳之單元,改為不派發.變異 14/14 殺.
 
 ## R-PM-SETTLE-01 以呼叫端函數或 Promise 之結果決定流程者:必定 settle、不產生未處理之 rejection/例外、佇列必定續行、失敗路徑必清理且可重試
 
@@ -96,6 +97,7 @@
   6. 移除之通知:`message` 事件 `{ fun: 'remove', key, msg: 'expired' }`、`onTrace` 之 `expire`(`key`、`age`),不另發 `remove`.
   7. 未曾設定 `removeWhenExpired` 之實例不判定、不掃描;掃描間隔自首個此類 key 設定時起算.
   8. `timeSweep` 為 `cache()` 之實例選項,K3:正整數(`iseint { min:1 }`),非預期用預設 1000,以 `optVal.defer()` 取值.
+  9. `timeFrom` 為 `'start'`(預設)者,快取時間為**呼叫 `fun` 之前一刻**另取之 `Date.now()`,不沿用本次過期判定之時刻: 判定之後、呼叫 `fun` 之前尚有掃描與觀察回調,沿用即把其耗時計入,使快取提早過期.`fun` 自身同步階段之耗時計入;`'end'` 自 `fun` 落定時起算.
 - 站點全集:`src/cache.mjs` 之 `set`、`get`、`getProxy`、`update`、`clear`、`remove`(6).盤點指令:`git grep -n -E "judgeKey\(|judgeAndSweep\(|dropIfExpired\(" -- src/cache.mjs`.判準:新增回傳或變更快取資料之公開函數時,須先呼叫 `judgeKey` 或 `judgeAndSweep`.
-- 測試:`test/cache.test.mjs` 之 `cache removeWhenExpired與timeSweep(過期key之自動移除)` 23 案(假時鐘與 `onTrace` 事件;子行程自然結束 1 案),`test/optValG5timerFlow.test.mjs` 之 `cache opt.timeSweep`(G5).指令:`npx mocha test/cache.test.mjs test/optValG5timerFlow.test.mjs --timeout 180000`.
+- 測試:`test/cache.test.mjs` 之 `cache removeWhenExpired與timeSweep(過期key之自動移除)`(假時鐘與 `onTrace` 事件;子行程自然結束 1 案;2026-12-24 增: 同一實例混用有無 `removeWhenExpired` 之 key 2 案〔規則 1;原「未設定者」之案所用實例未啟用掃描,把掃描改為不看此選項亦不轉紅〕、規則 9 之 `timeFrom` 3 種寫法 × 觀察回調於 `expire`／`get`／`start` 事件耗時 9 案、`start` 與 `end` 之起算 1 案),`test/optValG5timerFlow.test.mjs` 之 `cache opt.timeSweep`(G5).指令:`npx mocha test/cache.test.mjs test/optValG5timerFlow.test.mjs --timeout 180000`.
 - **第 845 項②(2026-12-04 ws867)之增訂(規則 5 `importResources`)**: 陣列 Proxy 之 `length` 須為合法陣列長度(0～2^32-1 之整數)且不小於其自有可列舉索引鍵(小於 2^32-1 者)所示,否則 reject `invalid pathItems: must be a non-empty string, an object or an array of them`;`pathItem.func` 回傳 generator 物件即 reject `invalid pathItems.func: must not return a generator object`(R-CALLBACK-01 規則 5);破壞性變更第 107 項.

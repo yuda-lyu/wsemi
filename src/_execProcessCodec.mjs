@@ -146,7 +146,7 @@ function chcpLabel(stdout) {
 }
 
 
-//getSystemCodePageSync, getSystemCodePage之同步版(供不可非同步之處, 如execProcessKillPidSync), 不拋錯: win32以<SystemRoot>\System32\chcp.com查詢(絕對路徑, 不經shell與PATH), 成功即寫入同一快取(其後兩版皆不再查詢), 失敗回utf-8且不快取; 非win32一律utf-8
+//getSystemCodePageSync, getSystemCodePage之同步版(供不可非同步之處, 如execProcessKillPid之同步模式), 不拋錯: win32以<SystemRoot>\System32\chcp.com查詢(絕對路徑, 不經shell與PATH), 成功即寫入同一快取(其後兩版皆不再查詢), 失敗回utf-8且不快取; 非win32一律utf-8
 //  timeout為查詢之逾時毫秒
 let syncSystemLabel = null
 function getSystemCodePageSync(timeout = 10000) {

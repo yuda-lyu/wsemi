@@ -34,6 +34,6 @@
   4. **輸入檢查**: 同一路徑重複、同一路徑既為檔案又為資料夾、檔案之路徑為根者同步拋錯,訊息以索引指出元素.
   5. **讀取失敗**: 選入後被刪除者 `ENOENT`(執行環境不分者 `EIO`),被改動、讀不全者 `EIO`,原錯誤置於 `cause`;不得回空內容.
   6. `opt.useIgnoreCase`(預設 `false`)經 `getOptReader` 讀取,非預期者取預設(K3).
-- **可用之 Core**(以全部 44 個 `fs*Core` 實跑,`test/tools/genFspObjCores.mjs` 之呼叫表須含每一個 Core): 可用 18 個(判定與列舉 10、`fsReadTextCore`／`fsReadJsonCore` 之 `useSync: false`、雜湊 6);`fsRealPathCore` 缺 `readlinkSync`,`fsGetFileHashSyncCore` 缺 `openSync`、`readSync`、`closeSync`,寫入類 24 個缺寫入方法.
+- **可用之 Core**(以全部 43 個 `fs*Core` 實跑,`test/tools/genFspObjCores.mjs` 之呼叫表須含每一個 Core): 可用 18 個(判定與列舉 10、`fsReadTextCore`／`fsReadJsonCore` 之 `useSync: false`、雜湊 6);`fsRealPathCore` 缺 `readlinkSync`,`fsGetFileHashCore` 之 `useSync: true` 缺 `openSync`、`readSync`、`closeSync`,寫入類 24 個缺寫入方法.
 - **測試**: `test/genFspObj.test.mjs`(與 Node 之 `fs`、`path.posix` 對照、固定種子亂數路徑、內建模組封鎖之子行程、真實 fs 不外流)、`test/genFspObjBrowser.test.mjs`(Chromium: `<input webkitdirectory>`、`filesTree`、`entries`、逾 100 檔、刪除與改動;打包結果不含任何模組匯入).
 - **已知限制**: 大小寫對照與列舉次序於喬治亞、切羅基、帶下標 iota 之希臘字母及較新之擴充字母與 Windows 不盡相同;只以 Chromium 實測,未測 Firefox、Safari.

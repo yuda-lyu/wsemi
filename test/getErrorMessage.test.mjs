@@ -953,4 +953,337 @@ describe(`getErrorMessage`, function() {
         assert.strict.deepStrictEqual(bad, [])
     })
 
+    //wc, 建立訊息為m且cause為c之錯誤
+    let wc = (m, c) => {
+        return new Error(m, { cause: c })
+    }
+
+    //wa, 建立AggregateError, 給c時帶cause
+    let wa = (es, m, c) => {
+        return c === undefined ? new AggregateError(es, m) : new AggregateError(es, m, { cause: c })
+    }
+
+    describe(`functions are never printed as source code`, function() {
+
+        //SRC, 各夾具之函數本體內皆含此文字, 任一結果含之即為輸出原始碼
+        let SRC = 'SRC-MARK-5506'
+        let fn = function() {
+            return 'SRC-MARK-5506'
+        }
+        let arrow = () => 'SRC-MARK-5506'
+        class Cls {
+            m() {
+                return 'SRC-MARK-5506'
+            }
+        }
+        let withProps = (props) => {
+            return Object.assign(function() {
+                return 'SRC-MARK-5506'
+            }, props)
+        }
+        let e2 = new Error('e2')
+        let c = new Error('c')
+        let T = { useCause: true, useAggregate: true }
+        let revokedFn = Proxy.revocable(fn, {})
+        revokedFn.revoke()
+        class Base {
+            static message = 'm'
+        }
+        class Sub extends Base {
+            m() {
+                return 'SRC-MARK-5506'
+            }
+        }
+
+        let cases = [
+            ['function', fn, {}, '[Function]'],
+            ['arrow function', arrow, {}, '[Function]'],
+            ['class', Cls, {}, '[Function]'],
+            ['revoked function proxy', revokedFn.proxy, {}, '[Function]'],
+            ['function with own message', withProps({ message: 'm' }), {}, 'm'],
+            ['class with inherited message', Sub, {}, 'm'],
+            ['function with empty message', withProps({ message: '' }), {}, '[Function]'],
+            ['function with non-string message', withProps({ message: { a: 1 } }), {}, '[Function]'],
+            ['function whose message getter throws', Object.defineProperty(withProps({}), 'message', {
+                get: () => { // eslint-disable-line getter-return
+                    throw new Error('getter')
+                },
+            }), {}, '[Function]'],
+            ['function with cause and no message', withProps({ cause: c }), {}, '[Function]'],
+            ['function with cause and no message, both options', withProps({ cause: c, errors: [e2] }), T, '[Function]'],
+            ['function with message and cause, useCause', withProps({ message: 'm', cause: c }), { useCause: true }, 'm'], //不看cause(原為m <- c)
+            ['message is a function', { message: fn }, {}, '[Function]'],
+            ['message of an Error is a function', Object.assign(new Error('x'), { message: Cls }), {}, '[Function]'],
+            ['cause is a function', wc('top', fn), { useCause: true }, 'top <- [Function]'],
+            ['cause is a function having its own cause', wc('top', withProps({ cause: c })), { useCause: true }, 'top <- [Function] <- c'],
+            ['message of cause is a function', wc('top', { message: fn }), { useCause: true }, 'top <- [Function]'],
+            ['cause is a function while message is empty', wc('', fn), {}, '[Function]'],
+            ['errors contain a function', wa([fn, e2], 'outer'), { useAggregate: true }, 'outer [[Function]; e2]'],
+            ['function as an object property', { a: fn }, {}, '{}'], //不變(JSON.stringify略去)
+            ['function as an array item', [fn], {}, '[null]'], //不變
+            ['truncated by lengthMessageMax', fn, { lengthMessageMax: 8 }, '[Func...'], //照現行截斷規則
+            ['truncated by lengthMessageMax below 4', fn, { lengthMessageMax: 3 }, '[Fu'],
+        ]
+        for (let [name, v, opt, rr] of cases) {
+            it(`should return '${rr}' for: ${name}`, function() {
+                assert.ok(String(fn).includes(SRC) && String(arrow).includes(SRC) && String(Cls).includes(SRC) && String(Sub).includes(SRC)) //前提: 夾具之原始碼含標記
+                let r = getErrorMessage(v, opt)
+                assert.strict.deepStrictEqual(r, rr)
+                assert.ok(!r.includes(SRC))
+            })
+        }
+
+        it(`should read message of a function exactly once`, function() {
+            let n = 0
+            let f = Object.defineProperty(function() {}, 'message', {
+                get() {
+                    n += 1
+                    return 'g'
+                },
+            })
+            assert.strict.deepStrictEqual(getErrorMessage(f), 'g')
+            assert.strict.deepStrictEqual(n, 1)
+        })
+
+    })
+
+    describe(`an array is never turned into text by toString (its functions would become source code)`, function() {
+
+        let SRC = 'SRC-MARK-5507'
+        let fn = function() {
+            return 'SRC-MARK-5507'
+        }
+        let bad = {
+            toJSON() {
+                throw new Error('toJSON')
+            },
+        }
+        let withToJSON = (toJSON) => Object.assign([fn], { toJSON })
+        let errOf = (message) => Object.defineProperty(new Error('x'), 'message', { value: message, enumerable: false }) //錯誤之message為不可列舉(同new Error(…)), JSON不列出
+        let revokedArr = () => {
+            let p = Proxy.revocable([fn], {})
+            p.revoke()
+            return p.proxy
+        }
+        let cases = [
+            ['array whose JSON fails', [fn, bad], {}, '[object Array]'],
+            ['array whose toJSON throws', withToJSON(bad.toJSON), {}, '[object Array]'],
+            ['array whose toJSON returns {}', withToJSON(() => ({})), {}, '[object Array]'],
+            ['message is such an array', { message: [fn, bad] }, {}, ''],
+            ['message is such an array and cause has text', { message: [fn, bad], cause: new Error('c') }, {}, 'c'],
+            ['message is an array whose toJSON returns {}', { message: withToJSON(() => ({})) }, {}, '{}'],
+            ['message of an Error is such an array', errOf([fn, bad]), {}, '[object Error]'],
+            ['cause is such an array', wc('top', [fn, bad]), { useCause: true }, 'top <- [object Array]'],
+            ['array without functions whose JSON fails', [1, bad], {}, '[object Array]'],
+            ['message is an Error whose message is a function', { message: errOf(fn) }, {}, '{}'],
+            ['message is an Error whose message is an array', { message: errOf([fn]) }, {}, '{}'],
+            ['message is an Error whose name is a function', { message: Object.assign(new Error('m'), { name: fn }) }, {}, '{}'],
+            ['name of an Error without a message is a function (an empty message stays empty)', Object.assign(new Error(''), { name: fn }), {}, ''],
+            ['array whose JSON works', [fn, 'a'], {}, '[null,"a"]'], //不變
+            ['message of an Error is an array whose JSON works', errOf([fn, 'a']), {}, '[null,"a"]'], //不變
+            ['revoked array proxy', revokedArr(), {}, ''], //不變
+            ['message is a revoked array proxy and cause has text', { message: revokedArr(), cause: new Error('c') }, {}, 'c'], //不變(判型拋錯不使其他來源遺失)
+            ['message of an Error is a revoked array proxy', errOf(revokedArr()), {}, '[object Error]'], //不變
+        ]
+        for (let [name, v, opt, rr] of cases) {
+            it(`should return '${rr}' for: ${name}`, function() {
+                assert.ok(String([fn]).includes(SRC)) //前提: 陣列之toString會帶出函數原始碼
+                let r = getErrorMessage(v, opt)
+                assert.strict.deepStrictEqual(r, rr)
+                assert.ok(!r.includes(SRC))
+            })
+        }
+
+    })
+
+    describe(`unreadable errors do not discard the texts already taken`, function() {
+
+        let boom = () => {
+            throw new Error('unreadable')
+        }
+        let e1 = new Error('e1')
+        let e3 = new Error('e3')
+        let T = { useCause: true, useAggregate: true }
+        let A = { useAggregate: true }
+        let withErrors = (msg, errors) => Object.assign(new Error(msg), { errors })
+        let badItem = () => Object.defineProperty([e1, 0, e3], 1, { get: boom, enumerable: true })
+        let revokedArr = () => {
+            let p = Proxy.revocable([e1], {})
+            p.revoke()
+            return p.proxy
+        }
+        let lengthIs = (f) => new Proxy([e1, e3], { get: (t, k) => (k === 'length' ? f() : Reflect.get(t, k)) })
+        let cases = [
+            ['an item getter throws: only that item is skipped', wc('top', withErrors('outer', badItem())), T, 'top <- outer [e1; e3]'],
+            ['errors is a revoked Proxy', wc('top', withErrors('outer', revokedArr())), T, 'top <- outer'],
+            ['reading length throws', wc('top', withErrors('outer', lengthIs(boom))), T, 'top <- outer'],
+            ['length is not convertible to a number', wc('top', withErrors('outer', lengthIs(() => Symbol('n')))), T, 'top <- outer'],
+            ['in the third layer', wc('a', wc('b', withErrors('c', revokedArr()))), T, 'a <- b <- c'],
+            ['in the input itself: item', withErrors('own', badItem()), A, 'own [e1; e3]'],
+            ['in the input itself: revoked Proxy', withErrors('own', revokedArr()), A, 'own'],
+            ['in the input itself: length', withErrors('own', lengthIs(boom)), A, 'own'],
+            ['empty message, item getter throws', withErrors('', badItem()), A, 'e1; e3'],
+            ['a skipped item still counts towards levelCauseMax', withErrors('own', badItem()), { ...A, levelCauseMax: 2 }, 'own [e1]'],
+        ]
+        for (let [name, v, opt, rr] of cases) {
+            it(`should return '${rr}': ${name}`, function() {
+                assert.strict.deepStrictEqual(getErrorMessage(v, opt), rr)
+            })
+        }
+
+        it(`should read each item of errors exactly once`, function() {
+            let n = 0
+            let errors = Object.defineProperty([0], 0, {
+                get() {
+                    n += 1
+                    return e1
+                },
+                enumerable: true,
+            })
+            assert.strict.deepStrictEqual([getErrorMessage(withErrors('own', errors), A), n], ['own [e1]', 1])
+        })
+
+    })
+
+    describe(`opt.useAggregate with an empty message`, function() {
+
+        let e1 = new Error('e1')
+        let e2 = new Error('e2')
+        let A = { useAggregate: true }
+        let selfAgg = wa([], '')
+        selfAgg.errors.push(selfAgg, e2)
+        let badErrors = Object.defineProperty(wa([], ''), 'errors', {
+            get() {
+                throw new Error('getter')
+            },
+        })
+        let cases = [
+            ['errors joined by "; " as for an input without message', wa([e1, e2], ''), A, 'e1; e2'],
+            ['items with an empty message are skipped', wa([new Error(''), e2], ''), A, 'e2'],
+            ['items without text are skipped and a string item is used', wa([null, 's'], ''), A, 's'],
+            ['no items', wa([], ''), A, ''],
+            ['all items are empty', wa([new Error(''), null, ''], ''), A, ''],
+            ['cause takes precedence', wa([e1], '', new Error('c')), A, 'c'],
+            ['errors are used when cause has no text', wa([e1], '', new Error('')), A, 'e1'],
+            ['errors contain itself', selfAgg, A, 'e2'],
+            ['errors getter throws', badErrors, A, ''],
+            ['non-empty message', wa([e1, e2], 'outer'), A, 'outer [e1; e2]'], //不變
+            ['no message', { errors: [e1, e2] }, A, 'e1; e2'], //不變
+            ['useAggregate not given', wa([e1, e2], ''), {}, ''], //不變
+            ['useCause only', wa([e1, e2], ''), { useCause: true }, ''], //不變
+            ['levelCauseMax limits the checked items', wa([new Error(''), new Error(''), e2], ''), { useAggregate: true, levelCauseMax: 2 }, ''], //取用之項數仍受levelCauseMax限制
+            ['levelCauseMax 3 reaches the third item', wa([new Error(''), new Error(''), e2], ''), { useAggregate: true, levelCauseMax: 3 }, 'e2'],
+        ]
+        for (let [name, v, opt, rr] of cases) {
+            it(`should return '${rr}': ${name}`, function() {
+                assert.strict.deepStrictEqual(getErrorMessage(v, opt), rr)
+            })
+        }
+
+    })
+
+    describe(`opt.useAggregate applies to each cause`, function() {
+
+        let e1 = new Error('e1')
+        let e2 = new Error('e2')
+        let T = { useCause: true, useAggregate: true }
+        let C = { useCause: true }
+        let A = { useAggregate: true }
+        let cases = [
+            ['fetch-like error, both options', wc('fetch failed', wa([e1, e2], '')), T, 'fetch failed <- e1; e2'],
+            ['cause with message, both options', wc('top', wa([e1, e2], 'outer')), T, 'top <- outer [e1; e2]'],
+            ['items of an aggregate in a cause use their own cause as usual', wc('top', wa([wc('', new Error('x'))], 'outer')), T, 'top <- outer [x]'],
+            ['errors of an item are not expanded', wc('top', wa([wa([e1], 'in'), e2], 'outer')), T, 'top <- outer [in; e2]'],
+            //只給useCause: 不變
+            ['useCause only, empty message', wc('fetch failed', wa([e1, e2], '')), C, 'fetch failed'],
+            ['useCause only, with message', wc('top', wa([e1, e2], 'outer')), C, 'top <- outer'],
+            //只給useAggregate且外層有訊息: 不變
+            ['useAggregate only, outer has message', wc('fetch failed', wa([e1, e2], '')), A, 'fetch failed'],
+            ['useAggregate only, outer has message, cause with message', wc('top', wa([e1, e2], 'outer')), A, 'top'],
+            //只給useAggregate且外層訊息為空或無message: 結果取自cause, 該cause為AggregateError者帶出其errors
+            ['useAggregate only, both empty', wc('', wa([e1, e2], '')), A, 'e1; e2'],
+            ['useAggregate only, outer empty', wc('', wa([e1, e2], 'outer')), A, 'outer [e1; e2]'],
+            ['useAggregate only, outer without message', { cause: wa([e1, e2], 'outer') }, A, 'outer [e1; e2]'],
+            ['useAggregate only, outer is an empty aggregate', wa([e1, e2], '', wa([new Error('c1'), new Error('c2')], 'co')), A, 'co [c1; c2]'],
+            //levelCauseMax: 層數與項數同受限制
+            ['levelCauseMax 1', wc('top', wa([e1, e2], 'outer', new Error('z'))), { ...T, levelCauseMax: 1 }, 'top <- outer [e1]'],
+            ['levelCauseMax 2', wc('top', wa([e1, e2, new Error('e3')], 'outer', wc('z', new Error('zz')))), { ...T, levelCauseMax: 2 }, 'top <- outer [e1; e2] <- z'],
+        ]
+        for (let [name, v, opt, rr] of cases) {
+            it(`should return '${rr}': ${name}`, function() {
+                assert.strict.deepStrictEqual(getErrorMessage(v, opt), rr)
+            })
+        }
+
+    })
+
+    describe(`each cause is read once along the chain`, function() {
+
+        let e1 = new Error('e1')
+        let e2 = new Error('e2')
+        let T = { useCause: true, useAggregate: true }
+        let C = { useCause: true }
+
+        //mutual, 兩個互為cause之AggregateError
+        let mutual = (ma, mb) => {
+            let a = wa([e1], ma)
+            let b = wa([e2], mb)
+            a.cause = b
+            b.cause = a
+            return a
+        }
+
+        //空訊息互相參照: 不得連外層訊息也遺失(堆疊溢位後被最外層catch收掉者回空字串)
+        let cases = [
+            ['mutual causes with empty messages, useCause', wc('top', mutual('', '')), C, 'top'],
+            ['mutual causes with empty messages, both options', wc('top', mutual('', '')), T, 'top <- e1 <- e2'],
+            ['mutual causes with messages, both options', wc('top', mutual('A', 'B')), T, 'top <- A [e1] <- B [e2]'],
+            ['input itself is in the loop', mutual('', ''), T, 'e2'], //起點之errors只在取不到cause時用
+            ['one empty layer', wc('top', wc('', new Error('x'))), C, 'top <- x'],
+            ['two empty layers', wc('top', wc('', wc('', new Error('x')))), C, 'top <- x'],
+            ['empty input over empty layers', wc('', wc('', wc('', new Error('x')))), {}, 'x'],
+            ['a layer without message shows its own content, not the text of its cause', wc('top', { a: 1, cause: new Error('x') }), C, 'top <- {"a":1} <- x'],
+            ['cause inside an object message is not in the chain and is kept', wc('top', { message: { x: 1, cause: 'in' } }), C, 'top <- {"x":1,"cause":"in"}'],
+            ['a layer keeps its own content when toJSON of its cause throws', wc('top', {
+                a: 1,
+                cause: {
+                    toJSON() {
+                        throw new Error('toJSON')
+                    },
+                },
+            }), C, 'top <- {"a":1}'],
+        ]
+        for (let [name, v, opt, rr] of cases) {
+            it(`should return '${rr}': ${name}`, function() {
+                assert.strict.deepStrictEqual(getErrorMessage(v, opt), rr)
+            })
+        }
+
+        it(`should read each cause at most once for a chain of 24 empty messages (the work does not double per layer)`, function() {
+            let n = 0
+            let mk = (deep) => {
+                let cur = new Error('deepest')
+                for (let i = 0; i < deep; i++) {
+                    let inner = cur
+                    cur = Object.defineProperty(wa([], ''), 'cause', {
+                        get() {
+                            n += 1
+                            return inner
+                        },
+                    })
+                }
+                return cur
+            }
+            for (let opt of [{}, C, T]) {
+                n = 0
+                assert.strict.deepStrictEqual(getErrorMessage(mk(24), { ...opt, levelCauseMax: 24 }), 'deepest')
+                assert.ok(n <= 24, `cause getters ran ${n} times`)
+                n = 0
+                assert.strict.deepStrictEqual(getErrorMessage(mk(24), opt), '') //預設只看8層
+                assert.ok(n <= 8, `cause getters ran ${n} times`)
+            }
+        })
+
+    })
+
 })

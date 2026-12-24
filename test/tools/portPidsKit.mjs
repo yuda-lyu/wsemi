@@ -1,4 +1,4 @@
-//execProcessPortPids與execProcessPortPidsSync之測試共用: 固定輸出之夾具、注入之執行函數、判定流程之案例表(兩版跑同一張表, 驗證共用同一套規則)
+//execProcessPortPids(含opt.useSync同步模式)之測試共用: 固定輸出之夾具、注入之執行函數、判定流程之案例表(兩種模式跑同一張表, 驗證共用同一套規則)
 //  規格(主控run01規劃): ①監聽列＝TCP、本地埠相符、遠端位址為萬用位址(0.0.0.0/::/[::]/*)且遠端埠0、PID>0, 不依狀態欄; ②Windows先netstat -ano(不加-p TCP), 查無時再以PowerShell確認(資料來源'powershell': 優先作業系統API GetExtendedTcpTable, 失敗時退回Get-NetTCPConnection -LocalPort, 兩路徑輸出同一格式; wu312), 兩者皆查無才判無人;
 //  ③Linux/macOS為lsof -nP -iTCP:<port> -sTCP:LISTEN -t, 離開碼1=無人; ④失敗(指令不存在、逾時、非預期之離開碼、輸出無法解析)與無人嚴格分開, 絕不以空清單表示失敗
 import assert from 'assert'
@@ -158,7 +158,7 @@ function recEvents() {
 //checkEvents, 事件之共同斷言: 凍結、各type欄位固定、run/result成對且src依序、settle恰一個且在最後
 let FIELDS = {
     run: ['type', 'src', 'timeout'],
-    result: ['type', 'src', 'ok', 'reason', 'code', 'count'],
+    result: ['type', 'src', 'ok', 'reason', 'code', 'errorCode', 'count'],
     settle: ['type', 'ok', 'reason', 'src', 'count', 'msg'],
 }
 function checkEvents(evs, srcs) {

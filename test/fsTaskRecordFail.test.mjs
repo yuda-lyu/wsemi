@@ -283,6 +283,59 @@ describe(`fsTask、fsEvem 紀錄檔與事件檔讀寫失敗之回報(R-FS-RECORD
             assert.ok(['EPERM', 'EACCES'].includes(logs[0].safe.errCode), `errCode=${logs[0].safe.errCode}`)
         })
 
+        //R-DIAG-01、R-FS-RECORD-01: 派發error事件時error監聽者自身拋錯(或回傳之Promise被拒), 仍須經診斷出口通報一次; 有funLog者只交funLog
+        //  派發經evEmitCore, 其診斷出口由fsEvem以第6引數傳入: 漏傳時通報之拋錯被隔離, console與funLog皆收不到而無跡可循
+        for (let [label, useFunLog, listener] of [
+            ['console.error when the error listener throws', false, () => {
+                throw new RangeError('SECRET-L')
+            }],
+            ['opt.funLog only when the error listener throws', true, () => {
+                throw new RangeError('SECRET-L')
+            }],
+            ['console.error when the error listener returns a rejected promise', false, () => Promise.reject(new RangeError('SECRET-L'))],
+        ]) {
+            it(`should report once to ${label} while handling an unreadable event file`, async function() {
+                this.timeout(60000)
+                let d = mk()
+                let fd = path.join(d, 'ev')
+                let tr = traceRec({ guard: 40000 })
+                let logs = [] //console.error之引數
+                let funLogs = [] //funLog之label與安全摘要
+                let calls = []
+                let orig = console.error
+                let restore = () => {}
+                let ev = null
+                console.error = (...a) => logs.push(a)
+                try {
+                    let opt = { fd, timeInterval: 20, onTrace: tr.on }
+                    if (useFunLog) {
+                        opt.funLog = (lb, safe) => funLogs.push([lb, safe])
+                    }
+                    ev = fsEvem(opt)
+                    ev.on('error', (m) => {
+                        calls.push(m.fun)
+                        return listener()
+                    })
+                    await tr.wait((e) => e.type === 'ready')
+                    ev.emit('e4', { w: 4 })
+                    restore = denyRead(path.join(fd, 'e4'))
+                    await tr.wait((e) => e.type === 'fail' || e.type === 'emit')
+                    await new Promise((resolve) => setImmediate(resolve)) //被拒者之通報於微任務執行
+                }
+                finally {
+                    restore()
+                    if (ev) {
+                        ev.clear()
+                    }
+                    console.error = orig
+                }
+                let want = calls.map(() => ['[wsemi fsEvem] listener threw', { errType: 'RangeError' }])
+                assert.ok(calls.length >= 1 && calls.every((v) => v === 'readEvent'), 'precondition: the error listener is called for the failed read')
+                assert.strict.deepStrictEqual(useFunLog ? funLogs : logs, want) //每次派發恰通報一次, 摘要不含訊息
+                assert.strict.deepStrictEqual(useFunLog ? logs : funLogs, [])
+            })
+        }
+
         it(`should dispatch a readable event normally (control)`, async function() {
             this.timeout(60000)
             let d = mk()

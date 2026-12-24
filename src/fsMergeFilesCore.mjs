@@ -3,7 +3,7 @@ import genPm from './genPm.mjs'
 import isearr from './isearr.mjs'
 import isestr from './isestr.mjs'
 import isErr from './isErr.mjs'
-import fsParentDir, { fsSplitEntry } from './_fsParentDir.mjs'
+import fsParentDir, { fsPathKey, isStreamPath } from './_fsParentDir.mjs'
 import getFileName from './getFileName.mjs'
 import fsIsFileCore from './fsIsFileCore.mjs'
 import { createFolderRaw } from './fsCreateFolderCore.mjs'
@@ -14,43 +14,74 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { readLength } from './_arrayLength.mjs'
-import { statFollowOrNull, isSameFileFollow, detachTarget, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
+import { statFollowOrNull, fileId, isSameFileFollow, detachTarget, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
 
 let MSG_MERGE_SAME = 'invalid fpOut: must not be the same file as any of fpsIn'
 let MSG_MERGE_OUT = 'invalid fpOut: must be a file path'
+let MSG_MERGE_KIND = 'invalid fpOut: must be a file or not exist'
 
 
-//isPartAtOut, 尚不存在之切片與輸出為同一目錄項(上層資料夾為同一者且名稱相同; 呼叫前輸出之上層已建立, 輸出既存者與之同一目錄項之切片必然既存): 寫入建立輸出後該切片即為輸出本身, 邊讀邊寫無止境增長(R-FS-SAMEFILE-01)
-function isPartAtOut(fpsIn, fpOut, { fs }, opt) {
-    let fpsNone = fpsIn.filter((fp) => statFollowOrNull(fp, { fs }) === null)
-    if (fpsNone.length === 0) {
-        return false
+//chkParts, 依序核對各切片皆為既存檔案、彼此不為同一檔且能開啟讀取, 回第一個不合者之說明字串, 皆符合回null: 併入一片即刪除該片, 途中才發現不合者已無法還原, 故於建立上層資料夾與開啟輸出之前核對全部切片(R-FS-MERGE-CHK-01)
+//  狀態取不到(含讀取拋錯)者視同不是既存檔案(同fsIsFileCore)
+//  同一檔: 路徑字串相同, 或dev與ino相同(fileId, 判定同R-FS-SAMEFILE-01; 含只差大小寫之寫法、經目錄連結與硬連結); 任一者取不到ino時只差大小寫者於Windows語意亦視為同一檔(無從分辨, 不放行)
+//  以Set、Map比對, 每片只取一次狀態, 不兩兩比對
+//  能否讀取: 以唯讀開啟後隨即關閉(不讀內容); 開啟失敗(被他程式獨占、無讀取權限等)者同「不是既存檔案」之句, 後附系統錯誤碼
+function chkParts(fpsIn, { fs }, optPath) {
+    let ids = new Set()
+    let names = new Set()
+    let keys = new Map() //比較鍵 → 以此鍵出現之切片是否皆取得識別
+    for (let i = 0; i < fpsIn.length; i++) {
+        let fp = fpsIn[i]
+        let s = null
+        try {
+            s = fsIsFileCore(fp, { fs }) ? statFollowOrNull(fp, { fs }) : null
+        }
+        catch (err) {}
+        if (s === null) {
+            return `invalid fpsIn[${i}]: must be an existing file`
+        }
+        let id = fileId(s)
+        let key = fsPathKey(fp, optPath)
+        let sameKey = keys.has(key) && (id === null || keys.get(key) === false)
+        if (names.has(fp) || sameKey || (id !== null && ids.has(id))) {
+            return `invalid fpsIn[${i}]: must not repeat another item`
+        }
+        try {
+            fs.closeSync(fs.openSync(fp, 'r'))
+        }
+        catch (err) {
+            let code = fsErrCode(err)
+            return `invalid fpsIn[${i}]: must be an existing file${code === null ? '' : ` (code ${code})`}`
+        }
+        ids.add(id)
+        names.add(fp)
+        keys.set(key, id !== null && keys.get(key) !== false)
     }
-    let out = fsSplitEntry(fpOut, opt)
-    return fpsNone.some((fp) => {
-        let part = fsSplitEntry(fp, opt)
-        return part.name === out.name && isSameFileFollow(part.dir, out.dir, { fs })
-    })
+    return null
 }
 
 
 /**
  * 後端nodejs合併多檔案
  *
- * 開啟輸出與刪除任何切片之前核對輸出與各切片：任一切片與輸出為同一檔(兩路徑字串相同，或跟進連結後以dev與ino({ bigint: true })相同；輸出與切片皆尚不存在者以上層資料夾同一且名稱相同判定，Windows名稱不分大小寫)即reject說明字串'invalid fpOut: must not be the same file as any of fpsIn'(不帶輸入值)，不建立輸出、不刪除任何切片(僅尚不存在之情形，輸出之上層資料夾可能已建立)；合併途中某切片於讀取前判定即輸出本身者亦同訊息中止(已併入輸出者保留於輸出；此處之判定出錯視為無法判定)。注入之opt.fs之statSync對不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤(同Node)，事前核對之其他錯誤即reject；取不到ino(未回傳或為0)者只能判定字串相同(及上述不存在)之情形；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為拒收)；Windows具名管道不取狀態。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而拒收
+ * 開啟輸出與刪除任何切片之前核對輸出與各切片：任一切片與輸出為同一檔(兩路徑字串相同，或跟進連結後以dev與ino({ bigint: true })相同)即reject說明字串'invalid fpOut: must not be the same file as any of fpsIn'(不帶輸入值)，不建立輸出、不刪除任何切片；合併途中某切片於讀取前判定即輸出本身者亦同訊息中止(已併入輸出者保留於輸出；此處之判定出錯視為無法判定)。注入之opt.fs之statSync對不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤(同Node)，事前核對之其他錯誤即reject；取不到ino(未回傳或為0)者只能判定字串相同之情形(切片彼此另含Windows只差大小寫者)；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為拒收，切片彼此之比對亦同)；Windows具名管道不取狀態。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而拒收
  *
- * 各切片依序併入，併入一片即刪除該片：中途失敗(如後面之切片不存在、寫入出錯)時，已併入之切片已刪除而不還原，輸出為不完整之內容；以同一批路徑重試會清空輸出而失去已併入之內容，須重新取得全部切片再合併
+ * 建立輸出之上層資料夾與開啟輸出之前，依序核對全部切片(R-FS-MERGE-CHK-01)：不是既存檔案(不存在、為資料夾或連結、狀態讀取出錯)者reject說明字串'invalid fpsIn[i]: must be an existing file'；與前面之切片為同一檔(路徑相同、只差大小寫、經目錄連結或硬連結而實際為同一檔)者reject說明字串'invalid fpsIn[i]: must not repeat another item'(i為後出現者)；不能開啟讀取(被他程式獨占、無讀取權限等；以唯讀開啟後隨即關閉，不讀內容)者reject說明字串同不是既存檔案者而後附系統錯誤碼，如'invalid fpsIn[i]: must be an existing file (code EBUSY)'；只報第一個不合者，此時不建立資料夾、不開啟輸出(既有輸出之內容不變)、不刪除任何切片，補齊或放開後可以同一批路徑重試
+ *
+ * 核對通過後各切片依序併入，併入一片即刪除該片：途中失敗(寫入出錯，核對之後切片才被他方刪除、占用，或切片能開啟而內容讀不到，如他程式鎖住其中一段)時，已併入之切片已刪除而不還原，輸出為不完整之內容；以同一批路徑重試會因切片不存在而reject，須重新取得全部切片再合併
+ *
+ * 輸出為某檔之資料流者(只於Windows語意，路徑最末段含冒號，如'a.txt:s'；磁碟代號不計，如'C:a.txt'不屬之)reject說明字串'invalid fpOut: must be a file or not exist'，不查狀態、不開啟任何檔、不刪除任何切片：資料流附屬於該檔，該檔若為切片，合併後刪除切片即連同輸出一併消失；輸出為本機之Windows具名管道者不在此限
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFilesCore.test.mjs Github}
  * @memberOf wsemi
  * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者視同非陣列(reject 'invalid fpsIn: must be a non-empty array'；Proxy另以ownKeys隱藏索引鍵者無從偵測)
  * @param {String} fpOut 輸入合併後檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
- * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；自製串流者，createReadStream(fp)之回傳值須可用for await逐塊讀取，createWriteStream(fp)之回傳值須提供on(監聽'error'與'finish')、write(chunk, callback)(每次皆須於該塊寫完或失敗時呼叫callback；回傳非true時等該塊寫完才讀下一塊，不需drain事件)、end()(全部寫完後發出'finish')、destroy()；寫入流失敗時須發出'error'或以錯誤呼叫callback，自行destroy()而不帶錯誤亦不呼叫callback者無從得知，本函數不會結束；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
+ * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、openSync與closeSync(事前核對各切片能否讀取，openSync(fp, 'r')之回傳值原樣交closeSync，不能開啟者須拋錯)、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；自製串流者，createReadStream(fp)之回傳值須可用for await逐塊讀取，createWriteStream(fp)之回傳值須提供on(監聽'error'與'finish')、write(chunk, callback)(每次皆須於該塊寫完或失敗時呼叫callback；回傳非true時等該塊寫完才讀下一塊，不需drain事件)、end()(全部寫完後發出'finish')、destroy()；寫入流失敗時須發出'error'或以錯誤呼叫callback，自行destroy()而不帶錯誤亦不呼叫callback者無從得知，本函數不會結束；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, openSync, closeSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
  * @param {String} [opt.fnOut=getFileName(fpOut)] 輸入合併後檔案名稱字串，僅回傳時會使用，預設getFileName(fpOut)
- * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
- * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'(i為索引，不帶路徑)；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首而非磁碟代號、非\\?\UNC之形式(\\.\UNC\…亦受保護)(含具名管道)、遠端具名管道、最末段為'.'或'..'；R-FS-PROTECTED-01)與以分隔字元('/'或'\')結尾之路徑(Windows之開檔、讀取與刪除把'a.txt/'當成a.txt；同fsDeleteFileCore之判定，只依字面，'/'與'\'兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)：切片者reject說明字串'invalid fpsIn[i]: must be a file path'，輸出者reject說明字串'invalid fpOut: must be a file path'(不依存在與否；檔案路徑不以'/'、'\'結尾，不為根、磁碟根、UNC分享根、\\.\裝置，最末段不為'.'或'..'；皆不帶輸入值；輸出為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者不在此限，照常寫入；\\.\NUL、\\.\COM1等其他裝置路徑拒收)，於路徑之有效性檢查之後、不查狀態即拒收，先於讀取opt、建立資料夾、開啟輸出與刪除任何切片；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'
+ * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾，並依其sep決定是否為Windows語意；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
+ * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是既存檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'、與前面之切片為同一檔時reject說明字串'invalid fpsIn[i]: must not repeat another item'、不能開啟讀取時reject說明字串如'invalid fpsIn[i]: must be an existing file (code EBUSY)'(i為索引，不帶路徑)；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首而非磁碟代號、非\\?\UNC之形式(\\.\UNC\…亦受保護)(含具名管道)、遠端具名管道、最末段為'.'或'..'；R-FS-PROTECTED-01)與以分隔字元('/'或'\')結尾之路徑(Windows之開檔、讀取與刪除把'a.txt/'當成a.txt；同fsDeleteFileCore之判定，只依字面，'/'與'\'兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)：切片者reject說明字串'invalid fpsIn[i]: must be a file path'，輸出者reject說明字串'invalid fpOut: must be a file path'(不依存在與否；檔案路徑不以'/'、'\'結尾，不為根、磁碟根、UNC分享根、\\.\裝置，最末段不為'.'或'..'；皆不帶輸入值；輸出為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者不在此限，照常寫入；\\.\NUL、\\.\COM1等其他裝置路徑拒收)，於路徑之有效性檢查之後、不查狀態即拒收，先於讀取opt、建立資料夾、開啟輸出與刪除任何切片；輸出為某檔之資料流者(Windows語意)reject說明字串'invalid fpOut: must be a file or not exist'；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'
  * @example
  * //need test in nodejs
  *
@@ -148,7 +179,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         let { fs } = fsDepsOpt(opt, ['fs'])
 
         //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於建立資料夾、開啟(截斷)輸出檔與刪除任何切片, 以說明字串reject(不帶輸入值); 缺切片讀取串流或切片刪除方法者, 否則輸出檔已被截空或切片未被刪除仍回成功
-        let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'createReadStream', 'createWriteStream', 'unlinkSync'] })
+        let msgDeps = chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'openSync', 'closeSync', 'createReadStream', 'createWriteStream', 'unlinkSync'] })
         if (msgDeps) {
             return Promise.reject(msgDeps)
         }
@@ -159,31 +190,30 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             fnOut = getFileName(fpOut)
         }
 
+        //optPath, 選配之path只認自有屬性(R-FS-DEPS-01規則7), 平台語意之判定與下方推導上層資料夾共用
+        let optPath = fsDepsOpt(opt, ['path'])
+
+        //check, 輸出為某檔之資料流者(Windows語意之最末段含冒號)不查狀態即拒收(R-FS-MERGE-CHK-01規則7): 輸出若為切片之資料流, 併入後刪除該片即連同輸出一併消失而仍回成功; 本機具名管道之名稱可含冒號, 不在此限
+        if (isStreamPath(fpOut, optPath) && !isLocalPipeOut(fpOut)) {
+            return Promise.reject(MSG_MERGE_KIND)
+        }
+
         //check, 輸出與任一切片為同一檔者, 於建立資料夾、開啟(截空)輸出與刪除任何切片之前拒收(R-FS-SAMEFILE-01); 判定之讀取錯誤由下方catch轉字串
         if (fpsIn.some((fp) => isSameFileFollow(fp, fpOut, { fs }))) {
             return Promise.reject(MSG_MERGE_SAME)
         }
 
+        //check, 全部切片皆為既存檔案、彼此不為同一檔且能開啟讀取(R-FS-MERGE-CHK-01), 先於建立上層資料夾、開啟(截空)輸出與刪除任何切片; 通過者切片皆已存在, 與輸出為同一目錄項者已由上方判出
+        let msgParts = chkParts(fpsIn, { fs }, optPath)
+        if (msgParts !== null) {
+            return Promise.reject(msgParts)
+        }
+
         //fdOut, 依平台推導上層資料夾(R-FS-PARENT-01); 注入之path.dirname拋出者由下方catch轉字串
-        let optPath = fsDepsOpt(opt, ['path']) //選配之path只認自有屬性(R-FS-DEPS-01規則7), 下方同一目錄項之比對沿用
         let fdOut = fsParentDir(fpOut, optPath)
 
         //createFolderRaw, 上層資料夾建立失敗即拋原錯誤, 經下方之catch回報其碼(R-FS-MKDIR-CHK-01; 原丟棄建立之結果, 誤報為其後開檔之ENOENT); 置於try內: 注入之fs之lstatSync可拋出任意值, 於try外即以原值reject
-        try {
-            createFolderRaw(fdOut, fs)
-        }
-        catch (err) {
-            //check, 建立失敗時同一目錄項之判定仍先於建立之錯誤(修前丟棄建立之結果後照常判定, 拒收之說明字串不變; 判定本身拋出者同修前經下方之catch)
-            if (isPartAtOut(fpsIn, fpOut, { fs }, optPath)) {
-                return Promise.reject(MSG_MERGE_SAME)
-            }
-            throw err
-        }
-
-        //check, 尚不存在之切片與輸出為同一目錄項者, 於開啟輸出與刪除任何切片之前拒收(上層此時已存在, 各種寫法皆可比對)
-        if (isPartAtOut(fpsIn, fpOut, { fs }, optPath)) {
-            return Promise.reject(MSG_MERGE_SAME)
-        }
+        createFolderRaw(fdOut, fs)
 
         //detachTarget, 輸出已存在且為他檔之硬連結者先移除該名稱再寫(R-FS-HARDLINK-01; 與切片同一檔者已於上方拒收), 其他名稱之內容不變; 符號連結照舊經之寫入
         detachTarget(fpOut, { fs })
@@ -235,6 +265,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             if (typeof fpIn === 'string' && isProtectedFilePath(fpIn)) {
                 throw new Error(`invalid fpsIn[${i}]: must be a file path`)
             }
+            //check, 事前核對之後才消失(他方刪除)者於此攔下(核對之後才被占用者於下方讀取時失敗)
             if (!fsIsFileCore(fpIn, { fs })) {
                 throw new Error(`invalid fpsIn[${i}]: must be an existing file`)
             }

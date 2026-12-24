@@ -9,7 +9,7 @@
 
 | `fp` 之狀態 | 回傳 |
 |---|---|
-| 字面不合(空白、含 NUL、以分隔字元結尾、最末段非合法檔名、裝置命名空間等) | `chkPath(fp, name, { nonBlank: true, file: true })` 之訊息 |
+| 字面不合(空白、任一段為純空白〔2026-12-24〕、含 NUL、以分隔字元結尾、最末段非合法檔名、裝置命名空間等) | `chkPath(fp, name, { nonBlank: true, file: true })` 之訊息 |
 | 最末段檔名超過平台上限(Windows 255 個 UTF-16 碼元;其他 255 個 UTF-8 位元組;`opt.nameMax: false` 不檢查) | `invalid <name>: file name too long` |
 | 既存之一般檔,或跟進連結(含 junction)後為一般檔 | `''` |
 | 既存之資料夾、指向資料夾之連結、FIFO、裝置檔、socket;目錄項為連結(含 junction)而跟進之 stat 失敗(不論錯誤碼: ENOENT、ELOOP、EACCES、EPERM…) | `invalid <name>: must be a file or not exist` |

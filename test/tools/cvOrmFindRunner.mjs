@@ -80,7 +80,7 @@ let mk = (m, l) => {
     return inp
 }
 
-//第167項: 同一行程內量同種類之較小規模(twin)之CPU時間(cpuSmall, 行程user+system微秒, 先暖機一次再取3次最小)與受測規模之CPU時間(cpuBig), 供測試比較複雜度(不以牆鐘門檻); 小規模之量測置於gc與記錄heap起點之前, 不汙染heapMB
+//第167項: 同一行程內量同種類之較小規模(twin)之CPU時間(cpuSmall, 行程user+system微秒, 先暖機一次再取3次最小)與受測規模之CPU時間(cpuBig), 供測試比較複雜度(不以牆鐘門檻); 兩規模皆取3次最小; 小規模之量測與受測規模之重跑皆置於heapMB量測之後, 不汙染heapMB
 //  twin之選法: 受測規模於上限(深度32、節點10萬、陣列1000/10000、非一般物件等)被拒收者, 取同種類而規模小得多、同樣被拒收之輸入(正確實作之處理量由上限決定, 與輸入宣稱之大小無關, 比約1;
 //  依輸入大小配置或走訪者之比為規模比); 被接受者(lenkey、str、shared、many)取同種類之小輸入(lenkey為length=3、str為5碼元、shared為同引用數而字串長10)或1/10之規模(many, 線性比約10)
 //  無「同路徑且較小」之twin者回null(不量cpuSmall, 測試改由拒收訊息與heapMB等決定性斷言負責; ws836外審sol #11): dag之深度逾上限者(dag:40以深度拒收, 而dag:18以節點預算拒收, 路徑不同)、
@@ -140,7 +140,7 @@ catch (err) {
 }
 //CPU與堆積之取樣緊接於cvOrmFind回傳或拋錯之後, 結果之檢查(列鍵)置於取樣之後, 不計入(ws836外審sol #12)
 let cu = process.cpuUsage(c0)
-out.cpuBig = cu.user + cu.system
+let cpuBigs = [cu.user + cu.system]
 out.ms = Number(process.hrtime.bigint() - t0) / 1e6
 out.heapMB = (process.memoryUsage().heapUsed - h0) / 1048576
 if (out.ok) {
@@ -148,25 +148,32 @@ if (out.ok) {
     out.keys = ks.length <= 10 ? ks : [`<${ks.length} keys>`]
     out.lengthKept = r.length === n
 }
+//cpuOnce, 量cvOrmFind執行一次之行程CPU時間(微秒, 拒收者同計), 輸入須由呼叫端先建好, 故建構不計入
+let cpuOnce = (v) => {
+    let c = process.cpuUsage()
+    try {
+        cvOrmFind(v)
+    }
+    catch (err) {
+    }
+    let d = process.cpuUsage(c)
+    return d.user + d.system
+}
+//受測規模亦取3次之最小(第1522項, 同小規模): 只量1次時, 全機忙碌造成之膨脹只進分子. 第1次即上面量heapMB者, 其後另跑2次只量CPU, 輸入每次重建; 先放開第1次之輸入與結果, 使堆積不因重跑而疊加
+inp = null
+r = null
+for (let i = 0; i < 2; i++) {
+    cpuBigs.push(cpuOnce(mk(n, sl)))
+}
+out.cpuBigs = cpuBigs
+out.cpuBig = Math.min(...cpuBigs)
 //小規模(twin)之量測置於heapMB量測之後(先跑會改變堆積配置之節奏而使heapMB增量變大), 先暖機一次再取3次最小; 無同路徑之較小規模者為null
 let cpuSmall = null
 if (twinOf() !== null) {
     cpuSmall = Infinity
-    try {
-        cvOrmFind(twinOf())
-    }
-    catch (err) {
-    }
+    cpuOnce(twinOf())
     for (let i = 0; i < 3; i++) {
-        let small = twinOf()
-        let c = process.cpuUsage()
-        try {
-            cvOrmFind(small)
-        }
-        catch (err) {
-        }
-        let d = process.cpuUsage(c)
-        cpuSmall = Math.min(cpuSmall, d.user + d.system)
+        cpuSmall = Math.min(cpuSmall, cpuOnce(twinOf()))
     }
 }
 out.cpuSmall = cpuSmall

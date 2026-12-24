@@ -62,3 +62,115 @@
    - **以前**: `write` 回傳 `true` 者只看每片最後一塊之 callback;中間塊之 callback 帶錯誤或 `write` 拋錯時照常 resolve,輸出缺該塊而切片已刪除.末塊只發出 `error` 而不呼叫 callback 者懸置.
    - **現在**: 任一塊失敗即 reject 該錯誤之訊息,保留該切片;該片全部塊之 callback 皆成功才刪除該片,較早之塊晚於末塊才失敗者亦 reject;末塊只發出 `error` 者亦 reject.
    - **使用端要做什麼**: 不必改;原本當成成功者改於 reject 處理.Node 之寫入流失敗時另發出 `error`,不受影響.
+
+144.(2026-12-24;晚於 1.9.125)`getTimeObject` 更名為 `getTimeObj`,舊名移除,舊 → 新:
+   - **以前**: `getTimeObject(t, unit)`.
+   - **現在**: `getTimeObj(t, unit)`,參數、回傳與失敗形式皆不變.
+   - **使用端要做什麼**: 改用新名.深層匯入者改為 `wsemi/src/getTimeObj.mjs`.
+
+145.(2026-12-24;晚於 1.9.125;R-DEP-MAJOR-01 規則 5)`package.json` 之 `engines.node`,舊 → 新:
+   - **以前**: `^20.16.0 || >=22.3.0`,低於直接相依 `hucre` 之 `>=24`.
+   - **現在**: `>=24`,README 之需求說明與 `package-lock.json` 同;守門 `test/enginesDeps.test.mjs`.
+   - **使用端要做什麼**: 以 Node 24 以上執行.
+
+146.(同上輪;R-SYNC-ASYNC-01 規則 9)移除 `execProcessKillPidSync`、`execProcessListSync`、`execProcessPortPidsSync`、`fsGetFileHashSync`、`fsGetFileHashSyncCore`,舊 → 新:
+   - **以前**: 前三者失敗回 `false` 或 `null`,`execProcessKillPidSync` 成功回 `true`;後二者失敗即拋錯.
+   - **現在**: 無此五名.改用同名(去掉 `Sync`)之函數加 `opt.useSync: true`: 失敗拋 `Error`(`message` 同非同步之 reject 字串),終止行程成功回 `pid[N] killed`;`returnDetail: true` 時查詢或終止失敗仍回明細物件,而 pid、埠或 opt 無效者拋錯.
+   - **使用端要做什麼**: 改呼叫並以 `try` 接失敗;以 `=== true`、`=== null` 判斷者改判.
+
+147.(同上輪;R-FS-MERGE-CHK-01)`fsMergeFiles`、`fsMergeFilesCore` 先核對全部切片,舊 → 新:
+   - **以前**: 逐片於輪到時才判定.中間一片不存在或不能讀取即 reject,此時前面之切片已刪除、輸出只有前段,重試即失去內容;同一切片重複列出者,輪到第二次時才以不存在失敗;輸出可為切片之資料流(Windows),合併後隨切片一併消失而仍回成功.
+   - **現在**: 建立資料夾、開啟輸出與刪除任何切片之前核對全部切片,只報第一個不合者,既有輸出與全部切片皆不變: ①不是既存檔案者 reject `invalid fpsIn[i]: must be an existing file`;②既存而不能開啟讀取者(被他程式獨占、無讀取權限)同句後附系統錯誤碼,如 `… (code EBUSY)`;③與前面切片為同一檔者(同一路徑、只差大小寫、經目錄連結、硬連結)reject `invalid fpsIn[i]: must not repeat another item`.輸出為某檔之資料流者(Windows 語意,最末段含冒號;本機具名管道除外)於入口 reject `invalid fpOut: must be a file or not exist`.尚不存在而即為輸出本身之切片,字串相同者訊息同前,寫法不同者改為①之訊息.`fsMergeFilesCore` 之 `opt.fs` 另須提供 `openSync`、`closeSync`.
+   - **使用端要做什麼**: 不要重複列出切片,不要以檔案之資料流為輸出;自備 `opt.fs` 者補兩個方法;補齊或放開切片後可以同一批路徑重試.核對後才失敗者(寫入出錯、切片於其後被刪除或占用)仍須重新取得全部切片.
+
+148.(同上輪;R-NAME-SANITIZE-01)`sanitizeFileName`,舊 → 新:
+   - **以前**: 固定取最後一個分隔字元之後(`a/b/`、`a/..` 得 `def`);DEL(U+007F)照留;`opt.def: ''` 視為未給而得 `'unknown'`.
+   - **現在**: 取最末有效段(得 `b`、`a`);DEL 換成 `_`;`opt.def` 可為空字串(此時沒有可用名稱即回空字串),帶 DEL 之 `def` 視為未給.
+   - **使用端要做什麼**: 給 `def: ''` 者自行判斷空字串.
+
+149.(同上輪;R-CHKPATH-01 規則 2a)`chkPath`、`rd.strictPath` 之 `nonBlank` 與 `fsChkFileTarget` 拒收純空白之段,舊 → 新:
+   - **以前**: 只拒整串為純空白者.
+   - **現在**: 任一段為純空白者(`'./  '`、`'a/ /b'`、`'C:  '`)亦拒,訊息 `invalid <name>: must not contain a blank path segment`;空段(`a//b`)與首尾帶空白之段不受影響.
+   - **使用端要做什麼**: 修正組路徑時帶入之空白值.
+
+150.(同上輪;R-FS-SAFE-01 規則 18)`fsRenameFile`、`fsRenameFolder`、`fsRenameFileSafe`、`fsRenameFolderSafe`(含 Core)只改名稱之大小寫,舊 → 新:
+   - **以前**: 於不分大小寫之檔案系統回 `{ error }`(已存在、同一檔、重疊).
+   - **現在**: 新路徑為原路徑同一目錄項之另一寫法時改名成功,不論 `opt.overwrite`;另有硬連結之檔案仍拒收.
+   - **使用端要做什麼**: 不必改;以該錯誤判斷「名稱已被使用」者自行先比對.
+
+151.(同上輪;R-PROC-KILLSTART-01、R-PORT-PIDS-01 規則 12)外部程序之結果物件與事件加鍵,舊 → 新:
+   - **以前**: `execProcessKillPid` 之明細物件無 `mismatch`;`execProcessPortPids` 之 `sources` 各筆、`execProcessPortPids` 與 `execProcessList` 之 `result` 事件無 `errorCode`.
+   - **現在**: 皆有該鍵.`mismatch` 於未給 `opt.startMs` 時恆為 `false`;`errorCode` 於 `reason` 為 `'error'` 時為錯誤碼,否則 `null`.
+   - **使用端要做什麼**: 以完整相等比對明細或事件者補上該鍵.
+
+152.(同上輪;R-DIAG-01 規則 4)診斷遮罩視 Cookie 為憑證,舊 → 新:
+   - **以前**: 拷貝、對外錯誤值與文字皆原樣輸出.
+   - **現在**: 物件之鍵名含 `cookie` 者(不分大小寫,含 `set-cookie`、`cookieCount`)值為 `***`,錯誤帶此類鍵者 `maskDiagErr` 由回原物件改為回遮罩後之副本;文字內鍵名以 `cookie` 結尾者遮其值,以分號相連之各組一併遮,標頭形(`Cookie:`、`Set-Cookie:`)遮至所在引號或列尾,說明文字之 `cookie:` 之後多遮一段;其後另有其他憑證鍵者,該鍵之值照舊遮罩.標頭名稱與值分列之陣列(`rawHeaders`)不遮.
+   - **使用端要做什麼**: 不以同一物件比對 `maskDiagErr` 之回傳;需於日誌看到之計數改用不含 `cookie` 之鍵名.
+
+153.(同上輪;R-CV-ERR-01)`cvErr` 對非錯誤之物件忽略 `cause`,舊 → 新:
+   - **以前**: `{ a: 1, cause: new Error('inner') }` 得 `'inner'`;`{ cause }` 得其文字;`cause` 鏈上有函數者為 `'[Function]'`;`cause` 之 `toJSON` 拋錯者為 `'unknown error'`.
+   - **現在**: 分別為 `'{"a":1}'`、`'{}'`、該物件自身之 `message` 或 JSON、去掉 `cause` 之 JSON;`message` 為物件者其最外層 `cause` 亦略去,更深處之同名鍵照列.
+   - **使用端要做什麼**: 要把原因傳給呼叫端者,自行放入 `message` 或其他鍵.
+
+154.(同上輪;行為見該函數之 JSDoc)`getErrorMessage` 對函數,舊 → 新:
+   - **以前**: 輸出原始碼;函數帶 `message` 與 `cause` 且 `useCause` 為 `true` 者接其 `cause`.
+   - **現在**: 自身之非空字串 `message`,否則 `'[Function]'`;`message`、`cause`、`errors` 之項為函數者亦同;函數不看 `cause` 與 `errors`;無法轉 JSON 之陣列亦不再輸出其內函數之原始碼.
+   - **使用端要做什麼**: 不以原始碼文字比對.
+
+155.(同上輪;行為見該函數之 JSDoc)`getErrorMessage` 之 `useAggregate` 為 `true`,舊 → 新:
+   - **以前**: `message` 為空且無 `cause` 之 `AggregateError` 得空字串;各層 `cause` 為 `AggregateError` 者不列其 `errors`.
+   - **現在**: 前者為 `errors` 各項以 `'; '` 相連(不加方括號);後者沿用同一選項,文字變長.`errors` 之某項讀不到者略過該項,整個讀不到者視為空,外層訊息保留.未給 `useAggregate` 者不變.
+   - **使用端要做什麼**: 以空字串判斷「無訊息」者改判 `errors`;有長度限制者給 `lengthMessageMax`.
+
+156.(同上輪;行為見該函數之 JSDoc)`getErrorMessage` 之結果取自 `cause` 鏈(給 `useCause` 為 `true`,或最外層訊息為空、沒有 `message`),且鏈上有訊息為空或沒有 `message` 之層,舊 → 新:
+   - **以前**: 該層以其後各層之文字代替,同一訊息因而重複(`top <- x <- x`);訊息皆空而互相參照者得空字串.
+   - **現在**: 訊息為空之層略過(`top <- x`);外層訊息保留;沒有 `message` 之物件列其自身內容(`top <- {"a":1} <- x`,只有 `cause` 者為 `top <- {} <- x`).未給選項者亦受影響: 訊息為空而 `cause` 為 `{ a: 2, cause: Error('L3') }` 者由 `L3 <- L3` 改為 `{"a":2} <- L3`.超過 `levelCauseMax`(預設 8)層者不再取得更深之訊息.
+   - **使用端要做什麼**: 不以逐字相等比對舊輸出.
+
+157.(同上輪;R-DOMALERT-01 D8)`domAlert` 之關閉按鈕改為原生 `button`,舊 → 新:
+   - **以前**: 為 `div`,只能用滑鼠關閉;只在滑鼠移入彈窗時顯示.
+   - **現在**: 為 `<button type="button" aria-label="Close">`,可由 Tab 到達,Enter 與空白鍵關閉;滑鼠在彈窗內或按鈕取得焦點時顯示.函數介面、回傳值、倒數不變;不自動取得焦點、不以 Esc 關閉,聚焦不暫停倒數.
+   - **使用端要做什麼**: 每則顯示中之彈窗多一個 Tab 停駐點;以 `div[id^="alt-"]` 計數者,每則由 2 個變 1 個(只剩容器),期望數須照實際則數重訂;以標籤名找關閉按鈕者改用 `[id^="alt-"]` 或 `button`.鍵盤使用者需較長時間者給較大之 `opt.time`.
+
+158.(同上輪;R-DOM-OPT-01 規則 5)`domFadeIn`、`domFadeOut` 於同一元素上由後呼叫者取代,舊 → 新:
+   - **以前**: 前一次於被取代後仍寫入一次,恰走到最後一格者並使後一次停止: 前一次走到最後一格之前 10 毫秒內再呼叫任一方向者停在最後一格之前(約 0.98 或 0.02);元素之 `opacity` 已為前一次之終點而另一方向於 10 毫秒內(或前一次尚在 `opt.delay` 等待中)呼叫者,最終為前一次之結果,前一次之 `delay` 於後一次走完之前即結束者則停在半途;元素未設 `opacity`,先 `domFadeIn(ele)` 再 `domFadeOut(ele, { delay: 3000 })` 者,等待期間隱藏.
+   - **現在**: 後呼叫者自呼叫當下即取代前一次,前一次不再改動 `opacity`: 前二者最終為後一次之結果,第三者等待期間維持可見.對照表見規則 5.
+   - **使用端要做什麼**: 不必改;原以連續呼叫取得隱藏效果者自行設 `opacity`.
+
+159.(同上輪;R-COLOR-ARG-01 規則 2)`color` 於輸入無效時不再輸出 console,舊 → 新:
+   - **以前**: 顏色無法解析、`fmtOutput` 無效時先 `console.log` 一次再拋錯.
+   - **現在**: 只拋錯,訊息不變.`interp` 之 `gradient` 無效者不拋錯,仍輸出固定訊息並回傳灰階函數.
+   - **使用端要做什麼**: 不必改;依賴該 console 輸出除錯者改看所拋之錯誤.
+
+160.(同上輪;R-BUNDLE-LOWER-01 規則 5)產物 `toolparfor/dist/wpf_evEmit.umd.js` 改用精簡進入點,舊 → 新:
+   - **以前**: 同 `evEmit`,`opt.logDetail` 給出遮罩後細節,`opt.funLog` 得 `(label, safe, detail)`.
+   - **現在**: `opt.logDetail` 無作用(恆為安全摘要),`opt.funLog` 只得 `(label, safe)`;派發、`funSettle`、`funError`、`funEmit`、`tag`、`error` 事件不變.公開函數 `evEmit` 不變.
+   - **使用端要做什麼**: 換入新產物;需要細節者改用 wsemi 本體之 `evEmit`.
+
+161.(同上輪;R-PRNG-01 規則 2 之 a)`genID` 之亂數來源,舊 → 新:
+   - **以前**: `Math.random`.
+   - **現在**: `globalThis.crypto.getRandomValues`,各字元機率相同;執行環境不提供者拋 `crypto.getRandomValues is not available`,不退回 `Math.random`.長度、字元集、`len` 之規則不變.
+   - **使用端要做什麼**: 以 `Math.random` 替身控制 ID 之測試須改寫;測試沙箱未提供 `crypto` 者須補上.
+
+162.(同上輪;R-TIMER-RELEASE-01)`alive` 之資料複製與 `clear` 重入,舊 → 新:
+   - **以前**: 資料不可複製者,`leave` 成為未捕捉例外,`get`、`clear` 拋錯;`onTrace` 之 `enter` 回調或資料之存取器內呼叫 `clear` 後,仍派發已由 `clear` 回傳之單元;`get`、`clear` 整批複製,兩單元共用之物件於結果內仍為同一份.
+   - **現在**: 該單元之資料為 `null`,其他單元不受影響;已由 `clear` 回傳者不再派發;逐單元複製,各得一份.`leave` 之 `onTrace` 內呼叫 `clear` 者維持派發.
+   - **使用端要做什麼**: 資料可能不可複製者,`data` 須容許 `null`.
+
+163.(同上輪;規則見 `rulebook_struct7.md`)`strFindFuzz` 之 `strkey`、`bscore`,舊 → 新:
+   - **以前**: 純空白之分數為 `NaN`;其他型別轉字串比對或拋錯;`bscore` 為真值即回分數.
+   - **現在**: 純空白同空字串(`true`／`100`);字串與有限數字以外者回 `false`／`0`,不呼叫 `toString`;`bscore` 須恰為 `true`;分數恆為有限數字.
+   - **使用端要做什麼**: 以 `1`、`'true'` 等開啟分數者改給 `true`;以物件當關鍵字者先轉字串.
+
+164.(同上輪;R-READABLE-01)`chkReadable` 之 `elements: 'first'`,舊 → 新:
+   - **以前**: 單一元素為存取器者略過,回 `''` 而 `isearr` 為 `false`.
+   - **現在**: 長度為 1 時直接讀第 0 個元素一次(存取器會被呼叫),拋錯即 `element is unreadable`;單一元素之 Proxy 只有 `getOwnPropertyDescriptor` 陷阱拋錯而 `[0]` 可讀者由不可讀改為可讀.其他長度、`'all'`、`deep` 不變.
+   - **使用端要做什麼**: 可刪除自行補讀 `[0]` 之段;釘住舊結果之測試須更新.
+
+165.(同上輪;R-CACHE-EXPIRE-01 規則 9)`cache` 之 `timeFrom: 'start'`,舊 → 新:
+   - **以前**: 自過期判定之時刻起算,含掃描與觀察回調之耗時,快取會提早過期.
+   - **現在**: 自呼叫 `fun` 之前一刻起算.
+   - **使用端要做什麼**: 不必改.
+
+第 145～165 項同輪之新增而未給時不變者(非破壞): `execProcessKillPid` 之 `opt.startMs`;`getOptReader` 之 `ropt.prefix`、`ropt.rejectUnknown`、`rd.assertOpt`、`rd.rest`;`j2o` 之 `opt.maxNodes`.

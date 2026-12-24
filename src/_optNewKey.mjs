@@ -7,10 +7,11 @@ import plainKind from './_plainKind.mjs'
 //    有此自有鍵而opt非一般物件(類別實例、陣列等; 判定同isPlainObj): err 'invalid opt: must be a readable object'
 //    讀取拋錯、未通過check(回傳非恰為true、拋錯): err 'invalid opt.<key>: must be <desc>'(不帶輸入值)
 //  只讀一次(檢測之值即使用之值)
+//  rejectNull為true者, null亦為「給了」而須通過check(值為null代表呼叫端自己都不明, 視為未給會放行原應核對之動作者用之: execProcessKillPid之opt.startMs)
 
 
 //readNewKey, 回傳{ err, v }: err為null代表未給(v為undefined)或有效(v為原值), 否則為固定詞彙之訊息字串
-function readNewKey(opt, key, check, desc) {
+function readNewKey(opt, key, check, desc, rejectNull = false) {
 
     //未給
     if (opt === null || (typeof opt !== 'object' && typeof opt !== 'function')) {
@@ -35,7 +36,7 @@ function readNewKey(opt, key, check, desc) {
     catch (e) {
         return { err: `invalid opt.${key}: must be ${desc}`, v: undefined }
     }
-    if (v === undefined || v === null) {
+    if (v === undefined || (v === null && rejectNull !== true)) {
         return { err: null, v: undefined }
     }
 

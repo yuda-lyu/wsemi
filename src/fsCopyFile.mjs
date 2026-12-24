@@ -15,7 +15,7 @@ import readUseSync, { omitUseSync } from './_readUseSync.mjs'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFile.test.mjs Github}
  * @memberOf wsemi
- * @param {String} fpSrc 輸入來源檔案路徑字串
+ * @param {String} fpSrc 輸入來源檔案路徑字串，須為一般檔案：來源本身為連結(符號連結，不論其所指為何)者不跟進，回傳error說明字串'invalid fpSrc: must be an existing file'；要複製連結所指之檔案者，先以fsRealPath取其真實路徑再傳入：fsCopyFile(fsRealPath(fpSrc), fpTar)(fsRealPath於無法取得時回傳null，傳入即因路徑無效而回error)
  * @param {String} fpTar 輸入目的檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，須恰為false才改為非同步並回傳Promise(只讀一般物件之自有屬性)，給了而非布林(如'false'、0、null)、讀取拋錯、為繼承鍵，或opt非一般物件(類別實例、陣列、函數)者視為未給取預設true(同步)，預設true

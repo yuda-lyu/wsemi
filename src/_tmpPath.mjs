@@ -1,6 +1,7 @@
 import getOptReader from './getOptReader.mjs'
 import { headBytes } from './_tmpName.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
+import randStr from './_randStr.mjs'
 
 
 //本檔為內部使用, 不由index匯出: genTmpFilePath之實作, 相依(fs、path、os、亂數、pid)由呼叫端注入, 供測試以替身驗證重試與失敗路徑(排程第920項b輪)
@@ -15,9 +16,6 @@ let N_RAND = 8
 //N_RESERVE, opt.reserve時遇同名(EEXIST)之嘗試次數上限
 let N_RESERVE = 5
 
-//CHARS, 亂數段之字元
-let CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
-
 //reExt, 副檔名(去除一個開頭之點後): 英數、底線、減號, 以點分隔之各段皆非空(不以點起首或結尾, 無連續之點); 長度上限EXT_MAX
 let reExt = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/
 let EXT_MAX = 32
@@ -29,21 +27,6 @@ let reBadPrefix = /[/\\<>:"|?*\u0000-\u001f\u007f]/ // eslint-disable-line no-co
 let MSG_EXT = 'invalid ext: must be a file extension of letters, digits, _ or - parts separated by dots, at most 32 characters'
 let MSG_RESERVE_POSIX = 'invalid opt.reserve: must not be true when opt.posix is true'
 let MSG_FD_POSIX = 'invalid opt.fd: must be given when opt.posix is true'
-
-
-//randStr, n個英數字元: 以注入之randomBytes取位元組, 拒絕取樣(位元組 >= 248 捨棄)免除模偏差
-function randStr(n, randomBytes) {
-    let r = ''
-    while (r.length < n) {
-        let b = randomBytes(n * 2)
-        for (let i = 0; i < b.length && r.length < n; i++) {
-            if (b[i] < 248) {
-                r += CHARS[b[i] % 62]
-            }
-        }
-    }
-    return r
-}
 
 
 //normExt, 副檔名: undefined、null、''為無副檔名(回''); 有效者回去除開頭之點後之字串; 其餘回null

@@ -1,4 +1,4 @@
-//本檔為內部使用, 不由index匯出: execProcessKillPid(含其opt.useSync同步模式)與舊名execProcessKillPidSync共用之常數與判讀(排程第895項B5; 解析與signal之單一擁有者)
+//本檔為內部使用, 不由index匯出: execProcessKillPid之兩種模式共用之常數與判讀(排程第895項B5; 解析與signal之單一擁有者; 起始時刻核對〔opt.startMs〕見_execKillVerify.mjs)
 import execSysRoot from './_execSysRoot.mjs'
 
 
@@ -21,7 +21,7 @@ let PS_TIMEOUT = 15000
 //TASKKILL_NOT_FOUND, taskkill找不到行程之離開碼
 let TASKKILL_NOT_FOUND = 128
 
-//TIMEOUT_SYNC, 同步模式(opt.useSync為true與舊名execProcessKillPidSync)子指令之預設逾時毫秒(同execProcessPortPids之預設): 同步模式阻塞事件迴圈, 不可無限等; 非同步模式未給opt.timeout時Windows不限、其他平台以PS_TIMEOUT為ps之上限
+//TIMEOUT_SYNC, 同步模式(opt.useSync為true)子指令之預設逾時毫秒(同execProcessPortPids之預設): 同步模式阻塞事件迴圈, 不可無限等; 非同步模式未給opt.timeout時Windows不限、其他平台以PS_TIMEOUT為ps之上限
 let TIMEOUT_SYNC = 10000
 
 

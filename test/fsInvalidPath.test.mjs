@@ -18,14 +18,14 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
 
     before(function() {
         this.timeout(300000)
-        fs.rmSync(fdTmp, { recursive: true, force: true })
+        fs.rmSync(fdTmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         fs.mkdirSync(fdTmp, { recursive: true })
         let r = runChildCase(runner, 'all', { cwd: fdTmp, timeout: 240000 })
         results = r.r
     })
 
     after(function() {
-        fs.rmSync(fdTmp, { recursive: true, force: true })
+        fs.rmSync(fdTmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     describe(`_chkFsPath`, function() {

@@ -7,45 +7,12 @@ import bufReadDbl from './bufReadDbl.mjs'
 import u8arr2str from './u8arr2str.mjs'
 import stru8arr2obj from './stru8arr2obj.mjs'
 import pickOpt from './_pickOpt.mjs'
-import plainKind from './_plainKind.mjs'
-import iseint from './iseint.mjs'
+import readMaxNodes, { MSG_MAX_NODES } from './_readMaxNodes.mjs'
 import isJsonNodesOver from './_isJsonNodesOver.mjs'
 
 
-//hasOwn
-let hasOwn = Object.prototype.hasOwnProperty
-
-
-//MSG_MAX_NODES, MSG_OVER_NODES, opt.maxNodes無效與元素數超過之訊息(不帶輸入值)
-let MSG_MAX_NODES = 'invalid opt.maxNodes: must be a positive integer'
+//MSG_OVER_NODES, 元素數超過opt.maxNodes之訊息(不帶輸入值)
 let MSG_OVER_NODES = 'invalid u8a: must not have more than opt.maxNodes elements'
-
-
-//readMaxNodes, 讀opt.maxNodes: 未給(含undefined、null)回null, 有效正整數回其數值, 給了而無效或其讀取拋錯回0
-//  為保護用之上限(K3之例外, R-SEC-OPT-01): 給了而無效即拒絕, 不得當成不限制; 故不經pickOpt(其讀取拋錯視為未給)
-//  一般物件只認自有屬性(V4); 非一般物件之opt(類別實例等)本函數照舊讀取其鍵, 有此鍵者同樣生效; 無從得知有無此鍵者(已撤銷之Proxy、陷阱拋錯)同整個opt不可讀, 視為未給(R-C1-HOSTILE-01)
-function readMaxNodes(o) {
-    let has = false
-    try {
-        let kind = plainKind(o)
-        has = kind === 'plain' ? hasOwn.call(o, 'maxNodes') : (typeof o === 'object' || typeof o === 'function') && 'maxNodes' in o
-    }
-    catch (err) {}
-    if (!has) {
-        return null
-    }
-    let v
-    try {
-        v = o.maxNodes
-    }
-    catch (err) {
-        return 0
-    }
-    if (v === undefined || v === null) {
-        return null
-    }
-    return iseint(v, { min: 1 }) ? Number(v) : 0
-}
 
 
 //checkLenHead, 檢查封包標頭記載之分塊資訊區長度, 回傳不符原因字串, 符合則回傳空字串

@@ -181,6 +181,13 @@ function mkMemFs(files = {}, opt = {}) {
             writeFileSync(to, n.u8a)
         },
 
+        //openSync, closeSync, 只供唯讀開啟(fsMergeFilesCore核對切片能否讀取): 不存在者拋錯, 其餘回一代號
+        openSync: (fp) => {
+            need(fp, 'open')
+            return 3
+        },
+        closeSync: () => {},
+
         //createReadStream, 只有fsMergeFilesCore所需者: 非同步迭代與destroy
         createReadStream: (fp) => ({
             destroy() {},

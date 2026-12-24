@@ -6,6 +6,19 @@
 
 ## 索引(哪類查哪檔)
 
+### 2026-12-24 一批: 選項讀取與工具函數、檔案系統與外部程序、診斷與錯誤、前端、測試(接 1.9.125,晚於 1.9.125 之版本起生效):
+
+- **已做(選項讀取與工具函數)**: `getTimeObject` 更名為 `getTimeObj`;`getOptReader` 之 `prefix`、`rejectUnknown`、`assertOpt`、`rest`(R-OPT-READER-01 規則 21～24);`genID` 改用 Web Crypto(R-PRNG-01 規則 2 之 a);`alive` 之計數改線性、資料逐單元複製(不可複製者為 `null`)、`clear` 重入(R-TIMER-RELEASE-01);`cache` 之 `timeFrom: 'start'` 起算點(R-CACHE-EXPIRE-01 規則 9);`strFindFuzz` 之 `strkey`、`bscore`;`chkReadable` 之 `elements: 'first'`(R-READABLE-01);`j2o` 之 `opt.maxNodes`(R-SEC-OPT-02);`engines.node` 為 `>=24`(R-DEP-MAJOR-01 規則 5);`iseint`、`isenum`、`arrFilterBy*`、`pmTimeout` 之 JSDoc.
+- **已做(檔案系統與外部程序)**: 合併切片先核對全部切片(既存、可開啟讀取、彼此不為同一檔),輸出為某檔之資料流者拒收(R-FS-MERGE-CHK-01);`sanitizeFileName` 取最末有效段、換 DEL、`def` 可為空字串(R-NAME-SANITIZE-01);`nonBlank` 拒收純空白之段(R-CHKPATH-01 規則 2a);改名類四函數可只改大小寫(R-FS-SAFE-01 規則 18);`execProcessKillPid` 之 `opt.startMs`(R-PROC-KILLSTART-01);埠與程序查詢之 `errorCode`(R-PORT-PIDS-01 規則 12);移除五個 `*Sync` 舊名(R-SYNC-ASYNC-01 規則 9);`fs*Core` 共 43 個.
+- **已做(診斷與錯誤)**: 憑證鍵值對之引號不限層數、鍵名含 `cookie` 者視為憑證(R-DIAG-01 規則 4);NODE 代碼改列 SOCKS5 一族與 `UND_ERR_PRX_CONN`(規則 22);`getDiagSecrets` 之 `values` 另列去空白與方案名稱者、少斜線網址另列 base64(規則 28);`cvJsStr`、`cvJsKey` 跳脫 U+061C;`cvErr` 對非錯誤之物件忽略 `cause`(R-CV-ERR-01);`getErrorMessage` 對函數回 `'[Function]'`、`useAggregate` 用於空訊息與各層 `cause`、空訊息之層不重複其後文字;`execCli` 三函數與 `j2o` 之 JSDoc 更正.
+- **已做(前端)**: `domAlert` 之關閉按鈕為原生 `button`,可由鍵盤到達與關閉(R-DOMALERT-01 D8);`domFadeIn`、`domFadeOut` 被後呼叫者取代時立即停止(R-DOM-OPT-01 規則 5);`color` 輸入無效時只拋錯(R-COLOR-ARG-01 規則 2);供內嵌之產物 `wpf_evEmit`、`wpf` 縮為約 23 KB、21 KB,診斷之發送程式仍只有一份,在 `src/_diagEmitCore.mjs`(R-BUNDLE-LOWER-01 規則 5);`readOpt` 併為一份(`_diagKit.mjs`).
+- **已做(測試)**: 案之時限不小於依序所起各子行程時限之和加 20000 毫秒(R-TEST-PERF-01 規則 6),盤點指令 `node test/tools/scanCaseBudget.mjs` 只列清單不作守門,現列〈不足〉1 案為已註明之誤判;`cvOrmFind`、`chkOrmData` 之 CPU 比兩種規模皆取 3 次最小(規則 7),其餘未套站點見帳本;`domDetect` 之隨機案改用假時鐘.
+- **破壞性變更**: 第 144～165 項(`rulebook_breaking_134on.md`).
+- **測試檔**: 新增 `getOptReaderPrefixRest`、`j2oMaxNodes`、`enginesDeps`、`execProcessKillPidStartMs`、`fsRenameSameEntry`、`fsLinkRootRecipe`、`useSyncRemovedNames`、`scanCaseBudget` 各 `.test.mjs`,其餘改於各函數既有之測試檔.
+- **已知限制**: `rejectUnknown` 於 `ropt` 為已撤銷之 Proxy 時視為未給;`rd.rest` 於 `opt` 給了而非一般物件時回 `{}`,下層有嚴格鍵者須先呼叫 `rd.assertOpt()`(規則 24);`j2o` 之 `maxNodes` 計數耗時與 `JSON.parse` 同量級,未給者不計數;`opt.startMs` 於 Linux、macOS 只以替身驗,精度為秒;Windows 之 8.3 短檔名改為長檔名未實測;標頭名稱與值分列之陣列不遮罩 Cookie;`domAlert` 關閉按鈕之 Tab 停駐、Enter 與空白鍵、焦點外框未以真瀏覽器驗證,聚焦不暫停倒數;`fsEvem` 單獨打包未縮小(仍匯入 `getDiag`).
+- **未做**: fs 系讀不到狀態與狀態不合之 `error` 改為帶 `code` 之 Error;`execCli` 與 `execCliSession`、`execCliJsonRpc` 對 `opt.debug` 讀取拋錯之處置不一致(見回饋 #346).
+- **待辦**: `dist`、`toolfp/dist`、`toolparfor/dist` 重建後,低層級套件換入新產物(引用站點見 R-BUNDLE-LOWER-01);各使用端是否給 `maxNodes` 由各套件決定.
+
 ### ws1526(2026-12-23,第 1526、1536、1540 項,Gitea #402、#403;接 1.9.124,晚於 1.9.124 之版本起生效,未提交):
 
 - **已做**: fs 系 17 個函數可只以瀏覽器之檔案使用(R-FS-BROWSER-01,`rulebook_fsbrowser.md`),新增 `fsReadJsonCore`、`fsWriteJsonCore`;`getFileHash` 三函數讀不到或讀不全即 reject(R-BLOB-READ-01);`fsMergeFilesCore` 依寫入流之背壓、callback 失敗即中止;`genFspObj(files, opt)` 把拖入或選入之檔案轉成唯讀 fs(R-FSP-OBJ-01);`u8arr2obj` 之 `opt.maxNodes`(R-SEC-OPT-02);`rang` 中間各點之整數與首末對稱;`color` 之 `toHsv`、`toHsva` 之 `opt.useRound`(R-COLOR-ARG-01 之 4,主控加).破壞性變更第 136～143 項(`rulebook_breaking_134on.md`).
@@ -13,7 +26,7 @@
 - **已知限制**: `fsMergeFilesCore` 之注入寫入流若被 `destroy()` 而未給錯誤,仍不會了結(JSDoc 已載);`genFspObj` 之物件唯讀,只供注入 `*Core`;`maxNodes` 之 `opt` 為讀取即拋錯之 Proxy 時視同未給(`optHostile663` 所釘);`fsGetFileHash` 單獨打包由 39 KB 增為 92 KB(靜態匯入 `hash-wasm`).
 - **主控裁定(2026-12-23)**: `maxNodes` 之 `opt` 讀取即拋錯者維持視同未給;滿是跳脫引號之內容掃描耗時 20.6% 可接受,不另行最佳化;`fsGetFileHash` 維持靜態匯入.
 - **複審修正(2026-12-23,主控)**: `rang` 於起訖為整數且乘積不逾 2^53 者不用差值;`fsMergeFilesCore` 等到該片全部塊之 callback 才刪切片、`write` 回傳非 `true` 之真值亦等待、已 `destroy(err)` 者回報真正原因.
-- **未做**: `fsMergeFiles(Core)` 於後面之切片不存在時,前面已併入之切片已刪除,重試即失去內容(1.9.124 即如此;排程第 1548 項).
+- **已補**: `fsMergeFiles(Core)` 於後面之切片不存在時失去前面內容一節,2026-12-24 改為先核對全部切片(R-FS-MERGE-CHK-01).
 
 ### wd1493、wd1493b(2026-12-23,第 1493 項,Gitea #397;接 1.9.123,晚於 1.9.123 之版本起生效,未提交):
 
@@ -33,16 +46,15 @@
 
 ### ws1443(2026-12-22,第 1443 項;接 1.9.121,晚於 1.9.121 之版本起生效,未提交):
 
-- **已做**: ①新增對外函數 `cvErr(err)`(`src/cvErr.mjs`,R-CV-ERR-01,`rulebook_cverr.md`): 把 catch／reject 收到之任意值轉為可傳輸之全新一般物件 `{ err, name?, code? }`(先遮罩再取值且輸出再遮罩、函數與 `message`／`cause` 鏈上之函數為 `'[Function]'` 不輸出原始碼、`message` 為空不帶出 `cause`、永不拋錯、前後端皆可用);第一版不設選項;命名依據: `型2型` 用於資料型態互轉、`cv` 開頭用於轉換用途(使用者 2026-12-22).②`getOptReader` 第 3 參數增 `removed`(R-OPT-READER-01 規則 20): 已移除或改名之鍵給了即於建立時同步拋 `invalid <name>.<key>: removed, use <說明>`,屬拒絕而非取預設;未給 `removed` 時行為逐位同前.
+- **已做**: ①新增對外函數 `cvErr(err)`(`src/cvErr.mjs`,R-CV-ERR-01,`rulebook_cverr.md`): 把 catch／reject 收到之任意值轉為可傳輸之全新一般物件 `{ err, name?, code? }`(先遮罩再取值且輸出再遮罩、函數與 `message` 為函數者為 `'[Function]'` 不輸出原始碼、非錯誤之物件忽略最外層 `cause`、錯誤之 `message` 為空不帶出 `cause`、永不拋錯、前後端皆可用);第一版不設選項;命名依據: `型2型` 用於資料型態互轉、`cv` 開頭用於轉換用途(使用者 2026-12-22).②`getOptReader` 第 3 參數增 `removed`(R-OPT-READER-01 規則 20): 已移除或改名之鍵給了即於建立時同步拋 `invalid <name>.<key>: removed, use <說明>`,屬拒絕而非取預設;未給 `removed` 時行為逐位同前.
 - **測試**: `test/cvErr.test.mjs`(行為表每列、惡意值集、規則 1～4 與函數深度前提)、`test/getOptReaderRemoved.test.mjs`(21 案);全套 `npm test` 38694 passing、0 failing、12 pending(2 次全套皆綠);mutcheck 180 變異首輪 167 殺、13 存活,補案 5 轉被殺、8 為等價(哨兵與正對照見 ws1443 報告).
-- **已知限制**: `cvErr` 之函數防護只涵蓋函數輸入與非錯誤物件之 `message`／`cause` 鏈,更深處依賴 `maskDiagErr` 之副本(R-CV-ERR-01 已知限制);輸出字串無長度上限.
+- **已知限制**: `cvErr` 之函數防護只涵蓋函數輸入與非錯誤物件之 `message`,更深處依賴 `maskDiagErr` 之副本(R-CV-ERR-01 已知限制);輸出字串無長度上限.
 - **待辦**: 四個使用端 `packErr` 改用 `cvErr`、四個使用端之手寫「已移除之鍵」改用 `removed`(主控另派,見 `sgud/feedback/feedback.md` 2026-12-22 列);待 wsemi 發布.
 
 ### ws1430(2026-12-21,第 1430 項;接 1.9.120,晚於 1.9.120 之版本起生效,未提交):
 
-- **已做**: 5 個功能以 `opt.useSync`(預設 `false`)統一同步與非同步模式——`delay`、`fsGetFileHash`／`fsGetFileHashCore`、`execProcessList`、`execProcessPortPids`、`execProcessKillPid`(R-SYNC-ASYNC-01,依主控規格〈同步與非同步模式之統一〉S1～S10);舊 `*Sync` 名稱 5 個保留為薄包裝(契約不變);`_fsSafe` 之同步等待與 `delay` 之同步模式共用 `src/_sleepSync.mjs`(R-FS-ATOMIC-01 規則 2 之單一擁有者改此);`toolfp` 增 `delay`、`isPathInside`、`fsRealPath`、`fsGetEntryKind`、`str2b64` 5 個匯出.
-- **預設行為**: 未給 `useSync` 者逐位同前;舊名回傳契約不變(`true`／`false`／`null`／拋錯).兩模式失敗訊息相同之刻意例外(`fsGetFileHash` 之無效 `opt.type` 與缺 `opt.fs` 方法之清單依模式而異)見規則 11.
-- **第二版待移除之舊名**(JSDoc 已標 `@deprecated 將於下一版移除`): `execProcessKillPidSync`、`execProcessListSync`、`execProcessPortPidsSync`、`fsGetFileHashSync`、`fsGetFileHashSyncCore`.移除時須: ①刪該 5 檔、`src/index.mjs` 匯出與其專屬測試(`test/execProcessKillPidSync.test.mjs`、`execProcessListSync.test.mjs`、`execProcessPortPidsSync.test.mjs`、`fsGetFileHashSync.test.mjs` 之舊名契約案);②`execProcessKillPidSync.mjs` 內之同步殺程序原語(以 `killSync` 匯出給 `execProcessKillPid`)須先移至內部模組,並同步更新引用或以檔名釘住該檔之測試(`execProcessKillPid681` 之各檔 `spawnSync` 站點數、`execKillAbsPath` 之站點名、`execKillSpawnOpts`、`execOwnOpt`、`execProcessKillPidUseSync`,及 `test/tools/` 之 `killAbsPathRunner`、`killDecodeRunner`、`ownOptRunner`);③README 之舊名對照表與 `Next release` 說明改寫為已移除;④`src/_execPortPids.mjs` 之 `readInput`(正式流程已走 `readInputMode`,現只被既有測試呼叫)於移除舊名時一併評估去留.
+- **已做**: 5 個功能以 `opt.useSync`(預設 `false`)統一同步與非同步模式——`delay`、`fsGetFileHash`／`fsGetFileHashCore`、`execProcessList`、`execProcessPortPids`、`execProcessKillPid`(R-SYNC-ASYNC-01,依主控規格〈同步與非同步模式之統一〉S1～S10);舊 `*Sync` 名稱 5 個當時保留為薄包裝,2026-12-24 已移除(R-SYNC-ASYNC-01 規則 9);`_fsSafe` 之同步等待與 `delay` 之同步模式共用 `src/_sleepSync.mjs`(R-FS-ATOMIC-01 規則 2 之單一擁有者改此);`toolfp` 增 `delay`、`isPathInside`、`fsRealPath`、`fsGetEntryKind`、`str2b64` 5 個匯出.
+- **預設行為**: 未給 `useSync` 者逐位同前.兩模式失敗訊息相同之刻意例外(`fsGetFileHash` 之無效 `opt.type` 與缺 `opt.fs` 方法之清單依模式而異)見規則 11.
 - **測試**: 新 5 檔 197 案——`test/delayUseSync.test.mjs`(34;含 `_sleepSync` 引數正規化 18 案)、`fsGetFileHashUseSync.test.mjs`(20)、`execProcessListUseSync.test.mjs`(18)、`execProcessPortPidsUseSync.test.mjs`(99)、`execProcessKillPidUseSync.test.mjs`(26),工具 `test/tools/useSyncKit.mjs`;`test/fsSafeSharedRule.test.mjs` 之同步等待站點釘住改為 `_sleepSync.mjs`,`test/optValG3countHashChunk.test.mjs` 增一條警告全文斷言(未移除任何斷言).全套 38637 passing／12 pending／0 failing(Windows,2026-12-21).
 - **主控複審後補**(2026-12-21): `useSync` 之局部讀取抽為 `src/_readUseSync.mjs`(`delay`、`fsGetFileHash` 系共用,非一般物件視為未給);`getTrace` 讀取拋錯視為未給;Linux 實機驗證所見三項(不存在 pid 之斷言依平台、`lstart` 可早近 2 秒之容許值與說明、核心執行緒名不受 15 字元限);`aes2str` 兩個偶發案改為恆定.
 - **已知限制**: `delay` 同步模式期間整個執行緒不能處理其他事;`fsCopyFile`／`fsCopyFolder` 之 `useSync` 預設 `true` 為既有契約,不在本批.
@@ -194,7 +206,7 @@
 
 - 自執行殼移入 4 件:`genClockTZ`、`execCliJsonFile`、`fsWriteTextAtomic`／`fsWriteTextAtomicCore`、`execCliFailDetail`(Gitea #41,使用端;主控任務 20261101152333 wsemi41,2026-11-01;package.json version 1.9.38 之工作樹,未提交未發布)
 - `fsEnsureBins` 壓縮檔類型支援 `'tgz'`(Gitea #32,新增自有套件 w-canvas;主控任務 20261031175415 wsemi-tgz,2026-11-01;package.json version 1.9.37 之工作樹,未提交未發布)
-- 查詢埠之監聽者 `execProcessPortPids`／`execProcessPortPidsSync`(R-PORT-PIDS-01;含 wu312 改以 OS API、wu316 改 Reflection.Emit 兩段現況)
+- 查詢埠之監聽者 `execProcessPortPids`(R-PORT-PIDS-01;含 wu312 改以 OS API、wu316 改 Reflection.Emit 兩段現況)
 - 帶期望雜湊之下載 `fsDownloadFileVerify`(R-DL-VERIFY-01)
 - 外部執行檔之取得 `fsEnsureBins` 與清單項產生 `fsGetBinManifestEntry`(R-BIN-ENSURE-01)
 - fs 系 Core 注入相依 fail-closed、`levelLimit` 之 `null`、路徑型 opt 鍵、N-A 入口檢測(R-FS-DEPS-01 等;排程第 492 項第 2 批;ws492c,2026-11-17)〔本節於 2026-11-17 新增,置於該檔最前〕

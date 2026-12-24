@@ -102,7 +102,7 @@ function fsGetFileHash(fp, opt = {}) {
     }
     catch (err) {
         //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 本函數非async, 於try外即成同步拋錯; 拋出者為Node原生錯誤時改固定詞彙加錯誤碼(W-23)
-        //同步模式拋Error(同fsGetFileHashSync), 非同步模式reject說明字串
+        //同步模式拋Error, 非同步模式reject說明字串
         if (sync) {
             throw fsErrSan(err)
         }

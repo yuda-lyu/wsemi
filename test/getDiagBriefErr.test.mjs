@@ -230,7 +230,8 @@ describe(`getDiagBriefErr undici codes of real fetch failures`, function() {
         assert.ok(src.length > 100000, 'the built-in sources of the running Node should be readable (process.binding natives)')
         let dynamic = ['ERR_SSL_WRONG_VERSION_NUMBER'] //OpenSSL之原因碼, 於握手時動態產生為ERR_SSL_+原因
         let native = ['ERR_DLOPEN_FAILED'] //C++層(原生模組載入)產生, 不在內建之JS原始碼(ws1215c第8項c); 證據為真實載入失敗之觸發, 見getDiagBriefErrNodeLoad.test.mjs(以process.dlopen與require各觸發並比對err.code)
-        let missing = CODES.NODE.filter((c) => !dynamic.includes(c) && !native.includes(c) && !src.includes(c))
+        let composed = (c) => /^UND_ERR_SOCKS5_REPLY_[1-8]$/.test(c) && src.includes('UND_ERR_SOCKS5_REPLY_') //原始碼以前綴加代理之回覆碼組成, 以前綴為證
+        let missing = CODES.NODE.filter((c) => !dynamic.includes(c) && !native.includes(c) && !src.includes(c) && !composed(c))
         assert.strict.deepStrictEqual(missing, [], `codes without evidence in the running Node: ${missing.join(' ')}`)
 
         //ERR_SSL_WRONG_VERSION_NUMBER: 以內建fetch之https連到純http之本機服務(不連外網), cause.code為該碼(node:https之request則為EPROTO)
@@ -249,7 +250,7 @@ describe(`getDiagBriefErr undici codes of real fetch failures`, function() {
     })
 
     //排程第621項②複核(2026-11-27): 代碼集合以「執行中之Node所內建之undici」之實際代碼核對, 不憑記憶列
-    it(`(第621項) every listed UND_ERR_* code should exist in the undici bundled with the running Node, and UND_ERR_SOCKS (connection layer, as UND_ERR_PRX_TLS) should pass while UND_ERR_HTTP_PARSER should not`, function() {
+    it(`(第621項) every listed UND_ERR_* code should exist in the undici bundled with the running Node, every UND_ERR_* code of that undici should be either listed or known as not listed, and only the listed ones should pass`, function() {
         let src = ''
         try {
             //內建之undici原始碼只能經process.binding('natives')讀出(無公開API); 唯讀、只取代碼字串; 日後Node移除此途徑時本案轉紅, 須改核對來源
@@ -259,18 +260,42 @@ describe(`getDiagBriefErr undici codes of real fetch failures`, function() {
             src = ''
         }
         assert.ok(src.length > 0, 'the bundled undici source of the running Node should be readable (process.binding natives)')
-        let real = new Set(src.match(/UND_ERR_[A-Z_]+/g) || [])
+        //樣式須含數字(否則UND_ERR_SOCKS5被截成不存在之UND_ERR_SOCKS而誤過); 以底線結尾者為組字用之前綴, 非代碼
+        let found = src.match(/UND_ERR_[A-Z0-9_]+/g) || []
+        let real = new Set(found.filter((c) => !c.endsWith('_')))
+        let REPLY = 'UND_ERR_SOCKS5_REPLY_'
+        let isReply = (c) => /^UND_ERR_SOCKS5_REPLY_[1-8]$/.test(c)
+        if (found.includes(REPLY)) { //回覆碼1至8(RFC 1928)以前綴加數字組成, 原始碼含前綴即為有
+            for (let i = 1; i <= 8; i++) {
+                real.add(`${REPLY}${i}`)
+            }
+        }
         let listed = CODES.NODE.filter((c) => c.startsWith('UND_ERR_'))
         assert.ok(listed.length >= 10, 'listed UND_ERR_* codes should be found')
         //NEWER, 只見於較新undici之代碼 → 核實所用之版本(npm之7.24.8尚無; 執行中之Node內建版低於此版時允許不在, 以免舊版Node誤紅)
-        let NEWER = { UND_ERR_SOCKS: '7.30.1' }
+        let SOCKS5 = ['UND_ERR_SOCKS5', 'UND_ERR_SOCKS5_VERSION', 'UND_ERR_SOCKS5_AUTH_REJECTED', 'UND_ERR_SOCKS5_AUTH_METHOD', 'UND_ERR_SOCKS5_AUTH_VERSION', 'UND_ERR_SOCKS5_AUTH_FAILED', 'UND_ERR_SOCKS5_REPLY_VERSION', 'UND_ERR_SOCKS5_ADDR_TYPE', 'UND_ERR_SOCKS5_REPLY_1', 'UND_ERR_SOCKS5_REPLY_2', 'UND_ERR_SOCKS5_REPLY_3', 'UND_ERR_SOCKS5_REPLY_4', 'UND_ERR_SOCKS5_REPLY_5', 'UND_ERR_SOCKS5_REPLY_6', 'UND_ERR_SOCKS5_REPLY_7', 'UND_ERR_SOCKS5_REPLY_8']
+        let NEWER = { UND_ERR_PRX_CONN: '7.30.5' }
+        for (let c of SOCKS5) {
+            NEWER[c] = '7.30.1'
+        }
+        assert.strict.deepStrictEqual(SOCKS5.filter((c) => !listed.includes(c)), [], 'the SOCKS5 family (connecting through a SOCKS5 proxy) should be listed')
+        assert.strict.deepStrictEqual(listed.filter((c) => c.startsWith(REPLY) && c !== 'UND_ERR_SOCKS5_REPLY_VERSION' && !isReply(c)), [])
         let ver = String(process.versions.undici || '0.0.0')
         for (let c of listed) {
             let older = NEWER[c] !== undefined && strCompareForVersion(ver, NEWER[c]) < 0
             assert.ok(real.has(c) || older, `${c} should exist in the bundled undici ${ver}`)
         }
+        //UNLISTED, 刻意不列者(攔截器、參數用法、WebSocket、剖析器或用戶端自設上限, 見_diagCodes.mjs之註解); 內建原始碼出現兩份名單皆無之代碼時轉紅, 由維護者決定歸屬
+        let UNLISTED = ['UND_ERR_REDIRECT_MAX', 'UND_ERR_WS_MESSAGE_SIZE_EXCEEDED', 'UND_ERR_ABORTED', 'UND_ERR_ABORT', 'UND_ERR_HTTP_PARSER', 'UND_ERR_INVALID_ARG', 'UND_ERR_INVALID_RETURN_VALUE', 'UND_ERR_NOT_SUPPORTED', 'UND_ERR_INFO', 'UND_ERR_REQ_RETRY', 'UND_ERR_RESPONSE', 'UND_ERR_BPL_MISSING_UPSTREAM', 'UND_ERR_MAX_ORIGINS_REACHED', 'UND_ERR_RES_EXCEEDED_MAX_SIZE', 'UND_ERR_REQ_CONTENT_LENGTH_MISMATCH']
+        assert.strict.deepStrictEqual([...real].filter((c) => !listed.includes(c) && !UNLISTED.includes(c)), [], 'every code of the bundled undici should be in exactly one of the two lists')
+        assert.strict.deepStrictEqual(UNLISTED.filter((c) => listed.includes(c)), [])
         let f = (c) => brief(Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('x'), { code: c }) })).errCode
-        assert.strict.deepStrictEqual([f('UND_ERR_SOCKS'), f('UND_ERR_HTTP_PARSER')], ['UND_ERR_SOCKS', undefined])
+        for (let c of [...SOCKS5, 'UND_ERR_PRX_CONN', 'UND_ERR_PRX_TLS']) {
+            assert.strict.deepStrictEqual(f(c), c)
+        }
+        for (let c of ['UND_ERR_SOCKS', 'UND_ERR_SOCKS5_REPLY_', 'UND_ERR_SOCKS5_REPLY_0', 'UND_ERR_SOCKS5_REPLY_9', ...UNLISTED]) { //UND_ERR_SOCKS為undici未曾有之代碼
+            assert.strict.deepStrictEqual([c, f(c)], [c, undefined])
+        }
     })
 
 })

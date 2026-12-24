@@ -133,13 +133,46 @@ describe(`fsRenameFolderSafe`, function() {
 
     describe(`受保護之目標路徑(R-FS-PROTECTED-01, ws765b)`, function() {
 
+        //withCwd, 以替身之工作目錄執行(path.win32.resolve於呼叫當下讀process.cwd): '\\'、'/'依工作目錄之磁碟解析, 故結果不得依本測試於何磁碟執行而異; null為實際之工作目錄
+        let withCwd = (cwd, fn) => {
+            let org = process.cwd
+            if (cwd !== null) {
+                process.cwd = () => cwd
+            }
+            try {
+                return fn((/^[A-Za-z]:/.exec(process.cwd()) || ['C:'])[0][0].toUpperCase())
+            }
+            finally {
+                process.cwd = org
+            }
+        }
+        let WRITES = ['renameSync', 'rmSync', 'rmdirSync', 'mkdirSync']
+        let CWDS = [null, 'C:\\q\\cwd', 'D:\\q\\cwd', 'E:\\q\\cwd']
+
         it(`should reject a protected fdNew ('..', drive root, UNC share root, …) even with overwrite, before any rename (只記錄之替身)`, function() {
             //JSDoc: opt.overwrite為true時新路徑須為實體資料夾, 特殊項目回'invalid fdNew: must be a folder or not exist'; 受保護路徑不論存在與否歸特殊項目, 不得被移開或取代
             let forms = ['C:\\', 'C:', '\\\\localhost\\C$', '\\\\localhost\\C$\\', '//localhost/C$', '\\\\?\\C:\\', '\\', '/', 'C:\\w\\..', 'C:\\w\\q\\.']
-            for (let p of forms) {
-                let rec = recFs('dir')
-                let r = fsRenameFolderSafeCore('D:\\w\\a', p, { fs: rec.fs, path: path.win32, overwrite: true }) //原資料夾在另一磁碟, 不與目標重疊(重疊之判定先於目標種類)
-                assert.deepStrictEqual({ p, r, ops: rec.calls.map((c) => c[0]).filter((m) => ['renameSync', 'rmSync', 'rmdirSync', 'mkdirSync'].includes(m)) }, { p, r: { error: 'invalid fdNew: must be a folder or not exist' }, ops: [] })
+            for (let cwd of CWDS) {
+                withCwd(cwd, (drv) => {
+                    let src = `${drv === 'D' ? 'E' : 'D'}:\\w\\a` //原資料夾在另一磁碟(非forms所寫之C, 亦非工作目錄之磁碟), 不與目標重疊(重疊之判定先於目標種類)
+                    for (let p of forms) {
+                        let rec = recFs('dir')
+                        let r = fsRenameFolderSafeCore(src, p, { fs: rec.fs, path: path.win32, overwrite: true })
+                        assert.deepStrictEqual({ cwd, p, r, ops: rec.calls.map((c) => c[0]).filter((m) => WRITES.includes(m)) }, { cwd, p, r: { error: 'invalid fdNew: must be a folder or not exist' }, ops: [] })
+                    }
+                })
+            }
+        })
+
+        it(`should report the overlap when fdNew is the root of the drive holding fdOld (目標為原資料夾所在磁碟之根: 重疊之判定先於目標種類; 只記錄之替身)`, function() {
+            for (let cwd of CWDS) {
+                withCwd(cwd, (drv) => {
+                    for (let p of ['\\', '/', `${drv}:\\`]) {
+                        let rec = recFs('dir')
+                        let r = fsRenameFolderSafeCore(`${drv}:\\w\\a`, p, { fs: rec.fs, path: path.win32, overwrite: true })
+                        assert.deepStrictEqual({ cwd, p, r, ops: rec.calls.map((c) => c[0]).filter((m) => WRITES.includes(m)) }, { cwd, p, r: { error: MSG_OVERLAP }, ops: [] })
+                    }
+                })
             }
         })
 
@@ -161,7 +194,7 @@ describe(`fsRenameFolderSafe`, function() {
             makeLink(path.join(d, 'outer', 'a'), path.join(d, 'ja'))
             let pairs = [['outer/a', 'outer/a', true], ['outer/a', 'ja', true], ['outer/a', 'outer', true], ['outer/a', 'ja/new', false]]
             if (process.platform === 'win32') {
-                pairs.push(['outer/a', 'OUTER/A', true])
+                pairs.push(['outer/a', 'OUTER/a', true], ['outer/a', 'OUTER', true]) //上層之寫法不同而最末段相同者為同一路徑; 只差最末段大小寫者為改名(fsRenameSameEntry.test.mjs)
             }
             let before = tree(d)
             for (let [s, t, ow] of pairs) {

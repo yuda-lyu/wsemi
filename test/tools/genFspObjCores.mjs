@@ -35,7 +35,6 @@ let CALLS = {
         fsGetFilesWithHashInFolderCore: ['d'],
         fsTreeFolderWithHashCore: ['d'],
         fsGetFolderBasicHashCore: ['d/sub'],
-        fsGetFileHashSyncCore: ['d/a.txt'],
     },
     write: {
         fsCleanFolderCore: ['d'],
@@ -99,7 +98,7 @@ async function callCore(core, args, fsp, more = {}) {
  * 以genFspObj之回傳逐一呼叫全部fs*Core
  *
  * @param {Function} imp 輸入依名稱取得src函數之函數，格式為async(name)=>Function
- * @returns {Promise<Object>} 回傳物件，鍵為函數名稱(有兩種模式者另有'名稱 useSync false')，值為callCore之結果
+ * @returns {Promise<Object>} 回傳物件，鍵為函數名稱(有兩種模式者另有'名稱 useSync false'或'名稱 useSync true'，即非預設之模式)，值為callCore之結果
  */
 async function runCores(imp) {
     let genFspObj = await imp('genFspObj')
@@ -109,6 +108,9 @@ async function runCores(imp) {
         rs[name] = await callCore(core, args, genFspObj(mkFiles()), MORE[name])
         if (['fsReadTextCore', 'fsReadJsonCore'].includes(name)) {
             rs[`${name} useSync false`] = await callCore(core, args, genFspObj(mkFiles()), { useSync: false })
+        }
+        if (name === 'fsGetFileHashCore') {
+            rs[`${name} useSync true`] = await callCore(core, args, genFspObj(mkFiles()), { useSync: true })
         }
     }
     return JSON.parse(JSON.stringify(rs))

@@ -2,7 +2,6 @@ import trim from 'lodash-es/trim.js'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
-import keys from 'lodash-es/keys.js'
 import round from 'lodash-es/round.js'
 import sortBy from 'lodash-es/sortBy.js'
 import toLower from 'lodash-es/toLower.js'
@@ -879,7 +878,6 @@ function maxmin(v) {
 function fmtColor(rgba, fmtOutput) {
     //fmtOutput須為輸出格式名稱(kpCv之自有鍵), 非字串與未列之名稱同一訊息(V19, 不帶值)
     if (!isestr(fmtOutput) || !Object.prototype.hasOwnProperty.call(kpCv, fmtOutput)) {
-        console.log(`invalid fmtOutput: must be one of [${keys(kpCv)}]`)
         throw new Error('invalid fmtOutput: must be one of the output formats')
     }
     return kpCv[fmtOutput](rgba)
@@ -1287,8 +1285,7 @@ function parseColor(color) {
             rgba = parseString(cc)
         }
         catch (err) {
-            console.log(err) //解析器自拋之固定訊息(不含輸入值)
-            throw new Error('invalid color: must be a valid color') //V20: 不回顯輸入字串
+            throw new Error('invalid color: must be a valid color') //V20: 不回顯輸入字串; 不另輸出console(同一失敗只以拋錯告知, R-COLOR-ARG-01第2點)
         }
     }
     else if (co !== null) {
@@ -1296,8 +1293,7 @@ function parseColor(color) {
             rgba = parseObject(co)
         }
         catch (err) {
-            console.log(err) //解析器自拋之固定訊息(不含輸入值)
-            throw new Error('invalid color: must be a valid color') //V20: 不回顯輸入物件
+            throw new Error('invalid color: must be a valid color') //V20: 不回顯輸入物件, 亦不輸出其getter所拋之文字; 不另輸出console
         }
     }
 
@@ -1381,11 +1377,11 @@ let kpCv = {
 /**
  * 顏色轉換
  *
- * 輸入無效一律同步拋Error，訊息為固定字串、不含輸入值(V19、V20；原訊息回顯顏色字串與整個物件並以console.log輸出輸入值)：
+ * 輸入無效一律同步拋Error，訊息為固定字串、不含輸入值(V19、V20)，且不另以console輸出(同一失敗只以拋錯告知；可用try/catch判斷是否為有效顏色而無多餘輸出)；例外為interp之gradient非有效物件或為空物件：不拋錯，以console.log輸出固定訊息'invalid gradient: must be a non-empty object'並回傳灰階函數：
  * 1. 顏色參數(c、c1、c2)非字串亦非一般物件為'invalid color: must be a string or an object'，字串或物件無法解析為顏色為'invalid color: must be a valid color'；
  * 2. 調整量amount(modSaturate、modLighten、modBrighten、modHue)與權重w1、w2(mix)為必須參數，須為有效數字(有限數字或十進位數字字串，去頭尾空白後取值；NaN、Infinity、'0x10'、null、undefined、布林、包裝物件皆非有效數字)且介於0至1(含端點)，判定通過後以cdbl轉為數字再使用(數字字串'0.5'與0.5結果相同，原以字串串接而得'rgb(NaN, NaN, NaN)')，否則為'invalid amount: must be a number from 0 to 1'、'invalid w1: must be a number from 0 to 1'、'invalid w2: must be a number from 0 to 1'；
  * 3. 個數num(spreadHue、spreadMonochromatic)須為有效整數(數字字串亦可)，否則為'invalid num: must be an integer'；個數範圍為1至4294967295(use: 'count'且不小於1)，超出範圍(0、負數、超過4294967295)視為未給而改用預設1，回傳只含輸入色一色之陣列(經fmtOutput轉出，不再回傳未轉出之rgba物件；修前超過上限者迴圈無上限而耗盡記憶體)；
- * 4. 輸出格式fmtOutput須為輸出格式名稱之一(如'toRgbString'，只認自有鍵，'constructor'等原型鏈成員名無效)，否則為'invalid fmtOutput: must be one of the output formats'；
+ * 4. 輸出格式fmtOutput須為輸出格式名稱之一(只認自有鍵，'constructor'等原型鏈成員名無效)，否則為'invalid fmtOutput: must be one of the output formats'；可用者為toRgb、toRgba、toHsl、toHsla、toHsv、toHsva，其加String(如toRgbString)、加P(如toRgbP)、加PString(如toRgbPString)者，及toHexString、toHex8String，共26種，預設'toRgbString'；
  * 5. 檢測順序為顏色參數(解析)、amount或w1與w2、num、fmtOutput(轉出時)；
  * 6. getBrightness、getLuminance之顏色須為不透明(alpha為1)，否則為'invalid color: must have an alpha of 1'。
  *

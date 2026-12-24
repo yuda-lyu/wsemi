@@ -151,7 +151,7 @@ function isWallMonth(t) {
 
 
 /**
- * 依單位逐欄驗證不含時區之時間字串並取出各欄位(供getTimeObject、getTimeBetween; 排程第675項): 字串須為該單位之標準寫法
+ * 依單位逐欄驗證不含時區之時間字串並取出各欄位(供getTimeObj、getTimeBetween; 排程第675項): 字串須為該單位之標準寫法
  * (years為'YYYY'、months為'YYYY-MM'、days為'YYYY-MM-DD'、hours為'YYYY-MM-DDTHH'、minutes為'YYYY-MM-DDTHH:mm'、seconds為'YYYY-MM-DDTHH:mm:ss'),
  * 補齊至秒後以isWallTime逐欄驗證(年0000~9999、月、日依格里曆之閏年、時、分、秒皆在範圍內), 不經本機時間往返比對, 故不受執行環境之時區(含夏令空窗與整日跳過)影響;
  * 另回傳牆鐘時刻視為UTC之毫秒數ms(以setUTCFullYear建立, 年份0~99不對映為1900~1999), 供日曆運算(牆鐘時刻之加減於UTC進行, 無夏令時間)

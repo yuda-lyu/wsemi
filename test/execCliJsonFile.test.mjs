@@ -151,7 +151,7 @@ describe(`execCliJsonFile`, function() {
     this.timeout(120000)
 
     before(function() {
-        fs.rmSync(fdFix, { recursive: true, force: true })
+        fs.rmSync(fdFix, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         fs.mkdirSync(join(fdFix, '空 格 dir'), { recursive: true })
         for (let [fn, c] of Object.entries(scripts)) {
             fs.writeFileSync(join(fdFix, fn), c, 'utf8')
@@ -160,7 +160,7 @@ describe(`execCliJsonFile`, function() {
     })
 
     after(function() {
-        fs.rmSync(fdFix, { recursive: true, force: true })
+        fs.rmSync(fdFix, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     let sc = (fn) => join(fdFix, fn)

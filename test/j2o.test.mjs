@@ -121,4 +121,20 @@ describe(`j2o`, function() {
         assert.strict.deepStrictEqual(calls, [['[wsemi j2o] can not parse', { errType: 'SyntaxError' }]])
     })
 
+    //JSDoc「detail為遮罩後之副本，非原錯誤物件」: 原生錯誤之訊息帶輸入片段(前提), 交出之detail其訊息與stack皆不含
+    it(`should hand a masked copy of the native error to opt.funLog as detail`, function() {
+        let text = '{"token":zz1234ab}'
+        let native = null
+        try {
+            JSON.parse(text)
+        }
+        catch (err) {
+            native = err
+        }
+        assert.strict.deepStrictEqual([native.message.includes('zz1234ab'), native.stack.includes('zz1234ab')], [true, true])
+        let ds = []
+        j2o(text, { funLog: (label, safe, detail) => ds.push(detail) })
+        assert.strict.deepStrictEqual(ds.map((d) => [d.name, d.message.includes('"token":***'), d.message.includes('zz1234ab'), d.stack.includes('zz1234ab')]), [['SyntaxError', true, false, false]])
+    })
+
 })

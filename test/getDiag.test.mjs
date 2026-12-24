@@ -4,6 +4,7 @@ import { spawnSync } from 'child_process'
 import getDiag from '../src/getDiag.mjs'
 import getDiagSecrets from '../src/getDiagSecrets.mjs'
 import { getDiagEmit } from '../src/_getDiagEmit.mjs'
+import { genDiagEmit } from '../src/_diagEmitCore.mjs'
 import corpus from '../src/_diagCases.mjs'
 import diagSuite from './tools/diagSuite.mjs'
 import { names } from './tools/diagCaseRunner.mjs'
@@ -51,7 +52,7 @@ describe(`getDiag`, function() {
     })
 
     it(`_diagIfAsked之相依閉包只含發送核心, 不帶入getDiag所附方法之相依(打包體積, 排程第1369項⓪之一)`, function() {
-        //R-DIAG-01 規則1: 只需輸出診斷者取_getDiagEmit(與getDiag共用之單一實作); 帶入getDiag、maskDiagErr、maskDiagText或getDiagShape即約65個函數之打包變大
+        //R-DIAG-01 規則1: 只需輸出診斷者取_getDiagEmit(發送程式_diagEmitCore與getDiag共用, 為單一實作); 帶入getDiag、maskDiagErr、maskDiagText或getDiagShape即約65個函數之打包變大
         let seen = new Set()
         let walk = (fn) => {
             if (seen.has(fn)) {
@@ -64,20 +65,21 @@ describe(`getDiag`, function() {
             }
         }
         walk('_diagIfAsked.mjs')
-        assert.strict.deepStrictEqual(seen.has('_getDiagEmit.mjs') && seen.has('maskDiagCopy.mjs') && seen.has('getDiagBriefErr.mjs'), true)
+        assert.strict.deepStrictEqual(seen.has('_getDiagEmit.mjs') && seen.has('_diagEmitCore.mjs') && seen.has('maskDiagCopy.mjs') && seen.has('getDiagBriefErr.mjs'), true)
         assert.strict.deepStrictEqual(['getDiag.mjs', 'maskDiagErr.mjs', 'maskDiagText.mjs', 'getDiagShape.mjs'].filter((n) => seen.has(n)), [])
     })
 
-    it(`should contain 203 corpus cases with unique ids in 13 groups`, function() {
-        //R-DIAG-01 規則6(dspec D5): 共用語料195案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape; 排程第1030項新增3案: R25、R26、O26; 其續新增1案: R27; 第1043項第2批新增1案: O27; 排程第1271項新增3案: U23、U24、R28)
+    it(`should contain 210 corpus cases with unique ids in 13 groups`, function() {
+        //R-DIAG-01 規則6(dspec D5): 共用語料210案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape; 排程第1030項新增3案: R25、R26、O26; 其續新增1案: R27; 第1043項第2批新增1案: O27; 排程第1271項新增3案: U23、U24、R28; 任意層跳脫之JSON與cookie鍵新增5案: T25~T28、K11; cookie鍵之後另有憑證鍵新增2案: T29、T30)
         let ids = corpus.cases.map((c) => c.id)
-        assert.strict.deepStrictEqual(ids.length, 203)
-        assert.strict.deepStrictEqual(new Set(ids).size, 203)
+        assert.strict.deepStrictEqual(ids.length, 210)
+        assert.strict.deepStrictEqual(new Set(ids).size, 210)
         let g = {}
         for (let c of corpus.cases) {
             g[c.group] = (g[c.group] || 0) + 1
         }
-        assert.strict.deepStrictEqual(g, { T: 24, K: 10, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 24, R: 28, O: 27, A: 13, H: 16 })
+        assert.strict.deepStrictEqual(['T25', 'T26', 'T27', 'T28', 'T29', 'T30', 'K11'].filter((id) => corpus.cases.find((c) => c.id === id).wire === true), []) //新增之案不設wire, 各套件之接線處置表不受影響
+        assert.strict.deepStrictEqual(g, { T: 30, K: 11, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 24, R: 28, O: 27, A: 13, H: 16 })
     })
 
     it(`should flag 5-character fragments of case-registered secrets and read cross-realm Maps in the corpus checker (diag-run03 terra #30, #31)`, async function() {
@@ -555,7 +557,7 @@ describe(`getDiag console出口寫出後才拋錯者只輸出一次(ws1043c B07)
 })
 
 
-//排程第1369項⓪之一: 發送核心(diag與brief)自getDiag分出至_getDiagEmit, 由getDiag與_diagIfAsked共用; 下列固定其行為(R-DIAG-01)
+//排程第1369項⓪之一: 發送核心(diag與brief)自getDiag分出, 由getDiag、_getDiagEmit(_diagIfAsked、evEmit、fsEvem用)與供內嵌之精簡進入點共用(_diagEmitCore); 下列固定其行為(R-DIAG-01)
 describe(`getDiag emit core`, function() {
 
     //funCap, 收funLog之引數
@@ -714,6 +716,69 @@ describe(`getDiag emit core`, function() {
         let e = getDiagEmit({})
         assert.strict.deepStrictEqual([a.calls, b.calls], [[['lb', { errType: 'E', errCode: 'C' }]], [['lb', { errType: 'E', errCode: 'C' }]]])
         assert.strict.deepStrictEqual([e.brief(new TypeError('x')), Object.keys(e)], [{ errType: 'TypeError' }, ['brief']])
+    })
+
+    it(`should keep getDiagEmit(opt, safeKeys) equal to getDiag(opt, { safeKeys }), details included`, function() {
+        //evEmit、fsEvem之通報以第2引數給safeKeys(原為getDiag之cfg.safeKeys): 白名單內之鍵保留, 細節照經遮罩
+        let a = funCap()
+        let b = funCap()
+        let safe = { errType: 'E', origErrType: 'O', other: 1 }
+        let detail = () => ({ err: new Error('token=abc123'), n: 1 })
+        getDiagEmit({ funLog: a.funLog }, ['origErrType'])('lb', safe, detail)
+        getDiag({ funLog: b.funLog }, { safeKeys: ['origErrType'] })('lb', safe, detail)
+        let pick = (calls) => calls.map(([lb, sf, d]) => [lb, sf, d.err.message, d.n])
+        assert.strict.deepStrictEqual([pick(a.calls), pick(b.calls)], [[['lb', { errType: 'E', origErrType: 'O' }, 'token=***', 1]], [['lb', { errType: 'E', origErrType: 'O' }, 'token=***', 1]]])
+    })
+
+    it(`should give only the safe summary and never call getDetail when the masking function for details is null`, function() {
+        //供內嵌之精簡進入點(R-BUNDLE-LOWER-01規則5): 沒有細節之遮罩函數即不取細節, 不得以未遮罩者代之
+        let n = 0
+        let detail = () => {
+            n++
+            return 'token=abc123'
+        }
+        let a = funCap()
+        genDiagEmit({ logDetail: true, funLog: a.funLog }, ['k'], null)('lb', { errType: 'E', k: 1, z: 2 }, detail)
+        let logs = []
+        let raw = console.error
+        console.error = (...args) => logs.push(args)
+        try {
+            genDiagEmit({ logDetail: true }, [], null)('lb', { errType: 'E' }, detail, 'error')
+        }
+        finally {
+            console.error = raw
+        }
+        assert.strict.deepStrictEqual([n, a.calls, logs], [0, [['lb', { errType: 'E', k: 1 }]], [['lb', { errType: 'E' }]]])
+    })
+
+    it(`should read logDetail, funLog and funLog.noDetail once each, in this order, at construction`, function() {
+        //讀法之單一實作為_diagKit之readOpt: 各鍵只讀一次, 建構後不再讀
+        for (let [name, make] of [['getDiag', (o) => getDiag(o)], ['getDiagEmit', (o) => getDiagEmit(o)]]) {
+            let seen = []
+            let calls = 0
+            let funLog = Object.defineProperty(() => {
+                calls++
+            }, 'noDetail', {
+                get() {
+                    seen.push('noDetail')
+                    return false
+                },
+            })
+            let opt = {
+                get funLog() {
+                    seen.push('funLog')
+                    return funLog
+                },
+                get logDetail() {
+                    seen.push('logDetail')
+                    return false
+                },
+            }
+            let diag = make(opt)
+            diag('lb', {}, () => 'd')
+            diag('lb', {}, () => 'd')
+            assert.strict.deepStrictEqual([seen, calls], [['logDetail', 'funLog', 'noDetail'], 2], name)
+        }
     })
 
 })

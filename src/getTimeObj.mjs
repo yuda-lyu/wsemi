@@ -34,21 +34,21 @@ function parseTime(t, unit) {
  * 有效性之判定：逐欄驗證(標準寫法，年0000～9999、月、日依格里曆之閏年、時、分、秒皆在範圍內)，不經本機時間往返比對，故不受執行環境之時區(含夏令空窗與整日被跳過之日)影響；本機時區之夏令空窗內之時刻(如America/New_York之'2026-03-08T02:30:00')為有效，不回傳null
  * 回傳之時間物件為dayjs物件(依本機時區之本機時間，對外語意不變)：本機時區之夏令空窗內之時刻，物件依JS規則推移為空窗後之本機時刻(如上例之物件為03:30)；須依牆鐘欄位做日曆運算(如列舉區間)時請用getTimeBetween，不要對本物件做本機時間加減
  *
- * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getTimeObject.test.mjs Github}
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getTimeObj.test.mjs Github}
  * @memberOf wsemi
  * @param {String} t 輸入時間字串，不含時區
  * @param {String} [unit='days'] 輸入時間單位字串，可選'years'、'months'、'days'、'hours'、'minutes'、'seconds'，其他值(含null、數字、布林、物件、陣列、包裝物件、不在可選集合之字串)視為未給而改用預設'days'，不報錯，預設為'days'
  * @returns {Object} 回傳時間物件，若非法時間(t非非空字串，或t之格式與unit不符)則回傳null
  * @example
  *
- * console.log(getTimeObject('2019-01-01', 'days'))
+ * console.log(getTimeObj('2019-01-01', 'days'))
  * // => dayjs('2019-01-01', 'YYYY-MM-DD') //use dayjs or moment
  *
- * console.log(getTimeObject('2019-01-01T12:34:56', 'seconds'))
+ * console.log(getTimeObj('2019-01-01T12:34:56', 'seconds'))
  * // => dayjs('2019-01-01T12:34:56', 'YYYY-MM-DDTHH:mm:ss') //use dayjs or moment
  *
  */
-function getTimeObject(t, unit = 'days') {
+function getTimeObj(t, unit = 'days') {
 
     //check
     if (!isestr(t)) {
@@ -75,4 +75,4 @@ function getTimeObject(t, unit = 'days') {
 }
 
 
-export default getTimeObject
+export default getTimeObj

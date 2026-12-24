@@ -1,4 +1,5 @@
 import assert from 'assert'
+import util from 'util'
 import maskDiagText from '../src/maskDiagText.mjs'
 import { maskUrlCred } from '../src/_diagKit.mjs'
 import diagSuite from './tools/diagSuite.mjs'
@@ -137,6 +138,280 @@ describe(`maskDiagText`, function() {
     })
 
     diagSuite('maskDiagText')
+
+})
+
+
+//FLOOR_US, CPU時間倍數之基數下限(微秒): Windows之計時單位約為15.6毫秒
+const FLOOR_US = 16000
+
+
+//cpuOf, 遮罩一段文字之CPU時間(微秒; 本行程, 取3次之最小值)
+let cpuOf = (s) => {
+    let best = Infinity
+    for (let r = 0; r < 3; r++) {
+        let t = process.cpuUsage()
+        let out = maskDiagText(s, [], { maxInput: 2000000 })
+        let d = process.cpuUsage(t)
+        assert.ok(!out.includes('…(len=')) //前提: 全文皆在處理範圍(預設只處理前20000字元)
+        best = Math.min(best, d.user + d.system)
+    }
+    return best
+}
+
+
+//cpuRatio, 文字長度為10倍時之CPU時間倍數(基數小於FLOOR_US者以其計); 原長度已逾1秒者即視為失敗(線性者為數十毫秒), 免得成本為平方時10倍長度跑上數十分鐘而看似無回應
+let cpuRatio = (mk, n) => {
+    let w = cpuOf(mk(n)) //暖機
+    assert.ok(w < 1000000, `原長度之CPU時間${w}微秒`)
+    let a = cpuOf(mk(n))
+    let b = cpuOf(mk(n * 10))
+    return b / Math.max(a, FLOOR_US)
+}
+
+
+//規格: sgud/rule/rulebook_diag.md R-DIAG-01 規則4: 憑證鍵值對之值經任意層字串化(JSON內之JSON…)皆遮罩至對應之結束引號或結束中括號
+describe(`maskDiagText憑證鍵值對: 任意層跳脫之JSON`, function() {
+
+    //jsonIn, 字串化n次之文字(1為一般JSON)
+    let jsonIn = (v, n) => {
+        let r = v
+        for (let i = 0; i < n; i++) {
+            r = JSON.stringify(r)
+        }
+        return r
+    }
+
+    let PWS = ['abc123', 'p"w1', '"', '"""', `it's`, 'a\\b', 'tail\\', 'x\\"y', '\\\\"', 'a\nb\tc', 'a]b[c', '["x"]', '","n":2,"z":"', '密碼 "空白" 值']
+    let SHAPES = [
+        ['雙引號鍵', (p) => ({ password: p })],
+        ['前後有其他鍵', (p) => ({ user: 'svc-a', password: p, n: 1, note: '保留 "引號" 文字' })],
+        ['陣列', (p) => ({ user: 'svc-a', password: [p, 'zz9'], n: 1 })],
+    ]
+    for (let [label, shape] of SHAPES) {
+        for (let lv = 1; lv <= 8; lv++) {
+            it(`${label}, ${lv}層: 14種密碼之結果皆等於以***為值之同層JSON`, function() {
+                assert.strict.deepStrictEqual(PWS.length, 14)
+                let isArr = Array.isArray(shape('x').password)
+                let want = isArr
+                    ? jsonIn({ ...shape('x'), password: ['@'] }, lv).replace(/\\*"@\\*"/, '***') //陣列: 整個內容為一個***
+                    : jsonIn(shape('***'), lv)
+                for (let p of PWS) {
+                    let s = jsonIn(shape(p), lv)
+                    assert.strict.deepStrictEqual([p, maskDiagText(s, [])], [p, want])
+                }
+            })
+        }
+    }
+
+    it(`空密碼之結果為***(各層同)`, function() {
+        for (let lv = 1; lv <= 5; lv++) {
+            assert.strict.deepStrictEqual(maskDiagText(jsonIn({ password: '', n: 1 }, lv), []), jsonIn({ password: '***', n: 1 }, lv))
+        }
+        assert.strict.deepStrictEqual(maskDiagText('{"password":""}', []), '{"password":"***"}')
+    })
+
+    it(`開引號前之反斜線保留在輸出`, function() {
+        assert.strict.deepStrictEqual(maskDiagText('password=\\"abc\\" next', []), 'password=\\"***\\" next')
+        assert.strict.deepStrictEqual(maskDiagText('password=\\\\\\"abc\\\\\\" next', []), 'password=\\\\\\"***\\\\\\" next')
+    })
+
+    it(`值未閉合者遮至文字結尾; 只有反斜線之值遮罩; 鍵後即文字結尾者不變`, function() {
+        let cases = [
+            ['{"password":"abc, "', '{"password":"***"'], //其後之引號即結束引號
+            ['{"password":"abc def', '{"password":"***'],
+            ['"{\\"password\\":\\"abc def", "n":1', '"{\\"password\\":\\"***'], //該層之結束引號不存在: 較淺一層之引號不算
+            ['"\\"{\\\\\\"password\\\\\\":\\\\\\"abc\\"" x', '"\\"{\\\\\\"password\\\\\\":\\\\\\"***'],
+            ['password=\\\\\\ next', 'password=*** next'],
+            ['password="', 'password="'],
+            ['password=\\"', 'password=\\"'],
+            ['password=', 'password='],
+            ['{"password":', '{"password":'],
+        ]
+        for (let [s, r] of cases) {
+            assert.strict.deepStrictEqual([s, maskDiagText(s, [])], [s, r])
+        }
+    })
+
+    it(`一般文字與鍵名以外者不受影響`, function() {
+        for (let s of ['{\\"user\\":\\"svc-a\\"}', 'C:\\data\\"x"', jsonIn({ user: 'svc-a', note: 'a "b" c' }, 4)]) {
+            assert.strict.deepStrictEqual(maskDiagText(s, []), s)
+        }
+    })
+
+    it(`耗時與長度成正比(鍵未閉合、鍵閉合、值內大量引號、大量反斜線、陣列未閉合)`, function() {
+        let rep = (u) => (n) => u.repeat(Math.ceil(n / u.length)).slice(0, n)
+        let shapes = [
+            ['鍵未閉合', rep('password=\\"')],
+            ['鍵閉合', rep('{\\"password\\":\\"a\\"},')],
+            ['值內大量引號', (n) => `password="${rep('\\"')(n)}`],
+            ['大量反斜線', (n) => `password="${rep('\\')(n)}`],
+            ['引號前反斜線數交替', (n) => `password=\\"${rep('\\\\\\"\\\\"')(n)}`],
+            ['陣列未閉合', rep('password=["a')],
+        ]
+        for (let [label, mk] of shapes) {
+            let x = cpuRatio(mk, 190000)
+            assert.ok(x < 30, `${label}: ${x.toFixed(1)}倍`)
+        }
+    })
+
+})
+
+
+//規格: sgud/rule/rulebook_diag.md R-DIAG-01 規則3、4: 鍵名含cookie者之值遮罩; 文字之無引號值以;相連者為同一值, 標頭形者遮至所在引號或列尾
+describe(`maskDiagText憑證鍵值對: cookie`, function() {
+
+    let CR = '\r\n'
+    let cases = [
+        ['標頭形: 以;相連之各項為一個值, 下一列保留', `Cookie: sid=abc123; theme=dark${CR}Host: x`, `Cookie: ***${CR}Host: x`],
+        ['JSON之值, 其後之鍵保留', '{"cookie":"sid=abc123; t=1","n":1}', '{"cookie":"***","n":1}'],
+        ['單引號內之標頭, 遮至該引號', `curl -H 'Cookie: a=1; b=2' http://x`, `curl -H 'Cookie: ***' http://x`],
+        ['雙引號內之標頭, 遮至該引號', `curl -H "Cookie: a=1; b=2" -H "X: y"`, `curl -H "Cookie: ***" -H "X: y"`],
+        ['Set-Cookie之屬性(含空白)一併遮罩', 'Set-Cookie: sid=abc; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/', 'Set-Cookie: ***'],
+        ['多個Set-Cookie以逗號合併', 'Set-Cookie: a=1; Expires=Wed, 21 Oct 2026 07:28:00 GMT; Path=/, sid=SECRET2\nHost: x', 'Set-Cookie: ***\nHost: x'],
+        ['值以雙引號包住, 其後另有一項', 'Cookie: sid="SECRET1"; tk=SECRET2\nHost: x', 'Cookie: ***\nHost: x'],
+        ['值以雙引號包住, 其後為屬性', 'Set-Cookie: JSESSIONID="ajax:SECRET1"; Path=/', 'Set-Cookie: ***'],
+        ['值含空白', 'Cookie: a=x y; sid=SECRET2\nHost: x', 'Cookie: ***\nHost: x'],
+        ['值內之引號含空白, 該列另有引號', '"Cookie: a="x y"; sid=SECRET"', '"Cookie: ***'],
+        ['值含撇號', `Cookie: a=it's; sid=SECRET2\nHost: x`, 'Cookie: ***\nHost: x'],
+        ['列前文字之縮寫撇號不視為開引號(否則止於值內之撇號而漏其後)', `can't parse Cookie: a=it's x; sid=SECRET2\nHost: x`, `can't parse Cookie: ***\nHost: x`],
+        ['值含大括號', 'Cookie: a={b:1}; sid=SECRET2\nHost: x', 'Cookie: ***\nHost: x'],
+        ['連續分號', 'Cookie: a=1;; sid=SECRET2\nHost: x', 'Cookie: ***\nHost: x'],
+        ['第一段無名稱而其後為名=值', 'Cookie: SECRET1; a=SECRET2', 'Cookie: ***'],
+        ['JSON字串內之標頭(列以\\r\\n跳脫), 遮至該字串之結尾', JSON.stringify({ raw: `GET / HTTP/1.1${CR}Cookie: a=1; b=2${CR}Host: x`, n: 1 }), `{"raw":"GET / HTTP/1.1\\r\\nCookie: ***","n":1}`],
+        ['兩層JSON字串內之標頭', JSON.stringify(JSON.stringify({ raw: `x${CR}Cookie: a=1; b=2`, n: 1 })), JSON.stringify(JSON.stringify({ raw: `x${CR}Cookie: ***`, n: 1 }))],
+        ['set-cookie之陣列值', '"set-cookie":["a=1; Path=/","b=2"],"n":1', '"set-cookie":[***],"n":1'],
+        ['鍵與值之間為單一等號', 'cookie=abc123', 'cookie=***'],
+        ['非標頭形: 以;相連之後段一併遮罩(多遮一個字)', 'cookie=abc; retry later', 'cookie=*** later'],
+        ['網址查詢之cookie參數不視為標頭(空白後保留)', 'GET /?cookie=abc&n=1 HTTP/1.1', 'GET /?cookie=*** HTTP/1.1'],
+        ['鍵名結尾為cookie', 'mycookie=1 a=2', 'mycookie=*** a=2'],
+        ['鍵名結尾為cookie, 在引號內', '"mycookie=abc","n":1', '"mycookie=***","n":1'],
+        ['非標頭形, 項之值以雙引號包住(內含空白與分號), 其後另有一項', 'mycookie=a="x y; z"; tk=SECRET2 end', 'mycookie=*** end'],
+        ['非標頭形, 項之值之雙引號未閉合, 遮至列尾', 'x-cookie: a=1; b="SECRET1 y\nHost: x', 'x-cookie: ***\nHost: x'],
+        ['JSON之值為null, 其後字串內之引號不屬該值(同password)', '{"cookie":null,"user":"svc a; b","n":1}', '{"cookie":***"user":"svc a; b","n":1}'],
+        ['對照: password之同形', '{"password":null,"user":"svc a; b","n":1}', '{"password":***"user":"svc a; b","n":1}'],
+        ['套件自身之驗證訊息(與opt.token同)', 'invalid opt.cookie: must be a non-empty string', 'invalid opt.cookie: *** be a non-empty string'],
+        ['說明文字不視為標頭(只遮一個字)', 'Set the cookie: use name=value pairs', 'Set the cookie: *** name=value pairs'],
+        ['鍵後為空而下一列另有內容(同password)', 'Cookie:\nHost: x', 'Cookie:\n*** x'],
+        ['對照: password之同形', 'password:\nHost: x', 'password:\n*** x'],
+        ['鍵後即文字結尾', 'Cookie: ', 'Cookie: '],
+        ['cookieName(鍵後非引號、冒號或等號)', 'cookieName=sid', 'cookieName=sid'],
+        ['cookies', 'cookies: 3', 'cookies: 3'],
+        ['已知限制: 名稱與值分列之陣列(rawHeaders)不遮', '["Cookie","sid=abc123"]', '["Cookie","sid=abc123"]'],
+        //值段之結尾: 不超出所在引號; 引號之找不到次數每列重計
+        ['非標頭形位於單引號內, 值含="而其後另有雙引號, 遮至該單引號', `log 'mycookie=x="b' c="d"`, `log 'mycookie=***' c="d"`],
+        ['前五列各有一個未閉合之引號, 其後一列之標頭仍只遮至所在引號', `${'x "\n'.repeat(5)}curl -H 'Cookie: a=1' http://x`, `${'x "\n'.repeat(5)}curl -H 'Cookie: ***' http://x`],
+        //值段內另有其他憑證鍵(其值在段外者見語料T29、T30)
+        ['標頭形, 另一個憑證鍵與其值皆在段內', 'Cookie: a=1; token=SECRET1; b=2\nHost: x', 'Cookie: ***\nHost: x'],
+        ['單引號內之標頭形, 第一段之名即另一個憑證鍵', `curl -H 'Cookie: token=SECRET1; b=2' http://x`, `curl -H 'Cookie: ***' http://x`],
+        ['陣列值內另有憑證鍵, 其引號值超出該陣列', 'cookie=[token="a]SECRET1" n=1', 'cookie=[***" n=1'],
+        ['段內之另一個cookie鍵, 其引號值在段外', `cookie=a;cookie='SECRET1' n=1`, `cookie=***'***' n=1`],
+    ]
+    for (let [label, s, r] of cases) {
+        it(`${label}: ${JSON.stringify(s).slice(0, 90)}`, function() {
+            assert.strict.deepStrictEqual(maskDiagText(s, []), r)
+        })
+    }
+
+    it(`同列另有其他憑證鍵、Bearer與網址帳密者仍各自遮罩`, function() {
+        assert.strict.deepStrictEqual(maskDiagText('token=abc cookie=k1; x=2 y mongodb://u:p@h/d', []), 'token=*** cookie=*** y mongodb://***@h/d')
+        assert.strict.deepStrictEqual(maskDiagText('Authorization: Bearer abc.def\nCookie: a=1; b=2', []), 'Authorization: ***\nCookie: ***')
+    })
+
+    it(`opt.oneline為true時換行先改為空白, 標頭形之cookie遮至全文結尾(寧可多遮)`, function() {
+        assert.strict.deepStrictEqual(maskDiagText('Cookie: a=1; b=2\nHost: x', [], { oneline: true }), 'Cookie: ***')
+    })
+
+    it(`opt.credPatterns恰為false時不遮`, function() {
+        assert.strict.deepStrictEqual(maskDiagText('Cookie: a=1; b=2', [], { credPatterns: false }), 'Cookie: a=1; b=2')
+    })
+
+    it(`cookie鍵不使其後之憑證漏出: 隨機組合之文字(固定種子), 凡把cookie字樣換成非憑證之同長字樣時有遮之片段, 原文亦有遮`, function() {
+        //R-DIAG-01規則4: cookie之值段另取, 其餘憑證鍵與無此cookie鍵時一樣被找到. 對照文字只差鍵名, 其遮罩結果即「無cookie鍵」時應遮之全部片段
+        let seed = 20261224
+        let rnd = () => { //固定種子之亂數(mulberry32)
+            seed = seed + 0x6D2B79F5 | 0
+            let t = Math.imul(seed ^ seed >>> 15, 1 | seed)
+            t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
+            return ((t ^ t >>> 14) >>> 0) / 4294967296
+        }
+        let pick = (a) => a[Math.floor(rnd() * a.length)]
+        let keys = [['cookie', 'Cookie', 'Set-Cookie', 'useCookie', 'invalid cookie'], ['password', 'token', 'Pwd', 'api-key', 'authorization', 'mytoken'], ['user', 'Host', 'msg']]
+        let seps = [':', '=', ': ', ' = ', ' : ']
+        let dels = [';', '; ', ',', ', ', '&', ' ', '\n', '\t']
+        let opens = ['', '', '', '"', '\'', '[', '["', '{', '{"']
+        let closes = { '"': '"', '\'': '\'', '[': ']', '["': '"]', '{': '}', '{"': '"}' }
+        let words = ['none', 'null', 'a=1', 'x y', '', 'Basic ', 'token ']
+        let bad = []
+        let masked = 0
+        for (let t = 0; t < 6000; t++) {
+            let s = ''
+            let c = 0
+            let z = () => `Zq${c++}xW`
+            for (let i = 2 + Math.floor(rnd() * 7); i > 0; i--) {
+                let q = pick(opens)
+                let kq = pick(['', '', '"', '\''])
+                let v = rnd() < 0.6 ? pick(['', '', '', ...words]) + z() : pick(words)
+                s += `${rnd() < 0.1 ? '' : kq}${pick(pick(keys))}${kq}${pick(seps)}${q}${v}${rnd() < 0.85 ? (closes[q] || '') : ''}${rnd() < 0.8 ? pick(dels) : ''}${rnd() < 0.2 ? z() : ''}`
+            }
+            let r = maskDiagText(s, [])
+            let r0 = maskDiagText(s.replace(/cookie/gi, 'cooooo'), [])
+            for (let i = 0; i < c; i++) {
+                if (!r0.includes(`Zq${i}xW`)) {
+                    masked++
+                    if (r.includes(`Zq${i}xW`)) {
+                        bad.push([s, r])
+                    }
+                }
+            }
+        }
+        assert.ok(masked > 5000, `對照文字遮罩之片段數${masked}`) //前提: 對照有鑑別力
+        assert.strict.deepStrictEqual(bad.slice(0, 3), [])
+    })
+
+    it(`已知限制: 值為物件之文字只遮其開頭之{(改用maskDiagCopy者整體遮罩); util.inspect之單引號字串內再含JSON且密碼含雙引號者漏出後半`, function() {
+        //maskDiagText之JSDoc〈已知限制〉; 行為改變時本案提醒更新文件
+        assert.strict.deepStrictEqual(maskDiagText('{"password":{"value":"abc123"},"cookie":{"sid":"abc123"},"n":1}', []), '{"password":***"value":"abc123"},"cookie":***"sid":"abc123"},"n":1}')
+        assert.strict.deepStrictEqual(maskDiagCopy({ password: { value: 'abc123' }, cookie: { sid: 'abc123' }, n: 1 }, []), { password: '***', cookie: '***', n: 1 })
+        let s = util.inspect({ a: JSON.stringify({ password: 'zz"abc123', n: 1 }) })
+        assert.strict.deepStrictEqual(s, `{ a: '{"password":"zz\\\\"abc123","n":1}' }`) //前提: 內層跳脫之反斜線再被跳脫, 而引號不跳脫
+        assert.strict.deepStrictEqual(maskDiagText(s, []), `{ a: '{"password":"***"abc123","n":1}' }`)
+    })
+
+    it(`耗時與長度成正比(長cookie、連續之cookie鍵、大量引號)`, function() {
+        let rep = (u) => (n) => u.repeat(Math.ceil(n / u.length)).slice(0, n)
+        let shapes = [
+            ['一個長cookie', (n) => `Cookie: a=1; ${rep('k=v; ')(n)}`],
+            ['連續之cookie鍵', rep('cookie=a ')],
+            ['連續之標頭形', rep('cookie: a=1\n')],
+            ['引號與cookie鍵交替', rep('"cookie=a=1')],
+            ['單雙引號交替', rep(`'"cookie: a=1 `)],
+            ['值內未閉合之引號', rep('cookie=a="x; ')],
+            ['一個值段內之大量cookie鍵', rep('cookie=a;')],
+            ['值段內之其他憑證鍵', rep('cookie=token cookie=token:')],
+            ['引號值內之大量cookie鍵與其他憑證鍵', (n) => `cookie="${rep(`token=a cookie='`)(n)}`],
+        ]
+        for (let [label, mk] of shapes) {
+            let x = cpuRatio(mk, 190000)
+            assert.ok(x < 30, `${label}: ${x.toFixed(1)}倍`)
+        }
+    })
+
+    it(`列內有大量找不到結束引號之引號、或引號巢狀極深時, 判定外層引號之成本仍為線性(與無cookie鍵之同文字相比)`, function() {
+        //引號前之反斜線逐一遞減, 故每個引號皆找不到同層之結束引號(其後另接逐一遞增者則為逐層巢狀); 不設次數與層數上限時每個引號各掃描至列尾或其結束引號
+        let head = ''
+        let tail = ''
+        for (let k = 1300; k > 0; k--) {
+            head += `${'\\'.repeat(k)}"`
+            tail = `${'\\'.repeat(k)}"${tail}`
+        }
+        assert.strict.deepStrictEqual(maskDiagText(`${head} cookie: a=1; b=2`, [], { maxInput: 2000000 }), `${head} cookie: ***`)
+        for (let [label, mk] of [['找不到結束引號', (key) => `${head} ${key}: a=1`], ['逐層巢狀', (key) => `${head} ${key}: a=1 ${tail}`]]) {
+            cpuOf(mk('cooky')) //暖機
+            let x = cpuOf(mk('cookie')) / Math.max(cpuOf(mk('cooky')), FLOOR_US)
+            assert.ok(x < 30, `${label}: ${x.toFixed(1)}倍`)
+        }
+    })
 
 })
 

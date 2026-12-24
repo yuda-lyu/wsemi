@@ -1,8 +1,8 @@
 import assert from 'assert'
 import cp from 'child_process'
 import fs from 'fs'
+import { fileURLToPath } from 'url'
 import execProcessKillPid from '../src/execProcessKillPid.mjs'
-import execProcessKillPidSync from '../src/execProcessKillPidSync.mjs'
 import killFlow from '../src/_execKillFlow.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { gpidOf, isAlive, waitGone, killPid } from './tools/execCliTraceKit.mjs'
@@ -10,14 +10,14 @@ import { both, runSync, runAsync, withMode, recorder, hostileOpts, isThenable } 
 
 
 //規格〈同步與非同步模式之統一〉(S1、S2、S4、S5、S8、S9): execProcessKillPid新增opt.useSync(預設false非同步); 同一組輸入(成功、行程不存在、逾時、無效pid、returnDetail)兩種模式之值相同、失敗訊息相同;
-//  兩種模式共用同一份流程(_execKillFlow: 讀opt、檢查pid、事件、訊息、明細), 只差殺程序之執行(等待)方式; 預設逾時同步10000毫秒、非同步依平台; 舊名execProcessKillPidSync保留且契約不變(成功true、失敗false、不拋錯)
+//  兩種模式共用同一份流程(_execKillFlow: 讀opt、檢查pid、事件、訊息、明細), 只差殺程序之執行(等待)方式; 預設逾時同步10000毫秒、非同步依平台
 //  本檔只殺自己起的行程(spawnTree之子與孫), 無效pid之案以替身證明未起任何子指令
 let win32 = process.platform === 'win32'
 let MSG_PID = 'invalid pid: must be an integer from 1 to 2147483647'
 let GONE_PID = 2147483646 //不存在之pid(上限減1)
 
 
-//spawnTree, 父行程起一個孫行程(非detached)並印出其pid, 兩者皆持續存活(同execProcessKillPidSync.test)
+//spawnTree, 父行程起一個孫行程(非detached)並印出其pid, 兩者皆持續存活
 let spawnTree = () => new Promise((resolve, reject) => {
     let code = 'let g=require("child_process").spawn(process.execPath,["-e","setInterval(()=>{},1000)"],{stdio:"ignore",windowsHide:true});process.stdout.write("gpid:"+g.pid+"\\n");setInterval(()=>{},1000)'
     let c = cp.spawn(process.execPath, ['-e', code], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
@@ -127,7 +127,7 @@ describe(`execProcessKillPid opt.useSync: 無效pid於殺任何程序之前失�
             },
         }
         for (let v of ['123', ' 123 ', 123, '+123', '123.0']) {
-            let { sync } = await both((u) => killFlow('execProcessKillPid', v, withMode({}, u), null, prims), String(v))
+            let { sync } = await both((u) => killFlow('execProcessKillPid', v, withMode({}, u), prims), String(v))
             assert.strict.strictEqual(sync.value, 'pid[123] killed', String(v))
         }
         assert.strict.deepStrictEqual(calls.map((x) => x[1]), calls.map(() => 123))
@@ -171,7 +171,7 @@ describe(`execProcessKillPid opt.useSync: 流程層之同一組輸入兩種模�
                 let s = recorder()
                 let a = recorder()
                 let label = `${name} returnDetail=${rd}`
-                let call = (u) => killFlow('execProcessKillPid', 5, withMode({ returnDetail: rd, onTrace: (u ? s : a).on }, u), null, mkPrims(res, []))
+                let call = (u) => killFlow('execProcessKillPid', 5, withMode({ returnDetail: rd, onTrace: (u ? s : a).on }, u), mkPrims(res, []))
                 let { sync } = await both(call, label)
                 assert.strict.deepStrictEqual(s.events, a.events, label)
                 assert.strict.ok([...s.frozen, ...a.frozen].every(Boolean), label)
@@ -180,8 +180,8 @@ describe(`execProcessKillPid opt.useSync: 流程層之同一組輸入兩種模�
                 if (rd) {
                     //returnDetail: 殺程序之結果(成功或失敗)皆為明細物件, 不拋不reject
                     assert.strict.deepStrictEqual(sync.ok, true, label)
-                    assert.strict.deepStrictEqual(Object.keys(sync.value), ['ok', 'pid', 'code', 'notFound', 'timedOut', 'msg'], label)
-                    assert.strict.deepStrictEqual([sync.value.ok, sync.value.pid, sync.value.code, sync.value.notFound, sync.value.timedOut], [!failed, 5, res.info.code, res.info.notFound, res.info.timedOut], label)
+                    assert.strict.deepStrictEqual(Object.keys(sync.value), ['ok', 'pid', 'code', 'notFound', 'mismatch', 'timedOut', 'msg'], label)
+                    assert.strict.deepStrictEqual([sync.value.ok, sync.value.pid, sync.value.code, sync.value.notFound, sync.value.mismatch, sync.value.timedOut], [!failed, 5, res.info.code, res.info.notFound, false, res.info.timedOut], label)
                 }
                 else if (failed) {
                     assert.strict.ok(sync.message.startsWith('pid[5] kill failed: '), label)
@@ -197,7 +197,7 @@ describe(`execProcessKillPid opt.useSync: 流程層之同一組輸入兩種模�
 
     it(`should treat a throw of the primitive as a failure of the kill (same message in both modes)`, async function() {
         for (let thrown of [new Error('prim boom'), 'prim string']) {
-            let { sync } = await both((u) => killFlow('execProcessKillPid', 5, withMode({}, u), null, mkPrims({ throws: thrown }, [])), String(thrown))
+            let { sync } = await both((u) => killFlow('execProcessKillPid', 5, withMode({}, u), mkPrims({ throws: thrown }, [])), String(thrown))
             assert.strict.strictEqual(sync.ok, false)
             assert.strict.strictEqual(sync.message, `pid[5] kill failed: ${typeof thrown === 'string' ? thrown : thrown.message}`)
         }
@@ -212,7 +212,7 @@ describe(`execProcessKillPid opt.useSync: 流程層之同一組輸入兩種模�
                 throw new Error('late boom')
             },
         }
-        let p = killFlow('execProcessKillPid', 5, { onTrace: ev.on }, null, prims)
+        let p = killFlow('execProcessKillPid', 5, { onTrace: ev.on }, prims)
         assert.strict.ok(p instanceof Promise)
         assert.strict.strictEqual(await p, 'pid[5] killed')
         assert.strict.deepStrictEqual(ev.events.map((e) => e.type), ['start', 'done'])
@@ -224,8 +224,8 @@ describe(`execProcessKillPid opt.useSync: 流程層之同一組輸入兩種模�
         let list = [undefined, 1234, '1234', 1, 2147483647, -1, 0, 1.5, 'abc', Infinity, 2147483648, null, true, {}, NaN, '', ' 5 ']
         for (let v of list) {
             let opt = v === undefined ? {} : { timeout: v }
-            runSync(() => killFlow('execProcessKillPid', 5, { ...opt, useSync: true }, null, mkPrims({ err: null, info: INFO_OK }, seen.sync)))
-            await runAsync(() => killFlow('execProcessKillPid', 5, { ...opt }, null, mkPrims({ err: null, info: INFO_OK }, seen.async)))
+            runSync(() => killFlow('execProcessKillPid', 5, { ...opt, useSync: true }, mkPrims({ err: null, info: INFO_OK }, seen.sync)))
+            await runAsync(() => killFlow('execProcessKillPid', 5, { ...opt }, mkPrims({ err: null, info: INFO_OK }, seen.async)))
         }
         assert.strict.strictEqual(seen.sync[0], 10000)
         assert.strict.strictEqual(seen.async[0], null)
@@ -268,48 +268,43 @@ describe(`execProcessKillPid opt.useSync: 讀取opt之警告、逾時之判定�
         for (let [v, exp] of VALID) {
             let s = []
             let a = []
-            assert.strict.strictEqual(killFlow('execProcessKillPid', 5, { timeout: v, useSync: true }, null, mkSeen(s)), 'pid[5] killed')
-            assert.strict.strictEqual(await killFlow('execProcessKillPid', 5, { timeout: v }, null, mkSeen(a)), 'pid[5] killed')
+            assert.strict.strictEqual(killFlow('execProcessKillPid', 5, { timeout: v, useSync: true }, mkSeen(s)), 'pid[5] killed')
+            assert.strict.strictEqual(await killFlow('execProcessKillPid', 5, { timeout: v }, mkSeen(a)), 'pid[5] killed')
             assert.strict.deepStrictEqual([s, a], [[exp], [exp]], `valid ${String(v)}`)
         }
         for (let v of INVALID) {
             let s = []
             let a = []
-            killFlow('execProcessKillPid', 5, { timeout: v, useSync: true }, null, mkSeen(s))
-            await killFlow('execProcessKillPid', 5, { timeout: v }, null, mkSeen(a))
+            killFlow('execProcessKillPid', 5, { timeout: v, useSync: true }, mkSeen(s))
+            await killFlow('execProcessKillPid', 5, { timeout: v }, mkSeen(a))
             assert.strict.deepStrictEqual([s, a], [[10000], [null]], `invalid ${String(v)}`)
         }
     })
 
-    //警告為固定詞彙(不含輸入值), 標籤為函數名, 依讀取次序(returnDetail、useSync、timeout), 預設值依模式; 舊名(強制同步)不讀useSync故無其警告
+    //警告為固定詞彙(不含輸入值), 標籤為函數名, 依讀取次序(returnDetail、useSync、timeout), 預設值依模式
     it(`should warn with the fixed sentences, the function name as tag, in the read order, naming the default of the mode`, async function() {
-        let collect = async (fn, opt, forceSync) => {
+        let collect = async (fn, opt) => {
             getOptReader.resetWarned() //警告同一行程只出一次, 先清除
             let logs = []
-            let r = killFlow(fn, 5, { ...opt, debug: true, funLog: (msg, info) => logs.push([msg, { fn: info.fn, reason: info.reason, key: info.key }]) }, forceSync, mkSeen([]))
+            let r = killFlow(fn, 5, { ...opt, debug: true, funLog: (msg, info) => logs.push([msg, { fn: info.fn, reason: info.reason, key: info.key }]) }, mkSeen([]))
             if (r instanceof Promise) {
                 await r
             }
             return logs
         }
         let info = (fn, key) => ({ fn: `wsemi ${fn}`, reason: 'invalid', key })
-        let a = await collect('execProcessKillPid', { returnDetail: 'SECRET-x', useSync: 'SECRET-y', timeout: -1 }, null)
+        let a = await collect('execProcessKillPid', { returnDetail: 'SECRET-x', useSync: 'SECRET-y', timeout: -1 })
         assert.strict.deepStrictEqual(a, [
             ['[wsemi execProcessKillPid] invalid opt.returnDetail: must be a boolean, using default false', info('execProcessKillPid', 'returnDetail')],
             ['[wsemi execProcessKillPid] invalid opt.useSync: must be a boolean, using default false', info('execProcessKillPid', 'useSync')],
             ['[wsemi execProcessKillPid] invalid opt.timeout: must be an integer from 1 to 2147483647, using default null', info('execProcessKillPid', 'timeout')],
         ])
-        let s = await collect('execProcessKillPid', { useSync: true, returnDetail: 'SECRET-x', timeout: -1 }, null)
+        let s = await collect('execProcessKillPid', { useSync: true, returnDetail: 'SECRET-x', timeout: -1 })
         assert.strict.deepStrictEqual(s, [
             ['[wsemi execProcessKillPid] invalid opt.returnDetail: must be a boolean, using default false', info('execProcessKillPid', 'returnDetail')],
             ['[wsemi execProcessKillPid] invalid opt.timeout: must be an integer from 1 to 2147483647, using default 10000', info('execProcessKillPid', 'timeout')],
         ])
-        let o = await collect('execProcessKillPidSync', { useSync: 'SECRET-y', returnDetail: 'SECRET-x', timeout: -1 }, true)
-        assert.strict.deepStrictEqual(o, [
-            ['[wsemi execProcessKillPidSync] invalid opt.returnDetail: must be a boolean, using default false', info('execProcessKillPidSync', 'returnDetail')],
-            ['[wsemi execProcessKillPidSync] invalid opt.timeout: must be an integer from 1 to 2147483647, using default 10000', info('execProcessKillPidSync', 'timeout')],
-        ])
-        assert.strict.strictEqual(JSON.stringify([a, s, o]).includes('SECRET'), false)
+        assert.strict.strictEqual(JSON.stringify([a, s]).includes('SECRET'), false)
         getOptReader.resetWarned()
     })
 
@@ -324,8 +319,8 @@ describe(`execProcessKillPid opt.useSync: 讀取opt之警告、逾時之判定�
                 throw boom
             },
         }
-        let { sync } = await both((u) => killFlow('execProcessKillPid', 5, withMode({ returnDetail: true }, u), null, prims), 'throw')
-        assert.strict.deepStrictEqual(sync.value, { ok: false, pid: 5, code: null, notFound: false, timedOut: false, msg: 'pid[5] kill failed: prim boom' })
+        let { sync } = await both((u) => killFlow('execProcessKillPid', 5, withMode({ returnDetail: true }, u), prims), 'throw')
+        assert.strict.deepStrictEqual(sync.value, { ok: false, pid: 5, code: null, notFound: false, mismatch: false, timedOut: false, msg: 'pid[5] kill failed: prim boom' })
     })
 
 })
@@ -360,21 +355,16 @@ describe(`execProcessKillPid opt.useSync: 同步模式之POSIX路徑(假平台li
         return { spawned, kills }
     }
 
-    //同步原語之POSIX分支: 把pid與逾時交給ps與signal之流程(ps以明給之逾時執行, 先殺最深之子孫、最後殺pid本身, 不殺無關之行程); 新名之同步模式與舊名走同一原語
+    //同步原語之POSIX分支: 把pid與逾時交給ps與signal之流程(ps以明給之逾時執行, 先殺最深之子孫、最後殺pid本身, 不殺無關之行程)
     it(`should hand the pid and the timeout to the POSIX sync primitive: ps with that timeout, then SIGKILL to the descendants deepest first and the pid last`, function() {
         let PS_OUT = '    1     0\n 4242     1\n 4243  4242\n 4244  4243\n 9999     1\n'
         let got = {}
         let r1 = withPosix(PS_OUT, () => {
             got.useSync = execProcessKillPid(4242, { useSync: true, timeout: 777 })
         })
-        let r2 = withPosix(PS_OUT, () => {
-            got.oldName = execProcessKillPidSync(4242, { timeout: 777 })
-        })
-        for (let r of [r1, r2]) {
-            assert.strict.deepStrictEqual(r.spawned, [['ps', ['-A', '-o', 'pid=,ppid='], 777]])
-            assert.strict.deepStrictEqual(r.kills, [[4244, 'SIGKILL'], [4243, 'SIGKILL'], [4242, 'SIGKILL']])
-        }
-        assert.strict.deepStrictEqual(got, { useSync: 'pid[4242] killed', oldName: true })
+        assert.strict.deepStrictEqual(r1.spawned, [['ps', ['-A', '-o', 'pid=,ppid='], 777]])
+        assert.strict.deepStrictEqual(r1.kills, [[4244, 'SIGKILL'], [4243, 'SIGKILL'], [4242, 'SIGKILL']])
+        assert.strict.deepStrictEqual(got, { useSync: 'pid[4242] killed' })
     })
 
 })
@@ -575,64 +565,86 @@ describe(`execProcessKillPid opt.useSync: 模式選擇(S1、S2、S5)`, function(
         }
         for (let [name, opt] of hostileOpts({})) {
             hit.length = 0
-            let p = killFlow('execProcessKillPid', 5, opt, null, prims)
+            let p = killFlow('execProcessKillPid', 5, opt, prims)
             assert.strict.ok(p instanceof Promise, name)
             assert.strict.strictEqual(await p, 'pid[5] killed', name)
             assert.strict.deepStrictEqual(hit, ['kill'], name)
         }
         hit.length = 0
-        assert.strict.strictEqual(killFlow('execProcessKillPid', 5, { useSync: true }, null, prims), 'pid[5] killed')
+        assert.strict.strictEqual(killFlow('execProcessKillPid', 5, { useSync: true }, prims), 'pid[5] killed')
         assert.strict.deepStrictEqual(hit, ['killSync'])
     })
 
 })
 
 
-describe(`execProcessKillPidSync 舊名之契約不變`, function() {
+describe(`execProcessKillPid opt.useSync: 行程結束處理器內可用、逾時之事件與終止訊號`, function() {
 
-    it(`should return true after killing a self-spawned tree, as the useSync mode returns its message`, async function() {
-        let { c, gpid } = await spawnTree()
+    //同步模式之用途: 行程之exit處理器內不能等待Promise, 須於返回前已終止
+    it(`should kill inside a process exit handler`, async function() {
+        let fp = fileURLToPath(new URL('../src/execProcessKillPid.mjs', import.meta.url))
+        let code = [
+            `import cp from 'child_process'`,
+            `import { pathToFileURL } from 'url'`,
+            `let { default: kill } = await import(pathToFileURL(${JSON.stringify(fp)}).href)`,
+            `let g = cp.spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { detached: true, stdio: 'ignore', windowsHide: true })`,
+            `g.unref()`,
+            `process.stdout.write('gpid:' + g.pid + '\\n')`,
+            `process.on('exit', () => { process.stdout.write('ok:' + (kill(g.pid, { useSync: true }) === 'pid[' + g.pid + '] killed') + '\\n') })`,
+        ].join('\n')
+        let r = cp.spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', windowsHide: true, timeout: 30000 })
+        let gpid = gpidOf(r.stdout)
         try {
-            assert.strict.strictEqual(execProcessKillPidSync(c.pid), true)
-            assert.strict.deepStrictEqual([await waitGone(c.pid), await waitGone(gpid)], [true, true])
+            assert.strict.ok(r.stdout.includes('ok:true'), r.stdout + r.stderr)
+            assert.strict.deepStrictEqual(await waitGone(gpid), true)
         }
         finally {
-            await killPid(gpid)
+            if (gpid && isAlive(gpid)) {
+                await killPid(gpid)
+            }
         }
     })
 
-    it(`should return false (never throw) where the useSync mode throws, and the detail object with returnDetail`, function() {
-        for (let pid of [0, -1, 'abc', null, undefined, 1.5, {}]) {
-            assert.strict.strictEqual(execProcessKillPidSync(pid), false, String(pid))
-            assert.strict.strictEqual(execProcessKillPidSync(pid, { returnDetail: true }), false, String(pid))
-            assert.strict.strictEqual(runSync(() => execProcessKillPid(pid, { useSync: true })).ok, false, String(pid))
-        }
-        if (win32) {
-            assert.strict.strictEqual(execProcessKillPidSync(GONE_PID), false)
-            assert.strict.strictEqual(runSync(() => execProcessKillPid(GONE_PID, { useSync: true })).ok, false)
-        }
-        let d = execProcessKillPidSync(GONE_PID, { returnDetail: true })
-        let n = execProcessKillPid(GONE_PID, { useSync: true, returnDetail: true })
-        assert.strict.deepStrictEqual(d, n)
-    })
-
-    it(`should ignore opt.useSync (always sync, returns a boolean)`, function() {
-        for (let v of [false, 'false', null, 0, 'true', 1]) {
-            let r = execProcessKillPidSync(0, { useSync: v })
-            assert.strict.strictEqual(r, false, String(v))
-        }
-        let d = execProcessKillPidSync(GONE_PID, { useSync: false, returnDetail: true })
-        assert.strict.strictEqual(isThenable(d), false)
-        assert.strict.strictEqual(typeof d, 'object')
-    })
-
-    it(`should emit the same events as the useSync mode`, function() {
+    //逾時之觀察事件(R-TRACE-01): start後fail, 訊息為逾時, 兩種模式相同
+    it(`should notify start then fail through onTrace when opt.timeout elapses, in both modes`, async function() {
+        let slow = slowSpawn()
         let s = recorder()
-        let n = recorder()
-        execProcessKillPidSync(GONE_PID, { onTrace: s.on })
-        runSync(() => execProcessKillPid(GONE_PID, { useSync: true, onTrace: n.on }))
-        assert.strict.deepStrictEqual(s.events, n.events)
-        assert.strict.ok(s.events.length === 2)
+        let a = recorder()
+        try {
+            await both((u) => execProcessKillPid(GONE_PID, withMode({ timeout: 200, onTrace: (u ? s : a).on }, u)), 'timeout events')
+        }
+        finally {
+            slow.restore()
+        }
+        assert.strict.deepStrictEqual(s.events.map((e) => e.type), ['start', 'fail'])
+        assert.strict.ok(s.events[1].msg.includes('killer command timed out'), s.events[1].msg)
+        assert.strict.deepStrictEqual(s.events, a.events)
+    })
+
+    //spawnSync逾時後仍等子指令退出: 忽略SIGTERM之子指令須以SIGKILL終止, 否則同步模式不返回
+    it(`should end the killer command with SIGKILL on timeout in the sync mode (win32 and posix paths)`, function() {
+        let orig = cp.spawnSync
+        let plat = Object.getOwnPropertyDescriptor(process, 'platform')
+        let seen = []
+        cp.spawnSync = (prog, args, o) => {
+            seen.push([prog, o.killSignal])
+            return { status: 1, stderr: Buffer.from('x'), stdout: Buffer.from('') }
+        }
+        let origKill = process.kill
+        process.kill = () => true //假平台下不真的發signal
+        try {
+            for (let p of ['win32', 'linux']) {
+                Object.defineProperty(process, 'platform', { ...plat, value: p })
+                runSync(() => execProcessKillPid(GONE_PID, { useSync: true }))
+            }
+        }
+        finally {
+            Object.defineProperty(process, 'platform', plat)
+            process.kill = origKill
+            cp.spawnSync = orig
+        }
+        //Windows為<SystemRoot>\System32\taskkill.exe之絕對路徑(R-EXEC-ABSPATH-01, 不依PATH與工作目錄), POSIX為ps(依PATH, 見規則帳本之裸名清單)
+        assert.strict.deepStrictEqual(seen, [[`${process.env.SystemRoot || 'C:\\Windows'}\\System32\\taskkill.exe`, 'SIGKILL'], ['ps', 'SIGKILL']])
     })
 
 })
@@ -651,18 +663,16 @@ describe(`execProcessKillPid 單一流程與JSDoc(S3、S8、S9、S10)`, function
         let rx = /\$\{[^}]*\}\] kill failed/
         assert.strict.ok(rx.test(s))
         assert.strict.ok(!rx.test(read('execProcessKillPid')))
-        assert.strict.ok(!rx.test(read('execProcessKillPidSync')))
+        assert.strict.ok(!rx.test(read('_execKillSync')))
     })
 
-    it(`should document opt.useSync with its default, both modes of @returns, the timeout default per mode, the blocking warning, and the deprecation of the old name`, function() {
+    it(`should document opt.useSync with its default, both modes of @returns, the timeout default per mode, and the blocking warning`, function() {
         let s = read('execProcessKillPid')
         assert.strict.ok(/不能處理其他事/.test(s) && /一般情況用非同步/.test(s), 'S10')
         assert.strict.ok(/@param \{Boolean\} \[opt\.useSync=false\]/.test(s))
         assert.strict.ok(/@returns \{Promise\|String\|Object\}/.test(s))
         assert.strict.ok(/同步模式為10000/.test(s))
         assert.strict.ok(/非同步模式為null/.test(s))
-        let o = read('execProcessKillPidSync')
-        assert.strict.ok(/@deprecated 將於下一版移除，改用execProcessKillPid\(/.test(o))
     })
 
 })

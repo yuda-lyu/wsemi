@@ -25,14 +25,26 @@
   | 產物 | 進入點(建置指令) | 匯出 | 引用站點 |
   |---|---|---|---|
   | `toolfp/dist/wsemip.umd.js` | `toolfp/src/index.mjs`(`node toolfp/gDistRollup.mjs`) | 清單即該檔(70 個函數);需 `path`、`fs` | `cleanFolder`、`extractHtml`、`getFiles`、`parseVueCode`、`rollupCode`、`rollupFile`、`rollupFiles`、`rollupParfor`、`rollupVueToHtml`、`rollupWorker`、`rollupWorkerCore` 共 11 檔 |
-  | `toolparfor/dist/wpf.umd.js` | `toolparfor/src/index.mjs`(`node toolparfor/gDistRollup.mjs`) | `pmMap`、`ispint`、`isfun`、`iseobj`、`isearr`、`isbol`、`cint` | `rollupParfor` 產出之 parfor 程式(`genParforCode`) |
+  | `toolparfor/dist/wpf.umd.js` | `toolparfor/src/index.mjs`(`node toolparfor/gDistRollup.mjs`) | `pmMap`、`ispint`、`isfun`、`iseobj`、`isearr`、`isbol`、`cint`(取自 `src/_cintBase.mjs`,規則 5) | `rollupParfor` 產出之 parfor 程式(`genParforCode`) |
   | `toolparfor/dist/wpf_pmSeries.umd.js` | `src/pmSeries.mjs`(同上指令) | 預設匯出 `pmSeries` | `rollupParfor` 產出之核心程式(`genParforCoreCode`) |
-  | `toolparfor/dist/wpf_evEmit.umd.js` | `src/evEmit.mjs`(同上指令) | 預設匯出 `evEmit` | `rollupWorker` 樣板之產出(瀏覽器與 Node;待主控換入) |
+  | `toolparfor/dist/wpf_evEmit.umd.js` | `toolparfor/src/evEmitBrief.mjs`(同上指令;`src/evEmit.mjs` 之精簡版,規則 5) | 預設匯出 `evEmit` | `rollupWorker` 樣板之產出(瀏覽器與 Node;待主控換入) |
 
 - **規則**:
   1. `tool*/src/index.mjs` 增刪匯出,或產物所含函數有破壞性變更、擴充: 重建產物,並通知主控換入 w-package-tools(回報中列出).
-  2. 以單一 `src` 檔為進入點者,該檔只能有預設匯出(`rollupFile` 之建置檢查 `WPT_MIXED_EXPORTS`);內部共用之函數放 `_` 起首之檔(例: `evEmitCore` 在 `src/_evEmitCore.mjs`).
+  2. 以單一 `src` 檔為進入點者,該檔只能有預設匯出(`rollupFile` 之建置檢查 `WPT_MIXED_EXPORTS`);內部共用之函數放 `_` 起首之檔(例: `evEmitCore` 在 `src/_evEmitCore.mjs`);進入點須與公開函數不同者(規則 5)放 `toolparfor/src/`.
   3. 供瀏覽器使用之產物(`wpf`、`wpf_pmSeries`、`wpf_evEmit`)不得帶入 `fs`、`path`、`child_process` 等 Node 內建(`process.getBuiltinModule` 與 lodash 之 `util` 可得性探測不算).
   4. 四個產物之版本字串同 `package.json`,與原始碼同批重建;發布流程只跑 `toolfp`、`toolparfor` 之 `gDistRollup.mjs`,不新設 `tool*` 資料夾.
-- **測試**: `test/evEmitUmd.test.mjs`(`wpf_evEmit`: 進入點設定、無 external 相依、無 Node 內建之 `vm` 環境可用).其餘三個產物無自動測試,重建後以載入呼叫查核.
-- **變更紀錄**: 2026-12-09(ft1209c)新增本規則與 `wpf_evEmit`;`wsemip` 增匯出 `getOptReader`、`isPlainObj`.
+  5. **全文內嵌於他套件產物者(`wpf`、`wpf_evEmit`)只帶執行所需之模組**(2026-12-24): 使用端每產出一份 worker 或 parfor 程式即多帶一份,故不帶細節遮罩之相依(`maskDiagCopy`、`getDiag` 系),壓縮後各不超過 26,000 bytes.
+     - `wpf_evEmit` 之進入點為 `toolparfor/src/evEmitBrief.mjs`(不自 `index.mjs` 匯出,非公開函數).派發與診斷之發送和 `evEmit` 共用同一份程式(`_evEmitCore.mjs`、`_diagEmitCore.mjs`),**不得另寫一份**;只差建診斷出口時細節遮罩函數傳 `null`.與 `evEmit` 之差異只有兩項:
+
+       | 項目 | `evEmit` | `wpf_evEmit` |
+       |---|---|---|
+       | `opt.logDetail: true` | 以遮罩後細節取代安全摘要 | 無作用,恆為安全摘要 |
+       | `opt.funLog` | 得 `(label, safe, detail)` | 只得 `(label, safe)` |
+
+       其餘(派發順序、`funSettle`、`funError`、`funEmit`、`tag`、`error` 事件、label 與安全摘要之內容、出口拋錯或被拒之隔離)相同.
+     - `_evEmitCore.mjs` 之診斷出口由進入點以第 6 引數 `genDiag` 傳入,該檔不得匯入 `getDiag`、`_getDiagEmit`,亦不得以其為參數之預設值: 靜態匯入即使未用到也可能被打包帶入.
+     - `wpf` 之 `cint` 取自 `_cintBase.mjs`: 樣板只以單一引數呼叫,而 `cint.mjs` 之診斷出口(`_diagIfAsked.mjs`: 轉換失敗之細節經 `opt.logDetail`、`opt.funLog` 交出,預設靜默)會帶入診斷輸出之相依.
+     - 實測(2026-12-24,同 `toolparfor/gDistRollup.mjs` 之設定,含檔首版本註記;括號內為 gzip): `wpf_evEmit` 57,123(20,489) → 23,064(8,845);`wpf` 62,900(22,882) → 21,356(7,794);`wpf_pmSeries` 7,458(2,912)不變.
+- **測試**: `test/evEmitUmd.test.mjs`(2026-12-24 改寫: 於記憶體以同一設定打包 `wpf_evEmit`、`wpf` 兩份;進入點設定、大小上限、匯入閉包不含細節遮罩之模組〔`test/tools/importClosure.mjs`,`import` 與 `export … from` 皆收,並先斷言已走訪到已知模組〕、無 external 相依、無 Node 內建之 `vm` 環境可用、兩項差異之行為表、其餘情形與 `src/evEmit.mjs` 同輸出、`wpf` 之匯出名與 `cint` 之結果同 `src/cint.mjs`).`wpf_pmSeries`、`wsemip` 無自動測試,重建後以載入呼叫查核.
+- **變更紀錄**: 2026-12-09(ft1209c)新增本規則與 `wpf_evEmit`;`wsemip` 增匯出 `getOptReader`、`isPlainObj`.2026-12-24 規則 5: `wpf_evEmit` 改用精簡進入點、`wpf` 之 `cint` 改取 `_cintBase.mjs`.

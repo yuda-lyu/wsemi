@@ -96,16 +96,16 @@ describe(`execSpawnError 失敗回報(R-EXEC-FAIL-01之6~14)`, function() {
     let fdDang = path.join(fdFx, 'dang') //懸空junction, 指向已刪除之gone
 
     before(function() {
-        fs.rmSync(fdFx, { recursive: true, force: true })
+        fs.rmSync(fdFx, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         fs.mkdirSync(fdOk, { recursive: true })
         fs.writeFileSync(fpFile, 'x')
         fs.symlinkSync(fdOk, fdJn, 'junction')
         fs.mkdirSync(fdGone)
         fs.symlinkSync(fdGone, fdDang, 'junction')
-        fs.rmSync(fdGone, { recursive: true, force: true })
+        fs.rmSync(fdGone, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
     after(function() {
-        fs.rmSync(fdFx, { recursive: true, force: true })
+        fs.rmSync(fdFx, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     //mkErr, 依node之錯誤形狀造Error物件(有errno之系統錯誤), 不實際spawn

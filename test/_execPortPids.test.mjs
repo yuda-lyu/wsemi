@@ -6,7 +6,7 @@ import { row, HEAD_ZH, ns, BG, ps } from './tools/portPidsKit.mjs'
 import { withGuard, untilTrue, isAlive } from './tools/execTraceKit.mjs'
 
 
-//execProcessPortPids與execProcessPortPidsSync共用之內部模組: 解析(固定輸出)、子指令之組成、結果之判定、預設執行函數之真實行為
+//execProcessPortPids(兩種模式)之內部模組: 解析(固定輸出)、子指令之組成、結果之判定、預設執行函數之真實行為
 //規格(主控run01規劃): ①監聽列＝TCP、本地埠相符、遠端位址為萬用位址(0.0.0.0/::/[::]/*)且遠端埠0、PID>0, 不依狀態欄(狀態值可能錯、狀態文字隨語系);
 //  ③Get-NetTCPConnection只輸出數值欄、不加-State; netstat不加-p TCP; ④失敗(指令不存在、逾時、非預期之離開碼、輸出無法解析)與無人嚴格分開; ⑤每個子指令帶時限、windowsHide
 describe(`_execPortPids`, function() {
@@ -226,20 +226,20 @@ describe(`_execPortPids`, function() {
 
         it(`ok results`, function() {
             let r = kit.classify('netstat', { status: 0, stdout: ns([...BG, row('TCP', '0.0.0.0:8080', '0.0.0.0:0', 'LISTENING', '1111')]), error: null }, 8080, 10000)
-            assert.strict.deepStrictEqual(r, { ok: true, reason: 'ok', code: 0, pids: [1111], detail: 'found 1' })
+            assert.strict.deepStrictEqual(r, { ok: true, reason: 'ok', code: 0, errorCode: null, pids: [1111], detail: 'found 1' })
             //stdout為Buffer時以latin1解碼
             r = kit.classify('powershell', { status: 0, stdout: Buffer.from(ps([]), 'latin1'), error: null }, 8080, 10000)
-            assert.strict.deepStrictEqual(r, { ok: true, reason: 'ok', code: 0, pids: [], detail: 'none' })
+            assert.strict.deepStrictEqual(r, { ok: true, reason: 'ok', code: 0, errorCode: null, pids: [], detail: 'none' })
             //lsof查無以離開碼1結束
             r = kit.classify('lsof', { status: 1, stdout: '', error: null }, 8080, 10000)
-            assert.strict.deepStrictEqual(r, { ok: true, reason: 'ok', code: 1, pids: [], detail: 'none' })
+            assert.strict.deepStrictEqual(r, { ok: true, reason: 'ok', code: 1, errorCode: null, pids: [], detail: 'none' })
         })
 
         it(`failures are never an empty list`, function() {
             let cases = [
                 ['netstat', { status: null, stdout: '', error: e('ETIMEDOUT') }, 'timeout', null, 'timeout[300ms]'],
-                ['netstat', { status: null, stdout: '', error: e('ENOENT') }, 'error', null, 'error[ENOENT]: spawn x ENOENT'],
-                ['netstat', { status: null, stdout: '', error: e('ENOBUFS') }, 'error', null, 'error[ENOBUFS]: spawn x ENOBUFS'],
+                ['netstat', { status: null, stdout: '', error: e('ENOENT') }, 'error', null, 'error[ENOENT]: spawn x ENOENT', 'ENOENT'],
+                ['netstat', { status: null, stdout: '', error: e('ENOBUFS') }, 'error', null, 'error[ENOBUFS]: spawn x ENOBUFS', 'ENOBUFS'],
                 ['netstat', { status: 1, stdout: '', error: null }, 'code', 1, 'code[1]'],
                 ['netstat', { status: null, stdout: '', error: null }, 'code', null, 'code[null]'],
                 ['netstat', { status: 0, stdout: '', error: null }, 'parse', 0, 'unparseable output'],
@@ -251,9 +251,9 @@ describe(`_execPortPids`, function() {
                 ['netstat', 'abc', 'exec', null, 'exec failed: result is not an object'],
                 ['netstat', { status: 0, stdout: 123, error: null }, 'exec', null, 'exec failed: stdout is not a string'],
             ]
-            for (let [src, res, reason, code, detail] of cases) {
+            for (let [src, res, reason, code, detail, errorCode = null] of cases) { //errorCode: 只有reason為'error'者給錯誤碼, 其餘為null
                 let r = kit.classify(src, res, 8080, 300)
-                assert.strict.deepStrictEqual(r, { ok: false, reason, code, pids: null, detail }, `${src} ${JSON.stringify(res)}`)
+                assert.strict.deepStrictEqual(r, { ok: false, reason, code, errorCode, pids: null, detail }, `${src} ${JSON.stringify(res)}`)
             }
         })
 

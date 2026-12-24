@@ -133,7 +133,11 @@ describe(`排程第846項: addDay、addYear、getMonthLastDay不經本機時間,
         return cache[tz]
     }
 
+    //preZones, 前提案所用之時區(不重複): runAll依時區快取, 而前提案先於其餘用到runAll之各案執行, 故各時區各起1個子行程
+    let preZones = [...new Set(GAPS.map((g) => g[0])), 'UTC']
+
     it(`前提: each gap input does not exist as a local time in its own time zone, and none is a gap in UTC (otherwise the matrix proves nothing)`, function() {
+        this.timeout(preZones.length * 60000 + 20000) //依序所起各子行程時限之和加20000(R-TEST-PERF-01規則6)
         for (let i = 0; i < GAPS.length; i++) {
             let [tz] = GAPS[i]
             assert.strict.deepStrictEqual(runAll(tz).isGap[i], true, `${GAPS[i][1]} should be a gap in ${tz}`)

@@ -269,9 +269,10 @@ function addItem({ id, position, time, pm, ele }) {
  * 2. opt非物件(含null、陣列、不可讀之Proxy)視為{}(以typeof與Array.isArray判定，帶自訂Symbol.toStringTag之一般物件仍為設定物件)；paddingStyle、closeIconShift同；opt之各鍵讀取拋錯(拋錯之getter、已撤銷之Proxy)視為未給(規格§4 V11)；
  * 3. 數值類opt(time、paddingStyle各鍵、borderWidth、borderRadius、closeIconShift各鍵)逐一以isenum檢查(有限數字或數字字串)，非預期之輸入(含NaN、Infinity、'0x10'、包裝物件、非數字，及time、paddingStyle、borderWidth、borderRadius之負數)視為未給而改用該欄預設，不報錯；
  * 4. paddingStyle部分給鍵時，未給或無效之鍵保留該鍵預設(top:14、right:26、bottom:14、left:14)；closeIconShift部分給鍵時，未給之鍵保留預設(top:10、right:10)，但同軸已給有效值者不再套用另一端之預設(給bottom而未給top時不設top，給left而未給right時不設right)，以免上下或左右同時定位；
- * 5. 關閉: 顯示時間到、或按關閉按鈕(✕)時，皆先resolve回傳之Promise再移除彈窗；關閉按鈕與滑鼠移入移出之淡入淡出以addEventListener綁定，不使用行內事件屬性與全域函數(嚴格CSP下亦可用)；
+ * 5. 關閉: 顯示時間到、或按關閉按鈕(✕)時，皆先resolve回傳之Promise再移除彈窗；關閉按鈕為原生button(aria-label為'Close')，可由Tab到達，聚焦中按Enter或空白鍵即關閉；滑鼠在彈窗內或關閉按鈕取得焦點時✕淡入，兩者皆否時淡出，多則彈窗各自判定；事件皆以addEventListener綁定，不使用行內事件屬性與全域函數(嚴格CSP下亦可用)；
+ * 5a. 鍵盤操作之限制: 彈窗不自動取得焦點(不打斷使用者正在輸入處)，亦不提供Esc關閉(無從判定要關哪一則)，關閉後不移動焦點；聚焦不暫停倒數(與滑鼠移入一致)，預設之4秒對鍵盤使用者可能來不及到達✕，需要者給較長之opt.time；
  * 5b. 字串型樣式opt(textColor、backgroundColor、borderColor、shadowStyle，使用者2026-11-16 W-14縮限D6)：只認原始字串，null、非字串、包裝物件、讀取拋錯視為未給而改用該欄預設(K3)，空字串''為合法值(表示不要該樣式)；opt.type只認內建圖標之自有鍵，不經原型鏈判定；
- * 6. 外框、內寬層與關閉按鈕以createElement建立，msg與圖標以innerHTML插入內寬層內之內容容器，其HTML之解析限於該容器: msg含未閉合之標籤(如'<textarea>abc')時不再吞入其後之關閉按鈕與版面(修前整段一起解析而會)；正常HTML之外觀、位置與修前相同；
+ * 6. 外框、內寬層與關閉按鈕(原生button)以createElement建立，msg與圖標以innerHTML插入內寬層內之內容容器，其HTML之解析限於該容器: msg含未閉合之標籤(如'<textarea>abc')時不再吞入其後之關閉按鈕與版面(修前整段一起解析而會)；正常HTML之外觀、位置與修前相同；
  * 7. 需於瀏覽器執行: msg有效而無document(nodejs等)時，建立元素失敗而同步拋出執行環境之錯誤(既有行為，不回Promise)。
  *
  * 安全注意(行為不改): msg與opt.icon以HTML插入彈窗(innerHTML)，字串型opt(textColor、backgroundColor、borderColor、shadowStyle)去除分號後直接放入樣式；不可傳入未經跳脫之外部文字(使用者輸入、伺服器回應等)，純文字請先以htmlEncode跳脫。
@@ -427,24 +428,42 @@ function domAlert(msg, opt = {}) {
     inner.setAttribute('style', `position:relative; ${usePaddingStyle}`)
     inner.innerHTML = `<div style="display:flex; align-items:center;"><div style="margin-right:10px;"><div style="display:flex;">${icon}</div></div><div>${msg}</div></div>`
 
-    //btnCancel, 關閉按鈕
+    //btnCancel, 關閉按鈕, 用原生button: 可由Tab到達, Enter與空白鍵由瀏覽器觸發click; margin、padding、border、background抵銷瀏覽器之內建外觀, 不設outline(焦點外框用瀏覽器內建者)
     let shiftWrap = document.createElement('div')
     shiftWrap.setAttribute('style', useCloseIconPosition)
-    let btnCancel = document.createElement('div')
+    let btnCancel = document.createElement('button')
     btnCancel.id = idCancel
-    btnCancel.setAttribute('style', 'display:flex; cursor:pointer; opacity:0;')
+    btnCancel.setAttribute('type', 'button')
+    btnCancel.setAttribute('aria-label', 'Close')
+    btnCancel.setAttribute('style', 'display:flex; margin:0; padding:0; border:0; background:transparent; cursor:pointer; opacity:0;')
     btnCancel.innerHTML = iconCancel
     shiftWrap.appendChild(btnCancel)
     inner.appendChild(shiftWrap)
     box.appendChild(inner)
     div.appendChild(box)
 
-    //bind
+    //bind, 關閉按鈕於滑鼠在外框內(bHover)或其取得焦點(bFocus)時顯示, 兩者皆否才淡出
+    let bHover = false
+    let bFocus = false
     box.addEventListener('mouseenter', () => {
+        bHover = true
         domFadeIn(btnCancel)
     })
     box.addEventListener('mouseleave', () => {
-        domFadeOut(btnCancel)
+        bHover = false
+        if (!bFocus) {
+            domFadeOut(btnCancel)
+        }
+    })
+    btnCancel.addEventListener('focus', () => {
+        bFocus = true
+        domFadeIn(btnCancel)
+    })
+    btnCancel.addEventListener('blur', () => {
+        bFocus = false
+        if (!bHover) {
+            domFadeOut(btnCancel)
+        }
     })
     btnCancel.addEventListener('click', () => {
         closeItemByID(id)

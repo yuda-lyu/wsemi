@@ -20,7 +20,7 @@ describe(`內部全部層級、fsTask之levelLimit與路徑型opt鍵(W-11、W-12
 
     //夾具: t/ 下 f1.txt(層1)、a/f2.txt(層2)、a/b/f3.txt(層3)、a/b/c/f4.txt(層4); 資料夾 a(層1)、b(層2)、c(層3)
     let mkTree = () => {
-        fs.rmSync(fd, { recursive: true, force: true })
+        fs.rmSync(fd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         fs.mkdirSync(R('t/a/b/c'), { recursive: true })
         fs.writeFileSync(R('t/f1.txt'), 'f1')
         fs.writeFileSync(R('t/a/f2.txt'), 'f2')
@@ -33,7 +33,7 @@ describe(`內部全部層級、fsTask之levelLimit與路徑型opt鍵(W-11、W-12
     })
 
     after(function() {
-        fs.rmSync(fd, { recursive: true, force: true })
+        fs.rmSync(fd, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
     })
 
     describe(`內部需全部層級者行為不變(不給opt.levelLimit即窮舉全部)`, function() {
@@ -111,13 +111,13 @@ describe(`內部全部層級、fsTask之levelLimit與路徑型opt鍵(W-11、W-12
         let runner = path.resolve('./test/tools/fsOptPathRunner.mjs')
 
         let runCase = (caseName) => {
-            fs.rmSync(fdRun, { recursive: true, force: true })
+            fs.rmSync(fdRun, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
             fs.mkdirSync(fdRun, { recursive: true })
             return runChildCase(runner, caseName, { cwd: fdRun, timeout: 60000 }).r
         }
 
         after(function() {
-            fs.rmSync(fdRun, { recursive: true, force: true })
+            fs.rmSync(fdRun, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
         })
 
         let cases = [

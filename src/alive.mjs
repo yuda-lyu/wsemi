@@ -1,11 +1,9 @@
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
-import size from 'lodash-es/size.js'
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import isestr from './isestr.mjs'
-import iseobj from './iseobj.mjs'
 import haskey from './haskey.mjs'
 import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
@@ -15,6 +13,18 @@ import optVal from './_optVal.mjs'
 //timeDetect: opt類參數, 有效整數且為正數計時毫秒(iseint, use: 'timer', min: 1; 交給setInterval), 非預期改用預設50
 let RULE_TIME_ALIVE = { fn: 'alive', name: 'opt.timeAlive', kind: 'eint', chk: { min: 1 } }
 let RULE_TIME_DETECT = { fn: 'alive', name: 'opt.timeDetect', kind: 'eint', chk: { use: 'timer', min: 1 } }
+
+
+//copyData, 複製單元之data供事件與回傳值使用(避免外部修改內部數據), 複製時拋錯(如data之getter拋錯)則回傳null, 使單一單元之壞資料不影響其他單元與偵測
+//  包一層再複製: lodash之cloneDeep對頂層之函數、Error、Promise等不可複製者回{}, 對物件內者則保留原參照, 故不可直接複製data
+function copyData(data) {
+    try {
+        return cloneDeep({ data }).data
+    }
+    catch (err) {
+        return null
+    }
+}
 
 
 /**
@@ -27,8 +37,8 @@ let RULE_TIME_DETECT = { fn: 'alive', name: 'opt.timeDetect', kind: 'eint', chk:
  * @param {Integer} [opt.timeDetect=50] 輸入偵測佇列間隔時間正整數(1至2147483647，數字字串亦可)，單位為毫秒ms，預設為50；非預期(0、負數、小數、Infinity、超過2147483647、'0x10'等)視為未給而改用預設50，不報錯、不夾至上限
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeAlive或opt.timeDetect為非預期之輸入時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'enter'或'leave'時為即將發出該message事件(含key、now同事件內容)，'tick'時為每次偵測佇列(含size為偵測前之單元數)，'stop'時為佇列已空而停止偵測；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，clear後不再呼叫，預設null
- * @returns {Object} 回傳事件物件，可呼叫函數on、trigger、get、clear。trigger給予單元的唯一key字串與攜帶數據data物件，on為監聽事件，需自行監聽message事件取得單元進出事件。get事件可取得alive內視為存活的單元清單(含剛trigger而尚未發出enter者)。clear為釋放：立即清除偵測計時器、取消尚未發出之enter、清空佇列，本身不發事件，其後不再發出任何事件、trigger無效、get回傳[]，可重複呼叫(釋放為終態，需重新偵測者另建alive)；clear回傳已發出enter且尚未leave之單元陣列[{ key, data }]，供使用端補發離線通知，再次呼叫回傳[]；監聽器於派發中呼叫clear亦安全，同一輪尚未處理之單元不再派發。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發(通知型)：監聽器同步拋錯不使行程崩潰，其後之監聽器照呼叫；監聽器回傳之原生Promise被reject(如async監聽器)亦由本模組攔截，不成unhandledRejection。每個拋出值改以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'enter'或'leave'時為即將發出該message事件(含key、now同事件內容)，'tick'時為每次偵測佇列(含size為偵測前之單元數)，'stop'時為佇列已空而停止偵測；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，clear後不再呼叫；於'enter'之回調內呼叫clear者，clear已回傳該單元，故該則enter之message事件不再發出；於'leave'之回調內呼叫clear者，該單元已移出佇列而不在clear之回傳內，故該則leave之message事件照發(now為0)，其後才停止，預設null
+ * @returns {Object} 回傳事件物件，可呼叫函數on、trigger、get、clear。trigger給予單元的唯一key字串與攜帶數據data物件，on為監聽事件，需自行監聽message事件取得單元進出事件。get事件可取得alive內視為存活的單元清單(含剛trigger而尚未發出enter者)。clear為釋放：立即清除偵測計時器、取消尚未發出之enter、清空佇列，本身不發事件，其後不再發出任何事件、trigger無效、get回傳[]，可重複呼叫(釋放為終態，需重新偵測者另建alive；唯一例外為於opt.onTrace之'leave'回調內呼叫者，見該項)；clear回傳已發出enter且尚未leave之單元陣列[{ key, data }]，供使用端補發離線通知，再次呼叫回傳[]；監聽器於派發中呼叫clear亦安全，同一輪尚未處理之單元不再派發。leave事件、get與clear所給之data為複製品，data無法複製(如其getter拋錯)之單元則為null，不拋錯，其他單元不受影響；data為函數、Error、Promise等不可複製之型別者為原參照。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發(通知型)：監聽器同步拋錯不使行程崩潰，其後之監聽器照呼叫；監聽器回傳之原生Promise被reject(如async監聽器)亦由本模組攔截，不成unhandledRejection。每個拋出值改以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要
  * @example
  *
  * async function topAsync() {
@@ -127,6 +137,7 @@ let RULE_TIME_DETECT = { fn: 'alive', name: 'opt.timeDetect', kind: 'eint', chk:
 function alive(opt = {}) {
     let ev = evem() //message事件於timer內派發, 監聽器出錯不得殺行程, 故派發處以evEmit攔截
     let q = Object.create(null) //queue, 以trigger之key為鍵; 用無原型物件使任意字串皆為一般鍵, 一般物件時__proto__會改掉佇列之原型、constructor等原型屬性名會被haskey誤判為已存在而不發enter
+    let n = 0 //佇列內之單元數, 隨q之增刪與清空同步更新; 不以size(q)逐次計算, 否則大量單元同時進出時之總耗時為單元數之平方
     let t = null //timer
     let tEnters = new Set() //尚未發出enter之計時器, 供clear取消
     let entered = new Set() //已發出enter且尚未leave之單元key, 供clear回傳
@@ -157,7 +168,7 @@ function alive(opt = {}) {
             //console.log('q', q)
 
             if (trace) {
-                trace('tick', { size: size(q) })
+                trace('tick', { size: n })
             }
 
             //detect
@@ -169,18 +180,24 @@ function alive(opt = {}) {
                 //check, 超過指定延時則視為離開
                 if (t > timeAlive) {
 
-                    //cloneDeep
-                    let r = cloneDeep(q[key])
+                    //data, 複製品, 無法複製時為null
+                    let data = copyData(v.data)
+
+                    //複製途中(data之getter)呼叫clear者, clear已回傳本單元, 不再派發其leave
+                    if (cleared) {
+                        return false
+                    }
 
                     //刪除佇列內key紀錄
                     delete q[key]
+                    n--
                     entered.delete(key)
 
                     //emit leave
                     if (trace) {
-                        trace('leave', { key, now: size(q) })
+                        trace('leave', { key, now: n })
                     }
-                    evEmit(ev, 'message', [{ eventName: 'leave', key, data: r.data, now: size(q) }], { tag: 'alive' })
+                    evEmit(ev, 'message', [{ eventName: 'leave', key, data, now: n }], { tag: 'alive' })
 
                     //監聽器於派發中呼叫clear時須立即停止本輪, 不再處理或派發
                     //  each走的是本輪開始時之鍵清單, 而clear已清空佇列, 續走會讀到不存在之單元而拋錯
@@ -197,7 +214,7 @@ function alive(opt = {}) {
             }
 
             //clear, 當無任何訊息存在
-            if (!iseobj(q)) {
+            if (n === 0) {
                 clearInterval(t)
                 t = null
                 if (trace) {
@@ -237,12 +254,21 @@ function alive(opt = {}) {
 
                 //emit enter
                 if (trace) {
-                    trace('enter', { key, now: size(q) })
+                    trace('enter', { key, now: n })
                 }
-                evEmit(ev, 'message', [{ eventName: 'enter', key, data, now: size(q) }], { tag: 'alive' })
+
+                //於enter之觀察回調內呼叫clear者, clear已回傳本單元, 不再派發其enter
+                if (cleared) {
+                    return
+                }
+
+                evEmit(ev, 'message', [{ eventName: 'enter', key, data, now: n }], { tag: 'alive' })
 
             }, 1)
             tEnters.add(te)
+
+            //計入本單元
+            n++
         }
 
         //update
@@ -256,9 +282,8 @@ function alive(opt = {}) {
     function _get() {
         let rs = []
         each(q, (v, k) => {
-            rs.push({ key: k, data: v.data })
+            rs.push({ key: k, data: copyData(v.data) }) //逐單元複製, 避免外部修改內部數據, 無法複製者只有該單元之data為null
         })
-        rs = cloneDeep(rs) //使用cloneDeep避免外部修改內部數據
         return rs
     }
 
@@ -286,13 +311,13 @@ function alive(opt = {}) {
         let rs = []
         each(q, (v, k) => {
             if (entered.has(k)) {
-                rs.push({ key: k, data: v.data })
+                rs.push({ key: k, data: copyData(v.data) }) //同get之複製法
             }
         })
-        rs = cloneDeep(rs) //使用cloneDeep避免外部修改內部數據
 
         //清空佇列, 同建立時用無原型物件
         q = Object.create(null)
+        n = 0
         entered.clear()
 
         return rs

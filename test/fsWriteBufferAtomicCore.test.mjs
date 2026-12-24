@@ -1021,6 +1021,20 @@ describe(`fsWriteBufferAtomicCore`, function() {
             fs.rmSync(tmp)
         })
 
+        //規格: 注入之lstatSync須提供之識別欄位與缺者之結果(上案所示)寫於opt.fs一行, 與fsWriteTextAtomicCore同文; fsRenameFileSafeCore之opt.fs另含nlink(同一目錄項之判定用)
+        it(`should document in the opt.fs line which identity fields the injected lstatSync must provide and what happens without them`, function() {
+            let fsLine = (name) => {
+                let ls = fs.readFileSync(join(__dirname, '..', 'src', `${name}.mjs`), 'utf8').split(/\r?\n/).filter((v) => v.startsWith(' * @param {Object} opt.fs '))
+                assert.strictEqual(ls.length, 1, name)
+                return ls[0]
+            }
+            let same = '須提供lstatSync(不存在須以錯誤碼ENOENT或ENOTDIR回報，其餘錯誤使本次失敗；{ bigint: true }時須提供dev與非0之ino，否則就位時不比對識別、失敗時暫存檔不刪除而記入leftovers)、'
+            for (let name of ['fsWriteTextAtomicCore', 'fsWriteBufferAtomicCore']) {
+                assert.ok(fsLine(name).includes(same), name)
+            }
+            assert.ok(fsLine('fsRenameFileSafeCore').includes('；lstatSync(含以第2參數{ bigint: true }呼叫者)須提供dev、非0之ino與nlink(同Node)，否則無從判定新舊路徑是否為同一檔或同一目錄項，亦無從確認移開之舊目標仍為本次所移開者，不刪除而列入leftovers'))
+        })
+
         //規格(774b外審sol R11): 每次就位(rename)前於attempt事件之後重判暫存檔之識別與目標種類
         it(`should not commit a temp file that another entry replaced before the rename (checked after the attempt event): fails, keeps the target and the foreign entry, lists it in leftovers`, function() {
             let d = newDir()

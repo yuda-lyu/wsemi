@@ -13,7 +13,7 @@ import { BLOB_HASH_TYPES, isBlobFs } from './_fsBlob.mjs'
 import readUseSync from './_readUseSync.mjs'
 
 
-//本檔為內部使用, 不由index匯出: fsGetFileHashCore與fsGetFileHashSyncCore共用之單一實作(規格〈同步與非同步模式之統一〉S8)
+//本檔為內部使用, 不由index匯出: fsGetFileHashCore兩種模式(opt.useSync)共用之單一實作(規格〈同步與非同步模式之統一〉S8)
 //  參數檢測(路徑、相依、opt.type、一般檔案)只有一份(prep), 兩種模式只差: 相依所需之fs方法(同步須另有openSync等)、同步不支援'xxhash64'、失敗之呈現(非同步reject字串, 同步拋Error)、讀取檔案之方式(串流或同步分塊)
 
 
@@ -144,12 +144,11 @@ function hashSync(fs, crypto, type, fp) {
  * 計算檔案HASH值之單一實作，內部共用不對外
  *
  * @param {String} fp 輸入檔案路徑字串
- * @param {Object} opt 輸入設定物件(注入fs與crypto等)
- * @param {Boolean|null} forceSync 輸入true為強制同步(不讀opt.useSync，供舊名之同步Core)，其餘由opt.useSync決定(只讀自有屬性，須恰為true才同步)
+ * @param {Object} opt 輸入設定物件(注入fs與crypto等)，opt.useSync只讀自有屬性，須恰為true才同步
  * @returns {Promise|String} 同步模式回傳雜湊字串或拋Error；非同步模式回傳Promise，resolve雜湊字串，reject說明字串
  */
-function run(fp, opt, forceSync) {
-    let sync = forceSync === true ? true : readUseSync(opt)
+function run(fp, opt) {
+    let sync = readUseSync(opt)
     let p = prep(fp, opt, sync)
 
     //同步: 失敗拋Error(message同非同步reject之字串; 捕捉之Node原生錯誤保留code)

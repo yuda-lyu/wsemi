@@ -96,15 +96,15 @@ describe(`fsRenameFileSafe`, function() {
             assert.deepStrictEqual(tree(d), ['f a.txt=A', 'f h.txt=A'])
         })
 
-        it(`(win32) should reject overwriting the same entry written with other letter cases`, function() {
+        it(`(win32) should rename the same entry written with other letter cases in place (同一目錄項之另一寫法, 全部格見fsRenameSameEntry.test.mjs)`, function() {
             if (process.platform !== 'win32') {
                 this.skip()
             }
             let d = dir()
             put(d, { 'a.txt': 'A' })
             let r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'A.TXT'), { overwrite: true })
-            assert.deepStrictEqual(r, { error: 'invalid fpNew: must not be the same file as fpOld' })
-            assert.deepStrictEqual(fs.readdirSync(d), ['a.txt'])
+            assert.deepStrictEqual(r, { success: 'done: ' + path.join(d, 'A.TXT') })
+            assert.deepStrictEqual(fs.readdirSync(d), ['A.TXT'])
         })
 
         it(`should reject a folder or junction target even with overwrite (規格: 'invalid fpNew: must be a file or not exist')`, function() {

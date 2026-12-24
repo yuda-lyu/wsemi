@@ -1,4 +1,5 @@
 import evEmitCore from './_evEmitCore.mjs'
+import { getDiagEmit } from './_getDiagEmit.mjs'
 
 
 /**
@@ -138,7 +139,7 @@ import evEmitCore from './_evEmitCore.mjs'
  *
  */
 function evEmit(ev, name, args = [], opt = {}) {
-    return evEmitCore(ev, name, args, opt, false)
+    return evEmitCore(ev, name, args, opt, false, getDiagEmit)
 }
 
 

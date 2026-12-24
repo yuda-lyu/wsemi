@@ -196,13 +196,13 @@ describe(`execProcessList`, function() {
             await execProcessList({ platform: 'win32', timeout: 5000, exec: fixed(ok(winOut([winRow(8, 4, '0', 1, 1, 'a.exe')]))).exec, onTrace: (e) => ev.push(e) })
             assert.strict.deepStrictEqual(ev, [
                 { type: 'run', src: 'powershell', timeout: 5000 },
-                { type: 'result', src: 'powershell', ok: true, reason: 'ok', code: 0, via: 'api', count: 1 },
+                { type: 'result', src: 'powershell', ok: true, reason: 'ok', code: 0, errorCode: null, via: 'api', count: 1 },
                 { type: 'settle', ok: true, reason: 'ok', src: 'powershell', count: 1, msg: '' },
             ])
             ev = []
             await execProcessList({ platform: 'linux', exec: fixed({ status: 2, stdout: '', error: null }).exec, onTrace: (e) => ev.push(e) }).catch(() => {})
             assert.strict.deepStrictEqual(ev.slice(1), [
-                { type: 'result', src: 'ps', ok: false, reason: 'code', code: 2, via: '', count: null },
+                { type: 'result', src: 'ps', ok: false, reason: 'code', code: 2, errorCode: null, via: '', count: null },
                 { type: 'settle', ok: false, reason: 'code', src: 'ps', count: null, msg: 'process list query failed: ps code[2]' },
             ])
         })
@@ -287,7 +287,7 @@ describe(`execProcessList`, function() {
             if (process.platform !== 'win32') {
                 this.skip()
             }
-            this.timeout(180000)
+            this.timeout(380000) //依序3個子行程, 各120000, 加20000(R-TEST-PERF-01規則6)
             let anchor = 'if ([IntPtr]::Size -ne 8) { throw \'bitness\' }'
             let forced = kit.PS_SCRIPT.replace(anchor, 'throw \'forced\'')
             assert.notStrictEqual(forced, kit.PS_SCRIPT)

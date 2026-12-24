@@ -1,6 +1,7 @@
 import isErr from './isErr.mjs'
 import getErrorMessage from './getErrorMessage.mjs'
 import maskDiagErr from './maskDiagErr.mjs'
+import { NO_CAUSE } from './_errMsgKey.mjs'
 
 
 //UNKNOWN, 得不到任何文字時之固定詞彙
@@ -9,10 +10,6 @@ let UNKNOWN = 'unknown error'
 
 //FUNC, 函數(含類別)之固定詞彙: 不輸出函數原始碼
 let FUNC = '[Function]'
-
-
-//CHAIN_MAX, 查cause鏈之層數上限(同getErrorMessage之預設levelCauseMax; 其後之cause不被展開)
-let CHAIN_MAX = 8
 
 
 //safeGet, 讀取一個屬性, 讀取拋錯(存取器、已撤銷之Proxy)回undefined
@@ -33,29 +30,10 @@ function maskText(s) {
 }
 
 
-//hasFunc, 非錯誤之物件經getErrorMessage取文字時, 其所讀之message與cause鏈上是否有函數(getErrorMessage對函數取String, 會輸出原始碼)
-function hasFunc(v) {
-    let cur = v
-    for (let i = 0; i <= CHAIN_MAX; i++) {
-        if (typeof cur === 'function' || typeof safeGet(cur, 'message') === 'function') {
-            return true
-        }
-        if (cur === null || (typeof cur !== 'object')) {
-            return false
-        }
-        cur = safeGet(cur, 'cause')
-    }
-    return false
-}
-
-
-//textOf, 非錯誤之值轉文字(getErrorMessage; 其結果為空且為原始值者取String(值), 如NaN、undefined、null); 仍得不到文字回UNKNOWN
+//textOf, 非錯誤之值轉文字(getErrorMessage, 以內部模式不取物件之cause; 其結果為空且為原始值者取String(值), 如NaN、undefined、null); 仍得不到文字回UNKNOWN
 function textOf(v) {
     let isPrim = v === null || (typeof v !== 'object' && typeof v !== 'function')
-    if (!isPrim && hasFunc(v)) {
-        return FUNC
-    }
-    let s = getErrorMessage(v)
+    let s = getErrorMessage(v, { [NO_CAUSE]: true })
     if (s === '' && isPrim) {
         s = String(v)
     }
@@ -89,8 +67,8 @@ function cvOfErr(e) {
  * 規則：
  * 1. 先經maskDiagErr(不帶秘密清單，內建樣式)遮罩再取值，輸出之字串(err、name、code)再遮罩一次(toJSON、toString產出之文字第一次遮罩看不到)；故回傳不含憑證，如'connect mongodb://user:pa55word@db.local/x'為'connect mongodb://***@db.local/x'，鍵名為password之值為'***'
  * 2. 錯誤(isErr為true)：err取message(非空字串)，否則取name，皆無為'unknown error'；name取非空字串；code取有限數字(含0)或非空字串，其餘(空字串、NaN、Infinity、物件、布林等)不帶code。他realm之錯誤(vm之RangeError)同。不附stack、cause與其他自有屬性；message為空之錯誤不帶出cause之文字(cause屬內部診斷，不外傳)
- * 3. 非錯誤：以getErrorMessage取文字(字串原樣，物件為JSON，循環參照處為'[Circular]'，數字、布林、BigInt、Symbol、Date為其文字)；其結果為空之原始值取String(值)(NaN為'NaN'、undefined為'undefined'、null為'null')；仍無文字者(空字串、toJSON拋錯等)為'unknown error'
- * 4. 函數(含類別)為'[Function]'，不輸出函數原始碼；非錯誤之物件其message或cause鏈(至多8層)上有函數者亦為'[Function]'(getErrorMessage對函數取String，會輸出原始碼)
+ * 3. 非錯誤：以getErrorMessage取文字(字串原樣，物件為JSON，循環參照處為'[Circular]'，數字、布林、BigInt、Symbol、Date為其文字)；物件帶cause者忽略該鍵(取訊息與轉JSON皆不帶，cause之toJSON拋錯者亦同；message為物件者其cause鍵亦同；更深處之同名鍵照列)，如{ a: 1, cause }為'{"a":1}'；陣列無法序列化者為'[object Array]'；其結果為空之原始值取String(值)(NaN為'NaN'、undefined為'undefined'、null為'null')；仍無文字者(空字串、message為空字串、toJSON拋錯等)為'unknown error'
+ * 4. 函數(含類別)為'[Function]'，不輸出函數原始碼；非錯誤之物件其message為函數者亦為'[Function]'
  * 5. 已撤銷之Proxy與讀取即拋錯之存取器不拋錯：可偵測之Proxy經maskDiagErr為'***'，其餘讀取拋錯者視為該欄位未給
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/cvErr.test.mjs Github}
@@ -110,6 +88,9 @@ function cvOfErr(e) {
  * // => { err: 'failed' }
  *
  * console.log(cvErr({ a: 1 }))
+ * // => { err: '{"a":1}' }
+ *
+ * console.log(cvErr({ a: 1, cause: new Error('inner') }))
  * // => { err: '{"a":1}' }
  *
  * console.log(cvErr(NaN), cvErr(null), cvErr(undefined))

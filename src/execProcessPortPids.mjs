@@ -2,7 +2,7 @@ import kit from './_execPortPids.mjs'
 
 
 /**
- * 查詢監聽指定TCP埠之程序PID（跨平台，Windows/Linux/macOS），預設為非同步(回傳Promise)，opt.useSync為true時為同步模式(直接回傳PID陣列，失敗拋Error，期間阻塞事件迴圈)；舊名execProcessPortPidsSync將於下一版移除，改用execProcessPortPids(port, { ...opt, useSync: true })
+ * 查詢監聽指定TCP埠之程序PID（跨平台，Windows/Linux/macOS），預設為非同步(回傳Promise)，opt.useSync為true時為同步模式(直接回傳PID陣列，失敗拋Error，期間阻塞事件迴圈)
  *
  * 兩種模式共用同一套解析與判定流程，同輸入之成功值相同，失敗訊息相同(非同步為reject之字串，同步為拋出之Error之message)
  *
@@ -25,10 +25,10 @@ import kit from './_execPortPids.mjs'
  * @param {Number} [opt.timeout=10000] 輸入每個子指令之逾時毫秒數，須為大於0至2147483647(計時器上限)之內之有效數字，可為字串型數字，小數無條件進位為整數；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設值，不報錯、不夾至上限；逾時即強制結束該子指令並視為失敗。Windows下最多依序執行2個子指令，最久約為2倍timeout，預設10000；opt.debug為true時，非預期之timeout另以固定詞彙警告(不含輸入值，同一行程只警告一次，出口為opt.funLog或console.warn)
  * @param {Boolean} [opt.useSync=false] 輸入是否同步執行，須為布林true才同步(只讀自有屬性，非布林如'true'、1、null或讀取拋錯皆視為未給而取預設false)；false(預設)為非同步，回傳Promise；true為同步，直接回傳PID陣列(opt.returnDetail為true時回傳明細物件)，失敗拋Error(message同非同步之reject字串，埠號不合法與opt不可讀亦拋)，期間阻塞事件迴圈，預設false
  * @param {Boolean} [opt.useBoth=false] 輸入Windows下netstat有查到時是否仍以PowerShell(作業系統API，退回Get-NetTCPConnection)再查並取聯集，為true時PowerShell查詢失敗即reject(同步模式為拋錯；不以netstat之部分結果代替；netstat已查得之PID可由opt.returnDetail取得)，預設false
- * @param {Boolean} [opt.returnDetail=false] 輸入是否改resolve各資料來源之明細物件，布林，非布林視為false。為true時查詢之結果(成功或失敗)一律resolve物件{ ok, src, pids, msg, sources }(查詢失敗亦resolve，不reject)：ok為整體判定(同未給本鍵時之成敗，useBoth時PowerShell失敗仍為false)、src為採用之資料來源字串(失敗為null)、pids為PID數字陣列(失敗為null)、msg為失敗訊息字串(同未給本鍵時之reject訊息，成功為空字串)、sources為依執行順序之各資料來源明細陣列，每項{ src, ok, reason, code, pids }(reason、code同opt.onTrace之result事件，pids為該來源查得之PID數字陣列，該來源失敗為null)；據此可區分「全部來源皆失敗」(sources之ok皆為false)與「查到0個」(ok為true且pids為空陣列)，並於整體失敗時取得已成功之來源所查得之PID(如useBoth時netstat查得、PowerShell逾時)。埠號不合法與opt不可讀仍reject(同未給本鍵)，預設false
+ * @param {Boolean} [opt.returnDetail=false] 輸入是否改resolve各資料來源之明細物件，布林，非布林視為false。為true時查詢之結果(成功或失敗)一律resolve物件{ ok, src, pids, msg, sources }(查詢失敗亦resolve，不reject)：ok為整體判定(同未給本鍵時之成敗，useBoth時PowerShell失敗仍為false)、src為採用之資料來源字串(失敗為null)、pids為PID數字陣列(失敗為null)、msg為失敗訊息字串(同未給本鍵時之reject訊息，成功為空字串)、sources為依執行順序之各資料來源明細陣列，每項{ src, ok, reason, code, errorCode, pids }(reason、code、errorCode同opt.onTrace之result事件，pids為該來源查得之PID數字陣列，該來源失敗為null)；要分辨失敗原因者以reason與errorCode判斷，不解析msg(其文字含執行檔路徑且不保證固定)；據此可區分「全部來源皆失敗」(sources之ok皆為false)與「查到0個」(ok為true且pids為空陣列)，並於整體失敗時取得已成功之來源所查得之PID(如useBoth時netstat查得、PowerShell逾時)。埠號不合法與opt不可讀仍reject(同未給本鍵)，預設false
  * @param {String} [opt.platform=process.platform] 輸入作業系統字串，'win32'走netstat與PowerShell，其餘走lsof，供測試，預設process.platform
  * @param {Function} [opt.exec=null] 輸入執行子指令之函數，供測試以固定輸出驗證，格式為(prog, args, { src, timeout, maxBuffer })=>result，src為資料來源字串'netstat'、'powershell'、'lsof'，result(或resolve之值)須為與child_process.spawnSync同形之物件{ status, stdout, error }：status為離開碼數字(因訊號結束者為null)、stdout為字串或Buffer(Buffer以latin1解碼)、error為無法啟動或逾時之Error物件(code為'ETIMEDOUT'者視為逾時)否則為null；拋錯、reject或回傳非物件皆視為該子指令失敗；非同步模式回傳永不落定之Promise時本函數亦不落定(逾時由該函數自行負責)；同步模式(opt.useSync為true)須直接回傳結果物件，回傳Promise(無法等待)視為該子指令失敗。預設null為內建之執行函數(非同步模式為spawn，同步模式為spawnSync，皆隱藏視窗、不經shell、逾時或stdout超過64MB即強制結束子指令)
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'run'時為即將執行子指令(含src為資料來源字串、timeout為逾時毫秒數)，'result'時為子指令已結束並判定(含src、ok為是否成功、reason為'ok'、'timeout'、'error'(無法啟動或輸出過大)、'code'(非預期之離開碼)、'parse'(輸出無法解析)、'exec'(執行函數拋錯或回傳不合)、code為離開碼數字或null、count為查到之PID數，失敗為null)，'settle'時為即將resolve或reject(同步模式為即將回傳或拋錯；含ok、reason為'ok'、'port'(埠號不合法)、'query'(查詢失敗)、src為採用之資料來源字串'netstat'、'powershell'、'netstat+powershell'、'lsof'(失敗為null)、count為PID數(失敗為null)、msg為reject之訊息字串(成功為空字串))；opt不可讀者屬取得回調前之失敗，reject說明字串且不通知；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'run'時為即將執行子指令(含src為資料來源字串、timeout為逾時毫秒數)，'result'時為子指令已結束並判定(含src、ok為是否成功、reason為'ok'、'timeout'、'error'(無法啟動或輸出過大)、'code'(非預期之離開碼)、'parse'(輸出無法解析)、'exec'(執行函數拋錯或回傳不合)、code為離開碼數字或null、errorCode為reason為'error'時之作業系統或node錯誤碼字串(如'ENOENT'、'ENOBUFS')，取不到錯誤碼、其餘reason與成功皆為null、count為查到之PID數，失敗為null)，'settle'時為即將resolve或reject(同步模式為即將回傳或拋錯；含ok、reason為'ok'、'port'(埠號不合法)、'query'(查詢失敗)、src為採用之資料來源字串'netstat'、'powershell'、'netstat+powershell'、'lsof'(失敗為null)、count為PID數(失敗為null)、msg為reject之訊息字串(成功為空字串))；opt不可讀者屬取得回調前之失敗，reject說明字串且不通知；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
  * @returns {Promise|Array|Object} 非同步模式(預設)回傳Promise，resolve回傳PID數字陣列(去重、由小到大)，空陣列代表無人監聽；reject回傳錯誤訊息字串：埠號不合法為`invalid port: must be an integer from 1 to 65535`，opt不可讀為`invalid opt: must be a readable object`(不含呼叫端所拋出之文字)，查詢失敗為`port[N] listener query failed: 各資料來源之說明`(說明之格式不保證固定，呼叫端勿解析)；opt.returnDetail為true時查詢之結果(含查詢失敗)改resolve明細物件(見opt.returnDetail)。同步模式(opt.useSync為true)直接回傳PID數字陣列(returnDetail為true時回傳明細物件)，失敗拋Error(message同上列reject之字串)
  * @throws {Error} 同步模式(opt.useSync為true)查詢失敗、埠號不合法或opt不可讀時拋出，message同非同步模式reject之字串；非同步模式不拋錯
  * @example
@@ -77,7 +77,7 @@ import kit from './_execPortPids.mjs'
 function execProcessPortPids(port, opt = {}) {
 
     //單一流程(兩種模式共用, 見_execPortPids.mjs之query): 非同步模式(預設)回傳Promise, opt.useSync為true時同步回傳或拋Error
-    return kit.query(port, opt, null)
+    return kit.query(port, opt)
 }
 
 

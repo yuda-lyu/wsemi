@@ -76,10 +76,11 @@ function domFadeOut(ele, opt = {}) {
 
             try {
 
-                //check tag
+                //check tag, 標記已換(元素上另有後起之淡入淡出)即停止並返回: 不得再寫opacity或移除標記, 否則恰為本次最後一格時會把後起者之標記刪掉, 使其停在半途
                 let tagTemp = ele.getAttribute('dom-fade-tag')
                 if (tagTemp !== tag) {
                     clearInterval(t)
+                    return
                 }
 
                 //update

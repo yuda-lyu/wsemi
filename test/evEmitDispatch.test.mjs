@@ -7,6 +7,7 @@ import EventEmitter from 'eventemitter3'
 import evem from '../src/evem.mjs'
 import evEmit from '../src/evEmit.mjs'
 import evEmitCore from '../src/_evEmitCore.mjs'
+import { getDiagEmit } from '../src/_getDiagEmit.mjs'
 import genPm from '../src/genPm.mjs'
 import { SENT, mkRec, captureOut, mkFunLog, dump } from './tools/diagSiteKit.mjs'
 
@@ -718,7 +719,7 @@ describe(`evEmit 逐一派發(行為表14列)`, function() {
             n++
             return true
         }
-        assert.strict.deepStrictEqual([evEmitCore(ev, 'ev', [], {}, true), n], [false, 0])
+        assert.strict.deepStrictEqual([evEmitCore(ev, 'ev', [], {}, true, getDiagEmit), n], [false, 0])
     })
 
     it(`可逐一派發之判定: 沿原型鏈至多找100層(第100層之emit仍逐一派發, 第101層走整次try)`, async function() {

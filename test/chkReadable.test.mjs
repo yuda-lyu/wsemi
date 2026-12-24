@@ -46,6 +46,7 @@ const HOSTILE_EXP = {
     'object-proxy-getOwnPropertyDescriptor-throws': { ownKeys: KEYS, deep: PROP },
     'array-proxy-length-get-throws': { first: LEN, all: LEN, deep: LEN },
     'array-proxy-first-element-get-throws': { first: ELEM, all: ELEM, deep: ELEM },
+    'array-first-element-getter-throws': { first: ELEM }, //長度為1, first同isearr直接讀[0]; all、deep不呼叫存取器
 }
 
 
@@ -420,6 +421,70 @@ describe('chkReadable', function() {
             assert.strict.deepStrictEqual(chkReadable(forged, { elements: 'all' }), '')
             assert.strict.deepStrictEqual(n, 0)
             assert.strict.deepStrictEqual(isarr(forged), true) // 同源: isarr亦依標籤
+        })
+        it('first: reads [0] directly only when length is 1, calling an accessor exactly once; other lengths and all, deep never call it', function() {
+            //R-READABLE-01: elements為'first'者同isearr. 每列: [說明, 產生陣列(f為[0]之getter), first之結果, first呼叫次數]
+            let ok = () => 5
+            let bad = () => {
+                throw new Error('boom')
+            }
+            let withAcc = (a, f) => Object.defineProperty(a, '0', { get: f, enumerable: true, configurable: true })
+            let rows = [
+                ['one element, getter throws', (f) => withAcc([0], f), bad, ELEM, 1],
+                ['one element, getter is fine', (f) => withAcc([0], f), ok, '', 1],
+                ['two elements, getter throws', (f) => withAcc([0, 1], f), bad, '', 0],
+                ['forged tag with length 1, getter throws', (f) => withAcc({ [Symbol.toStringTag]: 'Array', length: 1 }, f), bad, ELEM, 1],
+                ['Proxy of a one-element array, getter throws', (f) => new Proxy(withAcc([0], f), {}), bad, ELEM, 1],
+            ]
+            for (let [lab, mk, f, exp, cntExp] of rows) {
+                let n = 0
+                let g = () => {
+                    n++
+                    return f()
+                }
+                let v = mk(g)
+                assert.strict.deepStrictEqual([chkReadable(v, { elements: 'first' }), n], [exp, cntExp], lab)
+                n = 0
+                assert.strict.deepStrictEqual(chkReadable(v), '', lab)
+                assert.strict.deepStrictEqual([chkReadable(v, { elements: 'all' }), n], ['', 0], lab)
+                assert.strict.deepStrictEqual([chkReadable(v, { deep: true }), n], ['', 0], lab)
+            }
+            for (let v of [[], [1], [1, 2], [undefined], new Array(1)]) {
+                assert.strict.deepStrictEqual(chkReadable(v, { elements: 'first' }), '')
+            }
+            assert.strict.deepStrictEqual(chkReadable(partialProxy([1], [], ['0']), { elements: 'first' }), ELEM)
+            assert.strict.deepStrictEqual(chkReadable(partialProxy([1], [], ['length']), { elements: 'first' }), LEN)
+        })
+        it('first: a one-element array Proxy whose getOwnPropertyDescriptor trap throws for 0 while [0] can be read is readable, as isearr judges', function() {
+            let mk = () => new Proxy([1], {
+                getOwnPropertyDescriptor: (t, k) => {
+                    if (k === '0') {
+                        throw new Error('boom')
+                    }
+                    return Reflect.getOwnPropertyDescriptor(t, k)
+                }
+            })
+            assert.strict.deepStrictEqual(chkReadable(mk(), { elements: 'first' }), '')
+            assert.strict.deepStrictEqual(isearr(mk()), true)
+            assert.strict.deepStrictEqual(chkReadable(mk(), { elements: 'all' }), ELEM) //all以描述子讀取, 不變
+        })
+        it('first: when it gives an empty string for a non-empty array, isearr is false only because the element itself is empty', function() {
+            let gets = [() => 1, () => '', () => null, () => undefined, () => ({}), () => {
+                throw new Error('boom')
+            }]
+            let mks = [...gets.map((f) => () => Object.defineProperty([0], '0', { get: f, enumerable: true, configurable: true })), () => [1], () => [''], () => [null], () => [[]], () => [{}], () => [1, 2], () => [null, null], () => revoked([]), () => partialProxy([1], [], ['0']), () => partialProxy([1], [], ['length'])]
+            for (let [i, mk] of mks.entries()) {
+                let ok = chkReadable(mk(), { elements: 'first' }) === ''
+                let judged = isearr(mk())
+                if (!ok) {
+                    assert.strict.deepStrictEqual(judged, false, String(i)) //不可讀者isearr必為false
+                    continue
+                }
+                if (!judged) {
+                    let e = mk()[0] //可讀故不拋錯
+                    assert.strict.deepStrictEqual(isearr([e]), false, String(i)) //以相同元素值之一般陣列亦為false
+                }
+            }
         })
         it('isearr (same-source judgement) is false for the failing arrays and does not throw', function() {
             assert.strict.deepStrictEqual(isearr(partialProxy([1], [], ['length'])), false)
@@ -848,7 +913,7 @@ describe('chkReadable: the hostile shapes used by the tests of the five existing
         ['level: Proxy whose ownKeys throws', () => new Proxy({}, { ownKeys: boomFn }), { ownKeys: true, elements: 'first' }, KEYS],
         ['level: Proxy whose getOwnPropertyDescriptor throws (with an own key)', () => new Proxy({ a: 1 }, { getOwnPropertyDescriptor: boomFn }), { ownKeys: true, elements: 'first' }, KEYS],
         ['level: Proxy whose getPrototypeOf throws', () => new Proxy({}, { getPrototypeOf: boomFn }), { ownKeys: true, elements: 'first' }, KEYS],
-        ['level: one-element array whose [0] getter throws (accessor is not called: readable)', () => withGetter([0], '0'), { ownKeys: true, elements: 'first' }, ''],
+        ['level: one-element array whose [0] getter throws (read once like isearr: unreadable)', () => withGetter([0], '0'), { ownKeys: true, elements: 'first' }, ELEM],
         ['level: array Proxy whose length read throws', () => partialProxy([1], [], ['length']), { ownKeys: true, elements: 'first' }, LEN],
         ['level: revoked array Proxy', () => revoked([]), { ownKeys: true, elements: 'first' }, TAG],
         ['level: object whose prototype is a Proxy whose ownKeys throws', () => Object.create(new Proxy({}, { ownKeys: boomFn })), { ownKeys: true, elements: 'first' }, KEYS],
