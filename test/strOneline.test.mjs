@@ -44,8 +44,12 @@ describe(`strOneline`, function() {
         assert.strict.deepStrictEqual(strOneline(s, ' 3 '), 'ab ...')
         assert.strict.deepStrictEqual(strOneline(s, '1e0'), 'a...') //iseint之數字字串(Number取值)
         assert.strict.deepStrictEqual(strOneline(s, 4294967295), 'ab cd')
-        //UTF-16碼元計長: 落在代理對中間時切成半個字元(同strTruncate之預設)
-        assert.strict.deepStrictEqual(strOneline('a😀b', 2), 'a\ud83d...')
+        //UTF-16碼元計長: 切點落在代理對中間時該對整個不取, 不留半個字元(同strTruncate之預設, R-STR-CUT-01)
+        assert.strict.deepStrictEqual(strOneline('a😀b', 1), 'a...')
+        assert.strict.deepStrictEqual(strOneline('a😀b', 2), 'a...')
+        assert.strict.deepStrictEqual(strOneline('a😀b', 3), 'a😀...')
+        assert.strict.deepStrictEqual(strOneline('a\n\n😀b', 3), 'a ...') //以壓行後之位置計
+        assert.strict.deepStrictEqual(strOneline('a\ud83dbc', 2), 'a\ud83d...') //輸入本來就有之孤立代理碼元照留
         assert.strict.deepStrictEqual(strOneline('中文\n字串', 3), '中文 ...')
     })
 

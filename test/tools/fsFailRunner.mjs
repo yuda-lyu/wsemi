@@ -220,11 +220,11 @@ function activeFs() {
     return process.getActiveResourcesInfo().filter((n) => n === 'FSReqCallback' || n === 'FileHandle' || n === 'FSReqPromise')
 }
 
-//fakeErrStream, 可由案例控制之事件串流(EventEmitter), 支援pipe/destroy之最小介面, ms毫秒後以v發出error
+//fakeErrStream, 可由案例控制之事件串流(EventEmitter), 支援pipe/destroy之最小介面, ms毫秒後以v發出error; destroy之後發出close(R-FS-STREAM-DONE-01)
 function fakeErrStream(v, ms = 20) {
     let s = new EventEmitter()
     s.pipe = (d) => d
-    s.destroy = () => {}
+    s.destroy = () => setImmediate(() => s.emit('close'))
     setTimeout(() => s.emit('error', v), ms)
     return s
 }

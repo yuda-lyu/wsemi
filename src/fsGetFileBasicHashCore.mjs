@@ -7,6 +7,7 @@ import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import chkHashType from './_chkHashType.mjs'
 import { BLOB_HASH_TYPES, isBlobFs, openBlob } from './_fsBlob.mjs'
+import { watchClose, destroyStream, genSettle } from './_fsStreamDone.mjs'
 import getFileBasicHash from './getFileBasicHash.mjs'
 
 
@@ -17,10 +18,10 @@ import getFileBasicHash from './getFileBasicHash.mjs'
  * @memberOf wsemi
  * @param {String} fp 輸入檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
- * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync(讀取串流之createReadStream於用到時才檢查；沒有createReadStream而有openAsBlob者(如瀏覽器內以使用者選入之File為內容之fs)改以openAsBlob所得之Blob分塊計算，雜湊值相同且不需opt.crypto)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync'(不帶輸入值)
+ * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync(讀取串流之createReadStream於用到時才檢查；沒有createReadStream而有openAsBlob者(如瀏覽器內以使用者選入之File為內容之fs)改以openAsBlob所得之Blob分塊計算，雜湊值相同且不需opt.crypto)；createReadStream所回串流須於檔案關閉後發出'close'，或以布林值之closed屬性表示是否已關閉；兩者皆無者無從得知何時關閉，於讀畢或出錯後等滿5秒才落定(R-FS-STREAM-DONE-01)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync'(不帶輸入值)
  * @param {Object} opt.crypto 輸入crypto物件，須提供createHash(opt.fs以openAsBlob計算時不需要)；缺漏同opt.fs，reject說明字串'invalid opt.crypto: must be an object providing createHash'
  * @param {String} [opt.type='sha512'] 輸入計算HASH方法字串，預設'sha512'；雜湊演算法屬安全相關opt，為opt類參數「非預期改用預設」之例外：未給(undefined、null)取預設，給了須為crypto.getHashes()之成員(原始字串，包裝物件、數字、空字串皆無效)，無效時reject說明字串'invalid opt.type: must be one of crypto.getHashes()'(不帶輸入值)，不改用預設、先於讀檔(入口檢查)；以openAsBlob計算者之允許集合為'md5'、'sha1'、'sha256'、'sha384'、'sha512'，無效時reject說明字串'invalid opt.type: must be one of …'(列出該集合)
- * @returns {Promise} 回傳Promise，resolve回傳檔案HASH值，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是檔案時reject說明字串'invalid fp: must be an existing file'；Node原生錯誤(讀檔失敗等)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOENT)'
+ * @returns {Promise} 回傳Promise，以createReadStream讀取者成功與失敗皆於檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除該檔案或其所在之資料夾，resolve回傳檔案HASH值，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是檔案時reject說明字串'invalid fp: must be an existing file'；Node原生錯誤(讀檔失敗等)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOENT)'
  * @example
  * need test in nodejs.
  *
@@ -31,6 +32,16 @@ function fsGetFileBasicHashCore(fp, opt = {}) {
 
     //pm
     let pm = genPm()
+
+    //input, 讀取流; settle, 讀取流關閉後才落定(R-FS-STREAM-DONE-01), 只取最先之結果
+    let input = null
+    let settle = genSettle()
+
+    //fail, 銷毀讀取流(尚未建立者略過), 其關閉後以說明字串reject; 先settle才銷毀, 銷毀所引起之錯誤不取代真正之原因
+    let fail = (err) => {
+        settle(input, pm.reject, fsErrMsg(err)) //注入之crypto、fs可拋出任意值, 其所產stream亦可以非Error之值結束, 不可直接err.toString()(監聽器內再拋即成未捕捉例外且pm永不settle); 原生錯誤改固定詞彙加錯誤碼(不帶路徑)
+        destroyStream(input)
+    }
 
     //stream無法被try catch, 此處是攔截stream以外錯誤; 讀取opt與前置檢查亦置於try內(opt之一般鍵之getter可拋錯, 注入之fs之lstatSync可拋出任意值, 本函數非async, 於try外拋出即成同步拋錯)
     try {
@@ -89,9 +100,10 @@ function fsGetFileBasicHashCore(fp, opt = {}) {
         let hash = crypto.createHash(type)
 
         //createReadStream
-        let input = fs.createReadStream(fp)
+        input = watchClose(fs.createReadStream(fp))
 
         //readable, 監聽器內之read、update、digest(注入之fs、crypto)可拋出任意值, 未保護即成未捕捉例外且pm不settle(或於後續readable以出錯後之雜湊resolve), 故包try並銷毀串流
+        //  read取得null即已讀畢, 此時檔案仍開著: 於此即回報者, 呼叫端隨即改名所在之資料夾時Windows得EPERM
         input.on('readable', () => {
             try {
                 let data = input.read()
@@ -99,26 +111,25 @@ function fsGetFileBasicHashCore(fp, opt = {}) {
                     hash.update(data)
                 }
                 else {
-                    pm.resolve(hash.digest('hex'))
+                    settle(input, pm.resolve, hash.digest('hex'))
                 }
             }
             catch (err) {
-                pm.reject(fsErrMsg(err))
-                try {
-                    input.destroy()
-                }
-                catch (e) {}
+                fail(err)
             }
         })
 
-        //error
-        input.on('error', (err) => {
-            pm.reject(fsErrMsg(err)) //注入之fs所產stream可以非Error之值結束, 不可直接err.toString()(監聽器內再拋即成未捕捉例外且pm永不settle); 原生錯誤改固定詞彙加錯誤碼(不帶路徑)
+        //end, 注入之串流可為讀畢不自行關閉者(autoDestroy:false), 故於此銷毀
+        input.on('end', () => {
+            destroyStream(input)
         })
+
+        //error
+        input.on('error', fail)
 
     }
     catch (err) {
-        pm.reject(fsErrMsg(err)) //注入之crypto、fs可拋出任意值
+        fail(err)
     }
 
     return pm

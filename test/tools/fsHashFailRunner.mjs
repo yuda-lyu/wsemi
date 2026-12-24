@@ -317,12 +317,12 @@ async function main() {
         denied.push(p)
     }
 
-    //fakeStream, 由案例控制之事件串流(EventEmitter), 支援read/pipe/destroy之最小介面
+    //fakeStream, 由案例控制之事件串流(EventEmitter), 支援read/pipe/destroy之最小介面; destroy之後發出close(R-FS-STREAM-DONE-01)
     function fakeStream() {
         let s = new EventEmitter()
         s.read = () => null
         s.pipe = (d) => d
-        s.destroy = () => {}
+        s.destroy = () => setImmediate(() => s.emit('close'))
         return s
     }
 

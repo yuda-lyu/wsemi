@@ -174,3 +174,30 @@
    - **使用端要做什麼**: 不必改.
 
 第 145～165 項同輪之新增而未給時不變者(非破壞): `execProcessKillPid` 之 `opt.startMs`;`getOptReader` 之 `ropt.prefix`、`ropt.rejectUnknown`、`rd.assertOpt`、`rd.rest`;`j2o` 之 `opt.maxNodes`.
+
+166.(2026-12-24;晚於 1.9.126;R-FS-STREAM-DONE-01)以串流寫檔者與以串流讀檔計算雜湊者之完成時點,舊 → 新:
+   - **以前**: 寫檔者(`useSync: false` 之 `fsCopyFile`、`fsCopyFolder`,`fsSyncFolder` 之複製,`fsMergeFiles`,`fsBuildWriteStreamText` 之 `create`)於資料寫出(`finish`)即落定;計算雜湊者(`fsGetFileBasicHash`、`fsGetFileXxHash`、非同步之 `fsGetFileHash`、`fsGetFolderBasicHash`、`fsGetFilesWithHashInFolder`、`fsTreeFolderWithHash`,及沒有檔案需要複製之 `fsSyncFolder`)於讀畢即落定.此時檔案可能尚未關閉;Windows 上隨即改名或刪除所在之資料夾,偶得 `EPERM`、`EBUSY`.寫完之後於關閉時才回報之錯誤被忽略而回報成功.`fsDownloadFileCore` 以自訂之 `pipeline` 提早落定者,暫存檔可能留下.
+   - **現在**: 成功與失敗皆於所讀寫之檔案關閉後才落定,時點略晚;寫檔者於關閉時才回報之錯誤為失敗;失敗時讀寫兩端皆銷毀並等其關閉.`create` 仍先於 `end` 落定,雜湊值、回傳之形狀與訊息不變.注入之 `opt.fs` 其串流(讀寫皆然)既不發出 `close` 亦沒有 `closed` 屬性者,每檔等滿 5000ms 才落定.
+   - **使用端要做什麼**: 一般不必改;為避開占用而自加之等待或重試可移除.自製串流(含測試替身)須於 `end`、`destroy` 之後發出 `close`,或以布林值之 `closed` 屬性表示.
+
+167.(同上輪;R-STR-CUT-01)以 UTF-16 碼元計長之截斷不切開代理對,舊 → 新:
+   - **以前**: 切點落在一對代理碼元中間時留下半個,例 `strTruncate('ab😀cd', 3)` 為 `'ab\ud83d...'`;`maskDiagText` 之輸入上限(`maxInput`,預設 20000)、`maskDiagCopy`、`getDiagShape` 之鍵名、`getDiag` 與 `genDiagFunLog` 之 label 及 safe 字串則連截點前之孤立高位代理碼元亦丟掉,例 `maskDiagText('a\ud83dbc', [], { maxInput: 2 })` 為 `'a…(len=4)'`.
+   - **現在**: 該對整個不取,結果短 1 個碼元、不超過上限,前例為 `'ab...'`;及於 `strTruncate`(未給 `byCodePoint` 者)、`strOneline`、`execCliFailDetail`、`getErrorMessage` 之 `lengthMessageMax`、`maskDiagToken`、`execCliSession` 之 `stderrKeep`、`execCli` 失敗結果之 `stdout`／`stderr`、`evEmit` 之 `opt.tag`、`maskDiagText` 之 `oneline`、`lowerFind`／`lowerFindEq` 訊息內之欄名;輸入本來就有之孤立代理碼元一律照留,後例為 `'a\ud83d…(len=4)'`;`strleft`、`strright`、`strmid` 仍恰取 n 個碼元.
+   - **使用端要做什麼**: 不必改;釘住舊文字之測試須更新.
+
+168.(同上輪;R-DIAG-01 規則 7)`getDiagBriefErr`、`getDiag` 之摘要收 `pmTimeout` 之代碼 `TIMEOUT`,舊 → 新:
+   - **以前**: `{ errType: 'Error' }`;`(Error)`;`operation failed`;外層為 `TIMEOUT` 而宣告之 `nested` 內有代碼者列內層代碼.
+   - **現在**: `{ errType: 'Error', errCode: 'TIMEOUT' }`;`(Error TIMEOUT)`;`operation failed (code TIMEOUT)` 並帶 `code`;逾時之訊息文字仍不輸出;外層錯誤之代碼為 `TIMEOUT` 者,摘要不再顯示內層原因之代碼;自設 `code: 'TIMEOUT'` 之錯誤,其日誌摘要亦多出 `errCode`;`chkFsResult` 對 `error` 之代碼為 `TIMEOUT` 之結果物件,轉拋之 Error 亦帶 `code` `TIMEOUT`(以前沒有 `code`).
+   - **使用端要做什麼**: 以整個摘要物件比對逾時之測試,加 `errCode: 'TIMEOUT'`.
+
+169.(同上輪;R-EXEC-OWNOPT-01 規則 4)`execCli`、`execCliJsonFile` 之 `opt.debug`、`opt.funLog` 讀取拋錯,舊 → 新:
+   - **以前**: 不執行,回報 `invalid opt: must be a readable object`(`execCli` 為 `opt.debug` 讀取拋錯,或 `opt.debug` 為 `true` 而 `opt.funLog` 讀取拋錯;`execCliJsonFile` 為任一者讀取拋錯,`opt.funLog` 不論 `opt.debug` 為何).
+   - **現在**: 視為未給,照常執行,同 `execCliSession`、`execCliJsonRpc`、`execProcess`;`opt.debug` 為 `true` 而 `opt.funLog` 讀取拋錯者,警告改經 `console.warn` 輸出;其他鍵讀取拋錯者不變.
+   - **使用端要做什麼**: 不必改.
+
+170.(同上輪;行為見該函數之 JSDoc)`getErrorMessage` 對訊息為空、取不到 `cause` 之文字而有 `errors` 之錯誤(Node 連線之主機名有多個位址而皆連不上時即為此形),舊 → 新:
+   - **以前**: 未給 `useAggregate` 者得空字串;給 `useCause` 為 `true` 者,`cause` 鏈上此形之層略過.
+   - **現在**: 不論 `useAggregate`,皆得 `errors` 各項以 `'; '` 相連之文字(格式同第 155 項;至多 `levelCauseMax` 項,預設 8,各項自身之 `errors` 不再展開),例 `connect ECONNREFUSED ::1:9; connect ECONNREFUSED 127.0.0.1:9`;`cause` 鏈上此形之層亦列出.外層訊息為空或沒有 `message` 者,`cause` 鏈一律展開,其中此形之層同樣列出,例 `{ code: 'X', cause: <此形之錯誤> }` 由該物件之 JSON 變為 `errors` 各項,`new Error('', { cause: <訊息為 A 而其 cause 為此形者> })` 由 `A` 變為 `A <- …`.訊息非空者(未給 `useCause`)、沒有 `message` 且其 `cause` 鏈上沒有此形之錯誤者與 `cvErr` 之結果不變.
+   - **使用端要做什麼**: 以空字串判斷「無訊息」者,改為亦會得到文字;釘住空字串或自訂代替詞之測試須更新;自行讀 `errors` 以補文字者可移除;有長度限制者給 `lengthMessageMax`.
+
+第 166～170 項同輪之新增(非破壞): `fsAppendLine`、`fsAppendLineCore`、`mdTable`、`mdQuote`、`mdCode`、`mdCodeBlock`、`mdGetSections`.

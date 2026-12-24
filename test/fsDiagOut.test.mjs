@@ -16,6 +16,7 @@ import fsRenameFileCore from '../src/fsRenameFileCore.mjs'
 import fsRenameFolderCore from '../src/fsRenameFolderCore.mjs'
 import fsReadTextCore from '../src/fsReadTextCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
+import fsAppendLineCore from '../src/fsAppendLineCore.mjs'
 import fsWriteJson from '../src/fsWriteJson.mjs'
 import fsWriteJsonCore from '../src/fsWriteJsonCore.mjs'
 import fsCopyFolder from '../src/fsCopyFolder.mjs'
@@ -31,6 +32,7 @@ import fsReadText from '../src/fsReadText.mjs'
 import fsReadJson from '../src/fsReadJson.mjs'
 import fsReadJsonCore from '../src/fsReadJsonCore.mjs'
 import fsWriteText from '../src/fsWriteText.mjs'
+import fsAppendLine from '../src/fsAppendLine.mjs'
 import fsCopyFolderSafeCore from '../src/fsCopyFolderSafeCore.mjs'
 import fsCopyFolderSafe from '../src/fsCopyFolderSafe.mjs'
 import fsCopyFileSafeCore from '../src/fsCopyFileSafeCore.mjs'
@@ -386,6 +388,15 @@ let rows = [
         },
     },
     {
+        id: 'C-fsAppendLineCore',
+        label: lb('fsAppendLine', 'append line'),
+        run: (o) => {
+            let root = mk('C-apl')
+            let fsx = injFs({ openSync: throwIf('openSync', () => true, (p) => nativeErr('EPERM', 'open', p)) })
+            return fsAppendLineCore(path.join(root, 'a.txt'), 'x', { fs: fsx, ...o })
+        },
+    },
+    {
         id: 'C-fsWriteJsonCore',
         label: lb('fsWriteJson', 'write json'),
         run: (o) => {
@@ -603,6 +614,15 @@ let rows = [
             let root = mk('W-wrt')
             put(root, { 'isdir.txt': null })
             return fsWriteText(path.join(root, 'isdir.txt'), 'x', o)
+        },
+    },
+    {
+        id: 'W-fsAppendLine',
+        label: lb('fsAppendLine', 'append line'),
+        run: (o) => {
+            let root = mk('W-apl')
+            put(root, { 'f.txt': 'a' })
+            return fsAppendLine(path.join(root, 'f.txt', 'x.txt'), 'x', o) //上層為檔案: 建立上層資料夾之原生錯誤
         },
     },
 ]
@@ -2173,6 +2193,7 @@ let SITES1 = {
     'fsReadTextCore.mjs': { label: ['fsReadText', 'read file'], diag: 1 },
     'fsReadJsonCore.mjs': { label: ['fsReadJson', 'read file'], with: 'readTextWith' },
     'fsWriteTextCore.mjs': { label: ['fsWriteText', 'write file'], diag: 1 },
+    'fsAppendLineCore.mjs': { label: ['fsAppendLine', 'append line'], diag: 1 }, //R-FS-APPEND-LINE-01
     'fsWriteJsonCore.mjs': { label: ['fsWriteJson', 'write json'], diag: 1, with: 'writeTextWith' },
     'fsWriteJson.mjs': { with: 'writeJsonWith' },
     'fsCopyFolder.mjs': { label: ['fsCopyFolder', 'copy folder'], diag: 1, snap: 1 },
@@ -2187,6 +2208,7 @@ let SITES1 = {
     'fsRenameFile.mjs': { pass: true },
     'fsRenameFolder.mjs': { pass: true },
     'fsWriteText.mjs': { pass: true },
+    'fsAppendLine.mjs': { pass: true },
 }
 
 //SITES2, 批2(ws1043c已套, 主控裁示7): Safe 6對、原子寫入2對與其兩個共用實作; 檔 → NAMES2各呼叫數(未列者須為0)
@@ -2250,7 +2272,7 @@ describe(`R-FS-DIAG-01 站點全集(盤點)`, function() {
         assert.strict.deepStrictEqual(calls, [{ name: 'fsDiagCtx', args: ['<Identifier:opt>', 'fsA', 'do a'] }, { name: 'toResultErrorDiag', args: ['<Identifier:e>', '<Identifier:d>'] }])
     })
 
-    it(`batch 1 (26 files, 27 sites): no toResultError, the diag point with the fixed label (rule 3) or the pass-through of pickDiagOpt`, function() {
+    it(`batch 1 (28 files, 29 sites): no toResultError, the diag point with the fixed label (rule 3) or the pass-through of pickDiagOpt`, function() {
         let got = {}
         let exp = {}
         for (let [name, s] of Object.entries(SITES1)) {

@@ -37,14 +37,16 @@ let isDate = (v) => {
     }
 }
 let isObj = (v) => v !== null && typeof v === 'object'
-//clean, 訊息中之路徑: 控制字元、格式字元與行/段分隔符換?(同_diagKit之RE_CTL/ctlToQ, 本檔零import故以同一正規式字面值; test/lowerFind.test.mjs 核對其與RE_CTL相同), 超長截斷
+//halfAt, 在位置i切開t是否會切開代理對(i-1為高位碼元且i為低位碼元; 同_strCp之splitsPair, 本檔零import故自寫; 超出範圍之charCodeAt為NaN, 視為否)
+let halfAt = (t, i) => (t.charCodeAt(i - 1) & 0xfc00) === 0xd800 && (t.charCodeAt(i) & 0xfc00) === 0xdc00
+//clean, 訊息中之路徑: 控制字元、格式字元與行/段分隔符換?(同_diagKit之RE_CTL/ctlToQ, 本檔零import故以同一正規式字面值; test/lowerFind.test.mjs 核對其與RE_CTL相同), 超長截斷(不切開代理對)
 let clean = (s, n) => {
     let t = String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?')
-    return t.length > n ? `${t.slice(0, n)}...` : t
+    return t.length > n ? `${t.slice(0, halfAt(t, n) ? n - 1 : n)}...` : t
 }
 let fail = (msg, path) => {
     let p = clean(path, 400)
-    p = p.length > 120 ? `...${p.slice(-100)}` : p
+    p = p.length > 120 ? `...${p.slice(-100)}` : p //切點恆在$and、$or之段內(末段之欄名、運算子與索引合計不及100碼元), 不會切開代理對
     throw new Error(`invalid find: ${clean(msg, 200)} at [${p}]`)
 }
 let nul = () => Object.create(null)

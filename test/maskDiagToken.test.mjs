@@ -91,14 +91,18 @@ describe(`maskDiagToken`, function() {
         assert.strict.deepStrictEqual(maskDiagToken(t), `${maskDiagCtrl(t.slice(0, k))}...${maskDiagCtrl(t.slice(-k))}(len=${t.length})`)
     })
 
-    it(`T1: should count UTF-16 code units (n is length) and keep a split surrogate as is`, function() {
+    it(`T1: should count UTF-16 code units (n is length) and never show half a surrogate pair (R-STR-CUT-01)`, function() {
         let t = '😀😀😀😀😀😀😀😀' //16碼元, k=2
         assert.strict.deepStrictEqual(maskDiagToken(t), '😀...😀(len=16)')
         let t2 = 'a😀bcdefgh' //10碼元(😀為2碼元), k=1: 頭'a', 尾'h'
         assert.strict.deepStrictEqual(maskDiagToken(t2), 'a...h(len=10)')
-        let t3 = '😀bcdefgh😀' //11碼元, k=1: 頭為高位碼元, 尾為低位碼元(同四份: 依碼元切)
+        let t3 = '😀bcdefgh😀' //11碼元, k=1: 頭尾之切點皆在代理對中間, 該對整個不露出(少露1個碼元)
         assert.strict.deepStrictEqual(t3.length, 11)
-        assert.strict.deepStrictEqual(maskDiagToken(t3), '\ud83d...\ude00(len=11)')
+        assert.strict.deepStrictEqual(maskDiagToken(t3), '...(len=11)')
+        let t4 = 'a😀bcdefghijklm😀n' //18碼元, k=2: 頭a加半個、尾半個加n
+        assert.strict.deepStrictEqual([t4.length, maskDiagToken(t4)], [18, 'a...n(len=18)'])
+        let t5 = '\ud83dbcdefg\ude00' //8碼元, k=1: 輸入本來就有之孤立代理碼元照留
+        assert.strict.deepStrictEqual(maskDiagToken(t5), '\ud83d...\ude00(len=8)')
     })
 
     it(`T3/T6: arrays keep their length and holes, accessor items are not read, nesting deeper than 8 levels is '(object)', Proxy arrays are not iterated`, function() {

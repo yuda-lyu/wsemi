@@ -42,6 +42,14 @@ describe(`maskDiagText`, function() {
         }
     })
 
+    it(`should keep a lone surrogate of the input at the default cut (20000) and drop only a pair split by it (R-STR-CUT-01)`, function() {
+        //R-STR-CUT-01規則2: 輸入本來就有之孤立代理碼元照留(預設上限, 不給opt)
+        let x = 'x'.repeat(19999)
+        assert.strict.deepStrictEqual(maskDiagText(`${x}\ud83dyz`, []), `${x}\ud83d…(len=20002)`)
+        assert.strict.deepStrictEqual(maskDiagText(`${x}\ud83d\ude00z`, []), `${x}…(len=20002)`) //對照: 成對者整對不取
+        assert.strict.deepStrictEqual(maskDiagText(`${x}\ud83dpw1234`, ['\ud83dpw1234']), `${x}***…(len=20006)`) //以孤立高位起首之秘密跨截點: 仍遮
+    })
+
     it(`should mask credential values in double-encoded JSON and in arrays (capi #23)`, function() {
         //設計§3.6第4條: 憑證鍵值對盡力遮
         assert.strict.deepStrictEqual(maskDiagText('body={\\"password\\":\\"hunter22\\",\\"x\\":1}', []), 'body={\\"password\\":\\"***\\",\\"x\\":1}')

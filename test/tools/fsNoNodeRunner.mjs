@@ -121,6 +121,8 @@ let groups = {
 
         await one('globals', globals)
         await one('writeJson', async () => (await imp('fsWriteJsonCore'))(p('wj', 'a.json'), { a: '測試' }, o))
+        await one('appendLine', async () => (await imp('fsAppendLineCore'))(p('al', 'a.txt'), '測試', o))
+        await one('appendLine2', async () => (await imp('fsAppendLineCore'))(p('al', 'a.txt'), ['b', 'c'], o))
         await one('writeTextAtomic', async () => (await imp('fsWriteTextAtomicCore'))(p('wta', 'a.txt'), 'abc', o))
         await one('writeBufferAtomic', async () => (await imp('fsWriteBufferAtomicCore'))(p('wba', 'a.bin'), new Uint8Array([1, 2]), o))
 
@@ -160,7 +162,7 @@ let groups = {
         rs.tmps = tmps
     },
 
-    //mem, 以純JS之記憶體fs(不經Node之任何內建模組)執行同9支寫入
+    //mem, 以純JS之記憶體fs(不經Node之任何內建模組)執行同10支寫入
     mem: async () => {
         let { fs, dump, Readable, pipeline } = mkMemFs({
             '/cf/a.txt': 'abc',
@@ -184,6 +186,8 @@ let groups = {
         let o = { fs: fsx, path }
         await one('globals', globals)
         await one('writeJson', async () => (await imp('fsWriteJsonCore'))('/wj/a.json', { a: '測試' }, o))
+        await one('appendLine', async () => (await imp('fsAppendLineCore'))('/al/a.txt', '測試', o))
+        await one('appendLine2', async () => (await imp('fsAppendLineCore'))('/al/a.txt', ['b', 'c'], o))
         await one('writeTextAtomic', async () => (await imp('fsWriteTextAtomicCore'))('/wta/a.txt', 'abc', o))
         await one('writeBufferAtomic', async () => (await imp('fsWriteBufferAtomicCore'))('/wba/a.bin', new Uint8Array([65, 66]), o))
         await one('copyFileSafe', async () => (await imp('fsCopyFileSafeCore'))('/cf/a.txt', '/cf/b.txt', o))

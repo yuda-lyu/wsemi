@@ -1,4 +1,7 @@
-//本檔為內部使用, 不由index匯出: 以code point取字串之前段、後段(不切開代理對; 孤立代理碼元算1個, 同Array.from之切分), 供strTruncate之opt.byCodePoint
+//本檔為內部使用, 不由index匯出: 取字串之前段、後段而不切開代理對(R-STR-CUT-01), 兩種計法
+//  headCp, tailCp: 以code point計(孤立代理碼元算1個, 同Array.from之切分), 供strTruncate之opt.byCodePoint等
+//  headCu, tailCu: 以UTF-16碼元計, 切點落在一對代理碼元中間時該對整個不取(故短1個碼元, 不超過n), 供以碼元計長之截斷
+//輸入本來就有之孤立代理碼元, 四者皆照留
 
 
 //isHigh, isLow, 代理對之高位、低位碼元
@@ -26,4 +29,19 @@ let tailCp = (s, n) => {
 }
 
 
-export { headCp, tailCp }
+//splitsPair, 在位置i切開s是否會切開代理對(i-1為高位碼元且i為低位碼元; 只比對碼元範圍, 非檢核)
+let splitsPair = (s, i) => i > 0 && i < s.length && isHigh(s.charCodeAt(i - 1)) && isLow(s.charCodeAt(i))
+
+
+//headCu, 前n個碼元之字串(n為非負整數); n達總長者回原字串
+let headCu = (s, n) => s.slice(0, splitsPair(s, n) ? n - 1 : n)
+
+
+//tailCu, 後n個碼元之字串(n為非負整數, 0回空字串); n達總長者回原字串
+let tailCu = (s, n) => {
+    let i = Math.max(0, s.length - n)
+    return s.slice(splitsPair(s, i) ? i + 1 : i)
+}
+
+
+export { headCp, tailCp, splitsPair, headCu, tailCu }

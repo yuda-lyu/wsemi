@@ -157,7 +157,7 @@ describe(`strTruncate opt: ellipsis, inclusive, from, byCodePoint (排程第895�
     //byCodePoint: 以code point計長與裁切, 不切開代理對; 孤立代理碼元算1個
     it(`should count and cut by code point when opt.byCodePoint is true`, function() {
         let s = 'a\u{1D306}b\u{1D306}c' //碼元7, code point 5
-        assert.strict.deepStrictEqual(strTruncate(s, 2), 'a\ud834...') //預設以碼元計(會切開代理對)
+        assert.strict.deepStrictEqual(strTruncate(s, 2), 'a...') //預設以碼元計: 切點落在代理對中間, 該對整個不取(R-STR-CUT-01)
         assert.strict.deepStrictEqual(strTruncate(s, 2, { byCodePoint: true }), 'a\u{1D306}...')
         assert.strict.deepStrictEqual(strTruncate(s, 5, { byCodePoint: true }), s) //code point數未超過
         assert.strict.deepStrictEqual(strTruncate(s, 6, { byCodePoint: true }), s)
@@ -173,6 +173,114 @@ describe(`strTruncate opt: ellipsis, inclusive, from, byCodePoint (排程第895�
                 assert.strict.deepStrictEqual(strTruncate(t, n, { byCodePoint: true, ellipsis: '', from: 'end' }), a.slice(a.length - n).join(''), `tail ${n}`)
             }
         }
+    })
+
+    //R-STR-CUT-01: 以碼元計長(預設)而切點落在一對代理碼元中間時不留半個, 結果短1個碼元; 逐列手寫期望值
+    it(`should not leave half a surrogate pair when counting by code unit (head, tail, ellipsis, inclusive)`, function() {
+        let E = '\u{1F600}' //2碼元
+        let s = `a${E}b${E}c` //碼元7: a[0] E[1,2] b[3] E[4,5] c[6]
+        let cases = [
+            //[str, maxLen, opt, 期望]
+            [s, 1, {}, 'a...'],
+            [s, 2, {}, 'a...'], //切點在第一個E中間
+            [s, 3, {}, `a${E}...`], //切點恰在E之後, 整對保留
+            [s, 4, {}, `a${E}b...`],
+            [s, 5, {}, `a${E}b...`], //切點在第二個E中間
+            [s, 6, {}, `a${E}b${E}...`],
+            [s, 1, { from: 'end' }, '...c'],
+            [s, 2, { from: 'end' }, '...c'],
+            [s, 3, { from: 'end' }, `...${E}c`],
+            [s, 5, { from: 'end' }, `...b${E}c`],
+            [s, 5, { inclusive: true }, 'a...'], //保留段上限2
+            [s, 5, { inclusive: true, from: 'end' }, '...c'],
+            [s, 3, { inclusive: true, ellipsis: '\u{2026}' }, 'a\u{2026}'],
+            [s, 1, { inclusive: true, ellipsis: E }, ''], //刪節號(2碼元)長於上限1: 截短時亦不留半個
+            [s, 3, { inclusive: true, ellipsis: `${E}${E}` }, E],
+            [s, 3, { inclusive: true, ellipsis: `${E}${E}`, from: 'end' }, E],
+            [E, 1, {}, '...'], //整個字串即一對
+            [E, 1, { from: 'end', ellipsis: '' }, ''],
+            [s, 2, { funWithMsg: (str, n) => `(${str.length}/${n})` }, 'a...(7/2)'], //附註收到之引數不變
+        ]
+        for (let [str, n, opt, want] of cases) {
+            assert.strict.deepStrictEqual(strTruncate(str, n, opt), want, `n=${n} opt=${JSON.stringify(opt)}`)
+        }
+    })
+
+    //R-STR-CUT-01: 輸入本來就有之孤立代理碼元照留(不補不刪)
+    it(`should keep surrogates that are already unpaired in the input`, function() {
+        assert.strict.deepStrictEqual(strTruncate('a\ud83dbc', 2), 'a\ud83d...') //孤立高位之後非低位
+        assert.strict.deepStrictEqual(strTruncate('ab\ude00c', 2, { from: 'end' }), '...\ude00c') //孤立低位之前非高位
+        assert.strict.deepStrictEqual(strTruncate('\ude00\ud83dxy', 1), '\ude00...') //低位在前高位在後不成對
+        assert.strict.deepStrictEqual(strTruncate('\ud83d\ud83d\ude00x', 1), '\ud83d...') //第一個為孤立, 第二、三個為一對
+        assert.strict.deepStrictEqual(strTruncate('\ud83d\ud83d\ude00x', 2), '\ud83d...') //切點在其後之一對中間: 孤立者留, 該對不取
+        assert.strict.deepStrictEqual(strTruncate('x\ud83d\ude00\ude00', 2, { from: 'end' }), '...\ude00')
+        assert.strict.deepStrictEqual(strTruncate('abc', 1, { inclusive: true, ellipsis: '\ud83dx' }), '\ud83d') //刪節號內之孤立者同
+    })
+
+    //R-STR-CUT-01: from×ellipsis×inclusive×各長度之全組合, 期望值由另一種算法(逐碼位累加碼元數)求得
+    it(`should equal the code-point-wise oracle for every combination of from, ellipsis, inclusive and length`, function() {
+        //head、tail, 碼元數不超過n之最長前段、後段, 以碼位(Array.from)為單位逐一累加
+        let head = (s, n) => {
+            let r = ''
+            for (let c of Array.from(s)) {
+                if (r.length + c.length > n) {
+                    break
+                }
+                r += c
+            }
+            return r
+        }
+        let tail = (s, n) => {
+            let r = ''
+            for (let c of Array.from(s).reverse()) {
+                if (r.length + c.length > n) {
+                    break
+                }
+                r = c + r
+            }
+            return r
+        }
+        let E = '\u{1F600}'
+        let K = '\u{20BB7}'
+        let strs = [`a${E}b${K}c`, `${E}${K}${E}${K}`, `${E}abc${E}`, 'abcdefg', `\ud83d${E}\ude00${K}\ud83d`, `\ude00\ude00${E}\ud83d\ud83d`]
+        let els = [undefined, '', '\u{2026}', '...', `${E}${K}`, `\ud83d${E}`]
+        let nCase = 0
+        let nShort = 0 //切點落在代理對中間而短1個碼元之格數(證明表真的涵蓋該情形)
+        for (let s of strs) {
+            for (let ellipsis of els) {
+                for (let inclusive of [false, true]) {
+                    for (let from of ['start', 'end']) {
+                        for (let n = 0; n <= s.length; n++) {
+                            let r = strTruncate(s, n, { ellipsis, inclusive, from })
+                            let msg = JSON.stringify([s, n, ellipsis, inclusive, from, r])
+                            nCase++
+                            if (n === s.length) {
+                                assert.strict.deepStrictEqual(r, s, msg)
+                                continue
+                            }
+                            let el = ellipsis === undefined ? '...' : ellipsis
+                            let k = n
+                            if (inclusive) {
+                                k = Math.max(0, n - el.length)
+                                el = head(el, n)
+                            }
+                            let kept = from === 'end' ? tail(s, k) : head(s, k)
+                            assert.strict.deepStrictEqual(r, from === 'end' ? `${el}${kept}` : `${kept}${el}`, msg)
+                            assert.strict.ok(kept.length === k || kept.length === k - 1, msg) //至多短1個碼元
+                            nShort += kept.length === k - 1 ? 1 : 0
+                            if (inclusive) {
+                                assert.strict.ok(r.length <= n, msg) //不超過上限
+                            }
+                            if (s.isWellFormed() && el.isWellFormed()) {
+                                assert.strict.deepStrictEqual(r.isWellFormed(), true, msg)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert.strict.deepStrictEqual(nCase, strs.reduce((c, s) => c + s.length + 1, 0) * els.length * 4)
+        assert.strict.ok(nShort > 100, `nShort=${nShort}`)
     })
 
     //debug時非預期之新鍵警告(固定詞彙)

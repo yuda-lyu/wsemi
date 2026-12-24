@@ -8,6 +8,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { isBlobFs, openBlob } from './_fsBlob.mjs'
+import { watchClose, destroyStream, genSettle } from './_fsStreamDone.mjs'
 import getFileXxHash from './getFileXxHash.mjs'
 
 
@@ -24,11 +25,11 @@ let RULE_CHUNK_SIZE = { fn: 'fsGetFileXxHashCore', name: 'opt.chunkSize', kind: 
  * @memberOf wsemi
  * @param {String} fp 輸入檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
- * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync(讀取串流之createReadStream於用到時才檢查；沒有createReadStream而有openAsBlob者(如瀏覽器內以使用者選入之File為內容之fs)改以openAsBlob所得之Blob分塊計算，雜湊值相同)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync'(不帶輸入值)
+ * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync(讀取串流之createReadStream於用到時才檢查；沒有createReadStream而有openAsBlob者(如瀏覽器內以使用者選入之File為內容之fs)改以openAsBlob所得之Blob分塊計算，雜湊值相同)；createReadStream所回串流須於檔案關閉後發出'close'，或以布林值之closed屬性表示是否已關閉；兩者皆無者無從得知何時關閉，於讀畢或出錯後等滿5秒才落定(R-FS-STREAM-DONE-01)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync'(不帶輸入值)
  * @param {Number|String} [opt.chunkSize=64*1024*1024] 輸入切片長度，單位位元，opt類參數(有效整數，1~2^30即1024*1024*1024即1gb，數字字串亦可，去頭尾空白後取值)，非預期之輸入(非有效整數、0、負數、小數、超過上限、Infinity、'0x10'、包裝物件等)視為未給而改用預設，不報錯，預設64*1024*1024(64mb)
  * @param {Boolean} [opt.debug=false] 輸入是否於chunkSize為非預期之輸入而改用預設時輸出警告，非布林視為false，警告為固定詞彙(不含傳入之值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告出口函數，以(msg, { fn, reason, key })呼叫，未給則用console.warn，預設null
- * @returns {Promise} 回傳Promise，resolve回傳檔案HASH值，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是檔案時reject說明字串'invalid fp: must be an existing file'；Node原生錯誤(讀檔失敗等)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOENT)'
+ * @returns {Promise} 回傳Promise，以createReadStream讀取者成功與失敗皆於檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除該檔案或其所在之資料夾，resolve回傳檔案HASH值，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是檔案時reject說明字串'invalid fp: must be an existing file'；Node原生錯誤(讀檔失敗等)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOENT)'
  * @example
  * need test in nodejs.
  *
@@ -39,6 +40,16 @@ async function fsGetFileXxHashCore(fp, opt = {}) {
 
     //pm
     let pm = genPm()
+
+    //stream, 讀取流; settle, 讀取流關閉後才落定(R-FS-STREAM-DONE-01), 只取最先之結果
+    let stream = null
+    let settle = genSettle()
+
+    //fail, 銷毀讀取流(尚未建立者略過), 其關閉後以說明字串reject: 注入之fs、其所產串流與第三方wasm載入可以任意值(含null、undefined)出錯, 皆轉字串; 原生錯誤改固定詞彙加錯誤碼(不帶路徑); 先settle才銷毀, 銷毀所引起之錯誤不取代真正之原因
+    let fail = (err) => {
+        settle(stream, pm.reject, fsErrMsg(err))
+        destroyStream(stream)
+    }
 
     //stream無法被try catch, 此處是攔截stream以外錯誤; 讀取opt與前置檢查亦置於try內(opt之一般鍵之getter可拋錯, 注入之fs之lstatSync可拋出任意值, 於async函數內未捕捉即以Error物件reject)
     try {
@@ -85,17 +96,8 @@ async function fsGetFileXxHashCore(fp, opt = {}) {
         let hasher = create64()
 
         //calc hash
-        let stream = fs.createReadStream(fp, { highWaterMark: chunkSize })
-
-        //fail, 監聽器內出錯(注入之fs所產串流之data可為非Buffer之值使hasher.update拋錯): 轉字串reject並銷毀串流, 監聽器內未保護之呼叫拋錯即成未捕捉例外且pm不settle
-        let fail = (err) => {
-            pm.reject(fsErrMsg(err))
-            try {
-                stream.destroy()
-            }
-            catch (e) {}
-        }
-
+        //  監聽器內出錯(注入之fs所產串流之data可為非Buffer之值使hasher.update拋錯)須攔截: 未保護之呼叫拋錯即成未捕捉例外且pm不settle
+        stream = watchClose(fs.createReadStream(fp, { highWaterMark: chunkSize }))
         stream.on('data', (chunk) => {
             try {
                 hasher.update(chunk)
@@ -107,19 +109,18 @@ async function fsGetFileXxHashCore(fp, opt = {}) {
         stream.on('end', () => {
             try {
                 let hash = hasher.digest().toString(16).padStart(16, '0')
-                pm.resolve(hash)
+                settle(stream, pm.resolve, hash) //讀畢時檔案仍開著: 於此即回報者, 呼叫端隨即改名所在之資料夾時Windows得EPERM
             }
             catch (err) {
                 fail(err)
             }
+            destroyStream(stream) //注入之串流可為讀畢不自行關閉者(autoDestroy:false)
         })
-        stream.on('error', (err) => {
-            pm.reject(fsErrMsg(err)) //與fsGetFileBasicHashCore一致, 串流以任意值(含null、undefined)出錯皆轉字串; 原生錯誤改固定詞彙加錯誤碼(不帶路徑)
-        })
+        stream.on('error', fail)
 
     }
     catch (err) {
-        pm.reject(fsErrMsg(err)) //注入之fs與第三方wasm載入可拋出任意值
+        fail(err)
     }
 
     return pm

@@ -50,6 +50,7 @@ add({ fn: 'fsRealPath', kind: 'null', params: [{ i: 0, name: 'p' }], args: (v) =
 add({ fn: 'fsReadText', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })
 add({ fn: 'fsReadJson', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.json' })
 add({ fn: 'fsWriteText', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v, 'c'], ctl: 'nope.txt' })
+add({ fn: 'fsAppendLine', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v, 'c'], ctl: 'nope.txt' }) //R-FS-APPEND-LINE-01
 add({ fn: 'fsWriteJson', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v, { a: 1 }], ctl: 'nope.json' })
 add({ fn: 'fsWriteTextAtomic', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v, 'c'], ctl: 'nope.txt' })
 add({ fn: 'fsWriteBufferAtomic', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v, new Uint8Array(1)], ctl: 'nope.bin' }) //R-FS-ATOMIC-02

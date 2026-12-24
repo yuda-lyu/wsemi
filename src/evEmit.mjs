@@ -49,7 +49,7 @@ import { getDiagEmit } from './_getDiagEmit.mjs'
  * 否則(無error監聽者，或拋錯者即為error監聽器本身)由本函數輸出。監聽器拋出之值常含權杖、使用者識別或資料值，不得原樣寫入stderr，故輸出一律經getDiag之出口(診斷輸出與遮罩之單一實作，規則R-DIAG-01)：
  * 預設以console.error只輸出固定詞彙之label(如'[wsemi evem] listener threw')與安全摘要{ errType, errCode }；
  * opt.logDetail為true時改輸出遮罩後之細節{ event, err }(拋出值內之憑證鍵名與'token=值'等憑證樣式經遮罩，其餘內容原樣，故仍不宜長期開啟)；opt.funLog為函數時輸出只交給它，不寫console。
- * 事件名稱不入label(通用函數之事件名可能帶識別，如依使用者分流之事件名)，只入細節；tag為呼叫端程式設定之固定詞彙，留於label(只收非空字串，至多取前64字元，其餘視為'evem'；label之控制字元換成?)。
+ * 事件名稱不入label(通用函數之事件名可能帶識別，如依使用者分流之事件名)，只入細節；tag為呼叫端程式設定之固定詞彙，留於label(只收非空字串，至多取前64字元且不切開代理對，其餘視為'evem'；label之控制字元換成?)。
  * 通報本身亦拋錯時(如error監聽器自身拋錯，或ev已損壞)，label為'[wsemi <tag>] listener threw, and reporting it also threw'，安全摘要為此拋錯之{ errType, errCode }加原拋出值之{ origErrType, origErrCode }，細節為{ event, err2, err }。
  *
  * 【settle為何排在通報之前】

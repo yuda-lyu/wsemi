@@ -156,6 +156,22 @@ describe(`execCliSession`, function() {
         assert.strict.deepStrictEqual(r.stderr.endsWith('END-OF-ERR'), true)
     })
 
+    it(`should not leave half a surrogate pair at the start of the kept stderr tail, written at once or piece by piece (R-STR-CUT-01)`, async function() {
+        let E = '\u{1F600}' //2碼元
+        let f = async (sc, stderrKeep) => {
+            let s = execCliSession(nodeBin, ['-e', sc], { stderrKeep })
+            let r = await s.stop()
+            return r.stderr
+        }
+        let once = `process.stderr.write('ab' + '\\u{1F600}'.repeat(3) + 'c')`
+        //逐段: 前一段寫出後才寫下一段(各段多各自成一次讀取; 是否合併不影響結果)
+        let pieces = `let a = ['ab', '\\u{1F600}', '\\u{1F600}', '\\u{1F600}', 'c']; let i = 0; let w = () => { if (i < a.length) { process.stderr.write(a[i++], () => setTimeout(w, 20)) } }; w()`
+        for (let sc of [once, pieces]) {
+            let rs = [await f(sc, 1), await f(sc, 2), await f(sc, 3), await f(sc, 4), await f(sc, 9)]
+            assert.strict.deepStrictEqual(rs, ['c', 'c', `${E}c`, `${E}c`, `ab${E.repeat(3)}c`])
+        }
+    })
+
     it(`should accept stderrKeep given as numeric string ('0', '3'), and use default 4000 for Number wrapper (new Number(0), new Number(3)) [數值輸入通則, G17]`, async function() {
         let sc = `process.stderr.write('abcdef')`
         let f = async (stderrKeep) => {

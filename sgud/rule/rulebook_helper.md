@@ -47,10 +47,24 @@
 
 - **規則**:
   1. 連續空白(JavaScript `\s`,含換行、Tab、不換行空格、全形空格、行分隔字元、BOM)壓成單一半形空格,再去頭尾空白;零寬空格等非 `\s` 之格式字元保留.
-  2. `maxLen` 為有效整數(`iseint(…, { use: 'count' })`,0~4294967295,數字字串可)時委派 `strTruncate`(UTF-16 碼元計長、超長補 `'...'`);未給或非預期 → 不截斷(K3),不拋錯.
+  2. `maxLen` 為有效整數(`iseint(…, { use: 'count' })`,0~4294967295,數字字串可)時委派 `strTruncate`(UTF-16 碼元計長、超長補 `'...'`、不切開代理對〔R-STR-CUT-01〕);未給或非預期 → 不截斷(K3),不拋錯.
   3. 非原始字串 → `''`;永不拋錯.
   4. `execCliFailDetail` 之 stderr 壓行與截斷改為 `strOneline(stderr, n)`:對修前不拋錯之全部輸入逐位相同;修前於 `n` 為大於 4294967295 之安全整數且 stderr 壓行後非空時經 `strTruncate` 拋 `invalid maxLen`(違其「永不拋錯」),現回完整壓行後之文字(既有缺陷之修正,列為待裁示).
 - **測試**: `test/strOneline.test.mjs`(行為表 4 列;與「壓行後交 `strTruncate`」於 0~110 各長度同值);`test/execCliFailDetail.test.mjs`(既有 + 大 n 不拋錯一案).
+
+## R-STR-CUT-01 截斷字串而輸出給人看或寫檔者,切點不得落在一對代理碼元中間
+
+- **規則**:
+  1. 以 UTF-16 碼元計長而切點落在一對代理碼元(高位後接低位)中間時,該對整個不取: 結果短 1 個碼元,不超過上限.取頭、取尾、刪節號本身之截短(`strTruncate` 之 `inclusive`)皆同.
+  2. 輸入本來就有之孤立代理碼元照留: 不補、不刪、不換(要換者另用 `_safeText` 等).
+  3. 是否超長之判定不變(仍以碼元數比較上限);以 code point 計者(`strTruncate` 之 `byCodePoint`、`maskDiagText` 之 `maxLen`)行為不變.
+  4. **單一實作**: `src/_strCp.mjs` 之 `headCu(s, n)`、`tailCu(s, n)`(碼元計)、`headCp`、`tailCp`(code point 計)、`splitsPair(s, i)`(某位置是否會切開;`_diagKit` 匯入後照舊再匯出).`_diagKit` 之 `cutAt` 即 `headCu`(只是別名,不另寫).例外: `lowerFind.mjs`、`lowerFindEq.mjs` 須零 import(R-LOWER-01),各自帶同一個 `halfAt`.新增含代理碼元範圍之檔須登錄於 `test/chkOrmStr.test.mjs` 之站點清單.
+- **站點全集(2026-12-24;以 AST 列出改前 `src` 之 `slice`／`substring`／`substr` 方法呼叫 258 處與 `strleft` 系五個函數之呼叫 48 處,逐一判讀;改後連同同輪新增之函數為 268 處與 47 處)**:
+  - 已套: `strTruncate`(`strOneline`、`execCliFailDetail`、`execCli` 之 stdout／stderr 截短經它)、`getErrorMessage` 之 `lengthMessageMax`、`execCliSession` 之 `stderrKeep`(取尾;逐段累加與一次取尾同值)、`maskDiagToken` 之頭尾、`evEmit` 之 `opt.tag`(64)、`maskDiagText` 單行化而縮短輸出之截點(`_diagKit` 之 `maskLine`)、`_diagKit` 之 `cutAt`(`maskDiagText` 之輸入上限與比對視窗、`getDiagShape` 之鍵名、`getDiag` 與 `genDiagFunLog` 之 label 及 safe 字串;原自寫者凡截點前為高位碼元即少取 1 個,把輸入原有之孤立高位一併丟掉而違規則 2,已改用 `headCu`)、`lowerFind`／`lowerFindEq` 之 `clean`(路徑之欄名 30、訊息 200).
+  - 原已避開: `genDiagStreamMasker`、`_ormPathCut`、`_tmpName`／`_tmpPath`(以 UTF-8 位元組計)、`sanitizeFileName`(以碼位計).
+  - 刻意不套: `strleft`、`strright`、`strmid`、`strdelleft`、`strdelright`(契約為恰取或恰刪 n 個碼元,兩段須可接回原字串,不是截斷輸出);`_safeText` 與 `_ormMsgClean`(留下之半個已換成 `?` 或清除);`getOptReader` 之 `enumItem`(只對數字、bigint、布林之 ASCII 字串取段);`lowerFind` 之 `p.slice(-100)`(末段之欄名、運算子與索引合計不及 100 碼元,切點恆在 `$and`、`$or` 之段內);日期時間欄位、雜湊、磁碟代號、分隔字元、已知前綴等固定格式之取段;同輪新增之 markdown 系 17 處: `_mdCell` 10 處(切點為所尋得之 ASCII 語法記號、換行、頭尾之半形空格與 Tab 或字串結尾,各段依序接回而不丟字元,其中唯一以固定長度取段者只供比對 `http://`、`https://` 前綴)、`mdGetSections` 6 處(5 處之切點為行界、`#`、數字、反引號或空白之位置,1 處為陣列取段)、`mdQuote` 1 處(陣列取段,單位為整行).
+- **測試**: `test/strTruncate.test.mjs`(手寫表;孤立者照留;`from` × `ellipsis` × `inclusive` × 各長度之全組合,期望值以逐碼位累加另算)、`test/strOneline.test.mjs`、`test/execCliFailDetail.test.mjs`、`test/getErrorMessage.test.mjs`、`test/execCliSession.test.mjs`、`test/maskDiagToken.test.mjs`、`test/evEmit.test.mjs`、`test/maskDiagTextLine.test.mjs`、`test/lowerFind.test.mjs`、`test/lowerFindEq.test.mjs`;`cutAt` 之孤立者照留另見 `test/maskDiagTextLine.test.mjs`(`maxInput` 之 8 格 × 是否單行化,及以孤立代理碼元為秘密一部分而跨截點者仍整段遮)、`test/maskDiagText.test.mjs`(預設上限 20000)、`test/getDiagShape.test.mjs`、`test/getDiag.test.mjs`(label 與 safe 字串之 200).
+- **盤點指令**: `grep -nE "\.(slice|substring|substr)\([^()]*\)\)?\}?(\.\.\.|…)|\.(slice|substring|substr)\([^()]*\) \+ '(\.\.\.|…)|(\.\.\.|…)\\$\{[^}]*\.(slice|substring|substr)\(" src/*.mjs`,應只剩 `getOptReader.mjs`(`enumItem`)與 `lowerFind.mjs`(`p.slice(-100)`)兩處;不帶刪節號之截短(如 tag、保留尾端)此式不命中,新增時依規則 1.
 
 ## R-TIME-TZ2MS-01 `timeTZ2ms(t)` 帶時區之時間字串轉時刻
 
@@ -100,7 +114,7 @@
 ## R-CSV-QUOTE-01 `getCsvStrFromData` 之儲存格含分隔字元者一律照字串格之寫法
 
 - **依據**: RFC 4180 §2 第 6、7 點;排程第 998 項高 5(修前原樣寫出,儲存格含 `"` 時欄位界線錯亂);排程第 1013 項(2026-12-08 ws1208: 非字串格同缺陷).
-- **規則**: 字串儲存格: 先去換行(既有行為),`"` 換為 `""`,再以 `"` 包住(`quoteCell`,單一寫法).布林寫 `true`／`false`、不加引號.其餘型別以 `cstr` 轉字串,轉出之文字含 `,`、`"`、CR、LF 任一者經同一 `quoteCell`,否則原樣不加引號(數字格輸出不變).分隔 `,`、行界 `\r\n`.
+- **規則**: 字串儲存格: 先去換行(既有行為),`"` 換為 `""`,再以 `"` 包住(`quoteCell`,單一寫法).布林寫 `true`／`false`、不加引號.布林與其餘型別之轉文字由 `_textOf` 擔任(與 md 系列共用,`rulebook_md.md` R-MD-TEXT-01),其餘型別即 `cstr`,轉出之文字含 `,`、`"`、CR、LF 任一者經同一 `quoteCell`,否則原樣不加引號(數字格輸出不變).分隔 `,`、行界 `\r\n`.
 - **刻意不變**: 儲存格內之換行仍移除(既有文件化行為,非 RFC 4180 之保留寫法).
 - **備註**: 經 `cstr` 轉出文字可含上述字元者只有 `String` 包裝物件、`Symbol` 與 `Symbol` 包裝物件;一般物件、類別實例(含自訂 `toString` 者)、陣列、函數、`Date`、`null`、`undefined`、`Boolean` 包裝物件經 `cstr` 為空字串.
 - **測試**: `test/getCsvStrFromData.test.mjs`(以 `hucre/csv` 之 `parseCsv` 往返,含 500 筆固定種子隨機列;非字串格之往返案)、`test/getDataFromExcelFileU8Arr.test.mjs`(`fmt: 'csv'` 往返).

@@ -7,7 +7,7 @@ import fsErrMsg, { fsErrSan, fsErrMsgNet, fsErrCause } from '../src/_fsErrMsg.mj
 
 
 //getDiagBriefErr之opt.format為'error'(排程第1184項③, 規則見sgud/rule/rulebook_diag_ext.md之R-DIAG-01規則27):
-//  回傳每次新建之固定說明Error: 代碼在允許集合內(SYS、NODE與opt.codes, opt.nested)者message為'operation failed (code X)'並帶自有code, 否則'operation failed'且無code;
+//  回傳每次新建之固定說明Error: 代碼在允許集合內(SYS、NODE、WSEMI與opt.codes, opt.nested)者message為'operation failed (code X)'並帶自有code, 否則'operation failed'且無code;
 //  不含原錯誤之訊息、堆疊、cause; 詞彙與_fsErrMsg之fsErrCause共用_opFailed(單一來源)
 
 
@@ -245,10 +245,10 @@ describe(`getDiagBriefErr format error`, function() {
         assert.ok(getDiagBriefErr(e, { format: 'error' }) instanceof Error)
     })
 
-    it(`should share the wording with the fs error helpers (single source _opFailed): same message for every code of SYS and NODE`, function() {
-        //規則27: 與_fsErrMsg之fsErrCause、fsErrSan、fsErrMsg、fsErrMsgNet之訊息逐字相同(全部SYS與NODE代碼)
+    it(`should share the wording with the fs error helpers (single source _opFailed): same message for every code of SYS, NODE and WSEMI`, function() {
+        //規則27: 與_fsErrMsg之fsErrCause、fsErrSan、fsErrMsg、fsErrMsgNet之訊息逐字相同(全部SYS、NODE與WSEMI代碼)
         let n = 0
-        for (let c of [...CODES.SYS, ...CODES.NODE]) {
+        for (let c of [...CODES.SYS, ...CODES.NODE, ...CODES.WSEMI]) {
             let e = mk('whatever C:\\p\\q', c)
             let r = fe(e)
             assert.strict.deepStrictEqual(r.message, fsErrCause(e).message, c)

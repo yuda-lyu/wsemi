@@ -10,6 +10,7 @@ import { maskUrlCred } from './_diagKit.mjs'
 import { fsErrCode, fsErrCause, fsErrSan } from './_fsErrMsg.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
 import { tmpNameOf } from './_tmpName.mjs'
+import { watchClose, waitClose, destroyStream } from './_fsStreamDone.mjs'
 
 
 //maxAttempts: opt類參數, 有效整數且為個數(iseint, use: 'count', min: 1), 非預期(含0、負數、小數、Infinity、超出個數範圍、'0x10'、包裝物件等)視為未給、改用預設3, 不報錯
@@ -205,37 +206,6 @@ function remainMs(ctx, step) {
         throw mkErr('E_TIMEOUT_TOTAL', 'the total time budget (opt.totalMs) is used up', { step })
     }
     return Math.min(remain, cst.TIMER_TIME_MAX)
-}
-
-
-//waitClose, 等寫入串流關閉, 最多等ms毫秒, 回傳是否已關閉
-//除'close'事件外也輪詢closed屬性: 串流以emitClose:false建立時已關閉但不會發出'close'事件
-function waitClose(ws, ms) {
-    if (ws.closed) {
-        return Promise.resolve(true)
-    }
-    return new Promise((resolve) => {
-        let timer = null
-        let poll = null
-        let done = (v) => {
-            clearTimeout(timer)
-            clearInterval(poll)
-            ws.removeListener('close', onClose)
-            resolve(v)
-        }
-        let onClose = () => {
-            done(true)
-        }
-        timer = setTimeout(() => {
-            done(false)
-        }, ms)
-        poll = setInterval(() => {
-            if (ws.closed) {
-                done(true)
-            }
-        }, 20)
-        ws.once('close', onClose)
-    })
 }
 
 
@@ -509,7 +479,7 @@ async function fetchToTemp(ctx, exp, tmp) {
             ctx.trace('temp', { n: ctx.n, act: 'create', ok: true })
         }
         try {
-            ws = ctx.fs.createWriteStream(tmp.fp, { fd })
+            ws = watchClose(ctx.fs.createWriteStream(tmp.fp, { fd }))
         }
         catch (err) {
             let noteClose = ''
@@ -577,8 +547,8 @@ async function fetchToTemp(ctx, exp, tmp) {
         await req.guard(fnPipeline(src, check, ws, { signal: req.signal }))
         req.stop()
 
-        //等檔案控制代碼關閉, 才能重讀與更名
-        if (!(await waitClose(ws, 5000))) {
+        //等檔案控制代碼關閉(R-FS-STREAM-DONE-01), 才能重讀與更名
+        if (!(await waitClose(ws))) {
             closeWaited = true
             throw mkErr('E_FS', 'the temporary file was not closed within 5s', { step })
         }
@@ -619,15 +589,18 @@ async function fetchToTemp(ctx, exp, tmp) {
     }
     catch (err) {
 
+        //bWs, 最先出錯者是否為寫入端, 先於銷毀判定: 銷毀可使寫入流同步再發出錯誤, 不得取代真正之原因
+        let bWs = side === 'ws'
+
         //確保暫存檔之檔案控制代碼已關閉, 呼叫端才能刪除
         if (ws !== null && !ws.closed) {
-            ws.destroy()
+            destroyStream(ws)
             if (!closeWaited) {
-                await waitClose(ws, 5000)
+                await waitClose(ws)
             }
         }
 
-        if (req.reason() === null && !isOwnErr(err) && side === 'ws') {
+        if (req.reason() === null && !isOwnErr(err) && bWs) {
             throw mkErr('E_FS', `can not write the temporary file: ${errMsg(errWs)}`, { step: 'download', cause: fsErrCause(errWs) })
         }
         throw tagErr(err, req, step)

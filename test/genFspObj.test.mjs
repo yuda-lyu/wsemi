@@ -1062,6 +1062,7 @@ describe(`genFspObj`, function() {
                 fsReadJsonCore: 'readFileSync',
                 fsRealPathCore: 'readlinkSync',
                 [nameHashSync]: 'openSync readSync closeSync',
+                fsAppendLineCore: 'openSync fstatSync readSync writeSync closeSync',
                 fsCleanFolderCore: 'rmSync unlinkSync',
                 fsCopyFileCore: 'copyFileSync',
                 fsCopyFileSafeCore: 'mkdirSync copyFileSync renameSync unlinkSync',

@@ -12,7 +12,7 @@ const ERR_TYPES = ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'Reference
 let sp = (s) => s.split(/\s+/).filter((v) => v !== '')
 
 
-//錯誤代碼集合: SYS與NODE恆含, 其餘須由套件以opt.codes宣告名稱
+//錯誤代碼集合: SYS、NODE與WSEMI恆含, 其餘須由套件以opt.codes宣告名稱
 const CODES = {
 
     //libuv系統錯誤名稱
@@ -48,6 +48,10 @@ const CODES = {
         UND_ERR_SOCKS5_REPLY_5 UND_ERR_SOCKS5_REPLY_6 UND_ERR_SOCKS5_REPLY_7 UND_ERR_SOCKS5_REPLY_8
         ERR_DLOPEN_FAILED MODULE_NOT_FOUND ERR_MODULE_NOT_FOUND ERR_INVALID_PACKAGE_CONFIG ERR_PACKAGE_PATH_NOT_EXPORTED ERR_INVALID_MODULE_SPECIFIER
         ERR_UNKNOWN_FILE_EXTENSION ERR_REQUIRE_ASYNC_MODULE`),
+
+    //本套件函數所產生之錯誤代碼(NODE限以Node或undici實證者, 故另立; 逐一明列, 各以真實呼叫實證, 見test/getDiagBriefErr.test.mjs):
+    //  TIMEOUT(pmTimeout逾時, 其message含呼叫端之label故不輸出, 只列代碼供辨別為逾時); 固定詞彙, 不夾帶資料值
+    WSEMI: sp(`TIMEOUT`),
 
     //PostgreSQL之SQLSTATE(官方附錄A)
     sqlstate: sp(`00000 01000 0100C 01008 01003 01007 01006 01004 01P01 02000 02001 03000 08000 08003 08006 08001 08004 08007 08P01 09000 0A000 0B000 0F000

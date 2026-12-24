@@ -6,6 +6,17 @@
 
 ## 索引(哪類查哪檔)
 
+### 2026-12-24 第二批: 檔案附寫與串流之完成時點、markdown、截斷與診斷代碼、錯誤訊息(接 1.9.126,晚於 1.9.126 之版本起生效):
+
+- **已做(檔案系統)**: 新增 `fsAppendLine`、`fsAppendLineCore`(逐列附寫,檔尾缺換行者先補換行並與各列同一次寫入;R-FS-APPEND-LINE-01);以串流寫檔者(非同步之 `fsCopyFile`、`fsCopyFolder`,`fsSyncFolder`、`fsMergeFiles`、`fsBuildWriteStreamText`、`fsDownloadFile`)與以串流讀檔計算雜湊者(`fsGetFileBasicHash`、`fsGetFileXxHash`、非同步之 `fsGetFileHash`、`fsGetFolderBasicHash`、`fsGetFilesWithHashInFolder`、`fsTreeFolderWithHash`)於檔案關閉後才落定,共用內部檔 `src/_fsStreamDone.mjs`(R-FS-STREAM-DONE-01),銷毀時同步再發出錯誤之串流亦以最先之錯誤立即落定;`fs*Core` 共 44 個.
+- **已做(markdown)**: 新增 `mdTable`、`mdQuote`、`mdCode`、`mdCodeBlock`、`mdGetSections`(規則 `sgud/rule/rulebook_md.md`);值轉文字抽為內部檔 `_textOf`,與 `getCsvStrFromData` 之儲存格共用,CSV 輸出不變.已知限制: `mdTable` 之保證以 `markdown-it` 第 14 版核對成立,`marked` 第 4 版、第 18 版與 lute 各有少數例外;`mdQuote` 內之連結定義仍對整份文件生效,要完全隔開者用 `mdCodeBlock`;`mdTable` 內之連結,網址以 `<` 與 `>` 包住者多會失效(空白寫成 `%20` 而不包住即可);`mdGetSections` 不認清單項內縮排逾 3 格之圍欄,對緊接於表格、引用、HTML、縮排之程式碼或二層清單之後而號碼不是 1 之清單項可能判錯,留一個空行即可避免.全部列於 `rulebook_md.md` 與各函數之 JSDoc.
+- **已做(字串、診斷與外部程序)**: 以碼元計長之截斷不切開代理對、孤立代理碼元一律照留(R-STR-CUT-01,`rulebook_helper.md`;單一實作 `src/_strCp.mjs`,`_diagKit` 之 `cutAt` 即其 `headCu`);`getDiagBriefErr` 之代碼集合新增恆含之 `WSEMI`,現只有 `TIMEOUT`(R-DIAG-01 規則 7),`chkFsResult` 之轉拋亦隨之帶出;`execCli`、`execCliJsonFile` 之 `opt.debug`、`opt.funLog` 讀取拋錯視為未給,全家族一致(R-EXEC-OWNOPT-01 規則 4).
+- **已做(錯誤訊息)**: `getErrorMessage` 對訊息為空且取不到 `cause` 之文字者,不論 `useAggregate` 取 `errors` 各項(`cause` 鏈之各層同);`cvErr` 仍不帶出 `cause` 與 `errors` 之文字(R-CV-ERR-01 規則 4、5).
+- **破壞性變更**: 第 166～170 項(`rulebook_breaking_134on.md`).
+- **測試檔**: 新增 `fsAppendLine`、`fsAppendLineCore`、`_fsStreamDone`、`mdTable`、`mdQuote`、`mdCode`、`mdCodeBlock`、`mdGetSections`、`_textOf` 各 `.test.mjs`(md 系共用工具 `test/tools/mdKit.mjs`),其餘改於各函數既有之測試檔.
+- **已知限制**: `chkFsResult` 轉拋時不帶出本套件自訂之 `E_WRITE_PARTIAL`、`E_READ_TAIL`;其他函數之 `E_*` 代碼未收入 `getDiagBriefErr` 之摘要;Windows 保留裝置名與結尾為點或空白之檔名,`fsMergeFiles`、`fsWriteText`、`fsAppendLine` 等寫檔函數仍照字面建檔(R-FS-NAME-01 之已知處置).三者之提案見回饋.
+- **待辦**: 內嵌診斷程式之產物(`toolparfor/dist`)重建後,低層級套件換入新產物(內嵌之代碼清單、截斷與 `opt.tag` 有變;引用站點見 R-BUNDLE-LOWER-01).
+
 ### 2026-12-24 一批: 選項讀取與工具函數、檔案系統與外部程序、診斷與錯誤、前端、測試(接 1.9.125,晚於 1.9.125 之版本起生效):
 
 - **已做(選項讀取與工具函數)**: `getTimeObject` 更名為 `getTimeObj`;`getOptReader` 之 `prefix`、`rejectUnknown`、`assertOpt`、`rest`(R-OPT-READER-01 規則 21～24);`genID` 改用 Web Crypto(R-PRNG-01 規則 2 之 a);`alive` 之計數改線性、資料逐單元複製(不可複製者為 `null`)、`clear` 重入(R-TIMER-RELEASE-01);`cache` 之 `timeFrom: 'start'` 起算點(R-CACHE-EXPIRE-01 規則 9);`strFindFuzz` 之 `strkey`、`bscore`;`chkReadable` 之 `elements: 'first'`(R-READABLE-01);`j2o` 之 `opt.maxNodes`(R-SEC-OPT-02);`engines.node` 為 `>=24`(R-DEP-MAJOR-01 規則 5);`iseint`、`isenum`、`arrFilterBy*`、`pmTimeout` 之 JSDoc.
@@ -16,7 +27,7 @@
 - **破壞性變更**: 第 144～165 項(`rulebook_breaking_134on.md`).
 - **測試檔**: 新增 `getOptReaderPrefixRest`、`j2oMaxNodes`、`enginesDeps`、`execProcessKillPidStartMs`、`fsRenameSameEntry`、`fsLinkRootRecipe`、`useSyncRemovedNames`、`scanCaseBudget` 各 `.test.mjs`,其餘改於各函數既有之測試檔.
 - **已知限制**: `rejectUnknown` 於 `ropt` 為已撤銷之 Proxy 時視為未給;`rd.rest` 於 `opt` 給了而非一般物件時回 `{}`,下層有嚴格鍵者須先呼叫 `rd.assertOpt()`(規則 24);`j2o` 之 `maxNodes` 計數耗時與 `JSON.parse` 同量級,未給者不計數;`opt.startMs` 於 Linux、macOS 只以替身驗,精度為秒;Windows 之 8.3 短檔名改為長檔名未實測;標頭名稱與值分列之陣列不遮罩 Cookie;`domAlert` 關閉按鈕之 Tab 停駐、Enter 與空白鍵、焦點外框未以真瀏覽器驗證,聚焦不暫停倒數;`fsEvem` 單獨打包未縮小(仍匯入 `getDiag`).
-- **未做**: fs 系讀不到狀態與狀態不合之 `error` 改為帶 `code` 之 Error;`execCli` 與 `execCliSession`、`execCliJsonRpc` 對 `opt.debug` 讀取拋錯之處置不一致(見回饋 #346).
+- **未做**: fs 系讀不到狀態與狀態不合之 `error` 改為帶 `code` 之 Error.
 - **待辦**: `dist`、`toolfp/dist`、`toolparfor/dist` 重建後,低層級套件換入新產物(引用站點見 R-BUNDLE-LOWER-01);各使用端是否給 `maxNodes` 由各套件決定.
 
 ### ws1526(2026-12-23,第 1526、1536、1540 項,Gitea #402、#403;接 1.9.124,晚於 1.9.124 之版本起生效,未提交):

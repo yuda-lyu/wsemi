@@ -13,6 +13,7 @@ import execSpawnError from './_execSpawnError.mjs'
 import { unreadableMsg, snapArgs, snapEnv } from './_execSnap.mjs'
 import callUser from './_callUser.mjs'
 import getTrace from './getTrace.mjs'
+import { tailCu } from './_strCp.mjs'
 
 
 //buildSpawnArgs, buildSpawnEnv, 共用核心
@@ -41,7 +42,7 @@ let RULE_STDERR_KEEP = { fn: 'execCliSession', name: 'opt.stderrKeep', kind: 'ei
  * @param {Number} [opt.timeoutMs=null] 輸入整體逾時毫秒正整數，須為有效整數且介於1至2147483647(計時器上限；iseint之use:'timer'，可為字串型數字)，逾時即樹殺並於結果標timeout:true，非預期之輸入(含Infinity、小數、超過2147483647、'0x10'、包裝物件)視為未給而改用預設null即不限制，不夾至上限，預設null代表不限制(工作階段為長駐，不沿用execCli之120000)
  * @param {Number} [opt.exitGraceMs=2000] 輸入stop()關閉stdin後等待子進程自行退出之寬限毫秒非負整數，須為有效整數且介於0至2147483647(可為字串型數字)，逾期即樹殺，非預期之輸入(含Infinity、小數、負數、超過2147483647、'0x10'、包裝物件)視為未給而改用預設，不夾至上限，預設2000
  * @param {Number} [opt.killWaitMs=3000] 輸入樹殺後等待exit事件之上限毫秒非負整數，須為有效整數且介於0至2147483647(可為字串型數字)，逾期仍未退出則於結果標exited:false並結束等待，非預期之輸入(含Infinity、小數、負數、超過2147483647、'0x10'、包裝物件)視為未給而改用預設，不夾至上限，預設3000
- * @param {Number} [opt.stderrKeep=4000] 輸入stderr保留尾端字元數非負整數，須為有效整數且介於0至4294967295(iseint之use:'count'，可為字串型數字)，非預期之輸入(含Infinity、小數、負數、'0x10'、包裝物件)視為未給而改用預設，預設4000
+ * @param {Number} [opt.stderrKeep=4000] 輸入stderr保留尾端字元數非負整數(以UTF-16碼元計，切點落在代理對中間時該對整個不留)，須為有效整數且介於0至4294967295(iseint之use:'count'，可為字串型數字)，非預期之輸入(含Infinity、小數、負數、'0x10'、包裝物件)視為未給而改用預設，預設4000
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeoutMs、opt.exitGraceMs、opt.killWaitMs、opt.stderrKeep為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {Function} [opt.onLine=undefined] 輸入stdout逐行回調函數，格式為(line)=>{}，line不含換行(\\r\\n與\\n皆視為換行)，子進程結束時殘餘之不完整行亦會發出，預設undefined
@@ -376,13 +377,13 @@ function execCliSession(command, args = [], opt = {}) {
         }
     }
 
-    //appendStderr, 保留尾端stderrKeep字元
+    //appendStderr, 保留尾端stderrKeep字元(切點落在代理對中間時該對整個不留; 逐段累加之結果與一次取尾端相同)
     let appendStderr = (str) => {
         if (stderrKeep === 0) {
             stderrTail = ''
             return
         }
-        stderrTail = (stderrTail + str).slice(-stderrKeep)
+        stderrTail = tailCu(stderrTail + str, stderrKeep)
     }
 
     //stdout data

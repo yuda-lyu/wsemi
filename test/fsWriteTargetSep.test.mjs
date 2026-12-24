@@ -6,6 +6,8 @@ import assert from 'assert'
 import { Readable, Writable } from 'stream'
 import { pipeline } from 'stream/promises'
 import fsWriteText from '../src/fsWriteText.mjs'
+import fsAppendLine from '../src/fsAppendLine.mjs'
+import fsAppendLineCore from '../src/fsAppendLineCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
 import fsWriteJson from '../src/fsWriteJson.mjs'
 import fsBuildWriteStreamText from '../src/fsBuildWriteStreamText.mjs'
@@ -80,6 +82,17 @@ function stub() {
         calls.push(['readdirSync', p])
         return []
     }
+    f.openSync = (p) => {
+        calls.push(['openSync', p])
+        return 3
+    }
+    f.fstatSync = () => fileStat
+    f.readSync = () => 1
+    f.writeSync = (fd, buf, off, n) => {
+        calls.push(['writeSync'])
+        return n
+    }
+    f.closeSync = () => {}
     f.createReadStream = (p) => {
         calls.push(['createReadStream', p])
         return Readable.from([Buffer.from('x')])
@@ -183,6 +196,7 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
     }
     let rows = [
         { id: '#1 fsWriteTextCore', name: 'fp', pipe: true, call: (p, rec) => fsWriteTextCore(p, 'c', { fs: rec.fs, path: path.win32 }) },
+        { id: '#14 fsAppendLineCore', name: 'fp', pipe: false, call: (p, rec) => fsAppendLineCore(p, 'c', { fs: rec.fs, path: path.win32 }) }, //R-FS-APPEND-LINE-01: 附寫須讀檔尾, 管道不在例外之列
         { id: '#3 fsCopyFileCore(useSync)', name: 'fpSrc', pipe: false, call: (p, rec) => fsCopyFileCore(p, TAR, { fs: rec.fs, path: path.win32 }) },
         { id: '#3 fsCopyFileCore(useSync)', name: 'fpTar', pipe: true, call: (p, rec) => fsCopyFileCore(SRC, p, { fs: rec.fs, path: path.win32 }) },
         { id: '#3 fsCopyFileCore(async)', name: 'fpSrc', pipe: false, async: true, call: (p, rec) => fsCopyFileCore(p, TAR, { fs: rec.fs, path: path.win32, useSync: false }) },
@@ -373,6 +387,7 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
             [() => fsCopyFileSafeCore('a.txt/', 'b.txt/', { fs: rec.fs }), { error: MSG('fpSrc') }],
             [() => fsWriteTextCore('a.txt/', 5, { fs: rec.fs }), { error: MSG('fp') }], //路徑先於c
             [() => fsCreateFileCore('a.txt/', 5, { fs: rec.fs }), { error: MSG('fp') }], //路徑先於data
+            [() => fsAppendLineCore('a.txt/', 5, { fs: rec.fs }), { error: MSG('fp') }], //路徑先於text
         ]
         for (let [fn, want] of cases) {
             assert.deepStrictEqual(fn(), want)
@@ -421,6 +436,8 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
             return [
                 ['fsWriteText', 'fp', (p) => fsWriteText(p, 'c')],
                 ['fsWriteTextCore', 'fp', (p) => fsWriteTextCore(p, 'c', { fs })],
+                ['fsAppendLine', 'fp', (p) => fsAppendLine(p, 'c')],
+                ['fsAppendLineCore', 'fp', (p) => fsAppendLineCore(p, 'c', { fs })],
                 ['fsWriteJson', 'fp', (p) => fsWriteJson(p, { a: 1 })],
                 ['fsBuildWriteStreamText', 'fp', async (p) => {
                     let w = fsBuildWriteStreamText()

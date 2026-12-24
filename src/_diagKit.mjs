@@ -1,6 +1,6 @@
 import { PATTERNS } from './_diagCodes.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
-import { headCp } from './_strCp.mjs'
+import { headCp, headCu, splitsPair } from './_strCp.mjs'
 import plainKind from './_plainKind.mjs'
 import iseint from './iseint.mjs'
 
@@ -1475,25 +1475,8 @@ let remaskLabels = (o, mt, pre = '') => {
 }
 
 
-//splitsPair, 在位置i切開s是否會切開代理對(i-1為高位碼元且i為低位碼元; 串流遮罩器之切點用, 同cutAt只比對碼元範圍, 非檢核)
-let splitsPair = (s, i) => {
-    if (i <= 0 || i >= s.length) {
-        return false
-    }
-    let a = s.charCodeAt(i - 1)
-    let b = s.charCodeAt(i)
-    return a >= 0xd800 && a <= 0xdbff && b >= 0xdc00 && b <= 0xdfff
-}
-
-
-//cutAt, 截至n個碼元(不切開代理對)
-let cutAt = (s, n) => {
-    if (s.length <= n) {
-        return s
-    }
-    let c = s.charCodeAt(n - 1)
-    return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n)
-}
+//cutAt, 截至n個碼元: 切點落在一對代理碼元中間時該對整個不取, 輸入本來就有之孤立代理碼元照留(單一實作為_strCp之headCu, R-STR-CUT-01)
+let cutAt = headCu
 
 
 //spansOf, 文字遮罩之全部規則於t上之命中區間(未合併; 文字遮罩與串流遮罩器之切點判定共用, 單一實作):
@@ -1618,6 +1601,9 @@ let maskLine = (s, ctx, o) => {
             t = norm(w)
             if (w.length < n && t.length - lim < need) {
                 lim = Math.max(0, t.length - need) //此時t.length - need < lim(不足之定義), 故不大於原lim
+                if (splitsPair(t, lim)) { //不切開代理對(再少輸出1個碼元, 後文仍足夠)
+                    lim--
+                }
             }
         }
         //視窗尾仍未定界之網址authority(掃至視窗尾未遇空白、/、?、#, 其帳密之@可能在視窗之外)而起點在輸出範圍者: 自://之後遮至視窗尾(fail-closed; 視窗已含全文者掃至結尾即真實結尾, 不遮; 外審F1)

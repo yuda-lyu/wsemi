@@ -23,7 +23,7 @@ function isStr(v) {
 function readInput(opt) {
 
     //opt, 以getOptReader讀(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件(陣列、類別實例等)視為未給(其後script檢查會回報缺漏)
-    //  opt本身不可讀(已撤銷之Proxy等)經execOptChk拋出; 各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出; 皆由execCliJsonFile以固定訊息之失敗物件回報(同修前)
+    //  opt本身不可讀(已撤銷之Proxy等)經execOptChk拋出; 各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出; 皆由execCliJsonFile以固定訊息之失敗物件回報(同修前); debug、funLog除外, 取rd.debug、rd.funLog(不可讀者視為未給, 同execCli)
     let rd = getOptReader('wsemi execCliJsonFile', opt)
     execOptChk(rd)
     let rk = (key) => execOptRead(rd, key)
@@ -83,8 +83,8 @@ function readInput(opt) {
         validate: rk('validate'),
         stopRetryIf: rk('stopRetryIf'),
         beforeRetry: rk('beforeRetry'),
-        debug: rk('debug'),
-        funLog: rk('funLog'),
+        debug: rd.debug,
+        funLog: rd.funLog,
     }
 
     return { missing, script, outputPath, args, argsBad, exe, onProgress, prefix, onTrace, optCli }
@@ -98,7 +98,7 @@ function readInput(opt) {
  *
  * 約定：腳本以[script, ...args, outputPath]之順序接收命令列參數(outputPath恆為最後一個，原樣傳入)，且須於結束前將結果以JSON寫入outputPath；outputPath為相對路徑時，子進程與本函數皆以opt.cwd(未給則為本進程工作目錄)為基準解析，故讀回之檔案即子進程寫入之檔案。結果檔以utf8讀取，檔首之BOM(U+FEFF)於解析前移除恰一個(同fsReadJson)
  *
- * 失敗以結構化物件回報而不reject，呼叫端可在允許個別失敗之迴圈內逐筆處理：子進程失敗(未啟動、逾時、非零離開碼、重試用盡)回傳{ status: 'error', message }，message為execCli之error字串附上execCliFailDetail之摘要(嘗試次數與stderr前段，超長補刪節號)；成功離開後結果檔不存在、無法讀取或非有效JSON回傳{ status: 'error', message: 'JSON parse failed: ...' }(冒號後為固定詞彙，不含路徑與檔案內容片段：結果檔不存在或無法讀取為'operation failed (code <錯誤碼>)'，內容非有效JSON為'invalid output file: must be a valid JSON text')；opt及其選項值不可讀(getter拋錯、已撤銷之Proxy等)時回傳{ status: 'error', message: 'invalid opt: must be a readable object' }(固定訊息，不含呼叫端所拋出之文字與錯誤碼，同execCli)。成功時回傳JSON.parse之結果原樣(不包裝)，故腳本自行寫入之內容若含status鍵，呼叫端須自行與失敗物件區分
+ * 失敗以結構化物件回報而不reject，呼叫端可在允許個別失敗之迴圈內逐筆處理：子進程失敗(未啟動、逾時、非零離開碼、重試用盡)回傳{ status: 'error', message }，message為execCli之error字串附上execCliFailDetail之摘要(嘗試次數與stderr前段，超長補刪節號)；成功離開後結果檔不存在、無法讀取或非有效JSON回傳{ status: 'error', message: 'JSON parse failed: ...' }(冒號後為固定詞彙，不含路徑與檔案內容片段：結果檔不存在或無法讀取為'operation failed (code <錯誤碼>)'，內容非有效JSON為'invalid output file: must be a valid JSON text')；opt及其選項值不可讀(getter拋錯、已撤銷之Proxy等；opt.debug、opt.funLog除外，視為未給而照常執行)時回傳{ status: 'error', message: 'invalid opt: must be a readable object' }(固定訊息，不含呼叫端所拋出之文字與錯誤碼，同execCli)。成功時回傳JSON.parse之結果原樣(不包裝)，故腳本自行寫入之內容若含status鍵，呼叫端須自行與失敗物件區分
  *
  * 轉交execCli之選項：timeoutMs、cwd、maxRetries、retryDelayMs、env、validate、stopRetryIf、beforeRetry、debug、funLog、onTrace(語意皆同execCli；每次嘗試之成敗含validate皆由execCli於子進程結束時判定，結果檔於全部嘗試結束且成功後才讀取，各次重試之間不清除outputPath)；execCli之input、maxBuffer、keepFailOutput、failOnTruncated、onStdout、onStderr不收(給了視為未給；子進程輸出之逐行接收用onProgress；本函數之結果取自結果檔而非stdout，stdout因maxBuffer被丟棄不影響結果，故不轉交failOnTruncated)。必須參數(opt.script與opt.outputPath)缺漏或非非空原始字串時reject Error('invalid opt.script: must be a non-empty string')或Error('invalid opt.outputPath: must be a non-empty string')，opt.outputPath以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即reject Error('invalid opt.outputPath: must be a file path')，此時皆不啟動子進程；其餘opt鍵之非預期輸入視為未給，改用預設。執行前不清除outputPath，若子進程離開碼為0卻未寫入，將讀到該路徑上原有內容，請於每次執行使用新路徑或由腳本確保寫入
  *

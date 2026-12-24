@@ -37,6 +37,7 @@ let CALLS = {
         fsGetFolderBasicHashCore: ['d/sub'],
     },
     write: {
+        fsAppendLineCore: ['e.txt', 'x'],
         fsCleanFolderCore: ['d'],
         fsCopyFileCore: ['d/a.txt', 'd/n.txt'],
         fsCopyFileSafeCore: ['d/a.txt', 'd/n.txt'],

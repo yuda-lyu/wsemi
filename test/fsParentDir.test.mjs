@@ -5,6 +5,7 @@ import http from 'http'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
+import fsAppendLineCore from '../src/fsAppendLineCore.mjs'
 import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
 import fsWriteBufferAtomicCore from '../src/fsWriteBufferAtomicCore.mjs'
 import fsCreateFileCore from '../src/fsCreateFileCore.mjs'
@@ -16,7 +17,7 @@ import makeMemFs from './tools/memPathFs.mjs'
 
 
 //規則: R-FS-PARENT-01(sgud/rule/rulebook_fssync.md)
-//  1. fs寫入類7個Core以平台之dirname語意推導上層資料夾: posix僅'/'為分隔字元(反斜線是合法之檔名字元); Windows之'/'與'\'皆是, 保留UNC之前置雙分隔字元
+//  1. fs寫入類9個Core以平台之dirname語意推導上層資料夾: posix僅'/'為分隔字元(反斜線是合法之檔名字元); Windows之'/'與'\'皆是, 保留UNC之前置雙分隔字元
 //  2. opt.path提供dirname函數者以之推導; 未給、不提供dirname或不可讀者依執行平台推導; 注入之dirname拋錯依各函數之失敗通道回報
 //  3. 沒有要建立之資料夾(上層為本進程工作目錄、UNC共用根目錄、Windows之磁碟根與目前磁碟之根)時不建立任何資料夾; 磁碟根下之檔寫入成功
 let px = path.posix
@@ -42,6 +43,12 @@ async function withPlatform(platform, fn) {
 
 //cores, 各Core之呼叫(以to為要寫入或更名之目的路徑, 回傳{ ok, err }); extraFiles為該Core所需之前置檔案(位於p之根下)
 let cores = [
+    {
+        name: 'fsAppendLineCore',
+        call: (to, o) => fsAppendLineCore(to, 'c', o),
+        tailSepMsg: 'invalid fp: must be a file path', //同fsWriteTextCore(R-FS-APPEND-LINE-01)
+        content: 'c\n', //每列之後加換行
+    },
     {
         name: 'fsWriteTextCore',
         call: (to, o) => fsWriteTextCore(to, 'c', o),
@@ -133,6 +140,7 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
 
         //written, 目的路徑已寫入(資料夾更名者為其下之檔)
         let written = (m, p, to) => m.read(c.isFolder ? p.join(to, 'f') : to)
+        let content = c.content || 'c'
 
         describe(c.name, function() {
 
@@ -146,7 +154,7 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
                     }
                     assert.deepStrictEqual(r, { ok: true }, name)
                     assert.deepStrictEqual(mkdirs(m), [], name)
-                    assert.strictEqual(written(m, px, to), 'c', name)
+                    assert.strictEqual(written(m, px, to), content, name)
                 }
             })
 
@@ -170,7 +178,7 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
                 let { m, r } = await run(px, '/r/', to, { opt: { path: px }, dirs: ['/r/base'] })
                 assert.deepStrictEqual(r, { ok: true })
                 assert.deepStrictEqual(mkdirs(m), ['mkdir /r/base/new'])
-                assert.strictEqual(written(m, px, to), 'c')
+                assert.strictEqual(written(m, px, to), content)
             })
 
             it(`posix(未注入path, 執行平台為linux): 檔名含反斜線同樣依posix推導(規則2)`, async function() {
@@ -187,7 +195,7 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
                 let { m, r } = await run(wn, 'C:\\r\\', to, { opt: { path: wn }, dirs: ['\\\\srv\\share\\'] })
                 assert.deepStrictEqual(r, { ok: true })
                 assert.deepStrictEqual(mkdirs(m), ['mkdir \\\\srv\\share\\dir\\sub'])
-                assert.strictEqual(written(m, wn, to), 'c')
+                assert.strictEqual(written(m, wn, to), content)
                 assert.deepStrictEqual(m.snapshot().filter((v) => /^d C:\\srv/.test(v)), [])
             })
 
@@ -213,7 +221,7 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
                 let { m, r } = await run(wn, 'C:\\r\\', to, { opt: { path: wn }, dirs: ['C:\\r\\base'] })
                 assert.deepStrictEqual(r, { ok: true })
                 assert.deepStrictEqual(mkdirs(m), ['mkdir C:\\r\\base\\n1'])
-                assert.strictEqual(written(m, wn, to), 'c')
+                assert.strictEqual(written(m, wn, to), content)
             })
 
             it(`Windows(注入path.win32與未注入而執行平台為win32): 磁碟根下之檔寫入成功, 不對任何路徑呼叫mkdirSync(規則3)`, async function() {
@@ -235,7 +243,7 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
                             let tag = `${inject ? '注入' : '未注入'} ${to}`
                             assert.deepStrictEqual(r, { ok: true }, tag)
                             assert.deepStrictEqual(called, [], tag)
-                            assert.strictEqual(written(m, wn, to), 'c', tag)
+                            assert.strictEqual(written(m, wn, to), content, tag)
                         })
                     }
                 }

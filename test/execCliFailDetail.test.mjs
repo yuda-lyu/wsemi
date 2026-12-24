@@ -107,7 +107,7 @@ describe(`execCliFailDetail`, function() {
         })
 
         it(`should count characters as strTruncate does (the same function as the original contract, on the collapsed stderr)`, function() {
-            //n以字元(UTF-16碼元)計, 與原契約同一函數strTruncate; 比對對象為strTruncate之結果而非自寫的碼點截斷(落在代理對中間時切成半個字元之限制同strTruncate, 見JSDoc)
+            //n以字元(UTF-16碼元)計, 與原契約同一函數strTruncate; 比對對象為strTruncate之結果而非自寫的碼點截斷(切點落在代理對中間時該對整個不取, 同strTruncate, 見JSDoc)
             for (let s of ['😀😀😀😀', '中文錯誤訊息', 'ab😀cd', 'ab\n😀\n\ncd']) {
                 for (let n of [1, 2, 3, 4, 5, 6, 8, 9, 20]) {
                     let want = `，共試 1 次 → ${strTruncate(s.replace(/\s+/g, ' ').trim(), n)}`
@@ -116,6 +116,7 @@ describe(`execCliFailDetail`, function() {
             }
             assert.strict.deepStrictEqual(execCliFailDetail({ attempts: 1, stderr: '中文錯誤訊息' }, 4), '，共試 1 次 → 中文錯誤...')
             assert.strict.deepStrictEqual(execCliFailDetail({ attempts: 1, stderr: '😀😀' }, 4), '，共試 1 次 → 😀😀') //恰4個碼元, 不超長
+            assert.strict.deepStrictEqual(execCliFailDetail({ attempts: 1, stderr: 'ab😀cd' }, 3), '，共試 1 次 → ab...') //R-STR-CUT-01: 不留半個字元
         })
 
         it(`should accept a numeric-string n and use the converted value (K4)`, function() {

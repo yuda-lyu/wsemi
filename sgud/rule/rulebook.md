@@ -13,7 +13,7 @@
 | 類 | 檔 | 條目 | 約 KB |
 |---|---|---|---|
 | 輸入無效之失敗訊息格式(V19,第 492 項第 9 批 ws492j,2026-11-19: `invalid <名稱>: must …`、不帶輸入值、描述詞彙表、轉交前綴為合規、fs 系參數名 `pah` 更正為 `fp`／`fd`)與共用可讀性探針 `chkReadable`(第 558 項:可讀回 `''`、不可讀回固定原因字串、永不拋錯、不呼叫存取器與 `toJSON`〔只有 `elements: 'first'` 之單一元素例外,2026-12-24〕、讀取範圍與判斷函數同源) | `sgud/rule/rulebook_msg.md` | R-MSG-V19-01、R-READABLE-01 | 約 17 |
-| 輔助小工具函數(排程第 920 項 b 輪 ws920b,2026-12-08): base64 判定 `isb64` 與 `b642u8arr` 共用 `_b64Fault`、帶代碼之錯誤物件 `genErr`、暫存檔路徑 `genTmpFilePath`(截短與 `_tmpName` 共用 `headBytes`)、壓行 `strOneline`(`execCliFailDetail` 改用)、帶時區時間轉時刻 `timeTZ2ms`;(c 輪 ws920c,第 1005、998 項)單一檔名清洗 `sanitizeFileName`、網址判定 `isHttpUrl`、RFC 5987 編碼 `encodeRfc5987`、CSV 儲存格引號(非字串格同,第 1013 項 ws1208);`interp1` 之 x 不重複與欄位只讀自有屬性(第 1009 項 ws1208);產生 JS 原始碼時外來文字之字串字面值 `cvJsStr` 與屬性名 `cvJsKey`(第 1238 項) | `sgud/rule/rulebook_helper.md` | R-B64-01、R-GEN-ERR-01、R-TMP-PATH-01、R-STR-ONELINE-01、R-TIME-TZ2MS-01、R-NAME-SANITIZE-01、R-URL-HTTP-01、R-ENC-RFC5987-01、R-CSV-QUOTE-01、R-INTERP-XY-01、R-CVJS-01 | 約 21 |
+| 輔助小工具函數(排程第 920 項 b 輪 ws920b,2026-12-08): base64 判定 `isb64` 與 `b642u8arr` 共用 `_b64Fault`、帶代碼之錯誤物件 `genErr`、暫存檔路徑 `genTmpFilePath`(截短與 `_tmpName` 共用 `headBytes`)、壓行 `strOneline`(`execCliFailDetail` 改用)、帶時區時間轉時刻 `timeTZ2ms`;(c 輪 ws920c,第 1005、998 項)單一檔名清洗 `sanitizeFileName`、網址判定 `isHttpUrl`、RFC 5987 編碼 `encodeRfc5987`、CSV 儲存格引號(非字串格同,第 1013 項 ws1208);`interp1` 之 x 不重複與欄位只讀自有屬性(第 1009 項 ws1208);產生 JS 原始碼時外來文字之字串字面值 `cvJsStr` 與屬性名 `cvJsKey`(第 1238 項);截斷不切開代理對(2026-12-24) | `sgud/rule/rulebook_helper.md` | R-B64-01、R-GEN-ERR-01、R-TMP-PATH-01、R-STR-ONELINE-01、R-TIME-TZ2MS-01、R-NAME-SANITIZE-01、R-URL-HTTP-01、R-ENC-RFC5987-01、R-CSV-QUOTE-01、R-INTERP-XY-01、R-CVJS-01、R-STR-CUT-01 | 約 23 |
 | 參數種類之單值與資料陣列共用檢測 `chkValue`／`chkValues`(排程第 920 項子項 1,ws920a,2026-12-08: 種類表 N1～U1 對照 dspec §3、回傳形狀、不拋錯、不呼叫方法、宣告錯誤 fail-closed、範圍描述、`_rangeVal`／`_maxminsLimits` 之收斂與不收斂之站點、效能) | `sgud/rule/rulebook_chk.md` | R-CHK-VALUE-01 | 約 9 |
 | 計時器、佇列與 Promise 流程(含第 492 項第 6 批 ws492g,2026-11-18: 計時與流程函數之函數參數三種處理、`importResources` 之 `pathItems` 檢測) | `sgud/rule/rulebook_timer.md` | R-TIMER-RELEASE-01、R-PM-SETTLE-01、R-PM-ARG-01、R-CACHE-EXPIRE-01 | 約 30 |
 | 計時器相關函數之觀察回調 | `sgud/rule/rulebook_trace.md` | R-TRACE-01 | 24.6 |
@@ -21,7 +21,7 @@
 | DOM 與下載函數之輸入檢測:改畫面者同步拋固定訊息、查詢類回空、回 Promise 者 reject;opt 逐鍵檢測(`domAlert` 樣式字串 opt 與 `type`、`domScroll*`、`domFade*`);下載族同一通道;`color` 之 `amount`／`w1`／`w2` 與訊息不帶值(第 492 項第 4 批 ws492e,2026-11-18);`domFade*` 被後呼叫者取代即停止、`color` 無效只拋錯不輸出 console(2026-12-24) | `sgud/rule/rulebook_domarg.md` | R-DOM-ARG-01、R-DOM-OPT-01、R-DL-ARG-01、R-COLOR-ARG-01 | 約 18 |
 | 執行外部程序三函數之輸入檢測:`execProcess` 之 `prog`(三模式一致,exec 不再轉型)與 `args`、`opt.codeCmd` 依 K3、原生錯誤固定詞彙;`execProcessKillPid` 之 `pid` 須 1~2147483647 之整數(0、負數 fail-closed 先於殺程序);`execJsCode` 之 `fpJsCode` 與 `opt` 直通(第 492 項第 5 批 ws492f,2026-11-18) | `sgud/rule/rulebook_execarg.md` | R-EXEC-ARG-01 | 約 10 |
 | fs 之原子複製與改名(`fsCopyFileSafe`、`fsRenameFileSafe`、`fsCopyFolderSafe`、`fsRenameFolderSafe`,各含 Core): 暫存或移開後以 rename 就位、占用類有上限重試、用盡即失敗不退回就地寫入、任何失敗路徑清除暫存、連結目標拒收(排程第 741 項,2026-11-29 ws741);清除、就位與移回前比對識別、取不到識別者不刪(ws801、ws802);改名版之原資料夾亦比對、就位與移回前重判目標種類、資料夾被換成連結或檔案之清除訊息同「被換掉」(ws805);長檔名之暫存名截短至一段 255 位元組(規則 14,ws917a);檔案改名之覆蓋退路(占用類用盡時移開再就位;`opt.useBackupFallback` 明確開啟,預設關閉)與改名之 `opt.backupName`(規則 7、15,ws1332r) | `sgud/rule/rulebook_fssafe.md` | R-FS-SAFE-01 | 約 45 |
-| 檔案系統(含 `fsWriteTextAtomic`、`fsWriteBufferAtomic` 原子寫檔;774b 起建於 `_fsSafe`、連結目標拒收、無退回覆寫;`fsEvem.clear()` 只刪本實例寫入之事件檔,ws802;原子寫檔之 `opt.createParent`,ws917a) | `sgud/rule/rulebook_fs.md` | R-FS-RESULT-01、R-FS-REJECT-01、R-FS-EVEM-NAME-01、R-FS-EVEM-CLEAR-01、R-FS-ATOMIC-01、R-FS-ATOMIC-02 | 約 42 |
+| 檔案系統(含 `fsWriteTextAtomic`、`fsWriteBufferAtomic` 原子寫檔;774b 起建於 `_fsSafe`、連結目標拒收、無退回覆寫;`fsEvem.clear()` 只刪本實例寫入之事件檔,ws802;原子寫檔之 `opt.createParent`,ws917a;逐列附寫 `fsAppendLine`、以串流寫檔與計算雜湊者之完成時點,2026-12-24) | `sgud/rule/rulebook_fs.md` | R-FS-RESULT-01、R-FS-REJECT-01、R-FS-EVEM-NAME-01、R-FS-EVEM-CLEAR-01、R-FS-ATOMIC-01、R-FS-ATOMIC-02、R-FS-APPEND-LINE-01、R-FS-STREAM-DONE-01 | 約 57 |
 | 資料夾差異同步與複製之路徑與連結處理: 反斜線只在其為分隔字元之平台換成 `/`,刪除與寫入之目標須嚴格位於目標資料夾內且不經過目標內之連結,來源含連結即拒收(排程第 719、722 項,2026-11-29 ws719、ws719b、ws722、ws722b、ws722c);複製函數同理、來源與目標重疊拒收、與來源為同一檔者不覆寫不刪除(含單一檔複製與合併)、覆寫硬連結檔先移除再寫;寫入類 Core 之上層資料夾依平台推導與 `getClearPathName` 系之 UNC、尾端分隔(第 721 項);同一檔判定之對外函數 `fsIsSameFile`(Core)與內部共用之單一實作(排程第 917 項,ws917a);合併切片先核對全部切片(2026-12-24) | `sgud/rule/rulebook_fssync.md` | R-FS-SYNC-PATH-01、R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-OVERLAP-01、R-FS-SAMEFILE-01、R-FS-HARDLINK-01、R-FS-PARENT-01、R-FS-MERGE-CHK-01 | 約 29 |
 | fs 判定函數之項目種類(存在＝有項目不跟進連結、檔案＝一般檔案本身、資料夾＝實體資料夾本身、Windows 具名管道不取狀態)、lstat 為資料夾而實際位於他處者視同連結(第二道)、任務紀錄檔之讀寫失敗回報與無原型鍵表、共用之單一名稱判定 `isFileName`、基準夾判定 `isPathInside`、結果物件轉拋錯 `chkFsResult`、單一路徑寫入之硬連結與暫存檔(排程第 725、728、731 項,2026-11-29 ws725;收尾輪 ws725b 補 `fsTask`、`fsEvem` 之讀寫回報與 `fsWriteText`、`fsMergeFiles`、原子寫入退回覆寫之硬連結目標);判定函數之 lstat 錯誤一律為否、`opt.followLink`／`opt.minSize`、`fsCreateFolder` 之 `opt.followLink`、`isPathInside` 收 `\\?\` 與 `opt.real`(排程第 917 項,ws917a) ;列舉家族之根資料夾重驗失敗即失敗、子資料夾消失略過、`fsSyncFolderCore` 列舉失敗不刪(排程第 982 項,ws920a) | `sgud/rule/rulebook_fsentry.md` | R-FS-ENTRY-01、R-FS-ROOT-RECHECK-01、R-FS-REALDIR-01、R-FS-RECORD-01、R-FS-NAME-01、R-FS-INSIDE-01、R-FS-PATHOVERLAP-01、R-FS-RESULT-THROW-01(另擴充 R-FS-HARDLINK-01 之單一路徑寫入) | 約 30 |
 | 結果物件型 fs 函數之診斷出口(淨化原生錯誤之同一處經 `opt.funLog`／`opt.logDetail` 交出原錯誤、預設靜默、回傳值逐字不變;批 1 之 27 站已套、批 2 之 16 站已套〔ws1043c,2026-12-10〕)、建立資料夾之回傳須被處理與內部之 `createFolderRaw`(排程第 1043 項批 1,ws1043b,2026-12-09) | `sgud/rule/rulebook_fsdiag.md` | R-FS-DIAG-01、R-FS-MKDIR-CHK-01 | 約 13 |
@@ -84,6 +84,7 @@
 | 結構運算與參數定義(排程第 492 項第 7 批 ws492h,2026-11-19): C7 第 1 參數型別不對回輸出型別之空結果、單一空元素視為一個元素(18 函數)、`arrSep` 只收設定物件、範圍型 opt 超出範圍改預設與帶預設值之位置參數視同 opt(N-B 19 列處置表)、W-06 簽名／JSDoc／行為一致 | `sgud/rule/rulebook_struct7.md` | R-STRUCT-ARG1-01、R-ELEM-LEVEL-03、R-ARRSEP-OBJ-01、R-OPT-RANGE-01 | 約 12 |
 | 選填回呼之呼叫錯誤承接: 觀察／串流／政策／消費／述詞／資料各類回呼之處置、站點全集(排程第 843、845 項;2026-12-04 ws867 新增) | `sgud/rule/rulebook_callback.md` | R-CALLBACK-01 | 約 7 |
 | 陣列 Proxy 之 `length`: 收陣列而照 `length` 走訪之非同步流程先確認可信(排程第 845 項②、第 867 項;2026-12-04 ws867b 新增) | `sgud/rule/rulebook_arraylength.md` | R-ARRAY-LENGTH-01 | 約 3 |
+| markdown 文字之產生與切章: 表格、引用、行內程式碼、程式碼區塊、依標題切開,及值轉文字之單一擁有者 `_textOf`(2026-12-24 新增) | `sgud/rule/rulebook_md.md` | R-MD-TEXT-01、R-MD-TABLE-01、R-MD-QUOTE-01、R-MD-CODE-01、R-MD-SECTION-01 | 約 14 |
 | 重試與退避 `pmRetry`、程序存活 `isPidAlive`、程序清單 `execProcessList`、注入環境變數物件之鍵名大小寫(排程第 907、903 項;2026-12-04 ws907 新增)、終止前核對起始時刻(`opt.startMs`,2026-12-24) | `sgud/rule/rulebook_proc.md` | R-PM-RETRY-01、R-PROC-ALIVE-01、R-PROC-LIST-01、R-ENV-CASE-01、R-PROC-KILLSTART-01 | 約 15 |
 | 偽隨機數: `pseudoRandom` 為 MT19937(公開參考值與獨立實作驗;缺 `MATRIX_A` 時約第 12,050 個起週期 7,264)、`pseudoRandom*`／`random*` 之亂數單一出處、逐值產生器 `pseudoRandom(seed, true)`、種子只收 `'start1'`／有限數字／字串(排程第 885 項,Gitea #287、#294;2026-12-04 ws885、ws885b);亂數族之 `n` 為個數、0 回 `[]` 且不取亂數(排程第 1369 項,2026-12-19 ws1369b);識別字 `genID` 用 Web Crypto,不用 `Math.random`(2026-12-24) | `sgud/rule/rulebook_random.md` | R-PRNG-01、R-RAND-COUNT-01 | 約 14 |
 | 依使用端收斂需求以 opt 擴充既有函數(17 組: 站點全集、嚴格鍵與一般鍵之分、重疊例外與標籤遮罩之指引;2026-12-04 ws895,排程第 895 項) | `sgud/rule/rulebook_optext.md` | R-OPT-EXT-01 | 約 4 |
@@ -97,6 +98,8 @@
 - **處置**:收件(含主控轉交之建議)先判本條;不符者回覆理由與建議落點,不實作.已收而事後僅剩單一使用端者不主動移出,但不再擴充其語意.
 - **why**:使用者:「否則就會變成一堆下游自有套件把函數往wsemi塞, 這樣wsemi就會變大雜燴」.跨套件全文見主控 dspec 之〈wsemi 收錄原則〉.
 - **已收清單**(依本條判定後收錄者,附依據;新增時附於此):
+  - 2026-12-24(使用者裁定): **收** `fsAppendLine`、`fsAppendLineCore`(判準 1: 多個使用端各自寫「看檔尾有無換行再附寫」;判準 2: 延伸 `fsWriteText`／`fsWriteTextCore`)→ `rulebook_fs.md` R-FS-APPEND-LINE-01.
+  - 2026-12-24(使用者裁定): **收** `mdTable`、`mdQuote`、`mdCode`、`mdCodeBlock`、`mdGetSections`(判準 1: 表格、引用區塊、行內程式碼、程式碼區塊、依標題切章各有多個使用端手寫;判準 3: `src` 內無等價者);**不收**: 把文字放成單獨一行者(以 `strOneline` 套在值上即可)與公開之儲存格跳脫函數 → `rulebook_md.md`.
   - 2026-12-23 ws1526(Gitea #402、#403,使用者與主控裁定): **收** `fsReadJsonCore`、`fsWriteJsonCore`(判準 2: `fsReadJson`、`fsWriteJson` 之可注入版本,同 `fsReadTextCore`／`fsWriteTextCore` 之例)、`genFspObj`(判準 2: 延伸 `fs*Core` 之注入介面與 `domDropFiles` 之回傳)→ `rulebook_fsbrowser.md`.
   - 2026-12-22 ws1443(排程第 1443 項,主控裁定、使用者 2026-12-22 定名稱與用途): ①**收** `cvErr`(判準 1: w-comor-hapi、w-comor-mqtt、w-comor-socketio、w-comor-websocket 四套件各自之 `packErr`〔`src/WComor*Server.mjs`〕;判準 2: 組合既有 `isErr`、`getErrorMessage`、`maskDiagErr`,不另寫序列化)→ `rulebook_cverr.md` R-CV-ERR-01;②**收** `getOptReader` 之 `ropt.removed`(判準 1: w-scan-dep `src/scanOpt.mjs`、w-scan-stress `src/WScanStress.mjs`、w-data-html-minify `src/WDataHtmlMinify.mjs`、w-package-tools-e2e `src/assertBaselineMatch.mjs` 各自寫一份「已移除之鍵,給了即拒」;判準 2: 延伸 `getOptReader`)→ `rulebook_judge_nothrow.md` R-OPT-READER-01 規則 20.
   - 2026-12-09 ft1209c(排程第 1038 項 C1,主控裁定): **收** `isArrOrTypedArr`(判準 1: 四個使用端各自手寫之判定式逐字相同——`Array.isArray` 或非 `DataView` 之 view;判準 2: 延伸 `isarr` 家族)→ `rulebook_judge_nothrow.md` R-JUDGE-NATIVE-01.
@@ -136,6 +139,8 @@
 - `R-FIND-01` → `rulebook_orm-find.md`: R-FIND-01 w-orm 系列條件(find)之形狀檢核: 單一擁有者 `cvOrmFind`、白名單、fail-closed、檢查之值即使用之值
 - `R-FS-ATOMIC-01` → `rulebook_fs.md`: R-FS-ATOMIC-01 需「寫到一半中止不留半份」之檔案寫入經原子寫入家族(`fsWriteTextAtomic`、`fsWriteBufferAtomic`):暫存檔以排他方式建立加 rename、占用類錯誤有上限重試、不退回就地覆寫、信封式回報、任何失敗路徑清除本次建立之暫存檔
 - `R-FS-ATOMIC-02` → `rulebook_fs.md`: R-FS-ATOMIC-02 需「寫到一半中止不留半份」之二進位檔寫入經 `fsWriteBufferAtomic`:與 R-FS-ATOMIC-01 同一份實作,內容須為可讀之 Uint8Array、逐位元組寫入
+- `R-FS-APPEND-LINE-01` → `rulebook_fs.md`: R-FS-APPEND-LINE-01 逐列累加之文字檔以 `fsAppendLine(fp, text, opt)` 附寫: 檔尾缺換行者先補換行,與各列為同一次寫入;含換行之內容整批不寫,只寫入一部分時不截斷、不續寫,不提供鎖(2026-12-24)
+- `R-FS-STREAM-DONE-01` → `rulebook_fs.md`: R-FS-STREAM-DONE-01 以串流寫檔者與以串流讀檔計算雜湊者,成功與失敗皆於檔案關閉後才落定;失敗時讀寫兩端皆銷毀;等待有上限(5000ms);單一擁有者 `src/_fsStreamDone.mjs`(2026-12-24)
 - `R-FS-SAFE-01` → `rulebook_fssafe.md`: R-FS-SAFE-01 原子複製與改名: 暫存或移開後以 rename 就位、占用類有上限重試、用盡即失敗不退回就地寫入、任何失敗路徑清除暫存
 - `R-FS-EVEM-NAME-01` → `rulebook_fs.md`: R-FS-EVEM-NAME-01 fsEvem 之事件名稱即事件檔案檔名: 須為單一安全檔名,寫入不得離開事件資料夾,含 `.` 之名稱原樣送達
 - `R-FS-EVEM-CLEAR-01` → `rulebook_fs.md`: R-FS-EVEM-CLEAR-01 fsEvem 之 `clear()` 只刪除本實例寫入之事件檔(識別比對),事件資料夾只在由本實例建立且已空時移除(`rmdirSync`,不遞迴;2026-12-01 ws802,第 802 項④)
@@ -191,6 +196,11 @@
 - `R-FS-RESULT-01` → `rulebook_fs.md`: R-FS-RESULT-01 fs 結果物件之形狀與文件;逐項刪除不跟隨連結
 - `R-KEYMAP-01` → `rulebook_obj.md`: R-KEYMAP-01 以呼叫端字串為鍵之長期內部表須用無原型物件
 - `R-LOWER-01` → `rulebook_orm-lower.md`: R-LOWER-01 SQL 族後端共用之方言中立條件 IR: 單一擁有者 `lowerFind` / `lowerFindEq`、契約案例表 `_lowerFindCases`、IR 快照 `_lowerFindSnapshots`
+- `R-MD-TEXT-01` → `rulebook_md.md`: 值轉為要放進 csv、markdown 之文字,單一擁有者 `_textOf`(2026-12-24)
+- `R-MD-TABLE-01` → `rulebook_md.md`: `mdTable` 之任何值都不會多出欄、斷列或影響表格以外之內容,成立之解析器與例外列於該條(2026-12-24)
+- `R-MD-QUOTE-01` → `rulebook_md.md`: `mdQuote` 以一個引用區塊放外來文字,其標題與沒有關閉之程式碼區塊不影響後面各章(2026-12-24)
+- `R-MD-CODE-01` → `rulebook_md.md`: `mdCode`、`mdCodeBlock` 逐字顯示,反引號個數依內容決定(2026-12-24)
+- `R-MD-SECTION-01` → `rulebook_md.md`: `mdGetSections` 依標題切成相接之各節,認得清單記號同一行起始之程式碼區塊,沒有關閉之圍欄不當成區塊,耗時線性(2026-12-24)
 - `R-OBJ-ITER-01` → `rulebook_obj.md`: R-OBJ-ITER-01 迭代使用端傳入之物件:只依自有可列舉字串鍵,`length` 鍵不得使走訪改成陣列樣
 - `R-OPT-VAL-01` → `rulebook_optval.md`(已套／未套站點見 `rulebook_judge_sites_r1.md` 末節〈第 221 項第二批第一級發布 A 處置結果〉): R-OPT-VAL-01 opt 類數值參數遇非預期之輸入(含超出範圍)視為未給、改用預設(共用 `_optVal.mjs`、`opt.debug` 警告固定詞彙不含值),必須參數才報錯;廣義數字陣列 `opt.base` 與每陣列至少 1 個有效數字(尾端 `undefined`／`null` 視為未給 opt);`preciseNum` 整數路徑;`arrFilterByENum`;`setTimeoutHp`／`setIntervalHp` 之 `interval` 用 `positive` 不設上限;發布 A 只含下游 0 站點之函數,ws270(7 個)、ws272a(計時與流程類 19 個,判準:交給原生計時器者 `use:'timer'`、只與時間差比較者不設上限)、ws272b(字串、陣列、數值、編碼類 19 個;`bufWrite` 照 IEEE754 原樣編碼、成功回 `true`)與 ws272c(`_optNum` 退役〔6 個呼叫端 19 處,`inf:'keep'` 移除〕、DOM 類 9 個、`fsTask`、ws272b 回報後續 6 項;`Infinity` 一律非預期)續納入
 - `R-ORMSTR-01` → `rulebook_orm-str.md`: R-ORMSTR-01 w-orm 系列字串良構: 單一擁有者 `chkOrmStr` / `chkOrmData`、契約案例表 `_cvOrmStrCases`、只因良構性拒收
@@ -212,6 +222,7 @@
 - `R-TRACE-01` → `rulebook_trace.md`: R-TRACE-01 計時器相關函數之觀察回調(opt.onTrace)與其測試: 以事件同步、斷言語意,不以延時偵測
 - `R-UTF8-01` → `rulebook_data.md`: R-UTF8-01 字串與 Uint8Array 之 UTF-8 互轉:原生、失敗不失真
 - `R-STR-BYTES-01` → `rulebook_data.md`: R-STR-BYTES-01 依 UTF-8 位元組數截取字串前段:`strleft(c, n, { byUtf8Bytes: true })` 單一實作(第 1370 項,2026-12-19)
+- `R-STR-CUT-01` → `rulebook_helper.md`: R-STR-CUT-01 截斷字串而輸出給人看或寫檔者,切點不得落在一對代理碼元中間;單一實作 `src/_strCp.mjs` 之 `headCu`、`tailCu`、`splitsPair`,含站點全集與刻意不套之理由(2026-12-24)
 - `R-SYNC-ASYNC-01` → `rulebook_syncasync.md`: R-SYNC-ASYNC-01 同一功能之同步與非同步模式以 `opt.useSync` 統一(預設 `false`;讀檔與複製類預設 `true`),單一實作、成功值相同、失敗 reject 字串與拋出之 `Error.message` 相同,舊 `*Sync` 名稱(5 個)已於 2026-12-24 移除(第 1430 項,2026-12-21)
 - `R-FS-BROWSER-01` → `rulebook_fsbrowser.md`: R-FS-BROWSER-01 `fs*Core` 只依賴注入之物件: 沒有 Node 內建模組、全域 `process` 與 `Buffer`、不能同步等待之環境亦可使用(ws1526)
 - `R-BLOB-READ-01` → `rulebook_fsbrowser.md`: R-BLOB-READ-01 以 Blob 或 File 計算雜湊須讀得完整內容,讀不到或讀不全即失敗(ws1526)

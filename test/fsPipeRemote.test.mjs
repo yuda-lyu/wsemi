@@ -8,6 +8,7 @@ import fsIsFolderCore from '../src/fsIsFolderCore.mjs'
 import fsIsSameFileCore from '../src/fsIsSameFileCore.mjs'
 import fsRealPathCore from '../src/fsRealPathCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
+import fsAppendLineCore from '../src/fsAppendLineCore.mjs'
 
 
 //具名管道不取狀態(排程第1012項: 原只涵蓋本機之\\.\pipe\、\\?\pipe\, 遠端\\伺服器\pipe\…與\\?\UNC\伺服器\pipe\…照常lstat、stat, 即連上管道並耗用一個連線)
@@ -111,6 +112,7 @@ describe(`remote named pipes are not queried (ws1208)`, function() {
         let fs = { ...r.fs, writeFileSync: (p) => writes.push(p), mkdirSync: (p) => writes.push(p) }
         for (let fp of [...remotes, ...slashRemotes]) {
             assert.deepStrictEqual(fsWriteTextCore(fp, 'a', { fs }), { error: 'invalid fp: must be a file path' }, fp)
+            assert.deepStrictEqual(fsAppendLineCore(fp, 'a', { fs }), { error: 'invalid fp: must be a file path' }, fp)
         }
         assert.deepStrictEqual([writes, r.calls], [[], []])
     })

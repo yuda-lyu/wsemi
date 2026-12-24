@@ -887,6 +887,20 @@ describe(`getErrorMessage`, function() {
         assert.strict.deepStrictEqual(r, rr)
     })
 
+    it(`should not leave half a surrogate pair when truncating by opt.lengthMessageMax (R-STR-CUT-01)`, function() {
+        let E = '\u{1F600}' //2碼元
+        let f = (msg, n) => getErrorMessage(new Error(msg), { lengthMessageMax: n })
+        assert.strict.deepStrictEqual(f(`a${E}bcdef`, 5), 'a...') //有標記: 切點(5-3=2)在E中間
+        assert.strict.deepStrictEqual(f(`a${E}bcdef`, 6), `a${E}...`)
+        assert.strict.deepStrictEqual(f(`a${E}bcdef`, 2), 'a') //上限不大於3, 無標記
+        assert.strict.deepStrictEqual(f(`a${E}bcdef`, 3), `a${E}`)
+        assert.strict.deepStrictEqual(f('a\ud83dbcdef', 5), 'a\ud83d...') //輸入本來就有之孤立代理碼元照留
+        for (let n = 1; n < 12; n++) {
+            let r = f(E.repeat(6), n)
+            assert.strict.deepStrictEqual([r.length <= n, r.isWellFormed()], [true, true], `n=${n}`)
+        }
+    })
+
     it(`should not truncate when message is shorter than opt.lengthMessageMax`, function() {
         let r = getErrorMessage(new Error('abc'), { lengthMessageMax: 10 })
         let rr = 'abc'
@@ -1169,8 +1183,17 @@ describe(`getErrorMessage`, function() {
             ['errors getter throws', badErrors, A, ''],
             ['non-empty message', wa([e1, e2], 'outer'), A, 'outer [e1; e2]'], //不變
             ['no message', { errors: [e1, e2] }, A, 'e1; e2'], //不變
-            ['useAggregate not given', wa([e1, e2], ''), {}, ''], //不變
-            ['useCause only', wa([e1, e2], ''), { useCause: true }, ''], //不變
+            ['useAggregate not given: there is no other source of text', wa([e1, e2], ''), {}, 'e1; e2'],
+            ['useAggregate false', wa([e1, e2], ''), { useAggregate: false }, 'e1; e2'],
+            ['useCause only', wa([e1, e2], ''), { useCause: true }, 'e1; e2'],
+            ['useAggregate not given, no items', wa([], ''), {}, ''],
+            ['useAggregate not given, cause takes precedence', wa([e1], '', new Error('c')), {}, 'c'],
+            ['useAggregate not given, non-empty message', wa([e1, e2], 'outer'), {}, 'outer'],
+            ['useAggregate not given, no message: its own content', { errors: ['a'], x: 1 }, {}, '{"errors":["a"],"x":1}'],
+            ['useAggregate not given, errors of an item are not expanded', wa([wa([e1], ''), e2], ''), {}, 'e2'],
+            ['useAggregate not given, errors contain itself', selfAgg, {}, 'e2'],
+            ['useAggregate not given, errors getter throws', badErrors, {}, ''],
+            ['useAggregate not given, lengthMessageMax', wa([e1, e2], ''), { lengthMessageMax: 5 }, 'e1...'],
             ['levelCauseMax limits the checked items', wa([new Error(''), new Error(''), e2], ''), { useAggregate: true, levelCauseMax: 2 }, ''], //取用之項數仍受levelCauseMax限制
             ['levelCauseMax 3 reaches the third item', wa([new Error(''), new Error(''), e2], ''), { useAggregate: true, levelCauseMax: 3 }, 'e2'],
         ]
@@ -1194,8 +1217,10 @@ describe(`getErrorMessage`, function() {
             ['cause with message, both options', wc('top', wa([e1, e2], 'outer')), T, 'top <- outer [e1; e2]'],
             ['items of an aggregate in a cause use their own cause as usual', wc('top', wa([wc('', new Error('x'))], 'outer')), T, 'top <- outer [x]'],
             ['errors of an item are not expanded', wc('top', wa([wa([e1], 'in'), e2], 'outer')), T, 'top <- outer [in; e2]'],
-            //只給useCause: 不變
-            ['useCause only, empty message', wc('fetch failed', wa([e1, e2], '')), C, 'fetch failed'],
+            //只給useCause: 有訊息之層不列errors, 訊息為空之層取errors
+            ['useCause only, empty message: the errors of that layer are used', wc('fetch failed', wa([e1, e2], '')), C, 'fetch failed <- e1; e2'],
+            ['no option, outer empty over an empty aggregate', wc('', wa([e1, e2], '')), {}, 'e1; e2'],
+            ['no option, outer has message', wc('fetch failed', wa([e1, e2], '')), {}, 'fetch failed'],
             ['useCause only, with message', wc('top', wa([e1, e2], 'outer')), C, 'top <- outer'],
             //只給useAggregate且外層有訊息: 不變
             ['useAggregate only, outer has message', wc('fetch failed', wa([e1, e2], '')), A, 'fetch failed'],
@@ -1205,6 +1230,10 @@ describe(`getErrorMessage`, function() {
             ['useAggregate only, outer empty', wc('', wa([e1, e2], 'outer')), A, 'outer [e1; e2]'],
             ['useAggregate only, outer without message', { cause: wa([e1, e2], 'outer') }, A, 'outer [e1; e2]'],
             ['useAggregate only, outer is an empty aggregate', wa([e1, e2], '', wa([new Error('c1'), new Error('c2')], 'co')), A, 'co [c1; c2]'],
+            //未給opt而外層訊息為空或沒有message: cause鏈一律展開, 其中空訊息之AggregateError同樣列出errors
+            ['no option, an object without message over an empty aggregate', { name: 'DbError', code: 'ECONN', host: 'h1', cause: wa([e1, e2], '') }, {}, 'e1; e2'],
+            ['no option, outer empty over an error with message whose cause is an empty aggregate', wc('', wc('A', wa([e1, e2], ''))), {}, 'A <- e1; e2'],
+            ['no option, an object without message over an error with message only', { name: 'DbError', cause: new Error('A') }, {}, 'A'], //不變
             //levelCauseMax: 層數與項數同受限制
             ['levelCauseMax 1', wc('top', wa([e1, e2], 'outer', new Error('z'))), { ...T, levelCauseMax: 1 }, 'top <- outer [e1]'],
             ['levelCauseMax 2', wc('top', wa([e1, e2, new Error('e3')], 'outer', wc('z', new Error('zz')))), { ...T, levelCauseMax: 2 }, 'top <- outer [e1; e2] <- z'],
@@ -1235,7 +1264,7 @@ describe(`getErrorMessage`, function() {
 
         //空訊息互相參照: 不得連外層訊息也遺失(堆疊溢位後被最外層catch收掉者回空字串)
         let cases = [
-            ['mutual causes with empty messages, useCause', wc('top', mutual('', '')), C, 'top'],
+            ['mutual causes with empty messages, useCause', wc('top', mutual('', '')), C, 'top <- e1 <- e2'],
             ['mutual causes with empty messages, both options', wc('top', mutual('', '')), T, 'top <- e1 <- e2'],
             ['mutual causes with messages, both options', wc('top', mutual('A', 'B')), T, 'top <- A [e1] <- B [e2]'],
             ['input itself is in the loop', mutual('', ''), T, 'e2'], //起點之errors只在取不到cause時用

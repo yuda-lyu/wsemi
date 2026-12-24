@@ -28,6 +28,8 @@
 | `files2data`(`files`) | `invalid files: must be an array of File` | 已套 |
 | `fsMergeFilesCore`／`fsMergeFiles`(`fpsIn`) | `invalid fpsIn: must be a non-empty array` | 已套 |
 | `fsIsPathOverlapCore`／`fsIsPathOverlap`(`ps`) | `invalid ps: must be an array of non-empty strings without NUL characters` | 已套(第 1461 項;少報即其後路徑略過而回 `false`) |
+| `fsAppendLineCore`／`fsAppendLine`(`text`;經 `readLength`) | `invalid text: must be a non-empty string or a non-empty array of non-empty strings` | 已套(2026-12-24;少報即其後各列略過而回成功) |
+| `mdTable`(`heads`、`rows`、各列;經 `readLength`) | `invalid heads: must be a readable array`、`invalid rows: must be a readable array`、`invalid rows[i]: must be a readable array` | 已套(2026-12-24;同步函數,少報即其後之欄或列被漏列) |
 | `genFspObj`(`files`;`toList`) | `invalid files: must be a FileList or an array` | 已套(2026-12-23 ws1526;少報即其後之檔案被漏列而讀取端得「不存在」) |
 | `execCli`／`execCliSession`／`execCliJsonRpc` 之 `args`(`_execSnap.snapArgs`) | `invalid args: must be a readable array` | 已套(原只擋範圍與上限;少報與小數即以缺漏之參數啟動) |
 | `execProcess` 之 `args` | `invalid args: must be an array or a string` | 已套(原 `NaN` 即以空參數啟動) |

@@ -5,7 +5,7 @@ import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 
 
 //fsMergeFilesCore之背壓: 以write之回傳值與其回呼判斷, 不依賴寫入流之drain事件與once(注入之寫入流所需成員見其JSDoc之opt.fs)
-//  寫入流以替身實作: 只有on、write、end、destroy四個成員, 內容於end時寫入實體檔
+//  寫入流以替身實作: 只有on、write、end、destroy四個成員, 內容於end時寫入實體檔; end與destroy之後發出close(R-FS-STREAM-DONE-01)
 describe(`fsMergeFilesCore with an injected write stream`, function() {
 
     this.timeout(20000)
@@ -56,6 +56,13 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
         let bufs = []
         let st = { nWrite: 0, pending: 0, maxPending: 0, destroyed: 0 }
         let emit = (ev, ...args) => (hs[ev] || []).forEach((h) => h(...args))
+        let closed = false
+        let close = () => setImmediate(() => {
+            if (!closed) {
+                closed = true
+                emit('close')
+            }
+        })
         let ws = {
             on(ev, h) {
                 hs[ev] = [...(hs[ev] || []), h]
@@ -81,10 +88,12 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
                 setImmediate(() => {
                     fs.writeFileSync(fpOut, Buffer.concat(bufs))
                     emit('finish')
+                    close()
                 })
             },
             destroy() {
                 st.destroyed++
+                close()
             },
         }
         return { ws, st }

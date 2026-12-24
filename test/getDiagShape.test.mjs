@@ -89,6 +89,14 @@ describe(`getDiagShape`, function() {
         assert.strict.deepStrictEqual(/[\ud800-\udbff](?![\udc00-\udfff])/.test(r), false)
     })
 
+    it(`should keep a lone surrogate that is already in the key at the cut (R-STR-CUT-01)`, function() {
+        //R-STR-CUT-01規則2: 輸入本來就有之孤立代理碼元照留, 只有切點落在一對中間者該對不取
+        assert.strict.deepStrictEqual(getDiagShape({ 'a\ud83dbc': 1 }, { maxKeyLen: 2 }), '(keys: a\ud83d...)')
+        assert.strict.deepStrictEqual(getDiagShape({ 'a\ude00bc': 1 }, { maxKeyLen: 2 }), '(keys: a\ude00...)')
+        assert.strict.deepStrictEqual(getDiagShape({ 'a\ud83d\ude00b': 1 }, { maxKeyLen: 2 }), '(keys: a...)') //對照: 成對
+        assert.strict.deepStrictEqual(getDiagShape({ [`${'a'.repeat(31)}\ud83dbc`]: 1 }), `(keys: ${'a'.repeat(31)}\ud83d...)`) //預設上限32
+    })
+
     it(`should not mutate or freeze the input`, function() {
         let o = { a: 1, b: { c: 1 } }
         let before = JSON.stringify(o)

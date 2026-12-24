@@ -46,7 +46,7 @@ des(`fs*Core without Node built-in modules and Node globals${mode === 'run' ? ''
         this.timeout(60000)
         let rs = await run('load')
         let names = fs.readdirSync('./src').filter((n) => /^fs.*Core\.mjs$/.test(n))
-        assert.strict.ok(names.length >= 43) //2026-12-24移除fsGetFileHashSyncCore(R-SYNC-ASYNC-01規則9)
+        assert.strict.ok(names.length >= 44) //2026-12-24移除fsGetFileHashSyncCore(R-SYNC-ASYNC-01規則9), 另加fsAppendLineCore(R-FS-APPEND-LINE-01)
         assert.strict.deepStrictEqual(rs, Object.fromEntries(names.map((n) => [n, 'function'])))
     })
 
@@ -79,6 +79,11 @@ des(`fs*Core without Node built-in modules and Node globals${mode === 'run' ? ''
             assert.strict.strictEqual(read('wta', 'a.txt'), 'abc')
             assert.strict.strictEqual(rs.writeBufferAtomic.error, undefined)
             assert.strict.deepStrictEqual([...fs.readFileSync(fp('wba', 'a.bin'))], [1, 2])
+        })
+
+        it(`fsAppendLineCore creates the file and appends to it`, function() {
+            assert.strict.deepStrictEqual([rs.appendLine, rs.appendLine2], [{ success: fp('al', 'a.txt') }, { success: fp('al', 'a.txt') }])
+            assert.strict.strictEqual(read('al', 'a.txt'), '測試\nb\nc\n')
         })
 
         it(`fsCopyFileSafeCore, fsCopyFolderSafeCore, fsRenameFolderSafeCore (overwrite) and fsRenameFileSafeCore (fallback for a busy target) succeed and leave no temporary entry`, function() {
@@ -124,8 +129,8 @@ des(`fs*Core without Node built-in modules and Node globals${mode === 'run' ? ''
             assert.strict.deepStrictEqual(rs.globals, [])
         })
 
-        it(`the 9 writing Cores succeed`, function() {
-            let names = ['writeJson', 'writeTextAtomic', 'writeBufferAtomic', 'copyFileSafe', 'copyFolderSafe', 'renameFolderSafe', 'renameFileSafe']
+        it(`the 10 writing Cores succeed`, function() {
+            let names = ['writeJson', 'appendLine', 'appendLine2', 'writeTextAtomic', 'writeBufferAtomic', 'copyFileSafe', 'copyFolderSafe', 'renameFolderSafe', 'renameFileSafe']
             assert.strict.deepStrictEqual(names.map((k) => [k, Object.keys(rs[k])]), names.map((k) => [k, ['success']]))
             assert.strict.deepStrictEqual(rs.mergeFiles, { filename: 'out', path: '/mg/out' })
             assert.strict.ok(!(rs.downloadFile && 'thrown' in Object(rs.downloadFile)), JSON.stringify(rs.downloadFile))
@@ -133,6 +138,8 @@ des(`fs*Core without Node built-in modules and Node globals${mode === 'run' ? ''
 
         it(`the content is right and no temporary entry is left`, function() {
             assert.strict.deepStrictEqual(rs.tree, {
+                '/al': null,
+                '/al/a.txt': '測試\nb\nc\n',
                 '/cd': null,
                 '/cd/s': null,
                 '/cd/s/x': null,

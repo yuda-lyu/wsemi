@@ -2,6 +2,7 @@ import isfun from './isfun.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
 import pmMarkHandled, { pmOnRejected } from './_pmMarkHandled.mjs'
 import evDispatch, { findEmitProto, plainEeProto, evEntries } from './_evDispatch.mjs'
+import { headCu } from './_strCp.mjs'
 
 
 //evEmit之本體, 內部共用不對外(evEmit與fsEvem使用); 語意與通報規則見evEmit之說明
@@ -16,9 +17,9 @@ function evEmitCore(ev, name, args, opt, bForce, genDiag) {
     //funError, 只讀一次
     let funError = opt.funError
     let bFunError = isfun(funError)
-    //tag, 只讀一次(讀取時之值即用之值); 限64字元使label之固定詞彙後綴不被normLabel之200字元上限擠掉
+    //tag, 只讀一次(讀取時之值即用之值); 限64字元(不切開代理對)使label之固定詞彙後綴不被normLabel之200字元上限擠掉
     let tg = opt.tag
-    let tag = typeof tg === 'string' && tg !== '' ? tg.slice(0, 64) : 'evem'
+    let tag = typeof tg === 'string' && tg !== '' ? headCu(tg, 64) : 'evem'
 
     //emit, 預設用ev.emit; 已覆寫ev.emit者須指定funEmit, 否則通報之error亦會走覆寫後之路徑
     let emit = (nm, ...a) => {

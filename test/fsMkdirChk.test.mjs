@@ -5,6 +5,7 @@ import { makeLink, removeSandbox } from './tools/linkSandbox.mjs'
 import { scanDir, selfcheck, SELF } from './tools/fsMkdirChkScan.mjs'
 import * as fcf from '../src/fsCreateFolderCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
+import fsAppendLineCore from '../src/fsAppendLineCore.mjs'
 import fsCopyFileCore from '../src/fsCopyFileCore.mjs'
 import fsCopyFolderCore from '../src/fsCopyFolderCore.mjs'
 import fsCreateFileCore from '../src/fsCreateFileCore.mjs'
@@ -220,6 +221,7 @@ describe(`建立資料夾之回傳須被處理(R-FS-MKDIR-CHK-01)`, function() {
             ['fsRenameFileCore', ['n'], (J, fsx) => fsRenameFileCore(J('a.txt'), J('n', 'a.txt'), { fs: fsx, path })],
             ['fsRenameFolderCore', ['n'], (J, fsx) => fsRenameFolderCore(J('src'), J('n', 'src'), { fs: fsx, path })],
             ['fsWriteTextCore', ['n'], (J, fsx) => fsWriteTextCore(J('n', 'w.txt'), 'w', { fs: fsx, path })],
+            ['fsAppendLineCore', ['n'], (J, fsx) => fsAppendLineCore(J('n', 'w.txt'), 'w', { fs: fsx, path })],
             ['fsMergeFilesCore', ['n'], (J, fsx) => fsMergeFilesCore([J('a.txt')], J('n', 'm.bin'), { fs: fsx, path })],
         ]
 

@@ -3,9 +3,8 @@ import join from 'lodash-es/join.js'
 import isstr from './isstr.mjs'
 import isarr from './isarr.mjs'
 import isearr from './isearr.mjs'
-import isbol from './isbol.mjs'
 import replace from './replace.mjs'
-import cstr from './cstr.mjs'
+import textOf from './_textOf.mjs'
 
 
 //quoteCell, 字串格之寫法: 移除換行, 雙引號寫為兩個雙引號(RFC 4180 §2第7點), 以雙引號包住
@@ -28,19 +27,11 @@ function getCsv(mat, bom = true) {
     each(mat, (row) => {
         let cr = []
         each(row, (value) => {
-            if (isstr(value)) {
-                value = quoteCell(value)
+            let s = textOf(value)
+            if (isstr(value) || reNeedQuote.test(s)) { //非字串格轉出之文字(如String包裝物件、Symbol)含分隔字元者比照字串格
+                s = quoteCell(s)
             }
-            else if (isbol(value)) {
-                value = value ? 'true' : 'false'
-            }
-            else {
-                value = cstr(value)
-                if (reNeedQuote.test(value)) { //非字串格轉出之文字(如String包裝物件、Symbol)比照字串格
-                    value = quoteCell(value)
-                }
-            }
-            cr.push(value)
+            cr.push(s)
         })
         c += join(cr, ',') + '\r\n'
     })

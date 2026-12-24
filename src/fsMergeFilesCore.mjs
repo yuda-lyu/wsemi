@@ -15,6 +15,7 @@ import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { readLength } from './_arrayLength.mjs'
 import { statFollowOrNull, fileId, isSameFileFollow, detachTarget, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
+import { watchClose, waitClose, destroyStream } from './_fsStreamDone.mjs'
 
 
 let MSG_MERGE_SAME = 'invalid fpOut: must not be the same file as any of fpsIn'
@@ -78,10 +79,10 @@ function chkParts(fpsIn, { fs }, optPath) {
  * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者視同非陣列(reject 'invalid fpsIn: must be a non-empty array'；Proxy另以ownKeys隱藏索引鍵者無從偵測)
  * @param {String} fpOut 輸入合併後檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
- * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、openSync與closeSync(事前核對各切片能否讀取，openSync(fp, 'r')之回傳值原樣交closeSync，不能開啟者須拋錯)、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；自製串流者，createReadStream(fp)之回傳值須可用for await逐塊讀取，createWriteStream(fp)之回傳值須提供on(監聽'error'與'finish')、write(chunk, callback)(每次皆須於該塊寫完或失敗時呼叫callback；回傳非true時等該塊寫完才讀下一塊，不需drain事件)、end()(全部寫完後發出'finish')、destroy()；寫入流失敗時須發出'error'或以錯誤呼叫callback，自行destroy()而不帶錯誤亦不呼叫callback者無從得知，本函數不會結束；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, openSync, closeSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
+ * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、openSync與closeSync(事前核對各切片能否讀取，openSync(fp, 'r')之回傳值原樣交closeSync，不能開啟者須拋錯)、createReadStream、createWriteStream、unlinkSync(合併後刪除切片；輸出已存在且為他檔之硬連結(連結數大於1)時亦以之先移除輸出此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)，輸出為符號連結者照舊經之寫入其指向；資料夾不存在時另用mkdirSync，用到時才檢查)；自製串流者，createReadStream(fp)之回傳值須可用for await逐塊讀取，createWriteStream(fp)之回傳值須提供on(監聽'error'、'finish'與'close')、write(chunk, callback)(每次皆須於該塊寫完或失敗時呼叫callback；回傳非true時等該塊寫完才讀下一塊，不需drain事件)、end()(全部寫完後發出'finish')、destroy()，end與destroy皆於檔案關閉後發出'close'，或以布林值之closed屬性表示是否已關閉(兩者皆無者無從得知何時關閉，於寫完或出錯後等滿5秒才落定；讀取流提供on者亦同)；寫入流失敗時須發出'error'或以錯誤呼叫callback，自行destroy()而不帶錯誤亦不呼叫callback者無從得知，本函數不會結束；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync, openSync, closeSync, createReadStream, createWriteStream, unlinkSync'(不帶輸入值，先於建立資料夾、開啟輸出檔與刪除任何切片)
  * @param {String} [opt.fnOut=getFileName(fpOut)] 輸入合併後檔案名稱字串，僅回傳時會使用，預設getFileName(fpOut)
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾，並依其sep決定是否為Windows語意；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
- * @returns {Promise} 回傳Promise，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是既存檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'、與前面之切片為同一檔時reject說明字串'invalid fpsIn[i]: must not repeat another item'、不能開啟讀取時reject說明字串如'invalid fpsIn[i]: must be an existing file (code EBUSY)'(i為索引，不帶路徑)；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首而非磁碟代號、非\\?\UNC之形式(\\.\UNC\…亦受保護)(含具名管道)、遠端具名管道、最末段為'.'或'..'；R-FS-PROTECTED-01)與以分隔字元('/'或'\')結尾之路徑(Windows之開檔、讀取與刪除把'a.txt/'當成a.txt；同fsDeleteFileCore之判定，只依字面，'/'與'\'兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)：切片者reject說明字串'invalid fpsIn[i]: must be a file path'，輸出者reject說明字串'invalid fpOut: must be a file path'(不依存在與否；檔案路徑不以'/'、'\'結尾，不為根、磁碟根、UNC分享根、\\.\裝置，最末段不為'.'或'..'；皆不帶輸入值；輸出為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者不在此限，照常寫入；\\.\NUL、\\.\COM1等其他裝置路徑拒收)，於路徑之有效性檢查之後、不查狀態即拒收，先於讀取opt、建立資料夾、開啟輸出與刪除任何切片；輸出為某檔之資料流者(Windows語意)reject說明字串'invalid fpOut: must be a file or not exist'；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'
+ * @returns {Promise} 回傳Promise，合併完成與失敗皆於輸出與切片之檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除輸出或其所在之資料夾，輸出於關閉時才回報錯誤者亦為失敗，resolve回傳合併後物件，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpsIn須為非空陣列，否則reject說明字串'invalid fpsIn: must be a non-empty array'；切片不是既存檔案時reject說明字串'invalid fpsIn[i]: must be an existing file'、與前面之切片為同一檔時reject說明字串'invalid fpsIn[i]: must not repeat another item'、不能開啟讀取時reject說明字串如'invalid fpsIn[i]: must be an existing file (code EBUSY)'(i為索引，不帶路徑)；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首而非磁碟代號、非\\?\UNC之形式(\\.\UNC\…亦受保護)(含具名管道)、遠端具名管道、最末段為'.'或'..'；R-FS-PROTECTED-01)與以分隔字元('/'或'\')結尾之路徑(Windows之開檔、讀取與刪除把'a.txt/'當成a.txt；同fsDeleteFileCore之判定，只依字面，'/'與'\'兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)：切片者reject說明字串'invalid fpsIn[i]: must be a file path'，輸出者reject說明字串'invalid fpOut: must be a file path'(不依存在與否；檔案路徑不以'/'、'\'結尾，不為根、磁碟根、UNC分享根、\\.\裝置，最末段不為'.'或'..'；皆不帶輸入值；輸出為本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')者不在此限，照常寫入；\\.\NUL、\\.\COM1等其他裝置路徑拒收)，於路徑之有效性檢查之後、不查狀態即拒收，先於讀取opt、建立資料夾、開啟輸出與刪除任何切片；輸出為某檔之資料流者(Windows語意)reject說明字串'invalid fpOut: must be a file or not exist'；Node原生錯誤(如ENOENT、ENOSPC)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOSPC)'
  * @example
  * //need test in nodejs
  *
@@ -89,7 +90,6 @@ function chkParts(fpsIn, { fs }, optPath) {
  *
  */
 async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
-    let errTemp = ''
 
     //getErrMsg, 取錯誤之message, message非字串(無、數字、null等)則轉字串, 恆回字串; 讀取與轉字串皆可能拋錯(注入之fs可拋出或使寫入流以非Error之值出錯: null、無原型物件、已撤銷之Proxy), 寫入流之error監聽與catch共用
     //不可以get之預設值引數先求值String(err)(其拋錯會跳過catch內之destroy且pm不settle), 監聽器內亦不可直接讀err.message(拋錯即成未捕捉例外且pm不settle)
@@ -172,6 +172,38 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
     let pmWrite = genPm()
     pmWrite.catch(() => {}) //write於兩片之間(無人race時)出錯, pmWrite之reject會成為unhandledRejection, 故先掛空catch標記已處理; 實際處置在下方error監聽與迴圈頂端之bErrWrite檢查
 
+    //streamRead, 併入中之切片之讀取流
+    let streamRead = null
+
+    //end, 讀寫兩端皆關閉後才落定(R-FS-STREAM-DONE-01), 只執行一次: 有錯誤訊息(含等待期間寫入流才出錯者)即reject, 否則resolve r
+    let msgErr = null
+    let bEnd = false
+    let end = (r) => {
+        if (bEnd) {
+            return
+        }
+        bEnd = true
+        Promise.all([waitClose(streamRead), waitClose(streamWrite)])
+            .then(() => {
+                if (msgErr !== null) {
+                    pm.reject(msgErr)
+                }
+                else {
+                    pm.resolve(r)
+                }
+            })
+    }
+
+    //fail, 失敗之訊息以最先者為準; 銷毀讀寫兩端以釋放fd: throw路徑(如切片缺失)之寫入流已成功開檔, 不destroy則fd殘留至程序結束; 已出錯之寫入流destroy為無害重複
+    let fail = (msg) => {
+        if (msgErr === null) {
+            msgErr = msg
+        }
+        destroyStream(streamRead)
+        destroyStream(streamWrite)
+        end()
+    }
+
     //攔截錯誤, 注意stream是非同步故try catch是無法攔截的, 須各自監聽read與write串流的error事件處理, 此處是攔截串流以外的錯誤
     try {
 
@@ -219,19 +251,18 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         detachTarget(fpOut, { fs })
 
         //streamWrite
-        streamWrite = fs.createWriteStream(fpOut)
+        streamWrite = watchClose(fs.createWriteStream(fpOut))
 
         //error, 若有error則不會觸發finish
         streamWrite.on('error', (err) => {
             // console.log(`merge filename[${filename}] err`, err)
             bErrWrite = true
             errWrite = err
-            errTemp = getErrMsg(err) //待確認用err.toString()還是err.message更佳 bbb
             pmWrite.reject(err)
-            pm.reject(errTemp)
+            fail(getErrMsg(err)) //待確認用err.toString()還是err.message更佳 bbb
         })
 
-        //finish, end之後檔案未必完成寫入會有時間差, 得要監聽finish才能確定寫入檔案完成
+        //finish, end之後檔案未必完成寫入會有時間差, 得要監聽finish才能確定寫入檔案完成, 其後待檔案關閉才回報完成
         streamWrite.on('finish', () => {
             // console.log(`merge filename[${filename}] end`)
 
@@ -243,8 +274,8 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             // let s = fs.statSync(fpOut)
             // console.log('s.size', s.size)
 
-            //resolve
-            pm.resolve(r)
+            //end
+            end(r)
 
         })
 
@@ -294,7 +325,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             let transfer = async () => {
 
                 //streamRead, for await之下read出錯會直接拋出, 中途throw亦會自動destroy
-                let streamRead = fs.createReadStream(fpIn)
+                streamRead = watchClose(fs.createReadStream(fpIn))
                 // console.log('fpIn',fpIn)
 
                 //pmAll, 本片至今各chunk之write callback皆成功
@@ -356,16 +387,8 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
     }
     catch (err) {
 
-        //errTemp, 取錯誤之message, 無則轉字串(見getErrMsg)
-        errTemp = getErrMsg(err)
-
-        //destroy, 釋放fd: throw路徑(如切片缺失)之寫入流已成功開檔, 不destroy則fd殘留至程序結束; 已出錯之寫入流destroy為無害重複
-        try {
-            streamWrite.destroy()
-        }
-        catch (e) {}
-
-        pm.reject(errTemp)
+        //fail, 取錯誤之message, 無則轉字串(見getErrMsg)
+        fail(getErrMsg(err))
     }
 
     return pm

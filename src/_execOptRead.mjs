@@ -14,6 +14,7 @@ function execOptChk(rd) {
 
 //execOptRead, 以getOptReader(rd)讀opt之一個自有鍵, 內部共用不對外(dspec V4、R-EXEC-OWNOPT-01)
 //  getOptReader只讀一般物件之自有屬性(不讀繼承鍵: Object.prototype被汙染時不洩入), 每鍵只取一次(getter只呼叫一次), 取描述子或getter拋錯為'unreadable'
+//  診斷用之debug、funLog不經本函數: 各函數直接取rd.debug、rd.funLog(已由getOptReader於入口讀過, 不可讀者視為未給: 診斷設定讀不出不使本體不執行)
 //  本函數於該鍵為'unreadable'時拋出(該鍵之取描述子、getter拋錯), 由呼叫端之try承接並以各函數既有之結果物件或reject說明字串回報(固定訊息, 不含getter所拋之文字, V19、V20); 其餘(未給、opt為陣列、類別實例、已撤銷之Proxy等非一般物件)回傳undefined或原值(opt本身不可讀之處置見execOptChk)
 //  不是第二套讀取器: 只包一層rd.status與rd.read, 讀取之單一實作仍在getOptReader
 function execOptRead(rd, key) {
@@ -25,18 +26,5 @@ function execOptRead(rd, key) {
 }
 
 
-//execOptDbg, 取opt.debug與opt.funLog(已由getOptReader於入口讀過, 不再讀呼叫端之opt)之{ debug, funLog }, 供optVal.defer之flush與下層函數沿用
-//  debug不可讀、或debug為true而funLog不可讀時拋出(同execOptRead, 維持「讀取拋錯以各函數既有之結果回報」之行為); funLog只於debug為true時才讀(同getOptReader)
-function execOptDbg(rd) {
-    if (rd.status('debug') === 'unreadable') {
-        throw new Error(MSG_UNREADABLE)
-    }
-    if (rd.debug && rd.status('funLog') === 'unreadable') {
-        throw new Error(MSG_UNREADABLE)
-    }
-    return { debug: rd.debug, funLog: rd.funLog }
-}
-
-
-export { execOptDbg, execOptChk }
+export { execOptChk }
 export default execOptRead

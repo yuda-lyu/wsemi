@@ -438,14 +438,15 @@ describe('chkOrmStr 與 cvOrmFind 單一出處(規則5)', function() {
         assert.deepStrictEqual(hits.sort(), [
             '_cvOrmFindCases.mjs', //案例資料(含孤立代理字串值)
             '_cvOrmStrCases.mjs', //案例資料
-            '_diagKit.mjs', //診斷文字截長時切點避開代理對(cutAt, 僅比對碼元範圍), 非檢核(R-DIAG-01, diag-run02)
             '_ormMsgClean.mjs', //訊息鍵名清除(成對代理不拆開), 非檢核
             '_ormPathCut.mjs', //路徑尾端截斷時切點避開代理對(僅比對碼元範圍, 字串良構判定一律委派chkOrmStr; cvOrmFind與chkOrmData共用)
             '_safeText.mjs', //訊息內程式常數之淨化(孤立者換成?, 帶u旗標之字元範圍), 非檢核(2026-12-15守門補認花括號寫法後補登)
-            '_strCp.mjs', //strTruncate之opt.byCodePoint以code point切取(僅比對碼元範圍), 非檢核(排程第895項B1)
+            '_strCp.mjs', //截斷字串時切點避開代理對(以code point計與以碼元計兩種, 僅比對碼元範圍; strTruncate、getErrorMessage等共用), 非檢核(排程第895項B1、R-STR-CUT-01)
             '_utf8Len.mjs', //UTF-8位元組數: codePointAt只用於計位元組數(strleft之opt.byUtf8Bytes與暫存名截短共用, 第1370項), 不判定良構, 非檢核(R-FS-SAFE-01規則14)
             'chkOrmStr.mjs', //唯一擁有者
             'cvJsStr.mjs', //轉為JS字串字面值: 逐碼元改寫(孤立者寫成跳脫, 成對者原樣), 不判定良構, 非檢核(R-CVJS-01)
+            'lowerFind.mjs', //路徑與訊息截斷時切點避開代理對(halfAt, 僅比對碼元範圍; 該檔須零import故不用_strCp), 非檢核(R-STR-CUT-01、R-LOWER-01)
+            'lowerFindEq.mjs', //同lowerFind.mjs
             'sanitizeFileName.mjs', //孤立者換為底線(帶u旗標之字元範圍), 輸出由isFileName(委派chkOrmStr)判定, 非檢核(R-NAME-SANITIZE-01規則3)
             'str2u8arr.mjs', //UTF-8互轉(R-UTF8-01), 另一用途
         ])

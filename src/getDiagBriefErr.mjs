@@ -18,12 +18,12 @@ let readArr = (opt, k) => {
 }
 
 
-//isCode, 代碼是否在允許之集合內(SYS、NODE恆含, 其餘依宣告之集合名稱); 字串與整數皆只收明列者
+//isCode, 代碼是否在允許之集合內(SYS、NODE、WSEMI恆含, 其餘依宣告之集合名稱); 字串與整數皆只收明列者
 let isCode = (c, names) => {
     if (typeof c !== 'string' && !(typeof c === 'number' && Number.isInteger(c))) {
         return false
     }
-    for (let n of ['SYS', 'NODE', ...names]) {
+    for (let n of ['SYS', 'NODE', 'WSEMI', ...names]) {
         if (Object.prototype.hasOwnProperty.call(CODES, n) && CODES[n].indexOf(c) >= 0) {
             return true
         }
@@ -71,14 +71,15 @@ let codeOf = (b) => {
  * (原型鏈首個name若為字串資料屬性且非Error即取之，否則首個自有資料constructor之自有資料name)，僅在內建錯誤類別名或opt.types所列者照列；類別名不在其中時，opt.types另以建構子名(首個自有資料constructor之自有資料name)比對，
  * 在opt.types者列建構子名(實例自設name者，如pg之DatabaseError實例之name為'error'，宣告types:['DatabaseError']即列DatabaseError)；其餘一律'Error'(建構子名只與opt.types比對，不與內建錯誤類別名之集合比對)；其他物件為'object'
  *
- * errCode: 取自有資料屬性code(不執行getter)，不在允許集合者依序取opt.nested各鍵所指物件之自有資料code(深度1)；允許集合為系統錯誤名(SYS)、Node內部與TLS代碼及undici(Node內建fetch)之連線與回應層代碼(NODE，如UND_ERR_SOCKET、UND_ERR_CONNECT_TIMEOUT、UND_ERR_HEADERS_TIMEOUT、UND_ERR_BODY_TIMEOUT)與opt.codes所宣告之集合
- * (sqlstate、sqlite、mysql、mssql、mongo、mongoServer、lmdb、level)，不用任何樣式，整數只收集合明列者(mongoServer、mssql)
+ * errCode: 取自有資料屬性code(不執行getter)，不在允許集合者依序取opt.nested各鍵所指物件之自有資料code(深度1)；允許集合為系統錯誤名(SYS)、Node內部與TLS代碼及undici(Node內建fetch)之連線與回應層代碼(NODE，如UND_ERR_SOCKET、UND_ERR_CONNECT_TIMEOUT、UND_ERR_HEADERS_TIMEOUT、UND_ERR_BODY_TIMEOUT)、本套件pmTimeout之逾時代碼(WSEMI，TIMEOUT)與opt.codes所宣告之集合
+ * (sqlstate、sqlite、mysql、mssql、mongo、mongoServer、lmdb、level)，不用任何樣式，整數只收集合明列者(mongoServer、mssql)。
+ * 本身之code在允許集合內者即採用，不再看opt.nested：外層之code為TIMEOUT而cause之code為ECONNREFUSED者，只列TIMEOUT；代碼不分來源，使用端自設code為'TIMEOUT'之錯誤亦列
  *
  * 回傳以物件字面值一次建成{ errType }或{ errType, errCode }；內部任何失敗回{ errType: 'unknown' }；不執行使用端程式、永不拋錯
  *
  * opt.format恰為'text'時改回行內字串'(errType)'或'(errType errCode)'(如'(Error ENOENT)'、'(TypeError ECONNREFUSED)'，內部失敗為'(unknown)')，供把摘要嵌入一行log或固定詞彙之訊息(取代各自以JSON.stringify或自組類別名與代碼)，內容同物件格式(類別名與代碼皆為白名單內之識別字，不含空白以外之分隔)；其餘值(含未給)為物件格式(只讀自有資料屬性)
  *
- * opt.format恰為'error'時回傳每次新建之固定說明Error，供不得帶出原錯誤訊息之對外拋出或reject(排程第1184項③)：代碼在允許集合內(SYS、NODE與opt.codes所宣告者，opt.nested之判定同上)者message為'operation failed (code X)'並帶自有資料屬性code(同值同型別，如字串'ECONNREFUSED'、整數11000)，否則message為'operation failed'且無code；
+ * opt.format恰為'error'時回傳每次新建之固定說明Error，供不得帶出原錯誤訊息之對外拋出或reject(排程第1184項③)：代碼在允許集合內(SYS、NODE、WSEMI與opt.codes所宣告者，opt.nested之判定同上)者message為'operation failed (code X)'並帶自有資料屬性code(同值同型別，如字串'ECONNREFUSED'、整數11000)，否則message為'operation failed'且無code；
  * 不含原錯誤之訊息、堆疊、cause與其他屬性，errType亦不輸出(類別名不入訊息)；內部失敗與無法讀取者(可偵測之Proxy等)為'operation failed'且無code。詞彙與Error之形狀(message、自有code、不帶原訊息與堆疊與cause)與fs系函數之錯誤淨化共用單一來源(內部模組_opFailed)，兩處之訊息逐字相同
  *
  * fetch(Node之undici)之網路錯誤為TypeError('fetch failed')，系統錯誤碼(ECONNREFUSED、ENOTFOUND、ECONNRESET等)與undici之代碼(UND_ERR_SOCKET、UND_ERR_HEADERS_TIMEOUT等; 讀本體時中途斷線為TypeError('terminated'))在其cause.code而非本身之code，須宣告opt.nested: ['cause']才取得(見範例)；cause為AggregateError(多位址皆連不上)時其自有code亦可取得
@@ -105,6 +106,14 @@ let codeOf = (b) => {
  * e2.code = '23505'
  * console.log(getDiagBriefErr(e2), getDiagBriefErr(e2, { codes: ['sqlstate'] }))
  * // => { errType: 'Error' } { errType: 'Error', errCode: '23505' }
+ *
+ * try {
+ *     await pmTimeout(new Promise(() => {}), 10, { label: 'job 7' })
+ * }
+ * catch (err) {
+ *     console.log(getDiagBriefErr(err))
+ *     // => { errType: 'Error', errCode: 'TIMEOUT' }
+ * }
  *
  * console.log(getDiagBriefErr(e, { format: 'text' }), getDiagBriefErr(new RangeError('x'), { format: 'text' }))
  * // => '(Error ECONNREFUSED)' '(RangeError)'

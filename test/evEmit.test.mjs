@@ -344,11 +344,12 @@ describe(`evEmit 通報經getDiag出口(R-DIAG-01規則14)`, function() {
             })
             evEmit(ev, 'ev', [], opt)
             evEmit(ev, 'ev', [], { tag: 't'.repeat(300) })
+            evEmit(ev, 'ev', [], { tag: `${'t'.repeat(63)}\u{1F600}tail` }) //第64碼元為代理對之前半: 該對整個不取(R-STR-CUT-01)
         }
         finally {
             cap.restore()
         }
-        assert.strict.deepStrictEqual(rec.calls.map((c) => c.args[0]), ['[wsemi once] listener threw', `[wsemi ${'t'.repeat(64)}] listener threw`])
+        assert.strict.deepStrictEqual(rec.calls.map((c) => c.args[0]), ['[wsemi once] listener threw', `[wsemi ${'t'.repeat(64)}] listener threw`, `[wsemi ${'t'.repeat(63)}] listener threw`])
         assert.strict.deepStrictEqual([reads, dump(rec.calls).includes(SENT)], [1, false])
     })
 

@@ -57,6 +57,7 @@ describe(`cvErr`, function() {
             assert.deepStrictEqual(cvErr(new Error('')), { err: 'Error', name: 'Error' })
             assert.deepStrictEqual(cvErr(new TypeError('')), { err: 'TypeError', name: 'TypeError' })
             assert.deepStrictEqual(cvErr(new AggregateError([], '')), { err: 'AggregateError', name: 'AggregateError' })
+            assert.deepStrictEqual(cvErr(new AggregateError([new Error('10.0.0.1 secret')], '')), { err: 'AggregateError', name: 'AggregateError' }) //errors之文字不外送
         })
 
         it(`【表】new Error('', { cause })取name, 不帶出cause之文字`, function() {
@@ -283,6 +284,13 @@ describe(`cvErr`, function() {
             assert.deepStrictEqual(cvErr({}), { err: '{}' })
             assert.deepStrictEqual(cvErr({ cause: E() }), { err: '{}' })
             assert.deepStrictEqual(cvErr({ message: undefined, cause: E() }), { err: '{}' })
+        })
+
+        it(`【表】{ message: '', errors }為'unknown error', 不帶出errors之文字(getErrorMessage一般模式則取之)`, function() {
+            let mk = () => ({ message: '', errors: [new Error('ERRORS-TEXT-81'), 'ERRORS-STR-82'] })
+            assert.strictEqual(getErrorMessage(mk()), 'ERRORS-TEXT-81; ERRORS-STR-82') //前提: 一般模式取errors各項
+            assert.deepStrictEqual(cvErr(mk()), { err: 'unknown error' })
+            assert.deepStrictEqual(cvErr({ ...mk(), cause: E() }), { err: 'unknown error' })
         })
 
         it(`【表】{ message: '', cause: E }為'unknown error'`, function() {

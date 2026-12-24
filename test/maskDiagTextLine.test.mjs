@@ -197,6 +197,40 @@ describe(`maskDiagText opt.maxInput/oneline/maxLen`, function() {
             assert.strict.deepStrictEqual(maskDiagText('x https://u:pw@h/p y', [], { maxInput: 9 }), 'x https:/…(len=20)') //帳密段整個在截點之後: 截點前之原文照輸出
         })
 
+        it(`should keep a lone surrogate of the input at the cut: only a pair split by the cut is dropped (R-STR-CUT-01)`, function() {
+            //R-STR-CUT-01規則2: 輸入本來就有之孤立代理碼元照留; 切點落在一對中間者該對整個不取(少1碼元)
+            let cases = [
+                ['a\ud83dbc', 2, 'a\ud83d…(len=4)'], //截點前為孤立高位, 其後為一般字元
+                ['a\ud83d\ud83d\ude00', 2, 'a\ud83d…(len=4)'], //截點前為孤立高位, 其後為另一對之高位: 切點不在一對中間
+                ['a\ud83d\ud83d\ude00', 3, 'a\ud83d…(len=4)'], //切點在其後那一對中間: 只少取那一對, 其前之孤立高位照留
+                ['a\ude00bc', 2, 'a\ude00…(len=4)'], //截點前為孤立低位
+                ['ab\ude00c', 2, 'ab…(len=4)'], //截點後為孤立低位而其前為一般字元
+                ['\ud83dbc', 1, '\ud83d…(len=3)'], //只取1碼元
+                ['a\ud83d\ude00b', 2, 'a…(len=4)'], //對照: 成對者整對不取
+                ['a\ud83d\ude00b', 3, 'a\ud83d\ude00…(len=4)'], //對照: 切點恰在一對之後
+            ]
+            for (let [s, n, want] of cases) {
+                for (let oneline of [false, true]) { //不單行化與單行化為兩條程式路徑(maskStr、maskLine)
+                    assert.strict.deepStrictEqual(maskDiagText(s, [], { maxInput: n, oneline }), want, `${JSON.stringify(s)} n=${n} oneline=${oneline}`)
+                }
+            }
+        })
+
+        it(`should still mask a secret crossing the cut when the code unit before the cut is a lone surrogate of the secret (nothing of the secret is shown)`, function() {
+            //規則26: 跨截點之秘密於截點前之部分亦遮; 照留孤立代理碼元不得使秘密之一段露出
+            let cases = [
+                ['xx\ud83dsecret9 y', '\ud83dsecret9', 3, 'xx***…(len=12)'], //秘密以孤立高位起首, 截點恰在其後
+                ['xx\ud83dsecret9 y', '\ud83dsecret9', 5, 'xx***…(len=12)'],
+                ['xxsec\ud83dret9 y', 'sec\ud83dret9', 6, 'xx***…(len=12)'], //孤立高位在秘密中間, 截點恰在其後
+                ['xxsecret9\ud83d y', 'secret9\ud83d', 10, 'xx***…(len=12)'], //孤立高位為秘密之末碼元
+            ]
+            for (let [s, sec, n, want] of cases) {
+                for (let oneline of [false, true]) {
+                    assert.strict.deepStrictEqual(maskDiagText(s, [sec], { maxInput: n, oneline }), want, `${JSON.stringify(s)} n=${n} oneline=${oneline}`)
+                }
+            }
+        })
+
     })
 
     describe(`opt.oneline`, function() {
@@ -482,6 +516,24 @@ describe(`maskDiagText opt.maxInput/oneline/maxLen`, function() {
             assert.strict.deepStrictEqual(maskDiagText(text, [], { oneline: true, maxInput: 10 }), `…(len=${text.length})`)
             //不給oneline者不重算視窗、不縮短
             assert.strict.deepStrictEqual(maskDiagText(text, [], { maxInput: 10 }), `${'z'.repeat(10)}…(len=${text.length})`)
+        })
+
+        it(`should not leave half a surrogate pair when the output is shortened for the look-ahead need (R-STR-CUT-01)`, function() {
+            //規則26: 輸出縮短至「視窗正規化後之長度減1024」, 該位置在代理對中間者再少1個碼元
+            //夾具: 開頭1200個表情符號(2400碼元, 截點2400), 其後1或2個y與超過延伸上限之空白, 最後end; 視窗正規化後之長度差1, 故縮短後之截點一個在代理對中間、一個不在
+            let E = '\u{1F600}'
+            let nW = 0
+            for (let mid of ['y', 'yy']) {
+                let body = E.repeat(1200)
+                let text = `${body}${mid}${' '.repeat(1048576 + 100)}end`
+                let w = kit.normLine(text.slice(0, body.length + 1048576)).length - 1024 //縮短後之輸出上限(未避開代理對)
+                let half = body.charCodeAt(w) >= 0xdc00 && body.charCodeAt(w) <= 0xdfff
+                nW += half ? 1 : 0
+                let want = body.slice(0, half ? w - 1 : w)
+                assert.strict.deepStrictEqual(want.isWellFormed(), true)
+                assert.strict.deepStrictEqual(maskDiagText(text, [], { oneline: true, maxInput: body.length }), `${want}…(len=${text.length})`, `mid=${mid}`)
+            }
+            assert.strict.deepStrictEqual(nW, 1) //自檢: 兩個夾具恰一個之截點在代理對中間
         })
 
         it(`should not enter the whitespace extension without oneline when a surrogate pair at the window end shortens the window by one unit`, function() {

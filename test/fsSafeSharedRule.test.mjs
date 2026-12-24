@@ -191,6 +191,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
             '_chkPathMsg.mjs': { isProtectedFilePath: 1 }, //排程第917項第6項: opt.file(可寫之檔案路徑)之判定; 第1081項⑫起判定之單一實作自chkPath.mjs移至此(chkPath與rd.strictPath共用)
             'downloadExcelFileFromData.mjs': { isProtectedFilePath: 1 },
             'execCliJsonFile.mjs': { isProtectedFilePath: 1 },
+            'fsAppendLineCore.mjs': { isProtectedFilePath: 1 }, //R-FS-APPEND-LINE-01: 本機具名管道亦拒收, 不在下案之例外站點
             'fsBuildWriteStreamText.mjs': { isProtectedFilePath: 1 },
             'fsCleanFolderCore.mjs': { isProtectedPath: 1 },
             'fsCopyFileCore.mjs': { isProtectedFilePath: 2 },

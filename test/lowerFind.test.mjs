@@ -754,4 +754,27 @@ describe(`lowerFind 路徑之控制字元與格式字元(twsm1b)`, function() {
         assert.strict.deepStrictEqual(ir2.p, `find.${col2}`)
     })
 
+    it(`should not leave half a surrogate pair when a long column name is cut in the path (R-STR-CUT-01)`, function() {
+        //欄名限30碼元: 第30碼元為代理對之前半者該對整個不取; 欄名本身(c)不變
+        let K = '\u{20BB7}' //2碼元
+        let f = (col) => {
+            let ir = lowerFind(nul({ [col]: 2 }), { maxParams: 10 })
+            assert.strict.deepStrictEqual(ir.c, col)
+            return ir.p
+        }
+        assert.strict.deepStrictEqual(f(`${'x'.repeat(29)}${K}b`), `find.${'x'.repeat(29)}...`)
+        assert.strict.deepStrictEqual(f(`${'x'.repeat(28)}${K}b`), `find.${'x'.repeat(28)}${K}...`)
+        assert.strict.deepStrictEqual(f(K.repeat(15)), `find.${K.repeat(15)}`) //恰30碼元, 不截
+        assert.strict.deepStrictEqual(f(`${'x'.repeat(29)}\ud83db`), `find.${'x'.repeat(29)}\ud83d...`) //輸入本來就有之孤立代理碼元照留
+    })
+
+    it(`should not leave half a surrogate pair when a rejection reason of opt.checkColumn is cut at 200 units (R-STR-CUT-01)`, function() {
+        let K = '\u{20BB7}'
+        let reason = `${'r'.repeat(199)}${K}z`
+        assert.throws(() => lowerFind(nul({ a: 1 }), { maxParams: 10, checkColumn: () => reason }), (err) => {
+            assert.strict.deepStrictEqual(err.message, `invalid find: ${'r'.repeat(199)}... at [find.a]`)
+            return true
+        })
+    })
+
 })

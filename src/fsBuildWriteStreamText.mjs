@@ -3,6 +3,7 @@ import genPm from './genPm.mjs'
 import fsErrMsg from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import { isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
+import { watchClose, waitClose } from './_fsStreamDone.mjs'
 
 
 /**
@@ -10,7 +11,7 @@ import { isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsBuildWriteStreamText.test.mjs Github}
  * @memberOf wsemi
- * @returns {Object} 回傳函數物件，提供creat、write、end函數，create代表創建stream，可輸入fp為檔案路徑字串，回傳Promise，寫入完成(finish)時resolve，開檔或寫入失敗(含fp無效)時reject錯誤訊息字串，不同步拋出(fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不開檔即reject說明字串'invalid fp: must be a file path'(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)；本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')照常開啟)，該Promise已標記為已處理(呼叫端未接時不成為未處理之rejection，await者仍收到reject)，write代表寫入字串，輸入c為字串(預設為行)，須於create後呼叫(未create即呼叫則同步拋錯)，create失敗後呼叫則不動作，end代表結束stream，無輸入，回傳Promise，於stream關閉(close)後resolve，未create或stream已關閉(如開檔失敗)時直接resolve
+ * @returns {Object} 回傳函數物件，提供creat、write、end函數，create代表創建stream，可輸入fp為檔案路徑字串，回傳Promise，全部寫完且檔案已關閉(close)時resolve，開檔、寫入或關閉失敗(含fp無效)時reject錯誤訊息字串(已開檔者亦於檔案關閉後)，不同步拋出，故落定後可立即改名、刪除該檔或其所在之資料夾(fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不開檔即reject說明字串'invalid fp: must be a file path'(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)；本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')照常開啟)，該Promise已標記為已處理(呼叫端未接時不成為未處理之rejection，await者仍收到reject)，write代表寫入字串，輸入c為字串(預設為行)，須於create後呼叫(未create即呼叫則同步拋錯)，create失敗後呼叫則不動作，end代表結束stream，無輸入，回傳Promise，於stream關閉(close)後resolve，未create或stream已關閉(如開檔失敗)時直接resolve
  * @example
  * need test in nodejs.
  *
@@ -87,7 +88,7 @@ function fsBuildWriteStreamText() {
 
         //createWriteStream, 同步拋錯(無效路徑已於上方檢查, 此處為其他原因)時轉為reject
         try {
-            stream = fs.createWriteStream(fp, { flags: 'w', encoding: 'utf8' })
+            stream = watchClose(fs.createWriteStream(fp, { flags: 'w', encoding: 'utf8' }))
         }
         catch (err) {
             stream = null //無開啟中之串流, end直接resolve
@@ -96,15 +97,32 @@ function fsBuildWriteStreamText() {
             return pm
         }
 
+        //settle, 寫完或失敗後, 檔案已關閉才落定(R-FS-STREAM-DONE-01); 於此先掛close之監聽, 使本Promise仍先於end()者落定
+        let msgErr = null
+        let bDone = false
+        let settle = () => {
+            if (msgErr !== null) {
+                pm.reject(msgErr)
+            }
+            else if (bDone) {
+                pm.resolve()
+            }
+        }
+        stream.on('close', settle)
+
         //finish
         stream.on('finish', () => {
-            pm.resolve()
+            bDone = true
+            waitClose(stream).then(settle)
         })
 
         //error
         stream.on('error', (err) => {
             failed = true
-            pm.reject(fsErrMsg(err)) //與fs系其他函數一致以字串reject; Node原生錯誤改固定詞彙加錯誤碼(不帶路徑, V20)
+            if (msgErr === null) {
+                msgErr = fsErrMsg(err) //與fs系其他函數一致以字串reject; Node原生錯誤改固定詞彙加錯誤碼(不帶路徑, V20)
+            }
+            waitClose(stream).then(settle)
         })
 
         return pm

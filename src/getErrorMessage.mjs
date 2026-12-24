@@ -4,6 +4,7 @@ import isestr from './isestr.mjs'
 import optVal from './_optVal.mjs'
 import unbox from './_unbox.mjs'
 import { NO_CAUSE } from './_errMsgKey.mjs'
+import { headCu } from './_strCp.mjs'
 
 
 //levelCauseMax、levelJsonMax、lengthMessageMax: opt類參數(opt之鍵), 有效整數且為個數(iseint, use: 'count'; 前兩者min: 1, lengthMessageMax可為0代表不限制長度), 非預期(含小數、超出個數範圍、Infinity、'0x10'、包裝物件等)改用預設8、6、0, 不報錯; opt.debug為true時另以固定詞彙警告
@@ -251,7 +252,7 @@ function readAggregate(err, o) {
         if (x === err) {
             continue //errors含自身者跳過, 避免重複展開
         }
-        let m = core(x, { ...o, useCause: false, useAggregate: false, noCause: false })
+        let m = core(x, { ...o, useCause: false, useAggregate: false, useErrors: false, noCause: false })
         if (m !== '') {
             ms.push(m)
         }
@@ -319,12 +320,13 @@ function core(err, o) {
         }
 
         //message為空字串, 屬「有message欄位但無內容」, 沿用既有語意回空字串
-        //  惟若有cause則取之, 因該情形下呼叫端與本函數皆取不到任何資訊, 而資訊確實存在; cause亦無而useAggregate為true者取errors各項
+        //  惟若有cause則取之, 因該情形下呼叫端與本函數皆取不到任何資訊, 而資訊確實存在; cause亦無者取errors各項, 不論useAggregate為何(理由同cause):
+        //  Node連localhost而兩個位址皆連不上時即為此形(message為空, 各次連線之錯誤在errors)
         let c = readCause(err, o)
         if (c !== '') {
             return c
         }
-        return o.useAggregate ? readAggregate(err, o) : ''
+        return o.useErrors ? readAggregate(err, o) : ''
     }
 
     //message非字串者先正規化
@@ -394,10 +396,10 @@ function core(err, o) {
  * @param {*} err 傳入任意錯誤資料
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.useCause=false] 輸入是否串接cause鏈布林值，若為true則將各層cause之訊息以' <- '串接(訊息為空之層略過)，預設false。惟外層message為空字串時，不論本項為何皆取cause，因該情形下無其他資訊來源
- * @param {Boolean} [opt.useAggregate=false] 輸入是否附加AggregateError之errors各項訊息布林值，若為true則以'; '串接後置於方括號內(errors讀不到者視為無，單項讀不到者略過該項)；沒有message，或message為空字串且取不到cause者，回傳各項訊息以'; '串接之文字(不加方括號)；各層cause亦同此規則(如fetch連線失敗，其cause為message空白之AggregateError，另給opt.useCause為true即得各次連線之錯誤)，預設false
+ * @param {Boolean} [opt.useAggregate=false] 輸入是否附加AggregateError之errors各項訊息布林值，若為true則以'; '串接後置於方括號內(errors讀不到者視為無，單項讀不到者略過該項)；沒有message者回傳各項訊息以'; '串接之文字(不加方括號)，預設false。惟message為空字串且取不到cause者，不論本項為何皆取errors各項(同上格式)，因該情形下無其他資訊來源(如連線localhost而各位址皆連不上)；各層cause亦同此規則(如fetch連線失敗，其cause為message空白之AggregateError，給opt.useCause為true即得各次連線之錯誤)
  * @param {Integer|String} [opt.levelCauseMax=8] 輸入cause鏈與errors之最大展開層數，opt類參數(有效整數，個數1~4294967295，數字字串亦可，去頭尾空白後取值)，非預期之輸入(0、負數、小數、Infinity、'0x10'、包裝物件、超出範圍等)視為未給而改用預設，不報錯，預設8
  * @param {Integer|String} [opt.levelJsonMax=6] 輸入序列化之最大巢狀深度，超過者以'[Deep]'表示，規則同opt.levelCauseMax，預設6
- * @param {Integer|String} [opt.lengthMessageMax=0] 輸入回傳字串之最大長度，超過者截斷並以'...'標記，該標記計入本上限內，opt類參數(有效整數，個數0~4294967295，數字字串亦可)，非預期之輸入視為未給而改用預設，預設0代表不限制長度
+ * @param {Integer|String} [opt.lengthMessageMax=0] 輸入回傳字串之最大長度，以UTF-16碼元計，超過者截斷並以'...'標記，該標記計入本上限內，切點落在代理對(如表情符號)中間時該對整個不取，opt類參數(有效整數，個數0~4294967295，數字字串亦可)，非預期之輸入視為未給而改用預設，預設0代表不限制長度
  * @param {Boolean} [opt.debug=false] 輸入是否於上列三個數值之opt為非預期之輸入而改用預設時輸出警告布林值，非布林視為false，警告為固定詞彙(不含傳入之值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告出口函數，以(msg, { fn, reason, key })呼叫，未給則用console.warn，預設null
  * @returns {String} 回傳錯誤訊息字串。無法提取時回傳空字串。序列化時循環參照處以'[Circular]'表示、BigInt轉為字串，此二標記不做跳脫，應用資料內若恰有相同字串將無法分辨；函數與類別(含message、cause、errors之項為函數者)回傳其非空字串之message，否則為'[Function]'，不輸出原始碼；陣列只取其JSON，無法序列化者為'[object Array]'(不以toString取文字，其元素之函數會成為原始碼)
@@ -474,6 +476,14 @@ function core(err, o) {
  *     console.log(getErrorMessage(err, { useAggregate: true }))
  * }
  * // => outer [e1; e2]
+ *
+ * try {
+ *     throw new AggregateError([new Error('connect ECONNREFUSED ::1:80'), new Error('connect ECONNREFUSED 127.0.0.1:80')], '')
+ * }
+ * catch (err) {
+ *     console.log(getErrorMessage(err))
+ * }
+ * // => connect ECONNREFUSED ::1:80; connect ECONNREFUSED 127.0.0.1:80
  *
  * try {
  *     throw new Error('fetch failed', { cause: new AggregateError([new Error('e1'), new Error('e2')], '') })
@@ -620,6 +630,7 @@ function getErrorMessage(err, opt = {}) {
     let optCore = {
         useCause,
         useAggregate,
+        useErrors: !noCause, //訊息為空者取errors各項; 內部模式(cvErr)不取, errors之項不再展開(readAggregate)
         levelCauseMax,
         levelJsonMax,
         lengthMessageMax,
@@ -644,13 +655,13 @@ function getErrorMessage(err, opt = {}) {
     }
 
     //截斷, 使回傳長度不超過lengthMessageMax, 避免超長訊息塞爆日誌
-    //  '...'標記計入上限內, 故回傳長度必然小於等於lengthMessageMax; 上限不大於3時無空間置放標記故直接截斷
+    //  '...'標記計入上限內, 故回傳長度必然小於等於lengthMessageMax; 上限不大於3時無空間置放標記故直接截斷; 切點落在代理對中間時該對整個不取(不留半個, 故短1個碼元)
     if (optCore.lengthMessageMax > 0 && r.length > optCore.lengthMessageMax) {
         if (optCore.lengthMessageMax > 3) {
-            r = r.slice(0, optCore.lengthMessageMax - 3) + '...'
+            r = headCu(r, optCore.lengthMessageMax - 3) + '...'
         }
         else {
-            r = r.slice(0, optCore.lengthMessageMax)
+            r = headCu(r, optCore.lengthMessageMax)
         }
     }
 

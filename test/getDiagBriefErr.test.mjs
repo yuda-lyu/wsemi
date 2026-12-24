@@ -1,7 +1,9 @@
 import assert from 'assert'
 import getDiagBriefErr from '../src/getDiagBriefErr.mjs'
+import getDiag from '../src/getDiag.mjs'
 import { CODES } from '../src/_diagCodes.mjs'
 import strCompareForVersion from '../src/strCompareForVersion.mjs'
+import pmTimeout from '../src/pmTimeout.mjs'
 import diagSuite from './tools/diagSuite.mjs'
 
 
@@ -296,6 +298,85 @@ describe(`getDiagBriefErr undici codes of real fetch failures`, function() {
         for (let c of ['UND_ERR_SOCKS', 'UND_ERR_SOCKS5_REPLY_', 'UND_ERR_SOCKS5_REPLY_0', 'UND_ERR_SOCKS5_REPLY_9', ...UNLISTED]) { //UND_ERR_SOCKS為undici未曾有之代碼
             assert.strict.deepStrictEqual([c, f(c)], [c, undefined])
         }
+    })
+
+})
+
+
+//R-DIAG-01規則7: 本套件函數所產生之錯誤代碼(_diagCodes.mjs之WSEMI)恆在允許集合, 逐一明列, 各以真實呼叫實證
+describe(`getDiagBriefErr codes of wsemi itself (WSEMI)`, function() {
+
+    let mk = (msg, code) => Object.assign(new Error(msg), { code })
+
+    //grab, 取得pm之拒絕原因
+    let grab = async (pm) => {
+        try {
+            await pm
+        }
+        catch (err) {
+            return err
+        }
+        throw new Error('must reject')
+    }
+
+    it(`should list the code of a real pmTimeout timeout in every format, without its message (label)`, async function() {
+        let e = await grab(pmTimeout(new Promise(() => {}), 1, { label: 'job-of-alice' }))
+        assert.strict.deepStrictEqual([e.code, e.message], ['TIMEOUT', 'job-of-alice timeout[1ms]']) //前提: 真實之逾時錯誤, 訊息含呼叫端之label
+        assert.strict.deepStrictEqual(getDiagBriefErr(e), { errType: 'Error', errCode: 'TIMEOUT' })
+        assert.strict.deepStrictEqual(getDiagBriefErr(e, { codes: ['sqlite'] }), { errType: 'Error', errCode: 'TIMEOUT' }) //恆含, 與opt.codes之宣告無關
+        assert.strict.deepStrictEqual(getDiagBriefErr(e, { format: 'text' }), '(Error TIMEOUT)')
+        let r = getDiagBriefErr(e, { format: 'error' })
+        assert.strict.deepStrictEqual([r.message, r.code, String(r.stack).includes('alice')], ['operation failed (code TIMEOUT)', 'TIMEOUT', false])
+        let w = Object.assign(new Error('outer'), { cause: e })
+        assert.strict.deepStrictEqual([getDiagBriefErr(w), getDiagBriefErr(w, { nested: ['cause'] })], [{ errType: 'Error' }, { errType: 'Error', errCode: 'TIMEOUT' }]) //巢狀者須宣告opt.nested, 同其他代碼
+    })
+
+    it(`should take the TIMEOUT of the outer error and not the code of its cause, with and without opt.nested, in every format`, function() {
+        //規則7: 本身之code在允許集合內者即採用, 不再看opt.nested; 故外層為TIMEOUT者, 內層原因之代碼不列
+        let inner = mk('connect ECONNREFUSED 10.1.2.3:27017', 'ECONNREFUSED')
+        let e = Object.assign(mk('query timeout', 'TIMEOUT'), { cause: inner })
+        for (let opt of [{}, { nested: ['cause'] }, { codes: ['mongo'], nested: ['cause'] }]) {
+            assert.strict.deepStrictEqual(getDiagBriefErr(e, opt), { errType: 'Error', errCode: 'TIMEOUT' }, JSON.stringify(opt))
+            assert.strict.deepStrictEqual(getDiagBriefErr(e, { ...opt, format: 'text' }), '(Error TIMEOUT)', JSON.stringify(opt))
+            let r = getDiagBriefErr(e, { ...opt, format: 'error' })
+            assert.strict.deepStrictEqual([r.message, r.code], ['operation failed (code TIMEOUT)', 'TIMEOUT'], JSON.stringify(opt))
+        }
+        //對照: 外層無代碼或代碼不在允許集合者, 宣告nested時仍列內層之代碼
+        for (let code of [undefined, 'E_TIMEOUT', 'timeout']) {
+            let w = Object.assign(new Error('query timeout'), { cause: inner }, code === undefined ? {} : { code })
+            assert.strict.deepStrictEqual([getDiagBriefErr(w), getDiagBriefErr(w, { nested: ['cause'] })], [{ errType: 'Error' }, { errType: 'Error', errCode: 'ECONNREFUSED' }], String(code))
+        }
+    })
+
+    it(`should list TIMEOUT for an error whose code was set by the application itself (codes are not judged by origin)`, function() {
+        //規則7: 代碼不分來源, 使用端自設code為'TIMEOUT'之錯誤, 其摘要亦列errCode(訊息仍不列)
+        class DbTimeoutError extends Error {}
+        let e = Object.assign(new DbTimeoutError('select of alice exceeded 30s'), { code: 'TIMEOUT', name: 'DbTimeoutError' })
+        assert.strict.deepStrictEqual(getDiagBriefErr(e).errCode, 'TIMEOUT')
+        assert.strict.deepStrictEqual(getDiagBriefErr(e, { types: ['DbTimeoutError'] }), { errType: 'DbTimeoutError', errCode: 'TIMEOUT' })
+        assert.strict.deepStrictEqual(getDiagBriefErr(mk('select of alice exceeded 30s', 'TIMEOUT'), { format: 'text' }), '(Error TIMEOUT)')
+        //getDiag之brief同一實作: 日誌摘要亦多出errCode
+        assert.strict.deepStrictEqual(getDiag({}, { nested: ['cause'] }).brief(Object.assign(mk('x', 'TIMEOUT'), { cause: mk('y', 'ECONNREFUSED') })), { errType: 'Error', errCode: 'TIMEOUT' })
+    })
+
+    it(`should have a real trigger for every listed code, and list no code of the other sets twice`, async function() {
+        //triggers, 每個代碼之真實觸發; 新增代碼而未附觸發者轉紅
+        let triggers = {
+            TIMEOUT: () => pmTimeout(new Promise(() => {}), 1),
+        }
+        assert.strict.deepStrictEqual([...CODES.WSEMI].sort(), Object.keys(triggers).sort())
+        for (let c of CODES.WSEMI) {
+            assert.strict.deepStrictEqual((await grab(triggers[c]())).code, c)
+            assert.strict.deepStrictEqual(Object.keys(CODES).filter((k) => CODES[k].includes(c)), ['WSEMI'], c)
+        }
+    })
+
+    it(`should keep refusing codes that merely look like it (exact members only, no pattern)`, function() {
+        for (let c of ['timeout', 'Timeout', 'TIMEOUT ', ' TIMEOUT', 'TIMEOUT1', 'E_TIMEOUT', 'ETIMEOUT', 'ERR_TIMEOUT', 'TIMEDOUT', 'E_ARG', 'EFOO', 'WSEMI']) {
+            assert.strict.deepStrictEqual([c, getDiagBriefErr(mk('x', c))], [c, { errType: 'Error' }])
+        }
+        assert.strict.deepStrictEqual(getDiagBriefErr(mk('x', ['TIMEOUT'])), { errType: 'Error' }) //非字串(陣列)不轉字串比對
+        assert.strict.deepStrictEqual(getDiagBriefErr({ code: 'TIMEOUT' }), { errType: 'object', errCode: 'TIMEOUT' }) //非Error物件之code同一判定
     })
 
 })

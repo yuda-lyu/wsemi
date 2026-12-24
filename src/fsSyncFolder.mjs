@@ -25,7 +25,7 @@ import mergeInject from './_mergeInject.mjs'
  * @param {String} fdTar 輸入目標資料夾字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.type='md5'] 輸入計算HASH方法字串，預設'md5'；雜湊演算法屬安全相關opt，為opt類參數「非預期改用預設」之例外：未給(undefined、null)取預設，給了須為crypto.getHashes()之成員(原始字串，包裝物件、數字、空字串皆無效)，無效時reject說明字串'invalid opt.type: must be one of crypto.getHashes()'(不帶輸入值)，不改用預設、先於任何複製與刪除，目標資料夾不存在而整份複製時亦檢查
- * @returns {Promise} 回傳Promise，resolve回傳是否有進行同步的布林值，reject回傳錯誤訊息字串(含複製失敗，與刪除目標內多出之檔案或資料夾失敗；Node原生錯誤之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOENT)')，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是資料夾時reject說明字串'invalid fdSrc: must be an existing folder'；opt.path、opt.fs、opt.crypto給undefined視為未給而取Node內建(自給opt.path者須提供resolve、dirname、join、basename、relative、isAbsolute與非空字串sep)
+ * @returns {Promise} 回傳Promise，resolve回傳是否有進行同步的布林值，成功與失敗皆於所讀寫之檔案關閉後才落定(R-FS-STREAM-DONE-01；沒有檔案需要複製者亦同)，故可立即改名、刪除目標資料夾，reject回傳錯誤訊息字串(含複製失敗，與刪除目標內多出之檔案或資料夾失敗；Node原生錯誤之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOENT)')，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是資料夾時reject說明字串'invalid fdSrc: must be an existing folder'；opt.path、opt.fs、opt.crypto給undefined視為未給而取Node內建(自給opt.path者須提供resolve、dirname、join、basename、relative、isAbsolute與非空字串sep)
  * @example
  * //need test in nodejs
  *

@@ -29,6 +29,8 @@ function makeMemFs(p, init = {}) {
     let dirInos = new Map() //資料夾路徑 -> ino
     let links = new Map()
     let mounts = new Set() //掛載點型目錄連結(Windows之junction指向磁碟區GUID路徑者): lstat回報為其指向之資料夾(非連結), realpathSync解出指向, unlinkSync回EPERM, rmdirSync與rmSync只移除連結本身
+    let fds = new Map() //以'a+'開啟之代號 -> 路徑
+    let fdNext = 100
     let ops = []
     let listExtra = new Map(Object.entries(init.listExtra || {}).map(([fd, ns]) => [p.resolve(fd), ns]))
     let key = (fp) => p.resolve(fp)
@@ -228,14 +230,36 @@ function makeMemFs(p, init = {}) {
                 addDir(k)
             }
         },
-        openSync: (fp) => { //只供唯讀開啟(核對能否讀取): 不存在者拋錯, 其餘回一代號, 不記入ops
+        openSync: (fp, flag) => { //供唯讀開啟(核對能否讀取): 不存在者拋錯, 其餘回一代號, 不記入ops; 'a+'(fsAppendLineCore)不存在者建立空檔, 另回各次不同之代號
             let k = real(fp)
+            if (flag === 'a+') {
+                if (!dirs.has(p.dirname(k))) {
+                    throw err('ENOENT')
+                }
+                if (!files.has(k) && !dirs.has(k)) {
+                    chkGrow(k)
+                    writeNode(k, '')
+                }
+                fdNext++
+                fds.set(fdNext, k)
+                return fdNext
+            }
             if (!files.has(k) && !dirs.has(k)) {
                 throw missing(k)
             }
             return 3
         },
-        closeSync: () => {},
+        closeSync: (fd) => {
+            fds.delete(fd)
+        },
+        fstatSync: (fd) => statOf(fds.get(fd), true), //fstatSync、readSync、writeSync只供以'a+'開啟之代號; writeSync一律寫在檔尾, 改節點而影響全部名稱
+        readSync: (fd, buf, off, len, pos) => files.get(fds.get(fd)).data.copy(buf, off, pos, pos + len),
+        writeSync: (fd, buf, off, len) => {
+            let k = fds.get(fd)
+            ops.push(`write ${k}`)
+            writeNode(k, Buffer.concat([files.get(k).data, Buffer.from(buf).subarray(off, off + len)]))
+            return len
+        },
         createReadStream: (fp) => {
             let node = files.get(real(fp))
             if (node === undefined) {

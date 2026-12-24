@@ -12,7 +12,7 @@
   3. 清空資料夾之逐項刪除以 `fs.lstatSync` 判型別(不跟隨連結): 真資料夾 `rmSync(recursive, force)`;檔案與連結(符號連結、junction,含目標已不存在之懸空連結)`unlinkSync` 只移除本身.檔案不用 rmSync: Windows 下 rmSync 之錯誤訊息帶 `\\?\` 前綴且非 ASCII 路徑亂碼.
   4. 清空之目標本身為連結(junction、符號連結)時不清空,回 `{ error: 'input path is not a folder' }`(不經連結刪除他處內容,設計事實).
 - 盤點指令: `src/fs*.mjs` 之 `return` 敘述與 `@returns` 對照(2026-10-14 以 `tmp/run02/scan-fs-returns.mjs` 盤點).
-- 站點全集與判準(2026-10-14): 66 檔,回傳結果物件 24 檔;出口形狀: fsCleanFolderCore 之建立失敗原回 `r.error`(裸值)——已套;JSDoc: fsReadText、fsReadTextCore、fsReadJson、fsWriteText、fsWriteTextCore、fsWriteJson 原與實作不符——已套. 2026-12-23 ws1526 增 `fsReadJsonCore`、`fsWriteJsonCore`(已套;非同步模式同為結果物件).
+- 站點全集與判準(2026-10-14): 66 檔,回傳結果物件 24 檔;出口形狀: fsCleanFolderCore 之建立失敗原回 `r.error`(裸值)——已套;JSDoc: fsReadText、fsReadTextCore、fsReadJson、fsWriteText、fsWriteTextCore、fsWriteJson 原與實作不符——已套. 2026-12-23 ws1526 增 `fsReadJsonCore`、`fsWriteJsonCore`(已套;非同步模式同為結果物件). 2026-12-24 增 `fsAppendLine`、`fsAppendLineCore`(規則 5～7 已套;R-FS-APPEND-LINE-01).
 - 已知限制: 清空時某項刪除失敗即回 `{ error }` 並停止(已刪者不復原);子資料夾內被占用之檔,其錯誤訊息來自 rmSync(亂碼,Node 端問題).
 - (2026-11-17 ws492d 註: 下列測試描述之「win32 下執行中之檔案之錯誤訊息保留原完整路徑(無 `\\?\`)」已依 R-FS-ERRMSG-01 改為斷言 `message === 'operation failed (code EPERM)'`、`code === 'EPERM'`、不含路徑與 `\\?\`.)
 - 測試: `test/fsCleanFolder.test.mjs` 之 `describe(\`fsCleanFolder 結果物件(R-FS-RESULT-01)\`)` 段 8 案(夾具 `test/_tmp/fsCleanFolder/`,after 刪除):建立失敗 3 形(上層為檔案、undefined、空字串)回 `{ error }` 而非裸 Error;目標為檔案;內含懸空 junction 與檔案時清空成功;內含 junction 時不動其指向之外部資料夾;目標本身為 junction 時不清空;win32 下執行中之檔案之錯誤訊息保留原完整路徑(無 `\\?\`).守門變異 G5(逐項一律 rmSync)被抓.指令: `npx mocha --no-parallel test/fsCleanFolder.test.mjs --timeout 180000`.
@@ -37,13 +37,13 @@
 - 規則:
   1. (**2026-11-17 ws492d 增訂,見 `rulebook_secopt.md` R-FS-ERRMSG-01、R-FS-MSG-V20-01**: 捕捉之錯誤值為 Node 原生錯誤〔帶 `code` 之真 Error,不含 `E_` 起頭者〕者,拒絕值為 `operation failed (code <CODE>)`〔不含 `Error: ` 前綴與路徑〕,經 `_fsErrMsg.fsErrMsg`;無 `code` 之 Error 仍為 `String(err)`;前置檢查中「不是檔案/資料夾」之說明字串不再回顯路徑,改 `invalid fp: must be an existing file` 等 V19 格式;`fsDownloadFileCore` 之下載失敗訊息由 `failed to download url[…] to file[…]: <原因>` 改 `failed to download: <原因>`.)拒絕值一律為字串(`typeof v === 'string'`): 前置檢查為說明字串;捕捉之錯誤值(Error、null、undefined、注入物拋出之任意值)經 `_errToStr`(Error 得 `String(err)` 即 `名稱: 訊息`).例外依既載格式: fsMergeFiles(Core 與對外包裝)為 message(message 為字串者取之,否則 `_errToStr`;R-CODEC-ERR-01 規則 2;外審 opus F15 與 fsopt ⑦-1);fsDownloadFileCore 之下載失敗與輸出夾之檢查/建立失敗(含注入之 lstatSync 拋錯)維持 `failed to download url[…] to file[…]: <訊息>`,其輸入檢查(urlIn、fpOut、opt.pipeline)改為說明字串.
   2. 不得同步拋出、不得以非字串 reject: 前置檢查(含呼叫端 `opt.fs` 經對外函數之 `{ fs, ...opt }` 覆蓋內建 fs 後之 lstatSync/statSync 拋錯,與 fsTreeFolderCore、fsGetFilesInFolderCore 之同步拋錯經雜湊族傳上者)一律在 try 內(或 async 函數內並捕捉),依規則 1 轉字串;回傳結果物件者(fsCopyFile、fsCopyFolder)轉為 `{ error }`,不觸發 reject.**opt 本身或其屬性不可讀**(getter 拋錯、已撤銷之 Proxy)同: 對外函數之 `{ fs, ...opt }` 展開在 try 內(2026-10-16 外審 opus F02;原 22 函數中 21 個同步拋出或以 Error 物件 reject);Core 之相依讀取依 R-FS-DEPS-01 規則 7(2026-12-08:不可讀者以相依缺漏之固定說明字串 reject,不帶讀取之原錯誤).
-  3. 串流事件監聽器(`'readable'`、`'data'`、`'end'`、`'error'`)本體包 try: 呼叫注入物(hash.update/digest、input.read、hasher.update)拋錯即以規則 1 之字串 reject 並 destroy 串流;不得成未捕捉例外、不得懸置、不得以出錯後之雜湊 resolve(同 R-CODEC-ERR-01 規則 2、R-PM-SETTLE-01 規則 2).
+  3. 串流事件監聽器(`'readable'`、`'data'`、`'end'`、`'error'`)本體包 try: 呼叫注入物(hash.update/digest、input.read、hasher.update)拋錯即銷毀串流並以規則 1 之字串 reject(兩支雜湊 Core 於讀取流關閉後才落定,見 R-FS-STREAM-DONE-01);不得成未捕捉例外、不得懸置、不得以出錯後之雜湊 resolve(同 R-CODEC-ERR-01 規則 2、R-PM-SETTLE-01 規則 2).
   4. 不得偽成功:
      a. fsGetFileXxHash(及 fsGetFileHash 之 xxhash64 分支)之 chunkSize 非正整數(0、負數、小數、非數字)或超過上限 2^30 時改用預設值(以 ispint 判定;0 讀出空內容而得空雜湊 `ef46db3751d8e999`,負數與小數原為 highWaterMark 錯誤;Node 24 下 2^31 懸置、2^32 得空雜湊、2^53 與 Infinity 為 RangeError——外審 opus F21).
      b. (2026-11-30 ws765b 起不適用: 兩函數改為同步結果物件,重試與不存在之處置見 R-FS-SAFE-01 規則 13;以下為舊契約之紀錄)fsDeleteFileSafe、fsDeleteFolderSafe 之最後一次嘗試仍為可重試之錯誤(EBUSY)時 reject 字串(最後一次之錯誤經 `_errToStr`),不得 resolve `done: …`;非 EBUSY 之錯誤立即 reject;標的不存在仍視為成功(既有設計),含重試期間標的被他方刪除(檔案版遇 ENOENT 且標的確已不存在時 resolve `file does not exist: …`,與資料夾版之 `rmSync({ force: true })` 一致——外審 opus F18).
      c. fsSyncFolder 之內部複製(fsCopyFolderCore、fsCopyFileCore)與刪除目標內多出之項目(fsDeleteFileCore、fsDeleteFolderCore)之結果物件帶 `error` 鍵即視為失敗(不以 error 值之真假判定,同 R-FS-RESULT-01 規則 5 不以錯誤值為哨兵),reject 該錯誤之字串,不得 resolve true(刪除一段為外審 opus F13).
   5. 不得懸置: fsBuildWriteStreamText 之 create 失敗或未 create 時呼叫 end() 須 resolve(不同步拋出、無開啟中之串流即直接 resolve,以 `stream === null || stream.closed` 判定);create 回傳 Promise(JSDoc 載明),該 Promise 先標記已處理(`pm.catch(() => {})`,await 者仍收到 rejection),create 失敗後之 write 不動作不拋錯(依 JSDoc 範例流程 create→write→end→await 給無效 fp 時,不同步拋出、無 unhandledRejection——外審 opus F14;「未呼叫 create 即 write」維持同步拋 TypeError 之既有約定).
-  6. 不得殘留資源: fsCopyFileCore、fsCopyFolderCore(async)以 pipe 複製時,讀取流或寫入流任一端出錯即 destroy 兩端(釋放檔案控制代碼);含寫入流之建構子同步拋錯(目標路徑含 NUL 等)時銷毀已建立之讀取流(2026-10-16 外審 opus F01,CF11、CD10).測試判準為串流本身之 `destroyed` 與 `fd`(以 opt.fs 代理攔得之串流);`process.getActiveResourcesInfo()` 看不到開啟中之 fd(修前修後皆 `[]`),只作附帶斷言.
+  6. 不得殘留資源: fsCopyFileCore、fsCopyFolderCore(async)以 pipe 複製時,讀取流或寫入流任一端出錯即 destroy 兩端(釋放檔案控制代碼);含寫入流之建構子同步拋錯(目標路徑含 NUL 等)時銷毀已建立之讀取流(2026-10-16 外審 opus F01,CF11、CD10).測試判準為串流本身之 `destroyed` 與 `fd`(以 opt.fs 代理攔得之串流);`process.getActiveResourcesInfo()` 看不到開啟中之 fd(修前修後皆 `[]`),只作附帶斷言.落定之時點(兩端皆關閉後)見 R-FS-STREAM-DONE-01.
   7. 內部產生之 Promise 不得無人接: fsSrlog 之 `core()` 須接 rejection 並以 console.log 記錄(記錄包 try),不得成 unhandledRejection 致無處理器時行程以離開碼 1 結束(同 R-PM-SETTLE-01 規則 2、10).
   8. catch 內讀錯誤值之屬性(`err.code` 等)須可承受 null、undefined 與任意值(以 `get` 讀取或先判物件).
   9. JSDoc: 上列 22 檔之 `@returns` 載「reject回傳錯誤訊息字串」;同步回陣列者(fsTreeFolder、fsGetFilesInFolder、fsGetFoldersInFolder 及其 Core)、fsBuildReadStreamText、fsEvem 之 emit 之同步拋錯載於 JSDoc(N11);fsBuildWriteStreamText 載 create/end 之回傳.
@@ -118,3 +118,83 @@
 - 測試: `test/fsWriteBufferAtomicCore.test.mjs`(注入 fs 替身逐格,比照 Text 版;另含位元組值 0~255 與非法 utf-8、BOM、CRLF、NUL 逐位元組相同,寫入選項 `{ flag: 'wx' }` 不帶編碼,View 之 `byteOffset`,跨 realm 與子類,內容無效 23 種,已分離／越界／長度追蹤越界之檢視,SAB 與長度追蹤在界內之檢視,子類謊報長度,資料夾／符號連結／junction／管道／尾端分隔字元之目標,暫存名預存之硬連結〔EEXIST 不經之寫入亦不刪〕,暫存檔被換掉〔不刪、leftovers〕,清除遇占用重試,注入之 EXDEV 不退回,`opt.fs` 為 getter 只讀一次,子行程寫一半中止)、`test/fsWriteBufferAtomic.test.mjs`(真實 fs;Windows 下目標被子行程開著之重試與用盡,碼屬占用類集合;`opt.fs`、`opt.path` 之 getter 0 次;opt 不可讀照常寫入).夾具 `test/_tmp/fsWriteBufferAtomic*/` 由 `after` 刪除;子行程執行器 `test/tools/fsWriteBufferAtomicRunner.mjs`(替身轉傳寫入選項).
 - 已知限制: ①同 R-FS-ATOMIC-01 之已知限制;②只收 Uint8Array,不收 `DataView` 與其他 TypedArray(呼叫端以 `new Uint8Array(v.buffer, v.byteOffset, v.byteLength)` 轉入);③底層為 SharedArrayBuffer 者於寫入期間被他執行緒改寫時,寫出之位元組為混合(同 `fs.writeFileSync`).
 - 變更紀錄: 2026-12-01(774b)新增(使用端草案 83 案修正後採入,另補審計報告 §1 第 14 列之案).
+
+## R-FS-APPEND-LINE-01 逐列累加之文字檔以 `fsAppendLine(fp, text, opt)` 附寫:檔尾缺換行者先補換行,與各列為同一次寫入
+
+- **單一擁有者**: `src/fsAppendLineCore.mjs`(注入 `opt.fs`,選配 `opt.path`);`src/fsAppendLine.mjs` 為薄殼(固定內建 `fs`、`path`,`opt` 只取 `logDetail`、`funLog`).收錄依據 R-SCOPE-01 ①(多個使用端各自寫「看檔尾有無換行再附寫」)、②(延伸 `fsWriteText`).
+- **規則**:
+  1. **檔尾**: 只看最後一個位元組是否為 `\n`(以 `\r\n` 結尾亦成立;UTF-8 之多位元組字元不含此值).檔案不存在、為空、以 `\n` 結尾者直接附寫,其餘先補 `\n`.寫出之換行一律為 `\n`,不依平台.
+  2. **同一次寫入**: 補之換行與本次各列編成一份位元組,只呼叫一次 `writeSync`.不逐列寫,不另寫換行(分次寫則其間中止會留下多餘之空行,他方之附寫亦可能插入其間).
+  3. **`text`**: 非空字串(一列)或非空陣列(每個元素一列,須皆為非空字串);任一含 `\r`、`\n` 者整批不寫.每個元素只讀一次,檢測之值即寫入之值;`length` 依 R-ARRAY-LENGTH-01.U+2028、U+2029 不視為換行,照寫(`JSON.stringify` 不跳脫此二字元).訊息: `invalid text: must be a non-empty string or a non-empty array of non-empty strings`、`invalid text[i]: must be a non-empty string`、`invalid text: must not contain a CR or LF character`(元素者為 `text[i]`).
+  4. **`fp`**: 無效依 R-FS-INVALID-PATH-01;受保護路徑依 R-FS-PROTECTED-01,**本機之 Windows 具名管道亦拒收**(與 `fsWriteText` 不同: 管道沒有檔尾可讀).已存在者須為一般檔案(跟進連結),開檔前判一次(開啟管道、裝置本身即有作用),開檔後以 `fstatSync` 再判一次(其間可能被換掉): 資料夾回 `EISDIR`(同 `fsWriteText`;Windows 以 `'a+'` 可開啟資料夾,故自行判定),其餘回 `invalid fp: must be a file or not exist`.
+  5. **連結**: 符號連結附寫至其指向之檔;硬連結就地附寫,**不得先移除名稱**(R-FS-HARDLINK-01 只適用於覆寫;附寫須保留原內容,移除後重寫會使各名稱之內容分家).
+  6. **檔尾讀不到即不寫**: 讀取失敗回其錯誤碼;讀得 0 位元組(取得大小後檔案被截短),或 `fstatSync` 所回之 `size` 不是大於等於 0 之有限數字(注入之 fs 可不提供)者為 `E_READ_TAIL`.不得當成「有換行」或「沒有換行」而寫入.
+  7. **只寫入一部分**: 回 `{ error }`(`E_WRITE_PARTIAL`;原生錯誤為其碼),不截斷(可能刪到他方剛附寫之內容)、不續寫(他方之附寫可能已插入其間).檔案可能留下不完整之末列,下一次呼叫依規則 1 先補換行,其後各列不受影響.
+  8. **不拋錯,一律關檔**: 結果物件依 R-FS-RESULT-01,診斷依 R-FS-DIAG-01(label `'[wsemi fsAppendLine] can not append line'`);`E_READ_TAIL`、`E_WRITE_PARTIAL` 非原生錯誤,不淨化、不出診斷.關檔之錯誤只在先前無錯誤時回報.
+  9. **檢查順序**: `fp` → `text` → 相依 → 編碼 → 建立上層資料夾 → 對象種類 → 開檔.前四步失敗時不建立任何項目.
+  10. **不提供鎖**: 多個行程同時附寫時可能多出空行或各列交錯,由呼叫端處理(JSDoc 已載).
+- **站點與判準**(盤點指令: Grep `src/` 之 `appendFileSync\(|'a\+'`): `fsAppendLineCore` 為唯一實作;`fsSrlog` 之 `appendFileSync` 刻意不套(每則訊息為多列之區塊,內容可含換行,格式不同).新增「逐列附寫」之需求一律經本函數,不自寫檔尾判定.
+- **測試**: `test/fsAppendLineCore.test.mjs`(檔尾 11 種 × 一列、三列,各驗內容與 `writeSync` 恰一次;`text` 無效 28 種皆不碰 fs;受保護路徑與管道、資料夾、非一般檔案、開檔前後被換掉;硬連結之 `ino`、`nlink` 與兩名稱內容;符號連結〔記憶體 fs 必跑,實體者無權限建立時略過〕;部分寫入、磁碟已滿、檔尾讀不到、`size` 無效 9 種、關檔失敗、非 Error 之拋出、占用、唯讀、上層為檔案)、`test/fsAppendLine.test.mjs`(範例、與 Core 同結果、忽略 `opt.fs` 與 `opt.path`、診斷出口之 `funLog` 與 `logDetail`),另列於 fsInvalidPath、fsDepsFailClosed、fsDiagOut、fsMkdirChk、fsParentDir、fsResultCause、fsSafeSharedRule、fsWriteTargetSep、fsPipeRemote、fsNoNode、genFspObj 之站點表.指令: `npx mocha --no-parallel test/fsAppendLineCore.test.mjs test/fsAppendLine.test.mjs --timeout 180000`.
+- **已知限制**: ①判定檔尾與寫入之間他方仍可附寫(規則 10);②只支援 UTF-8(UTF-16 檔之末位元組不可作此判定);③原檔以 `\r\n` 換行者,新增之列仍以 `\n` 換行;④不呼叫 `fsync`;⑤Windows 保留裝置名(`NUL` 等)與尾端點、空白之檔名照字面處理,同 `fsWriteText`;⑥Windows 上 `fp` 為目標已不存在之目錄連結(junction)時,回 `EISDIR` 而不寫入,惟以 `'a+'` 開檔會於該連結所指之處建出空資料夾(`fsWriteText` 以 `'w'` 開檔,為 `ENOENT` 且不建出).
+- **變更紀錄**: 2026-12-24 新增.
+
+
+## R-FS-STREAM-DONE-01 以串流寫檔者與以串流讀檔計算雜湊者,成功與失敗皆於檔案關閉後才落定;失敗時讀寫兩端皆銷毀;等待有上限
+
+- **依據**: 寫入流之 `finish` 只代表資料已寫出,檔案於其後才關閉(`close`);讀取流讀畢(`read()` 得 `null`、`end`)時亦仍開著;`destroy()` 只是要求關閉.於此之前即回報完成者,呼叫端隨即改名、移動或刪除所在之資料夾時,Windows 得 `EPERM`、`EBUSY`.發生率約千分之幾至百分之一,次數少時看不到,故以「檔案何時關閉由測試決定」之方式檢查,不以反覆執行偵測.
+- **單一擁有者**: `src/_fsStreamDone.mjs`(內部,不進 index): `watchClose`(串流建立後即監看 `close`)、`waitClose`(等關閉,回是否已關閉,不 reject)、`destroyStream`(銷毀串流: 每支只呼叫一次 `destroy()`,呼叫前先掛空的 `error` 監聽,拋錯者略過)、`copyByStream`(以串流複製單一檔案)、`genSettle`(讀檔計算者之落定: 等讀取流關閉後才 resolve 或 reject,只取最先之結果).
+- **規則**:
+  1. **完成**: 內容全部寫出(`finish`)且寫入流已關閉;有讀取流者亦須已關閉.只讀檔者(計算雜湊): 讀畢且讀取流已關閉;讀畢不自行關閉之串流(`autoClose: false`)由本函數銷毀.
+  2. **失敗**: 任一端出錯即銷毀讀寫兩端,兩端皆關閉後才回報.回報最先發生之錯誤: 先記下結果才銷毀,銷毀時才發出之錯誤不得取代之;內容已寫完或讀畢者亦先記下成功才銷毀.
+  3. **關閉時才回報之錯誤亦為失敗**: `finish` 之後、關閉之前寫入流出錯者(如網路磁碟於關閉時才回報寫入失敗),不得回報成功.內容寫完之後讀取流之錯誤不影響結果;只讀檔者,讀畢之後之錯誤亦不影響已得之雜湊值.
+  4. **已關閉之判定**: 收到 `close` 事件,或 `closed` 屬性為 `true`(每 20ms 查一次;以 `emitClose: false` 建立者只有後者).只認布林值 `true`.
+  5. **不得懸置**: 既不發出 `close` 亦沒有 `closed` 屬性者,於寫完或出錯後等滿 5000ms 即落定;沒有 `on` 亦沒有 `closed` 者無從等待,立即續行.`destroy()` 每次都同步再發 `error` 者,錯誤監聽不得與銷毀互相呼叫,照樣以最先之錯誤落定.
+  6. **原有之次序不變**: `fsBuildWriteStreamText` 之 `create` 仍先於 `end` 落定;診斷(R-FS-DIAG-01)與 `onTrace` 之事件仍於落定之前;`fsMergeFiles` 仍於各切片之內容確實寫出後即刪該切片,不等輸出關閉.
+  7. **銷毀一律經 `destroyStream`**: 它記住已銷毀者,故可於錯誤監聽內呼叫;先掛空的 `error` 監聽是因沒有監聽者時,銷毀中再發出之 `error` 會拋出而使檔案未關閉.直接呼叫 `destroy()` 者只限下表(由測試釘住各檔次數).
+- **寫入流之站點全集**(盤點指令: Grep `src/` 之 `createWriteStream\(`,呼叫站點共 5 處;各檔之次數由測試釘住):
+
+| 函數 | 如何寫檔 | 成功以何者為完成 | 失敗以何者為完成 |
+|---|---|---|---|
+| `fsCopyFileCore`(`useSync: false`) | `copyByStream` | `finish` 後讀寫兩端皆關閉 | 銷毀兩端後皆關閉 |
+| `fsCopyFolderCore`(`useSync: false`) | 逐檔 `copyByStream` | 同上,逐檔等待後才複製下一檔 | 同上 |
+| `fsSyncFolderCore` | 經上列兩者 | 同上列兩者;沒有檔案需要複製者,雜湊之讀取流皆已關閉(見下表) | 同左 |
+| `fsMergeFilesCore` | 自有寫入流,逐片 `for await` 讀取 | `finish` 後寫入流與最末片之讀取流皆關閉 | 銷毀兩端後皆關閉 |
+| `fsBuildWriteStreamText` 之 `create` | 自有寫入流 | `finish` 後 `close` | `error` 後 `close`(內建寫入流出錯即自行銷毀) |
+| `fsBuildWriteStreamText` 之 `end` | 同上 | `close`(原即如此) | `close`(原即如此) |
+| `fsDownloadFileCore` | 注入之 `pipeline` | `pipeline` 完成後寫入流關閉,才核對大小與改名 | 銷毀兩端後寫入流關閉,才清除暫存檔 |
+| `fsDownloadFileVerifyCore` | 注入之 `pipeline` | 寫入流關閉後才重讀核對與更名;5000ms 內未關閉者為 `E_FS`(原即如此) | 銷毀後寫入流關閉,才清除暫存檔(原即如此) |
+| `fsEnsureBinsCore` | 下載經 `fsDownloadFileVerifyCore`,串接以同步寫入 | 不自行開寫入流,不適用 | 不適用 |
+
+- **讀取流之站點全集**(盤點指令: Grep `src/` 之 `createReadStream\(`,呼叫站點共 10 處;各檔之次數由測試釘住):
+
+| 站點 | 如何讀取 | 以何者為完成 | 處置 |
+|---|---|---|---|
+| `_fsStreamDone.mjs` 之 `copyByStream` | `pipe` 至寫入流 | 讀寫兩端皆關閉 | 已套(`watchClose`、`waitClose`) |
+| `fsMergeFilesCore` | `for await` | 各片讀畢即關閉;末片另由 `waitClose` 等待 | 已套(同上) |
+| `fsGetFileBasicHashCore` | `readable` 事件 | 讀畢後讀取流關閉;失敗者銷毀後關閉 | 已套(`genSettle`) |
+| `fsGetFileXxHashCore` | `data`、`end` 事件 | 同上 | 已套(同上) |
+| `fsBuildReadStreamText` | `readline` | 回傳事件物件而非 Promise;讀取流之 `close` 即其 `close` 事件 | 不套: 原即以關閉為結束之訊號 |
+| `fsGetBinManifestEntry` | `for await` | 迴圈結束 | 不套: Node 內建讀取流讀畢與讀取出錯時,迴圈皆於其關閉後才結束(扣住關閉實測;由測試釘住);本函數只用內建 fs |
+| `fsDownloadFileVerifyCore` 之 `hashFile`(重讀核對、比對既有檔) | `for await` | 同上 | 不套: 同上;逾時者只銷毀不等關閉(見刻意不套) |
+| `fsEnsureBinsCore` 之 `hashFile`(核對快取檔) | `for await` | 同上 | 不套: 同上 |
+| `fsEnsureBinsCore` 之 `concatFiles`(串接分割檔) | `for await` | 同上,逐檔 | 不套: 同上 |
+| `fsEnsureBinsCore` 之 `localFetch`(讀本地鏡像檔) | `Readable.toWeb` 交 `fsDownloadFileVerifyCore` | 網路串流於讀取流關閉後才結束 | 不套: 同為 Node 內建之行為(扣住關閉實測) |
+
+- **直接呼叫 `destroy()` 之站點全集**(盤點指令: 於 `src/` 開檔案串流之各檔 Grep `\.destroy\(`,除 `destroyStream` 自身外共 5 處):
+
+| 站點 | 何時銷毀 | 處置 |
+|---|---|---|
+| `fsDownloadFileVerifyCore` 之 `hashFile` | `for await` 結束、出錯或逾時後,於 `finally`,已包 `try` | 不套: 沒有自行掛 `error` 監聽,不會互相呼叫;結果已先定 |
+| `fsEnsureBinsCore` 之 `hashFile` | `for await` 結束或出錯後,於 `finally`,已包 `try` | 不套: 同上 |
+| `fsEnsureBinsCore` 之 `concatFiles` | 同上,未包 `try` | 不套: 同上;注入之串流其 `destroy()` 會拋錯者,該錯誤取代結果(原即如此,見已知限制) |
+| `fsEnsureBinsCore` 之 `localFetch` | 取消訊號到達時 | 不套: 錯誤由 `Readable.toWeb` 轉交讀取端;取消訊號只觸發一次 |
+| `fsGetBinManifestEntry` | `for await` 結束或出錯後,於 `finally`,未包 `try` | 不套: 同 `concatFiles`;本函數只用內建 fs |
+
+`execCli`、`execProcess` 銷毀者為子行程之管道,不屬檔案串流,不適用本條.
+
+經 `fsGetFileBasicHashCore`、`fsGetFileXxHashCore` 讀檔者(`fsGetFileHashCore` 之非同步模式、`fsGetFolderBasicHashCore`、`fsGetFilesWithHashInFolderCore`、`fsTreeFolderWithHashCore`、`fsSyncFolderCore`)隨之成立,且逐檔為前一檔關閉後才開下一檔.
+
+- **刻意不套**: 同步讀寫(`copyFileSync`、`writeFileSync`、`readSync` 後 `closeSync` 等返回時已關閉);`fsDownloadFileVerifyCore` 重讀核對逾時者之讀取流(只銷毀不等關閉,否則超出 `totalMs`).
+- **測試**: `test/_fsStreamDone.test.mjs`: 以串流之 `opt.fs` 扣住實際之關閉,各站點 ×(成功、寫入出錯、讀取出錯或連線中斷)斷言關閉前未落定(Windows 另核對此時資料夾確實不能改名)、放行後才落定且結果同前;讀取流之關閉被扣住者同;關閉時回報錯誤者為失敗;不表示關閉之寫入流以假時鐘驗 4999ms 未落定、5000ms 落定;`waitClose`、`copyByStream` 之各形態;站點全集.雜湊: 兩支 Core、`fsTreeFolderWithHashCore`、`fsSyncFolderCore`(沒有檔案需要複製、只複製一檔)×(成功、讀取出錯)同上,另監聽器內出錯、先後兩個結果、讀畢不自行關閉、不表示關閉、0 位元組至多塊(含剛好為讀取塊之倍數)之雜湊值.沒有 `closed` 屬性之串流於開始等待之前已關閉者,`copyByStream` 兩端、`fsMergeFilesCore` 兩端、`fsDownloadFileCore`、`fsDownloadFileVerifyCore`、兩支雜湊各有一案(拿掉該站點之 `watchClose` 即轉紅).`destroy()` 每次(及只第一次)都同步再發 `error` 之串流: 全部寫入站點之寫入端與讀取端、兩支下載之回應串流、兩支雜湊,斷言假時鐘不推進即以最先之錯誤落定(拿掉只銷毀一次之記錄、對調先記結果與銷毀之次序、拿掉空的 `error` 監聽,各自轉紅).另 `test/fsMergeFilesStream.test.mjs`、`test/tools/memFsKit.mjs` 之寫入流替身與 `test/tools/fsFailRunner.mjs`、`test/tools/fsHashFailRunner.mjs` 之讀取流替身,於 `end`、`destroy` 之後發出 `close`(替身不發者,各案會等滿 5000ms).指令: `npx mocha --no-parallel test/_fsStreamDone.test.mjs test/fsMergeFilesStream.test.mjs --timeout 180000`.
+- **已知限制**: ①不表示關閉之自製串流(讀寫皆然),每檔多等 5000ms(複製資料夾與計算資料夾內各檔之雜湊者逐檔累加);只有 `closed` 屬性而不發 `close` 者(如以 `emitClose: false` 建立),每檔多約 20～30 毫秒;②串流 5000ms 內未關閉者,除 `fsDownloadFileVerifyCore` 外仍依內容是否寫完或讀畢回報,此時檔案可能尚未關閉;③雜湊類之注入 fs 沒有 `createReadStream` 而改以 `openAsBlob` 計算者,無從得知檔案何時關閉,落定當下可能仍開著(Windows 實測: 立即改名所在之資料夾得 `EPERM`,0.1 秒後可以);④上表以 `for await` 讀取而不套者,注入之讀取流以 `emitClose: false` 建立時,或迴圈本體出錯而提前離開時,不等其關閉;⑤`fsEnsureBinsCore` 之 `concatFiles` 與 `fsGetBinManifestEntry` 於 `finally` 之 `destroy()` 未包 `try`: 串流之 `destroy()` 會拋錯者,已讀畢之成功變為失敗(Node 內建之讀取流不拋錯).
+- **變更紀錄**: 2026-12-24 新增,同日納入雜湊之讀取流(完成時點變更,見破壞性變更紀錄 `rulebook_breaking_134on.md`);2026-12-25 補規則 2、5 之銷毀次序與規則 7(每支只銷毀一次).

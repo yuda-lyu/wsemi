@@ -5,6 +5,8 @@ import fs from 'fs'
 import path from 'path'
 import util from 'util'
 import fsWriteText from '../src/fsWriteText.mjs'
+import fsAppendLine from '../src/fsAppendLine.mjs'
+import fsAppendLineCore from '../src/fsAppendLineCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
 import fsWriteJson from '../src/fsWriteJson.mjs'
 import fsDeleteFile from '../src/fsDeleteFile.mjs'
@@ -117,6 +119,26 @@ describe(`fs write/delete failure results carry the non-enumerable cause`, funct
             let r = core(path.join(d, `${name}.txt`), inp, { fs: { ...fs, writeFileSync: thr(e, hits) }, path, retries: 0 })
             assert.ok(hits.n > 0, name)
             chk(r, 'EIO', e, keys)
+        }
+    })
+
+    it(`fsAppendLineCore`, function() {
+        let d = dir()
+        for (let method of ['openSync', 'fstatSync', 'readSync', 'writeSync', 'closeSync']) {
+            let e = mkErr('EIO')
+            let hits = { n: 0 }
+            let fp = path.join(d, `fsAppendLineCore-${method}.txt`)
+            fs.writeFileSync(fp, 'a')
+            let bad = thr(e, hits)
+            if (method === 'closeSync') {
+                bad = (fd) => {
+                    fs.closeSync(fd)
+                    return thr(e, hits)()
+                }
+            }
+            let r = fsAppendLineCore(fp, 'x', { fs: { ...fs, [method]: bad }, path })
+            assert.strictEqual(hits.n, 1, method)
+            chk(r, 'EIO', e)
         }
     })
 
@@ -238,11 +260,12 @@ describe(`fs write/delete failure results carry the non-enumerable cause`, funct
         chk(r, 'EXDEV', e, ['error', 'leftovers'])
     })
 
-    it(`public fsWriteText, fsWriteJson, fsCreateFile and fsCreateFolder under a regular file (real native errors)`, function() {
+    it(`public fsWriteText, fsAppendLine, fsWriteJson, fsCreateFile and fsCreateFolder under a regular file (real native errors)`, function() {
         let d = dir()
         let fpUnder = path.join(d, 'a.txt', 'x')
         for (let [name, run] of [
             ['fsWriteText', () => fsWriteText(fpUnder, 'x')],
+            ['fsAppendLine', () => fsAppendLine(fpUnder, 'x')],
             ['fsWriteJson', () => fsWriteJson(fpUnder, { a: 1 })],
             ['fsCreateFile', () => fsCreateFile(fpUnder, 'x')],
             ['fsCreateFolder', () => fsCreateFolder(fpUnder)],

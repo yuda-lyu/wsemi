@@ -33,6 +33,8 @@ function mkMemFs(files = {}, opt = {}) {
         nodes.set(fp, { ino: nIno, u8a })
     }
     add('/', null)
+    let nFd = 100
+    let fds = new Map() //以'a+'開啟之代號 → 完整路徑
 
     let mkErr = (code, act, fp) => Object.assign(new Error(`${code}: ${act} '${fp}'`), { code, syscall: act, path: fp })
     let need = (fp, act) => {
@@ -181,12 +183,35 @@ function mkMemFs(files = {}, opt = {}) {
             writeFileSync(to, n.u8a)
         },
 
-        //openSync, closeSync, 只供唯讀開啟(fsMergeFilesCore核對切片能否讀取): 不存在者拋錯, 其餘回一代號
-        openSync: (fp) => {
+        //openSync, closeSync, 供唯讀開啟(fsMergeFilesCore核對切片能否讀取): 不存在者拋錯, 其餘回一代號; 'a+'(fsAppendLineCore)不存在者建立空檔, 另回各次不同之代號
+        openSync: (fp, flag) => {
+            if (flag === 'a+') {
+                if (!nodes.has(norm(fp))) {
+                    writeFileSync(fp, '')
+                }
+                nFd++
+                fds.set(nFd, norm(fp))
+                return nFd
+            }
             need(fp, 'open')
             return 3
         },
-        closeSync: () => {},
+        closeSync: (fd) => {
+            fds.delete(fd)
+        },
+
+        //fstatSync, readSync, writeSync, 只供以'a+'開啟之代號; writeSync一律寫在檔尾
+        fstatSync: (fd) => stat(fds.get(fd)),
+        readSync: (fd, buf, off, len, pos) => {
+            let c = nodes.get(fds.get(fd)).u8a.slice(pos, pos + len)
+            buf.set(c, off)
+            return c.length
+        },
+        writeSync: (fd, buf, off, len) => {
+            let n = nodes.get(fds.get(fd))
+            n.u8a = Uint8Array.from([...n.u8a, ...buf.slice(off, off + len)])
+            return len
+        },
 
         //createReadStream, 只有fsMergeFilesCore所需者: 非同步迭代與destroy
         createReadStream: (fp) => ({
@@ -199,11 +224,18 @@ function mkMemFs(files = {}, opt = {}) {
             },
         }),
 
-        //createWriteStream, 只有fsMergeFilesCore與fsDownloadFileCore所需者: on、write、end、destroy; write一律回傳false(每塊須等待回呼), 不發drain
+        //createWriteStream, 只有fsMergeFilesCore與fsDownloadFileCore所需者: on、write、end、destroy; write一律回傳false(每塊須等待回呼), 不發drain; end與destroy之後發出close(R-FS-STREAM-DONE-01)
         createWriteStream: (fp) => {
             let hs = {}
             let u8as = []
             let emit = (ev, ...args) => (hs[ev] || []).forEach((h) => h(...args))
+            let closed = false
+            let close = () => {
+                if (!closed) {
+                    closed = true
+                    emit('close')
+                }
+            }
             writeFileSync(fp, '')
             Promise.resolve().then(() => emit('open'))
             let ws = {
@@ -223,9 +255,11 @@ function mkMemFs(files = {}, opt = {}) {
                         return i + v.length
                     }, 0)
                     writeFileSync(fp, r)
-                    Promise.resolve().then(() => emit('finish'))
+                    Promise.resolve().then(() => emit('finish')).then(close)
                 },
-                destroy() {},
+                destroy() {
+                    Promise.resolve().then(close)
+                },
             }
             return ws
         },

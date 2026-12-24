@@ -389,6 +389,28 @@ describe(`getDiag label之控制字元與格式字元(twsm1b)`, function() {
         assert.strict.deepStrictEqual(got, `?${'x'.repeat(199)}`)
     })
 
+    it(`should keep a lone surrogate of the input at the 200-character cut of the label and of a safe string, and drop only a pair split by it (R-STR-CUT-01)`, async function() {
+        //R-STR-CUT-01規則2: 輸入本來就有之孤立代理碼元照留; console出口與genDiagFunLog同一規則
+        let genDiagFunLog = (await import('../src/genDiagFunLog.mjs')).default
+        let x = 'x'.repeat(199)
+        for (let [s, want] of [[`${x}\ud83dyz`, `${x}\ud83d`], [`${x}\ude00yz`, `${x}\ude00`], [`${x}\ud83d\ude00z`, x]]) {
+            let got = null
+            let ol = console.log
+            console.log = (...a) => {
+                got = a
+            }
+            try {
+                getDiag({}, { safeKeys: ['a'] })(s, { a: s })
+            }
+            finally {
+                console.log = ol
+            }
+            let rs = []
+            genDiagFunLog((o) => rs.push(o)).funLog(s, { a: s })
+            assert.strict.deepStrictEqual([got[0], got[1], rs[0].label, rs[0].safe], [want, { a: want }, want, { a: want }], JSON.stringify(s.slice(198)))
+        }
+    })
+
 })
 
 
