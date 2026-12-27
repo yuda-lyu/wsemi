@@ -1,11 +1,13 @@
 import fsParentDir from './_fsParentDir.mjs'
-import fsIsFolderCore from './fsIsFolderCore.mjs'
 import { copyFolderSyncRaw } from './fsCopyFolderCore.mjs'
+import { mkdirDeep } from './fsCreateFolderCore.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, chkCopyTree } from './_fsLink.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
+import { fsStateErr } from './_fsErrMsg.mjs'
+import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, rePipe, isProtectedPath, chkCopyTree } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
-import { trimSep, tmpPathOf, readCoreOpt, targetKind, commitReplace, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
+import { trimSep, tmpPathOf, readCoreOpt, entryOf, wantErr, targetKind, commitReplace, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
 //固定訊息(不帶路徑): 目標已存在而未同意取代(或就位前其間出現實體資料夾, 第805項②)、目標之種類不合(同意取代而為檔案、連結、特殊項目; 入口與就位前之重判共用)
@@ -39,22 +41,40 @@ function work(fpSrc, fpTar, opt, st, fixed) {
         return { error: msgDeps }
     }
 
-    //check, 來源須為既存之實體資料夾(同fsCopyFolderCore之訊息)
-    if (!fsIsFolderCore(fpSrc, { fs })) {
-        return { error: 'invalid fpSrc: must be an existing folder' }
+    //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
+    let msgName = chkFsWinName(fpTar, 'fpTar', { path })
+    if (msgName) {
+        return { error: msgName }
+    }
+
+    //check, 目標為Windows具名管道者不取其狀態(會連上管道並耗用一個連線), 依字面拒收, 先於取來源之狀態
+    let msgTar = overwrite ? MSG_TAR_KIND : MSG_TAR_EXISTS //依字面拒收者(具名管道、受保護路徑)之訊息
+    if (rePipe.test(fpTar)) {
+        return { error: msgTar }
+    }
+
+    //check, 來源須為既存之實體資料夾(同fsCopyFolderCore之訊息與代碼), 讀不到狀態者為原錯誤(R-FS-STATE-01)
+    let eSrc = entryOf(fpSrc, { fs })
+    if (eSrc.kind !== 'dir') {
+        throw wantErr(eSrc, 'folder', 'invalid fpSrc: must be an existing folder')
     }
 
     //check, 來源與目標相同或互相包含拒收(R-FS-OVERLAP-01; 暫存資料夾與移開之舊目標同在目標之上層, 不在來源之內)
     let tar = trimSep(fpTar, path)
     if (isOverlap(fpSrc, tar, { fs, path })) {
-        return { error: MSG_COPY_OVERLAP }
+        return { error: fsStateErr(MSG_COPY_OVERLAP, 'EINVAL') }
+    }
+
+    //check, 受保護路徑(R-FS-PROTECTED-01)不取其狀態, 依字面拒收; 位於重疊判定之後
+    if (isProtectedPath(tar)) {
+        return { error: msgTar }
     }
 
     //check, 目標已存在: 未同意取代者回錯; 同意取代者須為實體資料夾(連結不取代、不經之寫入, 檔案與特殊項目亦拒收)
     let kind = targetKind(tar, { fs })
-    let tarMsg = (k) => (!overwrite || k === 'dir' ? MSG_TAR_EXISTS : MSG_TAR_KIND) //入口與就位前之重判共用(就位前其間出現之實體資料夾不取代: 未移開者非本次判定之目標)
+    let tarErr = (k) => (!overwrite || k === 'dir' ? fsStateErr(MSG_TAR_EXISTS, 'EEXIST') : wantErr({ kind: k }, 'folder', MSG_TAR_KIND)) //入口與就位前之重判共用(就位前其間出現之實體資料夾不取代: 未移開者非本次判定之目標)
     if (kind !== 'none' && (!overwrite || kind !== 'dir')) {
-        return { error: tarMsg(kind) }
+        return { error: tarErr(kind) }
     }
 
     //tarId, 判定為實體資料夾之既存目標之識別(dev與ino; 第793項): 移開後之清除只刪與之相同者(其間被換成他項者不刪), 取不到為null(不刪, fail-closed)
@@ -64,16 +84,16 @@ function work(fpSrc, fpTar, opt, st, fixed) {
     let stage = tmpPathOf(tar)
     let { link } = chkCopyTree(fpSrc, stage, { fs, join: (a, b) => path.resolve(a, b) })
     if (link === 'src') {
-        return { error: MSG_COPY_SRC_LINK }
+        return { error: fsStateErr(MSG_COPY_SRC_LINK, 'EINVAL') }
     }
     if (link === 'tar') {
-        return { error: MSG_COPY_TAR_LINK }
+        return { error: fsStateErr(MSG_COPY_TAR_LINK, 'EINVAL') }
     }
 
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(同R-FS-ATOMIC-01規則1)
     let fd = fsParentDir(tar, { path })
     if (fd !== '') {
-        fs.mkdirSync(fd, { recursive: true })
+        mkdirDeep(fd, fs)
     }
 
     //stage, 以排他方式建立暫存資料夾(已存在者即失敗, 非本次建立者不清除), 建立後即記其識別(dev與ino; 第793項: 清除前比對, 被換成他項或取不到者不刪), 再整份複製至其內(經copyFolderSyncRaw: 不建立連結、不經連結寫入); 失敗時暫存資料夾由收尾清除
@@ -99,7 +119,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
     }
 
     //commit, 暫存資料夾改名就位(每次嘗試前重判目標之種類〔第805項②〕並比對暫存資料夾之識別〔第802項②〕, 不符者不就位); 取代既存目標者先移開舊目標, 就位失敗則移回(移回前比對舊目標之識別並重判目標之種類), 成功後刪除舊目標
-    commitReplace(stage, tar, { exists: kind === 'dir', avoid: stage, expectId: tarId, fromId: st.stageId, tarMsg }, st)
+    commitReplace(stage, tar, { exists: kind === 'dir', avoid: stage, expectId: tarId, fromId: st.stageId, tarErr }, st)
 
     return { success: 'done: ' + fpTar }
 }
@@ -110,17 +130,19 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  *
  * 先建立與目標同層之暫存資料夾「目標.行程pid-時間戳base36-隨機4碼.tmp」並整份複製至其內(經fsCopyFolderCore同步模式：來源含連結拒收、不把連結建到目標)，成功後才以rename就位，故複製中途中止或失敗時，目標不會是新舊混雜或複製一半之資料夾；不呼叫fsync，故不保證斷電後之耐久性
  *
- * 目標已存在時：opt.overwrite非true回傳error說明字串'invalid fpTar: must not already exist'(與fsCopyFolder之合併寫入不同，本函數不合併)；opt.overwrite為true時，目標須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳'invalid fpTar: must be a folder or not exist')，依序：舊目標改名移開至同層之暫存名(backup)、暫存資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)
+ * 目標已存在時：opt.overwrite非true回傳error，其訊息為'invalid fpTar: must not already exist'(code：'EEXIST')(與fsCopyFolder之合併寫入不同，本函數不合併)；opt.overwrite為true時，目標須為實體資料夾(為檔案、連結(符號連結、junction、掛載點型目錄連結)或特殊項目者回傳error，其訊息為'invalid fpTar: must be a folder or not exist'(code：'ENOTDIR'))，依序：舊目標改名移開至同層之暫存名(backup)、暫存資料夾改名就位(commit)、刪除移開之舊目標(cleanup，同fsDeleteFolderSafeCore之刪除：不進入其內之連結(lstat為資料夾之連結先以rmdirSync只移除該項目)，硬連結只移除名稱，ENOTEMPTY亦重試)；commit失敗時把舊目標改名移回(restore)。backup與commit之間約一次rename之時間目標不存在：對已開啟其內檔案之讀取者無影響，對以路徑存取者有短暫空窗(Node無跨平台之目錄交換)
  *
- * 來源與目標相同或互相包含(含經連結、大小寫不同寫法等到達)回傳error說明字串'invalid fpTar: must not be the same as, inside, or contain fpSrc'(R-FS-OVERLAP-01)；來源任一層含連結回傳'invalid fpSrc: must not contain a link'(R-FS-COPY-LINK-01)；以上檢查皆先於任何寫入
+ * 來源與目標相同或互相包含(含經連結、大小寫不同寫法等到達)回傳error，其訊息為'invalid fpTar: must not be the same as, inside, or contain fpSrc'(code：'EINVAL')(R-FS-OVERLAP-01)；來源任一層含連結回傳'invalid fpSrc: must not contain a link'(R-FS-COPY-LINK-01)；以上檢查皆先於任何寫入
  *
  * Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，backup、commit、restore、cleanup各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不退回就地寫入
  *
  * 任何失敗路徑皆清除暫存資料夾，且目標維持原內容；例外：commit失敗而restore失敗或因識別不符、目標已被他方放入項目而不移回時，移開之位置之內容留在其暫存名(不刪除)，目標不存在(或為他方放入之項目)；cleanup失敗時新目標已就位而結果為成功；以上兩種情形與暫存資料夾無法清除者，結果物件另帶leftovers為[{ fp, error }](fp為殘留之路徑，error不帶路徑)。若行程於建立暫存資料夾後被強制終止，暫存資料夾會殘留(無從清理)
  *
- * 暫存資料夾於建立後、既存之舊目標於判定為實體資料夾時(移開之前)，即以lstatSync({ bigint: true })記其dev與ino；清除前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同，或已非實體資料夾〔被換成連結(含junction)、檔案等〕；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。就位(commit)與移回(restore)亦於每次嘗試之rename前(該次attempt事件之後)重取比對：暫存資料夾已被他方換掉者不就位而回傳error說明字串'not committed: the folder was replaced by another entry'(他方之項目不搬到目標，其後之清除依上述比對不刪而記入leftovers)；移開之舊目標已被他方換掉者不移回而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者就位與移回時不比對(照常改名；改名不刪除任何內容，故不比照清除之fail-closed)。就位與移回亦於每次嘗試之rename前以lstatSync重判目標之種類(就位時先於識別之比對，移回時後於之)(第805項②，同fsCopyFileSafe之就位)：目標於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位，error為入口檢查同一組說明字串(opt.overwrite非true或放入者為實體資料夾：'invalid fpTar: must not already exist'，未移開者非本次判定之目標而不取代；opt.overwrite為true而放入者為檔案、連結或特殊項目：'invalid fpTar: must be a folder or not exist')，不重試(Windows之rename可把資料夾改名蓋掉既存之檔案，遇資料夾、junction回EPERM，皆不得當成占用而重試)；移回時目標已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers，訊息'not restored: the target already exists'(移開之舊目標留在其暫存名，目標為他方之項目，error仍為commit之錯誤)。比對與重判只縮小、不能消除路徑式操作之競態(比對、重判與改名、刪除之間)
+ * 暫存資料夾於建立後、既存之舊目標於判定為實體資料夾時(移開之前)，即以lstatSync({ bigint: true })記其dev與ino；清除前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同，或已非實體資料夾〔被換成連結(含junction)、檔案等〕；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。就位(commit)與移回(restore)亦於每次嘗試之rename前(該次attempt事件之後)重取比對：暫存資料夾已被他方換掉者不就位而回傳error，其訊息為'not committed: the folder was replaced by another entry'(code：'E_REPLACED')(他方之項目不搬到目標，其後之清除依上述比對不刪而記入leftovers)；移開之舊目標已被他方換掉者不移回而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者就位與移回時不比對(照常改名；改名不刪除任何內容，故不比照清除之fail-closed)。就位與移回亦於每次嘗試之rename前以lstatSync重判目標之種類(就位時先於識別之比對，移回時後於之)(第805項②，同fsCopyFileSafe之就位)：目標於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位，error同入口檢查(opt.overwrite非true或放入者為實體資料夾：'invalid fpTar: must not already exist'，未移開者非本次判定之目標而不取代；opt.overwrite為true而放入者為檔案、連結或特殊項目：'invalid fpTar: must be a folder or not exist')，不重試(Windows之rename可把資料夾改名蓋掉既存之檔案，遇資料夾、junction回EPERM，皆不得當成占用而重試)；移回時目標已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers，訊息'not restored: the target already exists'(移開之舊目標留在其暫存名，目標為他方之項目，error仍為commit之錯誤)。比對與重判只縮小、不能消除路徑式操作之競態(比對、重判與改名、刪除之間)
  *
- * 已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者視為連結而回傳error，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；就位前之重判與rename之間目標才出現者，Windows回EPERM(重試時重判即以上述種類訊息失敗)，其他平台之rename可取代空資料夾；舊目標之移開(backup)至本次新取之暫存名，不重判該暫存名(名稱含行程pid、時間與隨機碼)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
+ * 已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者回傳該錯誤，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；就位前之重判與rename之間目標才出現者，Windows回EPERM(重試時重判即以上述種類訊息失敗)，其他平台之rename可取代空資料夾；舊目標之移開(backup)至本次新取之暫存名，不重判該暫存名(名稱含行程pid、時間與隨機碼)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
+ *
+ * Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs Github}
  * @memberOf wsemi
@@ -135,7 +157,7 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsCopyFolderSafe] can not copy folder'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定、上層資料夾之建立)、'copy'(建立暫存資料夾或複製至其內；detail另帶rel為出錯處自fpSrc起以'/'串接之相對路徑，即{ step, rel, err }，暫存資料夾之建立失敗為'')、'backup'(移開舊目標)、'commit'(就位))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；結果物件之leftovers每一項(其error為Node原生錯誤被改為固定詞彙者)另各呼叫一次，detail為{ step, err }(step為'restore'或'cleanup'，不含殘留之路徑；順序同leftovers，就位失敗而移回亦失敗者，移回之一則先於主錯誤)；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之診斷細節布林值(經getDiag之出口，label與detail同opt.funLog之診斷)，須為true才生效(給了opt.funLog者只交給opt.funLog)，入口取快照，預設false(未給opt.funLog時靜默)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(含step、n由1起算；step為'backup'(移開舊目標)、'commit'(暫存資料夾就位)、'restore'(移回舊目標)、'cleanup'(刪除舊目標或暫存資料夾))，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'leftover'時為無法移回或無法清除(含step為'restore'或'cleanup'、code)，'done'時為本次呼叫即將回傳(含ok為是否成功、reason：成功為'renamed'(目標原不存在)或'replaced'(已取代既存目標)，失敗為'prepare'(輸入無效、相依缺漏、來源非資料夾、重疊、目標已存在或種類不合、來源含連結、上層資料夾無法建立)、'copy'(建立暫存資料夾或複製失敗)、'backup'(舊目標無法移開)、'rename'(就位失敗〔含暫存資料夾已被他方換掉、目標於其間被他方放入項目〕而舊目標已移回或原不存在)、'restore'(就位失敗而舊目標無法移回、已被他方換掉或目標已被他方放入項目而不移回))
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFolder)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；有殘留時另帶leftovers為[{ fp, error }]
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpTar>'(同fsCopyFolder)；提供鍵error代表錯誤訊息(輸入無效時為說明字串，不帶輸入值；種類不合、已存在、重疊、含連結、其間被換掉等為帶code之Error物件(各代碼見README之代碼表)；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'，保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串)；有殘留時另帶leftovers為[{ fp, error }]；leftovers各項之error亦為帶code之Error物件(如已被他方換掉為'E_REPLACED'，取不到識別為'E_NO_ID'，目標已被他方放入項目為'EEXIST')；fpTar為受保護路徑(根、磁碟根、最末段為'.'或'..'等)或Windows具名管道者不取其狀態，以目標已存在(opt.overwrite非true)或種類不合之同一訊息之說明字串回傳；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；上層路徑之某一段為檔案者code為'ENOTDIR'，'EEXIST'只表示新路徑本身已存在
  * @example
  * need test in nodejs.
  *

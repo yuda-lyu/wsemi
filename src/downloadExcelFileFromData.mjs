@@ -8,9 +8,10 @@ import getExcelWorkbookFromData from './getExcelWorkbookFromData.mjs'
 import writeXlsxSafe from './_writeXlsxSafe.mjs'
 import ltdtkeysheads2mat from './ltdtkeysheads2mat.mjs'
 import isWindow from './isWindow.mjs'
-import fsErrMsg from './_fsErrMsg.mjs'
+import toResultError from './_toResultError.mjs'
 import getDiag from './getDiag.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 
 
 /**
@@ -18,10 +19,12 @@ import { isProtectedFilePath } from './_fsLink.mjs'
  *
  * 本函數為async function，前端觸發瀏覽器下載，後端寫入檔案(fileName可含路徑)
  *
- * 失敗一律resolve { error }(不reject、不拋錯)，error為固定字串、不含輸入值(V19、V20；原console.log帶出fileName與整份data，含NUL之檔名與寫檔失敗以Node原生錯誤reject而回顯路徑)：fileName非非空字串為'invalid fileName: must be a non-empty string'，fileName含NUL字元為'invalid fileName: must not contain a NUL character'，後端(非瀏覽器)之fileName以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)為'invalid fileName: must be a file path'(不依存在與否，先於轉換與寫檔；前端觸發下載者之fileName為下載名稱，不在此限)，data非陣列為'invalid data: must be an array'，寫檔失敗為'operation failed (code <錯誤碼>)'(如ENOENT、EPERM，不帶路徑)；建活頁簿失敗回傳getExcelWorkbookFromData之{ error }(固定字串)，寫成Excel位元組失敗(如分頁名含Excel禁用字元、超過31字元)為'can not convert data to Excel'(不含分頁名稱；原回傳寫檔器之Error，其訊息帶出分頁名稱)；檢測順序為fileName、data，且先於任何轉換與寫檔
+ * 失敗一律resolve { error }(不reject、不拋錯)，error除寫檔失敗為帶code之Error外皆為固定字串，皆不含輸入值(V19、V20；原console.log帶出fileName與整份data，含NUL之檔名與寫檔失敗以Node原生錯誤reject而回顯路徑)：fileName非非空字串為'invalid fileName: must be a non-empty string'，fileName含NUL字元為'invalid fileName: must not contain a NUL character'，後端(非瀏覽器)之fileName以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)為'invalid fileName: must be a file path'(不依存在與否，先於轉換與寫檔；前端觸發下載者之fileName為下載名稱，不在此限)，data非陣列為'invalid data: must be an array'，寫檔失敗為Error，訊息為'operation failed (code <錯誤碼>)'(不帶路徑)、code為該錯誤碼(R-FS-STATEERR-01)：不建立上層資料夾，上層不存在或為檔案者為'ENOENT'，fileName為資料夾或指向資料夾之連結者為'EISDIR'，另如'EPERM'、'EBUSY'；建活頁簿失敗回傳getExcelWorkbookFromData之{ error }(固定字串)，寫成Excel位元組失敗(如分頁名含Excel禁用字元、超過31字元)為'can not convert data to Excel'(不含分頁名稱；原回傳寫檔器之Error，其訊息帶出分頁名稱)；檢測順序為fileName、data，且先於任何轉換與寫檔
  *
  * 轉換失敗(建活頁簿或寫成Excel位元組失敗)時之診斷輸出經getDiag(opt)之出口(R-DIAG-01)：預設只以console.log輸出固定詞彙之label與安全摘要{ errType, errCode }(不輸出錯誤本體、堆疊與資料值)；
  * opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只交給它而不寫console(可用以關閉輸出)；label為'[wsemi downloadExcelFileFromData] can not create workbook'或'[wsemi downloadExcelFileFromData] can not convert workbook to Excel'
+ *
+ * Windows上，fileName之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面resolve之error為說明字串'invalid fileName: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。瀏覽器與其他平台不受此限
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/downloadExcelFileFromData.test.mjs Github}
  * @memberOf wsemi
@@ -29,6 +32,8 @@ import { isProtectedFilePath } from './_fsLink.mjs'
  * @param {String} [sheetName='data'] 輸入分頁(sheet)名稱字串，預設為'data'
  * @param {Array} data 輸入內容陣列，可為二維陣列(mat)或由物件組成的一維陣列(ltdt)
  * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Array} [opt.columnFormats=[]] 輸入各欄之Excel數值格式陣列，依欄序對應，元素為格式代碼字串(例如'@'為文字、'0.00'為2位小數)，其餘值為不指定(通用格式)；非陣列視為未給，預設[]，見getExcelWorksheetFromData
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.columnFormats非預期時輸出警告布林值，須為true才生效，警告交給opt.funLog，未給者用console.warn，預設false
  * @param {Boolean} [opt.logDetail=false] 輸入轉換失敗時是否於console輸出遮罩後之細節，須為true才生效，同getDiag，預設false(只輸出固定詞彙與安全摘要)
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，給予時轉換失敗之診斷只交給它而不寫console，同getDiag，預設null
  * @returns {Promise} 回傳Promise，resolve代表已觸發下載或寫檔完成，輸入無效或轉換失敗時resolve回傳{ error }物件
@@ -48,6 +53,12 @@ import { isProtectedFilePath } from './_fsLink.mjs'
  * ]
  * await downloadExcelFileFromData('data(ltdt).xlsx', 'data', data)
  *
+ * data = [
+ *     ['編號', '數值'],
+ *     ['1-3', 5]
+ * ]
+ * await downloadExcelFileFromData('data(text).xlsx', 'data', data, { columnFormats: ['@'] })
+ *
  */
 async function downloadExcelFileFromData(fileName, sheetName = 'data', data, opt = {}) {
 
@@ -65,6 +76,14 @@ async function downloadExcelFileFromData(fileName, sheetName = 'data', data, opt
     if (!isWindow() && isProtectedFilePath(fileName)) { //後端寫檔: 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收, 先於轉換與寫檔(Windows之開檔把'a.xlsx/'當成a.xlsx); 前端之fileName為下載名稱, 不判
         return {
             error: 'invalid fileName: must be a file path'
+        }
+    }
+    if (!isWindow()) { //後端寫檔: 含Windows上其他程式無法開啟或刪除之名稱者, 先於轉換與寫檔依字面拒收(R-FS-WINNAME-01)
+        let msgName = chkFsWinName(fileName, 'fileName')
+        if (msgName) {
+            return {
+                error: msgName,
+            }
         }
     }
     if (!isestr(sheetName)) {
@@ -86,7 +105,7 @@ async function downloadExcelFileFromData(fileName, sheetName = 'data', data, opt
     }
 
     //getExcelWorkbookFromData
-    let wb = getExcelWorkbookFromData(data, sheetName)
+    let wb = getExcelWorkbookFromData(data, sheetName, opt)
 
     //check, 診斷輸出經getDiag出口(R-DIAG-01): 預設只出固定詞彙label與安全摘要, 錯誤本體(含堆疊)只在logDetail或funLog時以遮罩後細節交出
     if (haskey(wb, 'error')) {
@@ -123,7 +142,7 @@ async function downloadExcelFileFromData(fileName, sheetName = 'data', data, opt
         }
         catch (err) {
             return {
-                error: fsErrMsg(err), //Node原生錯誤改固定詞彙加錯誤碼, 不帶路徑(V20、W-23)
+                error: toResultError(err), //Node原生錯誤為帶code之Error, 訊息為固定詞彙加錯誤碼, 不帶路徑(V20、W-23、R-FS-STATEERR-01)
             }
         }
 

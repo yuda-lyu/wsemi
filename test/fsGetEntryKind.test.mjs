@@ -16,6 +16,7 @@ import { kindOne } from '../src/_fsSafe.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import { makeLink, makeMountLink, removeSandbox } from './tools/linkSandbox.mjs'
 import { hostileValues, revoked, withGetter } from './tools/hostileValues.mjs'
+import { errShape, sysShape } from './tools/fsErrExpect.mjs'
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -296,7 +297,7 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
             assert.ok(!r1.error.message.includes(SECRET) && !r2.error.message.includes(SECRET))
         })
 
-        it(`realpathSync回傳非字串(undefined、null、數字、物件、陣列; 外審B 6)亦為第二道核對出錯(目標與上層各一): { error }, 不歸為'folder'或'link'; kindOne記st; 刪除類流程視為連結而不刪除`, function() {
+        it(`realpathSync回傳非字串(undefined、null、數字、物件、陣列; 外審B 6)亦為第二道核對出錯(目標與上層各一): { error }, 不歸為'folder'或'link'; kindOne拋出該原因; 刪除類流程回該原因而不刪除`, function() {
             let m = init()
             let MSG = 'invalid realpathSync result: must be a string'
             for (let bad of [undefined, null, 5, {}, ['C:\\w']]) {
@@ -307,11 +308,9 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
                 let parentBad = { ...m.fs, realpathSync: (q) => (q === 'C:\\w\\base' ? bad : m.fs.realpathSync(q)) } //目標有效而上層之實際路徑無效
                 let r2 = fsGetEntryKindCore('C:\\w\\base\\x', { fs: parentBad })
                 assert.strict.deepStrictEqual([r2.success, r2.error instanceof Error && r2.error.message], [undefined, MSG], `parent ${name}`)
-                let st = { failed: false, err: null }
-                assert.strict.strictEqual(kindOne('C:\\w\\base', allBad, st), 'link')
-                assert.strict.deepStrictEqual([st.failed, st.err instanceof TypeError], [true, true])
+                assert.throws(() => kindOne('C:\\w\\base', allBad), (e) => e instanceof TypeError && e.message === MSG)
                 let rd = fsDeleteFolderSafeCore('C:\\w\\base\\x', { fs: allBad, path: p })
-                assert.strict.deepStrictEqual(rd, { error: 'invalid fd: must be a folder or not exist' }, `delete ${name}`)
+                assert.strict.deepStrictEqual([Object.keys(rd), errShape(rd.error)], [['error'], ['Error', MSG, null]], `delete ${name}`) //讀不到狀態者為原因本身(R-FS-STATE-01)
                 assert.ok(m.has('C:\\w\\base\\x'), 'the folder is still there')
             }
             assert.ok(!m.ops.some((o) => /^(rm|rmdir|unlink)/.test(o)), `no delete op: ${m.ops.join(' | ')}`)
@@ -333,7 +332,7 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
             assert.strict.deepStrictEqual([out[0][0], out[0][1].errCode], [LABEL, 'EPERM'])
         })
 
-        it(`刪除類流程維持fail-closed: 同一個realpathSync出錯時視為連結而不刪除(fsDeleteFolderSafeCore回'invalid fd: must be a folder or not exist', 無任何rm)`, function() {
+        it(`刪除類流程維持fail-closed: 同一個realpathSync出錯時不刪除(fsDeleteFolderSafeCore回該錯誤, 無任何rm)`, function() {
             let m = init()
             let badReal = {
                 ...m.fs,
@@ -341,13 +340,13 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
                     throw mkErr('EPERM', 'C:\\w\\base\\x')
                 }
             }
-            let r = fsDeleteFolderSafeCore('C:\\w\\base\\x', { fs: badReal, path: p })
-            assert.strict.deepStrictEqual(r, { error: 'invalid fd: must be a folder or not exist' })
+            let r = fsDeleteFolderSafeCore('C:\\w\\base\\x', { fs: badReal, path: p, retries: 0 })
+            assert.strict.deepStrictEqual([Object.keys(r), errShape(r.error)], [['error'], sysShape('EPERM')]) //R-FS-STATE-01: 不以種類不符回報
             assert.ok(m.has('C:\\w\\base\\x'), 'the folder is still there')
             assert.ok(!m.ops.some((o) => /^(rm|rmdir|unlink)/.test(o)), `no delete op: ${m.ops.join(' | ')}`)
         })
 
-        it(`kindOne(fp, fs)不給st者照舊: 出錯回'link'(fail-closed); 給st者同回'link'並記錄st.failed、st.err; 無出錯者st不變`, function() {
+        it(`kindOne(fp, fs): 核對實際位置出錯者拋出原錯誤, 不歸為'link'(R-FS-STATE-01); 位於他處者為'link', 位於原處者為'dir'`, function() {
             let m = init()
             let boom = mkErr('EPERM', 'x')
             let badReal = {
@@ -356,14 +355,9 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
                     throw boom
                 }
             }
-            assert.strict.strictEqual(kindOne('C:\\w\\base', badReal), 'link')
-            let st = { failed: false, err: null }
-            assert.strict.strictEqual(kindOne('C:\\w\\base', badReal, st), 'link')
-            assert.strict.deepStrictEqual([st.failed, st.err === boom], [true, true])
-            let ok = { failed: false, err: null }
-            assert.strict.strictEqual(kindOne('C:\\w\\base', m.fs, ok), 'dir')
-            assert.strict.strictEqual(kindOne('C:\\w\\base\\m', m.fs, ok), 'link') //位於他處而回true: 非出錯, 不記錄
-            assert.strict.deepStrictEqual(ok, { failed: false, err: null })
+            assert.throws(() => kindOne('C:\\w\\base', badReal), (e) => e === boom)
+            assert.strict.strictEqual(kindOne('C:\\w\\base', m.fs), 'dir')
+            assert.strict.strictEqual(kindOne('C:\\w\\base\\m', m.fs), 'link')
         })
 
         it(`isRedirectDir之st: 只有核對出錯才記錄(位於他處、位於原處、無realpathSync、名稱為'.'皆不記錄); 不給st時行為不變`, function() {
@@ -600,7 +594,7 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
             let code = s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
             assert.ok(/import \{ kindOne \} from '\.\/_fsSafe\.mjs'/.test(code))
             assert.strict.deepStrictEqual(code.match(/\.(lstatSync|statSync|realpathSync|readdirSync)\b/g), null) //相依檢查之名稱字串('lstatSync')不是呼叫
-            assert.ok(/kindOne\(fp, fs, st\)/.test(code))
+            assert.ok(/kindOne\(fp, fs\)/.test(code))
         })
 
         it(`index.mjs匯出fsGetEntryKind與fsGetEntryKindCore(外審B 15; 為整行, 被註解掉者不算)`, function() {
@@ -609,29 +603,30 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
             assert.strict.strictEqual(/^export \{ default as fsGetEntryKindCore \} from '\.\/fsGetEntryKindCore\.mjs'\r?$/m.test(c), true)
         })
 
-        it(`刪除類流程之kindOne呼叫(removeEntry、targetKind)皆不給st(維持fail-closed), 全庫只有fsGetEntryKindCore給st`, function() {
+        it(`kindOne只有(fp, fs)兩個參數: 全庫無一呼叫給第3個引數, 呼叫站點為fsGetEntryKindCore 1處與_fsSafe 4處`, function() {
             let hits = []
+            let sites = {}
             let unparsed = []
             for (let f of fs.readdirSync(path.join(__dirname, '..', 'src')).filter((n) => n.endsWith('.mjs'))) {
                 let code = src(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
                 let simple = [...code.matchAll(/\bkindOne\(([^()]*)\)/g)]
-                //引數內含括號之呼叫(如kindOne(fp, fs, makeSt()))簡單之正則取不到, 其數量不符即紅(外審C 6): 不得靜默漏掉
+                //引數內含括號之呼叫(如kindOne(fp, getFs()))簡單之正則取不到, 其數量不符即紅(外審C 6): 不得靜默漏掉
                 if (simple.length !== (code.match(/\bkindOne\(/g) || []).length) {
                     unparsed.push(f)
                 }
                 for (let m of simple) {
-                    if (m[1].split(',').length >= 3 && !/^\s*fp\s*,\s*fs\s*,\s*st = null\s*$/.test(m[1])) {
+                    sites[f] = (sites[f] || 0) + 1
+                    if (m[1].split(',').length >= 3) {
                         hits.push(f)
                     }
                 }
             }
-            assert.strict.deepStrictEqual(unparsed, [], 'kindOne之呼叫之引數含括號, 守門之正則無法判定是否給st')
-            assert.strict.deepStrictEqual(hits, ['fsGetEntryKindCore.mjs'])
-            let safe = src('_fsSafe.mjs').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-            assert.strict.strictEqual((safe.match(/\bkindOne\(fp, fs\)/g) || []).length, 3, 'removeEntry 2處、targetKind 1處(定義之簽章為(fp, fs, st = null), 不計)')
+            assert.strict.deepStrictEqual(unparsed, [], 'kindOne之呼叫之引數含括號, 守門之正則無法判定引數數')
+            assert.strict.deepStrictEqual(hits, [])
+            assert.strict.deepStrictEqual(sites, { '_fsSafe.mjs': 5, 'fsGetEntryKindCore.mjs': 1 }, '_fsSafe: 定義1處、entryOf 1處、targetKind 1處、removeEntry 2處')
         })
 
-        it(`刪除檔案之Safe流程不受影響(對照: fsDeleteFileSafeCore之kindOne不給st)`, function() {
+        it(`刪除檔案之Safe流程不受影響(對照: 無第二道核對)`, function() {
             let m = makeMemFs(path.win32, { files: { 'C:\\w\\f.txt': 'F' } })
             let r = fsDeleteFileSafeCore('C:\\w\\f.txt', { fs: m.fs })
             assert.ok(r.success, String(r.error))

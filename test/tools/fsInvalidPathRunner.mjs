@@ -40,7 +40,7 @@ let snap = () => {
     return r.sort()
 }
 
-//ser, 結果序列化(Error→{ __error }, 函數→'<fn>', undefined→'__undef__', 監看物件→'<watcher>')
+//ser, 結果序列化(Error→{ __error }, 結果物件內之Error另含code, 函數→'<fn>', undefined→'__undef__', 監看物件→'<watcher>')
 let ser = (v) => {
     if (v instanceof Error) {
         return { __error: v.message, name: v.name }
@@ -51,7 +51,7 @@ let ser = (v) => {
     if (v && typeof v === 'object' && typeof v.pipe === 'function') {
         return '<stream>'
     }
-    return JSON.parse(JSON.stringify(v === undefined ? '__undef__' : v, (k, x) => (typeof x === 'function' ? '<fn>' : x === undefined ? '__undef__' : x)))
+    return JSON.parse(JSON.stringify(v === undefined ? '__undef__' : v, (k, x) => (x instanceof Error ? { __error: x.message, name: x.name, code: x.code } : typeof x === 'function' ? '<fn>' : x === undefined ? '__undef__' : x)))
 }
 
 //fillOpt, 站點引數內之{ fs: null }佔位物件換成真實之{ fs, path, crypto }, 其餘鍵(如useSync)保留

@@ -6,7 +6,8 @@ import fsGetFileXxHash from '../src/fsGetFileXxHash.mjs'
 import fsGetFileXxHashCore from '../src/fsGetFileXxHashCore.mjs'
 import { thrower, thrownCases, mkFsReadStub } from './tools/codecThrown.mjs'
 import { settleShown } from './tools/caseKit.mjs'
-import { itFsHashFail, itNoHandler, itOptUnreadable, rejected, resolved, RULE } from './tools/fsHashFailRunner.mjs'
+import { itFsHashFail, itNoHandler, itOptUnreadable, rejected, rejectedAs, resolved, RULE } from './tools/fsHashFailRunner.mjs'
+import { stateShape, rejectShape } from './tools/fsErrExpect.mjs'
 
 
 describe(`fsGetFileXxHash`, async function() {
@@ -79,9 +80,9 @@ describe(`fsGetFileXxHashCore 非Error拋出值(R-CODEC-ERR-01之2)`, function()
         })
     }
 
-    it(`(守門) should reject with 'Error: boom' (same as err.toString()) when fs.createReadStream throws an Error [R-CODEC-ERR-01之2]`, async function() {
+    it(`(守門) should reject with the same Error when fs.createReadStream throws an Error without a code [R-CODEC-ERR-01之2、R-FS-STATEERR-01]`, async function() {
         let r = await settleShown(fsGetFileXxHashCore('x.bin', { fs: mkFsReadStub(thrower(new Error('boom'))) }))
-        assert.strict.deepStrictEqual(r, { s: 'reject', v: 'Error: boom' })
+        assert.strict.deepStrictEqual(r, { s: 'reject', v: '<object> Error: boom' })
     })
 
 })
@@ -98,19 +99,19 @@ describe(`fsGetFileXxHash 失敗回報(R-FS-REJECT-01)`, function() {
 
     itFsHashFail([
         //XH01、XH02: 不存在、不是檔案之訊息固定(V19: 以'invalid '起頭, 舊為'fp is not a file')
-        { id: 'XH01', when: '真實fs: 路徑不存在', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r1pre },
-        { id: 'XH02', when: '真實fs: 路徑為資料夾', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r1pre },
-        //XH03、XH04: 原生錯誤(EPERM、ENOENT)之拒絕值為固定詞彙加錯誤碼(o.errStr為子行程對同一真實錯誤依fsErrStr算出之字串)
-        { id: 'XH03', when: '真實fs: 檔案ACL拒讀(串流error EPERM)', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
-        { id: 'XH04', when: '注入fs: createReadStream回真實ReadStream(開檔ENOENT)', want: (o) => rejected(o.errStr), rule: RULE.r1native },
+        { id: 'XH01', when: '真實fs: 路徑不存在', want: () => rejectedAs(stateShape('invalid fp: must be an existing file', 'ENOENT')), rule: RULE.e1state },
+        { id: 'XH02', when: '真實fs: 路徑為資料夾', want: () => rejectedAs(stateShape('invalid fp: must be an existing file', 'EISDIR')), rule: RULE.e1state },
+        //XH03、XH04: 原生錯誤(EPERM、ENOENT)之拒絕值為帶code之Error, 訊息為固定詞彙加錯誤碼(o.err為子行程對同一真實錯誤依rejectShape算出之形狀)
+        { id: 'XH03', when: '真實fs: 檔案ACL拒讀(串流error EPERM)', want: (o) => rejectedAs(o.err), rule: RULE.e1sys, win: true },
+        { id: 'XH04', when: '注入fs: createReadStream回真實ReadStream(開檔ENOENT)', want: (o) => rejectedAs(o.err), rule: RULE.e1sys },
         { id: 'XH05', when: '注入fs: 串流以null出錯', want: () => rejected('null'), rule: RULE.r1any },
         { id: 'XH06', when: '注入fs: 串流以undefined出錯', want: () => rejected('undefined'), rule: RULE.r1any },
         { id: 'XH07', when: '注入fs: 串流以字串str出錯', want: () => rejected('str'), rule: RULE.r1any },
-        { id: 'XH15', when: '注入fs: 串流以Error(boom)出錯', want: () => rejected('Error: boom'), rule: RULE.r1err },
-        { id: 'XH08', when: '注入fs: createReadStream拋Error(boom)', want: () => rejected('Error: boom'), rule: RULE.r1err },
-        { id: 'XH09', when: 'Core注入fs: lstatSync拋Error', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r2entry },
-        { id: 'XH10', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r2entry },
-        { id: 'XH11', when: '注入fs: 串流data事件給null(data監聽器內hasher.update拋錯)', want: (o) => rejected(o.errStr), rule: RULE.r3 },
+        { id: 'XH15', when: '注入fs: 串流以Error(boom)出錯', want: () => rejectedAs(rejectShape(new Error('boom'))), rule: RULE.e1err },
+        { id: 'XH08', when: '注入fs: createReadStream拋Error(boom)', want: () => rejectedAs(rejectShape(new Error('boom'))), rule: RULE.e1err },
+        { id: 'XH09', when: 'Core注入fs: lstatSync拋Error', want: () => rejectedAs(rejectShape(new Error('lstat boom'))), rule: RULE.e2lstat },
+        { id: 'XH10', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejectedAs(rejectShape(null)), rule: RULE.e2lstat },
+        { id: 'XH11', when: '注入fs: 串流data事件給null(data監聽器內hasher.update拋錯)', want: (o) => rejectedAs(o.err), rule: RULE.e3 },
         //XH13、XH14、XH16、XH17: 與同一檔案以預設chunkSize計算之雜湊相同(XH14另須不為空內容之雜湊, 否則期望值即不成立)
         { id: 'XH13', when: '輸入: chunkSize=-1', want: (o) => resolved(o.hashDefault), rule: RULE.r4a },
         { id: 'XH14', when: '輸入: chunkSize=0', want: (o) => resolved(o.hashDefault !== o.hashEmpty ? o.hashDefault : '<預設chunkSize之雜湊不應為空內容之雜湊>'), rule: RULE.r4a },
@@ -123,12 +124,12 @@ describe(`fsGetFileXxHash 失敗回報(R-FS-REJECT-01)`, function() {
     ])
 
     //監聽器內注入物拋錯, 無處理器時須不崩潰
-    itNoHandler(['XH11'])
+    itNoHandler({ XH11: (o) => rejectedAs(o.err) })
 
     //XH12: 已知限制(R-FS-REJECT-01 已知限制, 不修): 注入之串流以非Buffer之data(如數字123)餵入時仍得空雜湊, 僅注入可觸發
     it(`XH12 注入fs: 串流data給數字123後end [R-FS-REJECT-01 已知限制, 不修]`)
 
-    //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.r2opt)
+    //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.e2opt)
     itOptUnreadable(['fsGetFileXxHash', 'fsGetFileXxHashCore'])
 
 })

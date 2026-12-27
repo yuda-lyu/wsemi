@@ -9,7 +9,8 @@ import fsGetFileBasicHash from '../src/fsGetFileBasicHash.mjs'
 import fsGetFileBasicHashCore from '../src/fsGetFileBasicHashCore.mjs'
 import { thrower, thrownCases, mkFsReadStub } from './tools/codecThrown.mjs'
 import { settleShown } from './tools/caseKit.mjs'
-import { itFsHashFail, itNoHandler, itOptUnreadable, rejected, RULE } from './tools/fsHashFailRunner.mjs'
+import { itFsHashFail, itNoHandler, itOptUnreadable, rejected, rejectedAs, RULE } from './tools/fsHashFailRunner.mjs'
+import { stateShape, rejectShape } from './tools/fsErrExpect.mjs'
 
 
 describe(`fsGetFileBasicHash`, async function() {
@@ -122,20 +123,20 @@ describe(`fsGetFileBasicHashCore 非Error拋出值(R-CODEC-ERR-01之2)`, functio
         })
     }
 
-    it(`(守門) should reject with 'Error: boom' (same as err.toString()) when crypto.createHash throws an Error [R-CODEC-ERR-01之2]`, async function() {
+    it(`(守門) should reject with the same Error when crypto.createHash throws an Error without a code [R-CODEC-ERR-01之2、R-FS-STATEERR-01]`, async function() {
         let opt = { fs: mkFsReadStub(null), crypto: mkCrypto(thrower(new Error('boom'))) }
         let r = await settleShown(fsGetFileBasicHashCore('x.bin', opt))
-        assert.strict.deepStrictEqual(r, { s: 'reject', v: 'Error: boom' })
+        assert.strict.deepStrictEqual(r, { s: 'reject', v: '<object> Error: boom' })
     })
 
-    it(`(守門) should reject with 'Error: boom' (same as err.toString()) when the stream ends with an Error [R-CODEC-ERR-01之2]`, async function() {
+    it(`(守門) should reject with the same Error when the stream ends with an Error without a code [R-CODEC-ERR-01之2、R-FS-STATEERR-01]`, async function() {
         let fsFake = mkFsReadStub(() => new Readable({
             read() {
                 this.destroy(new Error('boom'))
             },
         }))
         let r = await settleShown(fsGetFileBasicHashCore('x.bin', { fs: fsFake, crypto: mkCrypto() }))
-        assert.strict.deepStrictEqual(r, { s: 'reject', v: 'Error: boom' })
+        assert.strict.deepStrictEqual(r, { s: 'reject', v: '<object> Error: boom' })
     })
 
     //端到端: fs所產stream自行以destroy(非Error之值)結束(destroy(null)不發出error事件, 故用無原型物件), 'error'事件於nextTick發出
@@ -218,30 +219,35 @@ describe(`fsGetFileBasicHash 失敗回報(R-FS-REJECT-01)`, function() {
     this.timeout(60000)
 
     itFsHashFail([
-        //BH01~BH03: 不存在、不是檔案之訊息固定且不帶路徑(V19、V20), 期望為固定字串(不含o.fp)
-        { id: 'BH01', when: '真實fs: 路徑不存在', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r1pre },
-        { id: 'BH02', when: '真實fs: 路徑為資料夾', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r1pre },
-        { id: 'BH03', when: '真實fs: 上層為檔案(ENOTDIR)', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r1pre },
+        //BH01~BH03: 不存在、不是檔案之訊息固定且不帶路徑(V19、V20), 期望為固定訊息(不含o.fp)加代碼
+        { id: 'BH01', when: '真實fs: 路徑不存在', want: () => rejectedAs(stateShape('invalid fp: must be an existing file', 'ENOENT')), rule: RULE.e1state },
+        { id: 'BH02', when: '真實fs: 路徑為資料夾', want: () => rejectedAs(stateShape('invalid fp: must be an existing file', 'EISDIR')), rule: RULE.e1state },
+        { id: 'BH03', when: '真實fs: 上層為檔案(ENOTDIR)', want: () => rejectedAs(stateShape('invalid fp: must be an existing file', 'ENOENT')), rule: RULE.e1state },
         //BH04: type不支援('nope'不在crypto.getHashes())於入口以固定說明字串reject(不再交createHash而得'Error: Digest method not supported', 且不帶輸入值)
         { id: 'BH04', when: '真實crypto: type不支援(不在crypto.getHashes())', want: () => rejected('invalid opt.type: must be one of crypto.getHashes()'), rule: RULE.rType },
-        //BH05、BH06: 原生錯誤(EPERM、ENOENT)之拒絕值為固定詞彙加錯誤碼(o.errStr為子行程對同一真實錯誤依fsErrStr算出之字串)
-        { id: 'BH05', when: '真實fs: 檔案ACL拒讀(串流error EPERM)', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
-        { id: 'BH06', when: '注入fs: createReadStream回真實ReadStream(開檔ENOENT)', want: (o) => rejected(o.errStr), rule: RULE.r1native },
+        //BH05、BH06: 原生錯誤(EPERM、ENOENT)之拒絕值為帶code之Error, 訊息為固定詞彙加錯誤碼(o.err為子行程對同一真實錯誤依rejectShape算出之形狀)
+        { id: 'BH05', when: '真實fs: 檔案ACL拒讀(串流error EPERM)', want: (o) => rejectedAs(o.err), rule: RULE.e1sys, win: true },
+        { id: 'BH06', when: '注入fs: createReadStream回真實ReadStream(開檔ENOENT)', want: (o) => rejectedAs(o.err), rule: RULE.e1sys },
         { id: 'BH07', when: '注入fs: 串流以null出錯', want: () => rejected('null'), rule: RULE.r1any },
         { id: 'BH08', when: '注入crypto: createHash拋null', want: () => rejected('null'), rule: RULE.r1any },
-        { id: 'BH09', when: 'Core注入fs: lstatSync拋Error(statSync正常)', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r2entry },
-        { id: 'BH10', when: '對外函數+opt.fs(展開覆蓋): lstatSync拋null', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r2entry },
-        { id: 'BH11', when: '注入crypto: readable監聽器內hash.update拋Error', want: () => rejected('Error: update boom'), rule: RULE.r3 },
-        { id: 'BH12', when: '注入crypto: readable監聽器內hash.update拋null', want: () => rejected('null'), rule: RULE.r3 },
-        { id: 'BH13', when: '注入crypto: readable監聽器內hash.digest拋Error', want: () => rejected('Error: digest boom'), rule: RULE.r3 },
-        { id: 'BH14', when: '注入fs: readable監聽器內串流read()拋Error', want: () => rejected('Error: read boom'), rule: RULE.r3 },
+        { id: 'BH09', when: 'Core注入fs: lstatSync拋Error(statSync正常)', want: () => rejectedAs(rejectShape(new Error('lstat boom'))), rule: RULE.e2lstat },
+        { id: 'BH10', when: '對外函數+opt.fs(展開覆蓋): lstatSync拋null', want: () => rejectedAs(rejectShape(null)), rule: RULE.e2lstat },
+        { id: 'BH11', when: '注入crypto: readable監聽器內hash.update拋Error', want: () => rejectedAs(rejectShape(new Error('update boom'))), rule: RULE.e3 },
+        { id: 'BH12', when: '注入crypto: readable監聽器內hash.update拋null', want: () => rejected('null'), rule: RULE.e3 },
+        { id: 'BH13', when: '注入crypto: readable監聽器內hash.digest拋Error', want: () => rejectedAs(rejectShape(new Error('digest boom'))), rule: RULE.e3 },
+        { id: 'BH14', when: '注入fs: readable監聽器內串流read()拋Error', want: () => rejectedAs(rejectShape(new Error('read boom'))), rule: RULE.e3 },
         { id: 'BH15', when: '輸入: fp為數字123', want: () => rejected('invalid fp: must be a non-empty string'), rule: RULE.r1pre }, //R-FS-INVALID-PATH-01: 無效路徑(非字串)為固定說明字串, 與不存在之'invalid fp: must be an existing file'分開(原為'fp[123] is not a file')
     ])
 
     //監聽器內注入物拋錯之4形, 無處理器時須不崩潰
-    itNoHandler(['BH11', 'BH12', 'BH13', 'BH14'])
+    itNoHandler({
+        BH11: () => rejectedAs(rejectShape(new Error('update boom'))),
+        BH12: () => rejected('null'),
+        BH13: () => rejectedAs(rejectShape(new Error('digest boom'))),
+        BH14: () => rejectedAs(rejectShape(new Error('read boom'))),
+    })
 
-    //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.r2opt)
+    //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.e2opt)
     itOptUnreadable(['fsGetFileBasicHash', 'fsGetFileBasicHashCore'])
 
 })

@@ -121,33 +121,35 @@ describe(`fsAppendLine`, function() {
         assert.equal(fs.readFileSync(fp('a.txt'), 'utf8'), 'a\nb\n')
     })
 
-    it(`funLog gets the original error once, the result has only the fixed message`, function() {
+    it(`funLog gets the original error once, the result has only the fixed message; a path that is a folder gives its code and no diagnostic`, function() {
         let label = '[wsemi fsAppendLine] can not append line'
         fs.writeFileSync(fp('f'), 'a')
-        for (let [p, code] of [[fdt, 'EISDIR'], [fp('f', 'a.txt'), 'EEXIST']]) { //資料夾、上層為檔案
+        //目標為資料夾者為狀態不合(R-FS-STATEERR-01, 不出診斷); 上層為檔案者為系統錯誤(結果為ENOTDIR, 診斷仍為系統之原錯誤碼, R-FS-MKDIR-CHK-01規則2)
+        for (let [p, code, diags] of [[fdt, 'EISDIR', []], [fp('f', 'a.txt'), 'ENOTDIR', [[label, { errType: 'Error', errCode: 'EEXIST' }]]]]) {
             let logs = []
             let r = fsAppendLine(p, 'x', { funLog: (...a) => logs.push(a) })
             assert.deepEqual(plain(r), { error: [`operation failed (code ${code})`, code] })
-            assert.deepEqual(logs.map((a) => a.slice(0, 2)), [[label, { errType: 'Error', errCode: code }]])
+            assert.deepEqual(logs.map((a) => a.slice(0, 2)), diags)
         }
     })
 
     it(`logDetail true: the original error is written to console.log once with the label, anything else writes nothing`, function() {
         let label = '[wsemi fsAppendLine] can not append line'
+        fs.writeFileSync(fp('f'), 'a')
         let run = (...opt) => {
             let outs = []
             let log = console.log
             console.log = (...a) => outs.push(a)
             try {
-                return [plain(fsAppendLine(fdt, 'x', ...opt)), outs] //資料夾: Node原生錯誤EISDIR
+                return [plain(fsAppendLine(fp('f', 'a.txt'), 'x', ...opt)), outs] //上層為檔案: Node原生錯誤EEXIST, 結果為ENOTDIR(R-FS-MKDIR-CHK-01規則2)
             }
             finally {
                 console.log = log
             }
         }
-        let r = { error: ['operation failed (code EISDIR)', 'EISDIR'] }
+        let r = { error: ['operation failed (code ENOTDIR)', 'ENOTDIR'] }
         let [r1, outs1] = run({ logDetail: true })
-        assert.deepEqual([r1, outs1.map((a) => [a.length, a[0], a[1].code])], [r, [[2, label, 'EISDIR']]]) //第2引數為遮罩後之原錯誤
+        assert.deepEqual([r1, outs1.map((a) => [a.length, a[0], a[1].code])], [r, [[2, label, 'EEXIST']]]) //第2引數為遮罩後之原錯誤
         for (let opt of [[], [{}], [{ logDetail: false }], [{ logDetail: 'true' }], [{ logDetail: 1 }]]) {
             assert.deepEqual(run(...opt), [r, []])
         }

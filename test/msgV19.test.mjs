@@ -76,6 +76,7 @@ import fsReadJson from '../src/fsReadJson.mjs'
 import fsSrlog from '../src/fsSrlog.mjs'
 import fsDeleteFile from '../src/fsDeleteFile.mjs'
 import fsRenameFile from '../src/fsRenameFile.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //失敗訊息之格式(dspec〈輸入參數之檢測機制〉§6 V19、V20; 使用者2026-11-16 W-22「1 甲」: V19為必須之文字格式; 排程第492項第9批, ws492j)
@@ -317,8 +318,8 @@ describe('msgV19', function() {
 
         it('fsGetBinManifestEntry: opt.path and opt.url together are invalid (V10, V19), rejected before any file is read', async function() {
             let r = await fsGetBinManifestEntry('x', { path: 'a/b.bin', url: 'https://example.com/a.bin' }).then(() => 'resolved', (e) => e)
-            // 拒絕值為字串(fsErrMsg: Error之toString, 與同函數其他檢測訊息之既有形式一致, 如'Error: invalid fp: must be an existing file')
-            assert.strict.deepStrictEqual(String(r && r.message !== undefined ? r.message : r), 'Error: invalid opt.url: must not be given together with opt.path (an entry has exactly one source)')
+            // 引數無效之拒絕值為說明字串, 不帶'Error: '前綴(R-FS-STATEERR-01)
+            assert.strict.deepStrictEqual(r, 'invalid opt.url: must not be given together with opt.path (an entry has exactly one source)')
         })
 
         for (let [name, f] of [['getFileHash', getFileHash], ['getFileBasicHash', getFileBasicHash], ['getFileXxHash', getFileXxHash]]) {
@@ -396,9 +397,9 @@ describe('msgV19', function() {
             it('fsDeleteFile / fsRenameFile: the parameter names are fp and fpOld/fpNew (formerly the misspelled pah)', function() {
                 let fd = path.join(fdTmp, 'adir')
                 fs.mkdirSync(fd)
-                assert.strict.deepStrictEqual(fsDeleteFile(fd), { error: 'invalid fp: must be a file or not exist' })
+                assert.strict.deepStrictEqual(fsDeleteFile(fd), { error: stateErr('invalid fp: must be a file or not exist', 'EISDIR') })
                 assert.strict.deepStrictEqual(fsDeleteFile(''), { error: 'invalid fp: must be a non-empty string' })
-                assert.strict.deepStrictEqual(fsRenameFile(path.join(fdTmp, 'nope.txt'), path.join(fdTmp, 'n2.txt')), { error: 'invalid fpOld: must be an existing file' })
+                assert.strict.deepStrictEqual(fsRenameFile(path.join(fdTmp, 'nope.txt'), path.join(fdTmp, 'n2.txt')), { error: stateErr('invalid fpOld: must be an existing file', 'ENOENT') })
             })
 
         })

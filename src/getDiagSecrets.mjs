@@ -168,7 +168,7 @@ let b64 = (s) => {
 
 
 //variantsOf, 一個秘密之各種輸出形式: 原樣、百分比解碼(嚴格與寬鬆)後, 各取原樣、單引號加倍(SQL)、JSON跳脫、反斜線跳脫(mysql)、util.inspect跳脫、
-//encodeURIComponent、RFC 3986嚴格編碼、表單編碼(+)、空白為%20; 百分比編碼之十六進位大小寫於比對時不分(見maskDiagText), 不另展開; 孤立代理碼元之編碼錯誤略過
+//encodeURIComponent、RFC 3986嚴格編碼、表單編碼(+)、WHATWG表單編碼(URLSearchParams: ~、!、(、)、單引號亦編碼, *不編碼, 空白為+)、空白為%20; 百分比編碼之十六進位大小寫於比對時不分(見maskDiagText), 不另展開; 孤立代理碼元之編碼錯誤略過
 let variantsOf = (s) => {
     let bases = [s]
     for (let d of [tryDo(decodeURIComponent, s), lenientDecode(s)]) {
@@ -182,6 +182,10 @@ let variantsOf = (s) => {
         let enc = tryDo(encodeURIComponent, b)
         if (enc !== null) {
             all.push(enc, enc.replace(/[!'()*]/g, (m) => `%${m.charCodeAt(0).toString(16).toUpperCase()}`), enc.replace(/%20/g, '+'))
+        }
+        let form = tryDo((x) => new URLSearchParams([['', x]]).toString().slice(1), b) //無URLSearchParams之環境略過
+        if (form !== null) {
+            all.push(form)
         }
     }
     return all
@@ -433,7 +437,7 @@ let fromUrl = (u, add) => {
  * conns: 連線位址(ORM等之設定可為連線字串或檔案型資料庫之位置者)，各項依其字串(包裝字串解包)分類：含'://'或'@'者為連線字串，同urls(帳密為憑證，兩份清單皆列)，其餘為儲存路徑，同paths(只列detail，對外錯誤值不遮儲存路徑，dspec Q3)；
  * 與套件自行分類後分別給urls、paths之結果相同(取代各套件各寫一份之分類，如w-serv-orm之getUrlSecrets)
  *
- * 每個秘密另取各種輸出形式：百分比解碼(嚴格與寬鬆)、單引號加倍、JSON跳脫、反斜線跳脫、util.inspect跳脫、URL編碼(RFC 3986嚴格、表單編碼)、空白為%20
+ * 每個秘密另取各種輸出形式：百分比解碼(嚴格與寬鬆)、單引號加倍、JSON跳脫、反斜線跳脫、util.inspect跳脫、URL編碼(RFC 3986嚴格、表單編碼、URLSearchParams之編碼)、空白為%20
  *
  * detail清單含全部來源(密碼不設長度下限、單獨帳號至少3字元、路徑)；reject清單只含憑證(網址整串、帳號:密碼各形、密碼與查詢秘密值至少4字元、畸形網址片段、權杖)，不含單獨帳號與儲存路徑
  *

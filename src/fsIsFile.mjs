@@ -15,7 +15,7 @@ import { isFileWith } from './fsIsFileCore.mjs'
  * @param {Integer} [opt.minSize=null] 輸入檔案大小之下限(位元組)非負整數(數字字串亦可)，小於之者回傳false，非預期之輸入視為未給(不限大小)，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.followLink、opt.minSize為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @returns {Boolean} 回傳是否布林值
+ * @returns {Boolean} 回傳是否布林值；讀不到狀態(如無權限)者亦為false，故不得只因回傳false而刪除或重建任何項目，須分辨者用fsGetEntryKind(讀不到狀態者回報為錯誤)
  * @example
  * need test in nodejs.
  *

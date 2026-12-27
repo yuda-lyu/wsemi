@@ -8,6 +8,7 @@ import getOptReader from '../src/getOptReader.mjs'
 import { makeLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, tree, holdOpen, holdLocked, mkErr, thrower, mkRig, evOf } from './tools/fsSafeKit.mjs'
 import { collectUnhandled } from './tools/callbackKit.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規格: src/fsRenameFileSafeCore.mjs、src/fsRenameFileSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-ATOMIC-01規則1、2、R-FS-HARDLINK-01(改名只取代目錄項)、R-FS-ERRMSG-01
@@ -63,7 +64,7 @@ describe(`fsRenameFileSafe`, function() {
             let before = tree(d)
             for (let ow of [undefined, false, 'true', 1, new Boolean(true), {}]) { // eslint-disable-line no-new-wrappers
                 let r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, 'b.txt'), { overwrite: ow })
-                assert.deepStrictEqual(r, { error: 'invalid fpNew: must not already exist' }, `overwrite=${String(ow)}`)
+                assert.deepStrictEqual(r, { error: stateErr('invalid fpNew: must not already exist', 'EEXIST') }, `overwrite=${String(ow)}`)
             }
             assert.deepStrictEqual(tree(d), before)
         })
@@ -91,7 +92,7 @@ describe(`fsRenameFileSafe`, function() {
             fs.linkSync(path.join(d, 'a.txt'), path.join(d, 'h.txt'))
             for (let t of ['a.txt', 'h.txt']) {
                 let r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, t), { overwrite: true })
-                assert.deepStrictEqual(r, { error: 'invalid fpNew: must not be the same file as fpOld' })
+                assert.deepStrictEqual(r, { error: stateErr('invalid fpNew: must not be the same file as fpOld', 'EINVAL') })
             }
             assert.deepStrictEqual(tree(d), ['f a.txt=A', 'f h.txt=A'])
         })
@@ -111,10 +112,10 @@ describe(`fsRenameFileSafe`, function() {
             let d = dir()
             put(d, { 'a.txt': 'A', 'dd/k.txt': 'k', 'outside/keep.txt': 'o' })
             makeLink(path.join(d, 'outside'), path.join(d, 'j'))
-            for (let t of ['dd', 'j']) {
+            for (let [t, code] of [['dd', 'EISDIR'], ['j', 'EINVAL']]) { //資料夾、連結之代碼(R-FS-STATEERR-01)
                 let ev = []
                 let r = fsRenameFileSafe(path.join(d, 'a.txt'), path.join(d, t), { overwrite: true, onTrace: (e) => ev.push(evOf(e)) })
-                assert.deepStrictEqual(r, { error: 'invalid fpNew: must be a file or not exist' })
+                assert.deepStrictEqual(r, { error: stateErr('invalid fpNew: must be a file or not exist', code) })
                 assert.deepStrictEqual(ev, ['done:false:prepare'])
             }
             assert.strictEqual(rd(path.join(d, 'a.txt')), 'A')
@@ -126,8 +127,8 @@ describe(`fsRenameFileSafe`, function() {
             let d = dir()
             put(d, { 'sd/a.txt': 'a' })
             makeLink(path.join(d, 'sd'), path.join(d, 'j'))
-            for (let s of ['nope.txt', 'sd', 'j']) {
-                assert.deepStrictEqual(fsRenameFileSafe(path.join(d, s), path.join(d, 'n.txt')), { error: 'invalid fpOld: must be an existing file' })
+            for (let [s, code] of [['nope.txt', 'ENOENT'], ['sd', 'EISDIR'], ['j', 'EINVAL']]) { //不存在、資料夾、連結之代碼(R-FS-STATEERR-01)
+                assert.deepStrictEqual(fsRenameFileSafe(path.join(d, s), path.join(d, 'n.txt')), { error: stateErr('invalid fpOld: must be an existing file', code) })
             }
         })
 
@@ -472,7 +473,7 @@ describe(`fsRenameFileSafe`, function() {
             assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.txt=B'])
         })
 
-        for (let [what, msg] of [['file', 'invalid fpNew: must not already exist'], ['folder', 'invalid fpNew: must be a file or not exist']]) {
+        for (let [what, msg, code] of [['file', 'invalid fpNew: must not already exist', 'EEXIST'], ['folder', 'invalid fpNew: must be a file or not exist', 'EISDIR']]) {
             it(`should not commit onto a ${what} put at the target after it was moved aside: '${msg}', the ${what} is kept and the old target stays in leftovers`, function() {
                 //規格(R-FS-SAFE-01規則10、15): 就位前重判目標, 其間出現之一般檔案回「不得已存在」、他種項目回種類訊息; 不移回蓋掉他方之項目
                 let c = mkCase()
@@ -490,8 +491,8 @@ describe(`fsRenameFileSafe`, function() {
                     }
                 }
                 let { r, ev } = run(c, fsx)
-                assert.strictEqual(r.error, msg)
-                assert.deepStrictEqual((r.leftovers || []).map((v) => v.error), ['not restored: the target already exists'])
+                assert.deepStrictEqual(r.error, stateErr(msg, code))
+                assert.deepStrictEqual((r.leftovers || []).map((v) => v.error), [stateErr('not restored: the target already exists', 'EEXIST')])
                 assert.strictEqual(rd(r.leftovers[0].fp), 'B') //舊目標留在移開位置
                 assert.strictEqual(rd(c.a), 'A') //原檔未就位
                 assert.strictEqual(fs.statSync(c.b).isDirectory(), what === 'folder')
@@ -577,7 +578,7 @@ describe(`fsRenameFileSafe`, function() {
                 }
             })
             let { r } = run(c, fsx)
-            assert.strictEqual(r.error, 'not committed: the file was replaced by another entry')
+            assert.deepStrictEqual(r.error, stateErr('not committed: the file was replaced by another entry', 'E_REPLACED'))
             assert.deepStrictEqual(tree(c.d), ['f a.txt=OTHER', 'f b.txt=B'])
         })
 
@@ -595,7 +596,7 @@ describe(`fsRenameFileSafe`, function() {
             let { r } = run(c, fsx)
             assert.strictEqual(r.error.code, 'EXDEV')
             assert.strictEqual(r.leftovers.length, 1)
-            assert.strictEqual(r.leftovers[0].error, 'not restored: the file was replaced by another entry')
+            assert.deepStrictEqual(r.leftovers[0].error, stateErr('not restored: the file was replaced by another entry', 'E_REPLACED'))
             assert.strictEqual(rd(r.leftovers[0].fp), 'OTHER')
             assert.ok(!fs.existsSync(c.b))
         })
@@ -609,7 +610,7 @@ describe(`fsRenameFileSafe`, function() {
             })
             let { r } = run(c, fsx, { retries: 0 })
             assert.ok(r.error)
-            assert.strictEqual(r.leftovers[0].error, 'not restored: the target already exists')
+            assert.deepStrictEqual(r.leftovers[0].error, stateErr('not restored: the target already exists', 'EEXIST'))
             assert.strictEqual(rd(c.b), 'FOREIGN')
             assert.strictEqual(rd(r.leftovers[0].fp), 'B')
         })
@@ -626,7 +627,7 @@ describe(`fsRenameFileSafe`, function() {
             })
             let { r } = run(c, fsx)
             assert.strictEqual(r.success, 'done: ' + c.b)
-            assert.strictEqual(r.leftovers[0].error, 'not removed: the temporary file was replaced by another entry')
+            assert.deepStrictEqual(r.leftovers[0].error, stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED'))
             assert.strictEqual(rd(r.leftovers[0].fp), 'OTHER')
         })
 
@@ -675,7 +676,7 @@ describe(`fsRenameFileSafe`, function() {
         assert.strictEqual(rd(b), 'A')
         assert.ok(Array.isArray(r.leftovers), '換入之他方檔案應留於leftovers而非被刪除')
         assert.strictEqual(r.leftovers.length, 1)
-        assert.strictEqual(r.leftovers[0].error, 'not removed: the temporary file was replaced by another entry')
+        assert.deepStrictEqual(r.leftovers[0].error, stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED'))
         assert.strictEqual(rd(r.leftovers[0].fp), 'FOREIGN')
     })
 
@@ -734,7 +735,7 @@ describe(`fsRenameFileSafe`, function() {
             assert.ok(fsRenameFileSafe(c.b, path.join(c.d, 'c.txt'), { overwrite: true, useBackupFallback: true, backupName: bn }).success)
             assert.deepStrictEqual(fsRenameFileSafe(path.join(c.d, 'c.txt'), path.join(c.d, 'c2.txt'), { useBackupFallback: true, backupName: 'not a function' }), { success: 'done: ' + path.join(c.d, 'c2.txt') })
             put(c.d, { 'k.txt': 'K' })
-            assert.deepStrictEqual(fsRenameFileSafe(path.join(c.d, 'k.txt'), path.join(c.d, 'c2.txt'), { useBackupFallback: true, backupName: bn }), { error: 'invalid fpNew: must not already exist' })
+            assert.deepStrictEqual(fsRenameFileSafe(path.join(c.d, 'k.txt'), path.join(c.d, 'c2.txt'), { useBackupFallback: true, backupName: bn }), { error: stateErr('invalid fpNew: must not already exist', 'EEXIST') })
             assert.strictEqual(n, 1)
         })
 
@@ -760,7 +761,7 @@ describe(`fsRenameFileSafe`, function() {
             let before = tree(c.d)
             let M_FUN = 'invalid opt.backupName: must be a function'
             let M_NAME = 'invalid opt.backupName: must return a file name'
-            let M_TAKEN = 'invalid opt.backupName: must return the name of a non-existing entry'
+            let M_TAKEN = stateErr('invalid opt.backupName: must return the name of a non-existing entry', 'EEXIST')
             for (let [bn, msg] of [
                 ['b.bak', M_FUN], [1, M_FUN], [{}, M_FUN],
                 [() => 1, M_NAME], [() => undefined, M_NAME], [() => new String('x.bak'), M_NAME], // eslint-disable-line no-new-wrappers
@@ -826,7 +827,7 @@ describe(`fsRenameFileSafe`, function() {
                 },
             }
             let r = core(c.a, c.b, { fs: fsx, overwrite: true, useBackupFallback: true, retries: 0, backupName: () => 'b.bak' })
-            assert.strictEqual(r.error, 'invalid opt.backupName: must return the name of a non-existing entry')
+            assert.deepStrictEqual(r.error, stateErr('invalid opt.backupName: must return the name of a non-existing entry', 'EEXIST'))
             assert.deepStrictEqual(tree(c.d), ['f a.txt=A', 'f b.bak=FOREIGN', 'f b.txt=B'])
         })
 
@@ -1078,9 +1079,9 @@ describe(`fsRenameFileSafe`, function() {
 
         let ren = (c, fsx, bn) => fsRenameFileSafeCore(c.a, c.b, { fs: fsx, path, overwrite: true, useBackupFallback: true, retries: 0, backupName: bn })
         let M_NAME = 'invalid opt.backupName: must return a file name'
-        let M_TAKEN = 'invalid opt.backupName: must return the name of a non-existing entry'
+        let M_TAKEN = stateErr('invalid opt.backupName: must return the name of a non-existing entry', 'EEXIST')
 
-        for (let tar of ['con.zip', 'aux', 'nul.zip', 'com1.zip', 'CON.tar.gz']) {
+        for (let tar of ['con.zip', 'nul.zip', 'com1.zip', 'CON.tar.gz']) {
             it(`should replace the target ${tar} with a backup name derived from it, prefixed with '_'`, function() {
                 let c = mkCase(tar)
                 assert.deepStrictEqual(ren(c, devFs(), (fp) => path.basename(fp) + '.bak'), { success: 'done: ' + c.b })
@@ -1093,6 +1094,15 @@ describe(`fsRenameFileSafe`, function() {
                 assert.strictEqual(rd(toPhys(c2.b)), 'A')
             })
         }
+
+        it(`should refuse a target that is a reserved name without an extension, without calling opt.backupName or changing anything (R-FS-WINNAME-01)`, function() {
+            for (let tar of ['aux', 'prn']) {
+                let c = mkCase(tar)
+                let n = 0
+                let r = fsRenameFileSafeCore(c.a, c.b, { fs: devFs(), path: path.win32, overwrite: true, useBackupFallback: true, retries: 0, backupName: () => `n${n++}` })
+                assert.deepStrictEqual([r, n, list(c)], [{ error: 'invalid fpNew: must not contain a name that is reserved on Windows or ends with a dot or space' }, 0, ['a.txt', tar].sort()])
+            }
+        })
 
         it(`should use a returned non-reserved name as is, and still reject other invalid or taken names`, function() {
             let c = mkCase('con.zip')

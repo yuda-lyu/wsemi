@@ -309,6 +309,56 @@ describe(`fsWatchFolder`, function() {
         }
     })
 
+    it(`should create no watcher and dispatch no event when clear is called within the onTrace callback of tick, emit (from the watcher or the timer) or error, and none to the listeners after clear (fake chokidar)`, async function() {
+        //JSDoc: clear為停止全部監聽, 呼叫後不再派發監看之事件; 觀察回調為同步呼叫, 於其內clear者自該次起即停止
+        let fd = './_test_fsWatchFolder_f0'
+        try {
+            for (let at of ['tick', 'emit', 'timer', 'error', 'none']) { //none為對照: 不呼叫clear, 其後才clear
+                fsDeleteFolder(fd)
+                fsCreateFolder(fd)
+                await withFakeChokidar(async (ws) => {
+                    let rec = traceRec({ guard })
+                    let got = []
+                    let ev = fsWatchFolder(fd, {
+                        onTrace: (e) => {
+                            rec.on(e)
+                            if (e.type === at || (at === 'timer' && e.src === 'timer')) {
+                                ev.clear()
+                            }
+                        },
+                        timeInterval: 20,
+                    })
+                    ev.on('change', (m) => got.push(m.type))
+                    ev.on('error', () => got.push('error'))
+                    try {
+                        await rec.wait((e) => e.type === (at === 'tick' ? 'clear' : 'watch'))
+                        if (at === 'timer') {
+                            fsDeleteFolder(fd)
+                            await rec.wait((e) => e.type === 'clear')
+                        }
+                        else if (at !== 'tick') {
+                            ws[0].emit(at === 'error' ? 'error' : 'all', at === 'error' ? new Error('boom') : 'add', `${fd}/a.txt`, undefined)
+                        }
+                        await sleep(60) //否定斷言之觀察窗: 其後之輪詢不得建立監看
+                        assert.strict.deepStrictEqual([ws.length, got], [at === 'tick' ? 0 : 1, at === 'none' ? ['add'] : []], at)
+                        ev.clear()
+                        if (ws.length > 0) {
+                            ws[0].emit('all', 'add', `${fd}/b.txt`, undefined)
+                            ws[0].emit('error', new Error('late'))
+                        }
+                        assert.strict.deepStrictEqual(got.length, at === 'none' ? 1 : 0, at)
+                    }
+                    finally {
+                        ev.clear()
+                    }
+                })
+            }
+        }
+        finally {
+            fsDeleteFolder(fd)
+        }
+    })
+
     it(`should synthesize unlinkDir with src timer, then unwatch and closed, and create a new watcher when the folder reappears (fake chokidar)`, async function() {
         //以假watcher決定性地驗證: 資料夾消失由週期輪詢合成unlinkDir(先emit再unwatch、closed), closed後watcher為null使再現時重新建立
         let fd = './_test_fsWatchFolder_f2'

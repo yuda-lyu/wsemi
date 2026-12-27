@@ -8,6 +8,7 @@ import { mkRoot, rmRoot, holdLocked, mkErr, thrower } from './tools/fsSafeKit.mj
 import { makeLink } from './tools/linkSandbox.mjs'
 import { revoked } from './tools/caseKit.mjs'
 import { seqFs, recFs, traceOf, errOf, PROTECTED, NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規格: fsDeleteFileSafeCore與fsDeleteFileSafe之JSDoc(ws765b, 第765項, Gitea #253、#255; 規則R-FS-SAFE-01、R-FS-PROTECTED-01、R-FS-ERRMSG-01、R-TRACE-01)
@@ -53,7 +54,7 @@ describe(`fsDeleteFileSafe`, function() {
             let r2 = fsDeleteFileSafe(fp)
             let r3 = fsDeleteFileSafe(d)
             //JSDoc @returns: success 'done: <fp>'; 不存在為'file does not exist: <fp>'並帶absent為true; 標的為資料夾回種類錯誤
-            assert.deepStrictEqual([r1, ex, r2, r3], [{ success: 'done: ' + fp }, false, { success: 'file does not exist: ' + fp, absent: true }, { error: MSG_KIND }])
+            assert.deepStrictEqual([r1, ex, r2, r3], [{ success: 'done: ' + fp }, false, { success: 'file does not exist: ' + fp, absent: true }, { error: stateErr(MSG_KIND, 'EISDIR') }])
             assert.ok(fs.existsSync(d)) //資料夾不刪
         })
 
@@ -162,11 +163,11 @@ describe(`fsDeleteFileSafe`, function() {
             fs.mkdirSync(path.join(d, 'sub'))
             fs.writeFileSync(path.join(d, 'sub', 'keep.txt'), 'K')
             makeLink(path.join(d, 'sub'), path.join(d, 'jn'))
-            for (let p of [path.join(d, 'sub'), path.join(d, 'jn')]) {
+            for (let [p, code] of [[path.join(d, 'sub'), 'EISDIR'], [path.join(d, 'jn'), 'EINVAL']]) { //資料夾為EISDIR, 連結為EINVAL(R-FS-STATEERR-01)
                 let s = seqFs('unlinkSync', [])
                 let tr = traceOf()
                 let r = fsDeleteFileSafeCore(p, { fs: s.fs, onTrace: tr.onTrace })
-                assert.deepStrictEqual({ r, calls: s.st.n, done: tr.sum().done }, { r: { error: MSG_KIND }, calls: 0, done: ['false:kind'] })
+                assert.deepStrictEqual({ r, calls: s.st.n, done: tr.sum().done }, { r: { error: stateErr(MSG_KIND, code) }, calls: 0, done: ['false:kind'] })
             }
             assert.deepStrictEqual([fs.lstatSync(path.join(d, 'jn')).isSymbolicLink(), fs.readFileSync(path.join(d, 'sub', 'keep.txt'), 'utf8')], [true, 'K']) //連結本身與其指向處皆不動
         })
@@ -186,7 +187,7 @@ describe(`fsDeleteFileSafe`, function() {
                     }
                 },
             })
-            assert.deepStrictEqual({ r, calls: s.st.n, done: tr.sum().done, isDir: fs.statSync(fp).isDirectory() }, { r: { error: MSG_KIND }, calls: 1, done: ['false:kind'], isDir: true })
+            assert.deepStrictEqual({ r, calls: s.st.n, done: tr.sum().done, isDir: fs.statSync(fp).isDirectory() }, { r: { error: stateErr(MSG_KIND, 'EISDIR') }, calls: 1, done: ['false:kind'], isDir: true })
         })
 
         it(`should reject every protected path form without any fs call (R-FS-PROTECTED-01; 只記錄之替身)`, function() {

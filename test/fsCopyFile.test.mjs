@@ -105,7 +105,7 @@ describe(`fsCopyFile 失敗回報(R-FS-REJECT-01)`, function() {
 
     let closed = { destroyed: true, fdClosed: true }
 
-    it(`CF02 should destroy the read stream too (release its fd) when the target is an existing folder (write stream EISDIR)`, function() {
+    it(`CF02 should destroy the read stream too (release its fd) when opening the write stream fails (EISDIR)`, function() {
         let { r } = runFsFail('CF02')
         let res = r.out.res
         //R-FS-REJECT-01 規則6: 以pipe複製時讀取流或寫入流任一端出錯即destroy兩端(釋放檔案控制代碼)
@@ -114,6 +114,14 @@ describe(`fsCopyFile 失敗回報(R-FS-REJECT-01)`, function() {
         //R-PM-SETTLE-01 規則2: 不得產生unhandledRejection或uncaughtException(以下各案同)
         assert.strict.deepStrictEqual({ s: res.s, keys: res.keys, msg: res.error && res.error.v, streams: r.out.streams, active: r.out.active, ...ev(r) },
             { s: 'resolve', keys: ['error'], msg: 'Error: operation failed (code EISDIR)', streams: [{ t: 'read', ...closed }, { t: 'write', ...closed }], active: [], ...ev0 })
+    })
+
+    it(`CF02P should return { error } with the code EISDIR and open no stream when the target is an existing folder`, function() {
+        let { r } = runFsFail('CF02P')
+        let res = r.out.res
+        //R-FS-STATEERR-01: 目標為既有資料夾者回帶EISDIR之Error, 事前核對即回報而不開串流
+        assert.strict.deepStrictEqual({ s: res.s, keys: res.keys, error: res.error, streams: r.out.streams, active: r.out.active, ...ev(r) },
+            { s: 'resolve', keys: ['error'], error: { k: 'Error', v: 'Error: operation failed (code EISDIR)', code: 'EISDIR' }, streams: [], active: [], ...ev0 })
     })
 
     it(`CF11 should destroy the read stream (release its fd) when creating the write stream throws synchronously (the injected createWriteStream throws)`, function() {
@@ -140,14 +148,14 @@ describe(`fsCopyFile 失敗回報(R-FS-REJECT-01)`, function() {
     it(`CF05 should resolve { error } (not reject) with useSync:false when opt.fs.lstatSync throws in the pre-check`, function() {
         let { r } = runFsFail('CF05')
         //R-FS-REJECT-01 規則2: 前置檢查不得拋出, 回傳結果物件者為{ error }, 不觸發reject
-        //R-FS-ENTRY-01 規則2(排程第917項第3項, 破壞性變更第114項①): 判定函數之lstatSync拋錯回false而不拋出, 來源以不存在之固定說明字串回報(原為lstatSync之Error原樣)
-        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'string', v: 'invalid fpSrc: must be an existing file' } }, ...ev0 })
+        //R-FS-STATE-01: 讀不到來源之狀態者回該錯誤(無code之Error原樣), 不當成不存在
+        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'Error', v: 'Error: lstat boom' } }, ...ev0 })
     })
 
     it(`CF06 should return { error } (not throw synchronously) with useSync:true when opt.fs.lstatSync throws in the pre-check`, function() {
         let { r } = runFsFail('CF06')
-        //R-FS-REJECT-01 規則2: 不得同步拋出, 回傳結果物件者為{ error }; 訊息同CF05(排程第917項第3項)
-        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'return', k: 'result', keys: ['error'], error: { k: 'string', v: 'invalid fpSrc: must be an existing file' } }, ...ev0 })
+        //R-FS-REJECT-01 規則2: 不得同步拋出, 回傳結果物件者為{ error }; 錯誤同CF05(R-FS-STATE-01)
+        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'return', k: 'result', keys: ['error'], error: { k: 'Error', v: 'Error: lstat boom' } }, ...ev0 })
     })
 
 })
@@ -157,11 +165,11 @@ describe(`fsCopyFile 結果物件(R-FS-RESULT-01)`, function() {
 
     this.timeout(60000)
 
-    it(`CF01 (守門) should resolve { error: <description string> } with useSync:false when the source does not exist`, function() {
+    it(`CF01 (守門) should resolve { error: <Error with the code ENOENT> } with useSync:false when the source does not exist`, function() {
         let { r } = runFsFail('CF01')
         //R-FS-RESULT-01 規則1、6: 所有出口回{ success }或{ error }, error為說明字串或Error物件
-        //V19、V20(第492項第3批): 「來源不是檔案」之說明字串為固定訊息'invalid fpSrc: must be an existing file'(以invalid起頭, 不帶路徑與輸入值)
-        assert.strict.deepStrictEqual({ res: r.out.res, noPath: !r.out.res.error.v.includes(r.out.p), ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'string', v: 'invalid fpSrc: must be an existing file' } }, noPath: true, ...ev0 })
+        //R-FS-STATEERR-01: 來源不存在為帶ENOENT之Error, 訊息為固定之'invalid fpSrc: must be an existing file'(以invalid起頭, 不帶路徑與輸入值)
+        assert.strict.deepStrictEqual({ res: r.out.res, noPath: !r.out.res.error.v.includes(r.out.p), ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'Error', v: 'Error: invalid fpSrc: must be an existing file', code: 'ENOENT' } }, noPath: true, ...ev0 })
     })
 
     it(`CF03 (守門) should resolve { error: <Error> } with useSync:false when the parent of the target is a file`, function() {

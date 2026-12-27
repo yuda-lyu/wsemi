@@ -210,6 +210,48 @@ describe(`fsEvem`, function() {
         assert.strict.deepStrictEqual(rec.events.length > 0, true)
     })
 
+    it(`should dispatch no event to the listeners after clear, also when clear is called within the onTrace callback of emit or fail (fake chokidar)`, async function() {
+        //JSDoc: clear為停止全部監聽, 呼叫後不再派發收到之事件; 觀察回調為同步呼叫, 於其內clear者自該次起即停止
+        let fd = './_test_fsEvem_f2'
+        try {
+            for (let at of ['emit', 'fail', 'none']) { //none為對照: 不於回調內呼叫clear
+                mkFx(fd)
+                fsCreateFolder(`${fd}/dir`) //以資料夾充作讀不到之事件檔
+                await withFakeChokidar(async (ws) => {
+                    let got = []
+                    let types = []
+                    let ev = fsEvem({
+                        fd,
+                        timeInterval: 20,
+                        onTrace: (e) => {
+                            types.push(e.type)
+                            if (e.type === at) {
+                                ev.clear()
+                            }
+                        },
+                    })
+                    ev.on('foo', () => got.push('foo'))
+                    ev.on('error', (m) => got.push(`error ${m.fun}`))
+                    try {
+                        await waitUntil(() => ws.length > 0)
+                        let w = ws[0]
+                        w.emit('all', 'add', path.resolve(`${fd}/${at === 'fail' ? 'dir' : 'foo'}`), undefined)
+                        if (at === 'none') {
+                            w.emit('all', 'add', path.resolve(`${fd}/dir`), undefined)
+                        }
+                        assert.strict.deepStrictEqual([got, types.filter((t) => t !== 'ready')], { emit: [[], ['emit', 'clear']], fail: [[], ['fail', 'clear']], none: [['foo', 'error readEvent'], ['emit', 'fail']] }[at], at)
+                    }
+                    finally {
+                        ev.clear()
+                    }
+                })
+            }
+        }
+        finally {
+            fsDeleteFolder(fd)
+        }
+    })
+
     it(`should not forward onTrace to the inner fsWatchFolder, and listen to its ready only when onTrace is a function (fake chokidar)`, async function() {
         //P3: 事件流不混(只有本函數之type, 無內部之tick、watch等); 為取得ready而多掛之監聽器只在傳了onTrace時才掛
         let fd = './_test_fsEvem_f3'

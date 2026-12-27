@@ -91,10 +91,10 @@ describe(`fsRenameFileCore 結果物件(R-FS-RESULT-01)`, function() {
     it(`RO34 should return { error } instead of throwing synchronously when the injected fs.lstatSync of the pre-check throws`, function() {
         let { r } = runFsFail('RO34')
         //R-FS-RESULT-01 規則7: 前置檢查在try內, 不同步拋出
-        //R-FS-ENTRY-01(排程第917項第3項): 判定函數(fsIsFileCore)於lstatSync拋出不存在以外之錯誤時回false而不拋錯, 前置檢查依「非既有檔案」回固定訊息, 不更名(修前為lstatSync之錯誤原樣'Error: lstat boom'、'null')
+        //R-FS-STATE-01: 讀不到狀態者回該錯誤, 不當成不存在或類型不符; 無code之Error原樣, 非Error之值轉字串(R-FS-RESULT-01 規則5)
         assert.strict.deepStrictEqual({ Error: r.out.Error, null: r.out.null, ...ev(r) }, {
-            Error: rErr('invalid fpOld: must be an existing file'),
-            null: rErr('invalid fpOld: must be an existing file'),
+            Error: rErr('Error: lstat boom', true),
+            null: rErr('null'),
             ...ev0,
         })
     })

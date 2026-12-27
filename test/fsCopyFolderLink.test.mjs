@@ -5,6 +5,7 @@ import fsCopyFolder from '../src/fsCopyFolder.mjs'
 import fsCopyFolderCore from '../src/fsCopyFolderCore.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import { makeLink, snapshot, listLinks, removeSandbox } from './tools/linkSandbox.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規則: R-FS-COPY-LINK-01(sgud/rule/rulebook_fssync.md)
@@ -12,9 +13,9 @@ import { makeLink, snapshot, listLinks, removeSandbox } from './tools/linkSandbo
 //  2. 寫入目標之對應路徑(fpTar本身不查)任一段為連結回error 'invalid copy target: must not be or cross a link inside fpTar'; 兩者皆不寫入任何項目; fpTar本身為連結者允許
 //  3. 複製期間每次建資料夾與寫檔前再核對, 不建立任何連結, 此時才發現者亦回上述訊息
 //  4. lstat回ENOENT、ENOTDIR視為不存在, 其他錯誤即失敗; 判定不新增必要方法
-let MSG_SRC = 'invalid fpSrc: must not contain a link'
-let MSG_TAR = 'invalid copy target: must not be or cross a link inside fpTar'
-let MSG_OVERLAP = 'invalid fpTar: must not be the same as, inside, or contain fpSrc'
+let MSG_SRC = stateErr('invalid fpSrc: must not contain a link', 'EINVAL')
+let MSG_TAR = stateErr('invalid copy target: must not be or cross a link inside fpTar', 'EINVAL')
+let MSG_OVERLAP = stateErr('invalid fpTar: must not be the same as, inside, or contain fpSrc', 'EINVAL')
 
 //w, 寫檔(上層資料夾不存在則建立)
 let w = (fp, c) => {
@@ -184,7 +185,7 @@ for (let mode of modes) {
             w(J('real', 'a'), 'a')
             makeLink(J('real'), J('src'))
             let r = await copy(J('src'), J('tar'))
-            assert.deepStrictEqual(r, { error: 'invalid fpSrc: must be an existing folder' })
+            assert.deepStrictEqual(r, { error: stateErr('invalid fpSrc: must be an existing folder', 'ENOTDIR') })
             assert.strictEqual(fs.existsSync(J('tar')), false)
         })
 

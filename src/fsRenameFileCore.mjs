@@ -1,17 +1,19 @@
 import fsParentDir from './_fsParentDir.mjs'
-import fsExistsCore from './fsExistsCore.mjs'
-import fsIsFileCore from './fsIsFileCore.mjs'
 import { createFolderRaw } from './fsCreateFolderCore.mjs'
 import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
-import { sameEntryId } from './_fsSafe.mjs'
+import { fsStateErr } from './_fsErrMsg.mjs'
+import { entryOf, wantErr, sameEntryId } from './_fsSafe.mjs'
 
 
 /**
  * 後端nodejs重新命名檔案
+ *
+ * Windows上，fpNew之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpNew: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFileCore.test.mjs Github}
  * @memberOf wsemi
@@ -22,7 +24,7 @@ import { sameEntryId } from './_fsSafe.mjs'
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導新路徑之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsRenameFile] can not rename file'，detail為原錯誤，其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpOld、fpNew須為檔案路徑：以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)不查狀態即回傳error說明字串'invalid fpOld: must be a file path'或'invalid fpNew: must be a file path'(依fpOld、fpNew序；不依存在與否)，於路徑之有效性檢查之後、讀取opt與建立上層資料夾之前判定；fpOld不是檔案時error為說明字串'invalid fpOld: must be an existing file'，fpNew已存在時為'invalid fpNew: must not already exist'，惟fpNew為fpOld同一目錄項之另一寫法者(如Windows之只差大小寫：最末段字面不同，兩者之lstatSync({ bigint: true })之dev與非0之ino相同，且硬連結數為1)直接改名而回成功；硬連結數大於1或取不到ino者分不出是否為另一名稱，仍為已存在；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path、dest等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；新路徑之上層資料夾建立失敗即回傳該錯誤(如EPERM；上層為檔案者EEXIST)；成功訊息'done: <fpNew>'維持
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fpOld、fpNew須為檔案路徑：以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)不查狀態即回傳error說明字串'invalid fpOld: must be a file path'或'invalid fpNew: must be a file path'(依fpOld、fpNew序；不依存在與否)，於路徑之有效性檢查之後、讀取opt與建立上層資料夾之前判定；fpOld不是檔案時error之訊息為'invalid fpOld: must be an existing file'(code：不存在為'ENOENT'，資料夾為'EISDIR'，連結與特殊項目為'EINVAL')，fpNew已存在時為'invalid fpNew: must not already exist'(code：'EEXIST')，惟fpNew為fpOld同一目錄項之另一寫法者(如Windows之只差大小寫：最末段字面不同，兩者之lstatSync({ bigint: true })之dev與非0之ino相同，且硬連結數為1)直接改名而回成功；硬連結數大於1或取不到ino者分不出是否為另一名稱，仍為已存在；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path、dest等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；新路徑之上層資料夾建立失敗即回傳該錯誤(如EPERM)；上層路徑之某一段為檔案者code為'ENOTDIR'，'EEXIST'只表示新路徑本身已存在；成功訊息'done: <fpNew>'維持；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
  * @example
  * need test in nodejs.
  *
@@ -63,28 +65,39 @@ function fsRenameFileCore(fpOld, fpNew, opt = {}) {
             }
         }
 
-        //check, 前置檢查置於try內: 注入之fs之lstatSync可拋錯, 於try外即成同步拋錯
-        if (!fsIsFileCore(fpOld, { fs })) {
-            return {
-                error: 'invalid fpOld: must be an existing file' //fpOld不是檔案則視為錯誤(訊息不帶路徑, V20)
-            }
-        }
-
-        //path, 選配之path物件(上層資料夾與最末段之推導)
+        //path, 選配之path物件(平台語意, 上層資料夾與最末段之推導)
         let { path } = fsDepsOpt(opt, ['path'])
 
-        //check, fpNew存在則視為錯誤(訊息不帶路徑, V20), 與fpOld為同一目錄項之另一寫法者(如Windows之只差大小寫)除外
-        if (fsExistsCore(fpNew, { fs })) {
-            if (sameEntryId(fpOld, fpNew, false, { fs, path }) === null) {
-                return {
-                    error: 'invalid fpNew: must not already exist'
-                }
+        //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
+        let msgName = chkFsWinName(fpNew, 'fpNew', { path })
+        if (msgName) {
+            return {
+                error: msgName,
             }
         }
-        else {
+
+        //check, fpOld不是檔案則視為錯誤(訊息不帶路徑, V20; 代碼依種類, R-FS-STATEERR-01), 讀不到狀態者為原錯誤(R-FS-STATE-01)
+        let eOld = entryOf(fpOld, { fs })
+        if (eOld.kind !== 'file') {
+            throw wantErr(eOld, 'file', 'invalid fpOld: must be an existing file')
+        }
+
+        //check, 讀不到fpNew之狀態者拋原錯誤, 不改名(否則會蓋掉既有之檔案; R-FS-STATE-01)
+        let eNew = entryOf(fpNew, { fs })
+        if (eNew.kind === 'unknown') {
+            throw eNew.err
+        }
+
+        if (eNew.kind === 'none') {
 
             //createFolderRaw, 依平台推導上層資料夾(R-FS-PARENT-01)並建立, 建立失敗即拋原錯誤(R-FS-MKDIR-CHK-01)
             createFolderRaw(fsParentDir(fpNew, { path }), fs)
+
+        }
+        else if (sameEntryId(fpOld, fpNew, false, { fs, path }) === null) {
+
+            //check, fpNew存在則視為錯誤(訊息不帶路徑, V20), 與fpOld為同一目錄項之另一寫法者(如Windows之只差大小寫)除外
+            throw fsStateErr('invalid fpNew: must not already exist', 'EEXIST')
 
         }
 

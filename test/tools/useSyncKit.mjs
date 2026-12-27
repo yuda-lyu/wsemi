@@ -1,5 +1,5 @@
 //opt.useSync(同步與非同步模式之統一)之測試共用輔助(不帶.test., 不被runner抓取)
-//  規格〈同步與非同步模式之統一〉S2、S4、S5: 同一組輸入跑兩種模式, 成功之值相同, 失敗之訊息相同(同步拋出Error之message等於非同步reject之字串); 同步之回傳不是Promise, 非同步不同步拋錯
+//  規格〈同步與非同步模式之統一〉S2、S4、S5: 同一組輸入跑兩種模式, 成功之值相同, 失敗之訊息相同(同步拋出Error之message等於非同步reject之字串, 或等於其Error之message且code相同〔reject帶code之Error者, R-FS-STATEERR-01〕); 同步之回傳不是Promise, 非同步不同步拋錯
 import assert from 'assert'
 
 
@@ -28,12 +28,14 @@ let runSync = (call) => {
 
 
 /**
- * 以非同步模式(useSync為false)呼叫並收納結果: 不得同步拋錯, 須回傳Promise, reject之值須為字串
+ * 以非同步模式(useSync為false)呼叫並收納結果: 不得同步拋錯, 須回傳Promise, reject之值須為字串(opt.errAllowed為true者亦可為Error)
  *
  * @param {Function} call 輸入(useSync)=>結果之函數
- * @returns {Promise} 回傳Promise，resolve { ok: true, value }或{ ok: false, message }
+ * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Boolean} [opt.errAllowed=false] 輸入reject之值是否可為Error布林值，供狀態不合與系統錯誤以帶code之Error拒絕之函數，其形狀由各案以err斷言，預設false
+ * @returns {Promise} 回傳Promise，resolve { ok: true, value }或{ ok: false, err, message }，err為reject之原值
  */
-let runAsync = async (call) => {
+let runAsync = async (call, { errAllowed = false } = {}) => {
     let p
     try {
         p = call(false)
@@ -46,28 +48,35 @@ let runAsync = async (call) => {
         return { ok: true, value: await p }
     }
     catch (err) {
+        if (errAllowed && err instanceof Error) {
+            return { ok: false, err, message: err.message }
+        }
         assert.strict.strictEqual(typeof err, 'string', 'async mode must reject with a string')
-        return { ok: false, message: err }
+        return { ok: false, err, message: err }
     }
 }
 
 
 /**
- * 同一組輸入跑兩種模式並斷言S4(成功之值相同)與S5(失敗之訊息相同)
+ * 同一組輸入跑兩種模式並斷言S4(成功之值相同)與S5(失敗之訊息相同; 非同步之拒絕值為Error者code亦相同)
  *
  * @param {Function} call 輸入(useSync)=>結果之函數，須於內部依useSync組opt(見withMode)
  * @param {String} [label=''] 輸入失敗時之說明
+ * @param {Object} [opt={}] 輸入設定物件，同runAsync，預設{}
  * @returns {Promise} 回傳Promise，resolve { sync, async }兩種模式之結果
  */
-let both = async (call, label = '') => {
+let both = async (call, label = '', opt = {}) => {
     let s = runSync(call)
-    let a = await runAsync(call)
+    let a = await runAsync(call, opt)
     assert.strict.strictEqual(s.ok, a.ok, `${label} success/failure must agree: sync=${JSON.stringify(s.ok ? s.value : s.message)} async=${JSON.stringify(a.ok ? a.value : a.message)}`)
     if (s.ok) {
         assert.strict.deepStrictEqual(s.value, a.value, `${label} S4: the same value`)
     }
     else {
         assert.strict.strictEqual(s.message, a.message, `${label} S5: the same message`)
+        if (a.err instanceof Error) {
+            assert.strict.strictEqual(s.err.code, a.err.code, `${label} S5: the same code`)
+        }
     }
     return { sync: s, async: a }
 }

@@ -334,13 +334,13 @@ describe(`fsTreeFolder(opt.useLinkKind, 第1330項)`, function() {
         assert.strictEqual(isListedLink('/d', 'a', { fs: fsx }), true)
     })
 
-    //lstat取不到或實際路徑判不出(或在他處)時, 以上層列舉之Dirent核對; asLink令上層列舉把指定名稱回報為連結(null為照實體)
-    let withListing = (fsx, asLink, fail = false) => {
+    //lstat取不到或實際路徑判不出(或在他處)時, 以上層列舉之Dirent核對; asLink令上層列舉把指定名稱回報為連結(null為照實體), failAt為取Dirent之列舉讀不到(EPERM)之資料夾名稱(null為皆讀得到)
+    let withListing = (fsx, asLink, failAt = null) => {
         fsx.readdirSync = (p, o) => {
             if (!o || !o.withFileTypes) {
                 return fs.readdirSync(p)
             }
-            if (fail) {
+            if (path.basename(p) === failAt) {
                 throw codeErr('EPERM')
             }
             return fs.readdirSync(p, o).map((e) => (e.name === asLink ? { name: e.name, isSymbolicLink: () => true } : e))
@@ -353,7 +353,13 @@ describe(`fsTreeFolder(opt.useLinkKind, 第1330項)`, function() {
     }
 
     it(`should report 'none' when lstat fails and the parent listing cannot be read`, function() {
-        assert.strictEqual(kinds(withListing(mkFs({ lstat: { 'b.txt': enoent } }), null, true))['sub/b.txt'], 'none')
+        assert.strictEqual(kinds(withListing(mkFs({ lstat: { 'b.txt': enoent } }), null, 'sub'))['sub/b.txt'], 'none')
+    })
+
+    //R-FS-LIST-01規則7、11: 取不到狀態而上層之列舉亦讀不到者, 判不出是消失或仍在, 以該錯誤失敗
+    it(`should throw the listing error instead of omitting an entry when its state is missing and the parent listing cannot be read`, function() {
+        let fsx = withListing(mkFs({ lstat: { 'a.txt': enoent }, stat: { 'a.txt': enoent } }), null, 'tree')
+        assert.throws(() => kinds(fsx), (err) => err.message === 'operation failed (code EPERM)' && err.code === 'EPERM')
     })
 
     it(`should report 'folder' for a directory link whose lstat fails but which the parent listing shows as a link`, function() {
@@ -365,7 +371,7 @@ describe(`fsTreeFolder(opt.useLinkKind, 第1330項)`, function() {
         let thr = () => {
             throw codeErr('EPERM')
         }
-        assert.strictEqual(kinds(withListing(mkFs({ real: { 'sub': thr } }), 'sub')).sub, 'folder')
+        assert.strictEqual(kinds(withListing(mkFs({ real: { 'sub': thr } }), 'sub'), { levelLimit: 1 }).sub, 'folder') //讀不到實際位置之子資料夾須不進入才列出(R-FS-LIST-01)
     })
 
     it(`should report 'none' for an entry whose lstat fails and which the parent listing does not show as a link`, function() {
@@ -379,9 +385,10 @@ describe(`fsTreeFolder(opt.useLinkKind, 第1330項)`, function() {
         let thr = () => {
             throw codeErr('EPERM')
         }
-        let r = kinds(mkFs({ real: { 'sub': thr } }))
+        let r = kinds(mkFs({ real: { 'sub': thr } }), { levelLimit: 1 })
         assert.strictEqual(r.sub, 'none')
         assert.strictEqual(r.lkDir, 'folder')
+        assert.throws(() => kinds(mkFs({ real: { 'sub': thr } })), (err) => err.message === 'operation failed (code EPERM)' && err.code === 'EPERM') //須進入者拋出, 不當成空資料夾(R-FS-LIST-01)
     })
 
     it(`should report 'none' for a plain file whose stat fails, and 'folder' only for links to folders`, function() {

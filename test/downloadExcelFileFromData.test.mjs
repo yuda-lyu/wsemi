@@ -4,6 +4,7 @@ import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import getDataFromExcelFileU8Arr from '../src/getDataFromExcelFileU8Arr.mjs'
 import downloadExcelFileFromData from '../src/downloadExcelFileFromData.mjs'
+import { errShape, sysShape } from './tools/fsErrExpect.mjs'
 
 
 //本檔測試一律以await呼叫: 對同步實作與async實作皆可通過, 供Excel引擎抽換時作為行為合約
@@ -102,8 +103,9 @@ describe(`downloadExcelFileFromData`, function() {
     it(`should resolve an error object with a fixed message and the error code, without the path, when writing fails`, async function() {
         let fp = `${fdt}/no-such-folder-SECRETDIR-9f3a/x.xlsx`
         let { r } = await quiet(() => downloadExcelFileFromData(fp, 'data', [['a']]))
-        assert.strict.deepStrictEqual(r, { error: 'operation failed (code ENOENT)' })
-        assert.strict.deepStrictEqual(r.error.includes('SECRETDIR'), false)
+        //R-FS-STATEERR-01: 系統錯誤之error為帶code之Error
+        assert.strict.deepStrictEqual({ keys: Object.keys(r), error: errShape(r.error) }, { keys: ['error'], error: sysShape('ENOENT') })
+        assert.strict.deepStrictEqual(String(r.error).includes('SECRETDIR'), false)
     })
 
     //spec: 成功時回傳undefined(既有行為不變)

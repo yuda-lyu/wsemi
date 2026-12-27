@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
 import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
+import { errShape } from './tools/fsErrExpect.mjs'
 
 
 //fsMergeFilesCore之背壓: 以write之回傳值與其回呼判斷, 不依賴寫入流之drain事件與once(注入之寫入流所需成員見其JSDoc之opt.fs)
@@ -30,16 +31,19 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
         fs.rmSync(fdt, { recursive: true, force: true })
     })
 
-    //settle, 於5秒內須完成, 否則視為懸置
+    //settle, 於5秒內須完成, 否則視為懸置; 拒絕值以errShape描述
     let settle = (pm) => {
         let t
         return Promise.race([
-            pm.then((v) => ({ state: 'resolve', v }), (e) => ({ state: 'reject', e })),
+            pm.then((v) => ({ state: 'resolve', v }), (e) => ({ state: 'reject', e: errShape(e) })),
             new Promise((resolve) => {
                 t = setTimeout(() => resolve({ state: 'hang' }), 5000)
             }),
         ]).finally(() => clearTimeout(t))
     }
+
+    //GONE, 寫入流所報之錯誤沒有錯誤碼, 該Error原樣拒絕(R-FS-STATEERR-01)
+    let GONE = { state: 'reject', e: ['Error', 'disk is gone', null] }
 
     let tick = () => new Promise((resolve) => setImmediate(resolve))
 
@@ -149,7 +153,7 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
             let { ws, st } = mkWs(fp('out'), { ret: false, failAt })
             let r = await settle(fsMergeFilesCore(fps, fp('out'), { fs: { ...fs, createWriteStream: () => ws } }))
             await tick()
-            assert.strict.deepStrictEqual(r, { state: 'reject', e: 'disk is gone' })
+            assert.strict.deepStrictEqual(r, GONE)
             assert.strict.deepStrictEqual(fs.readdirSync(fdt), failAt === 2 ? ['p0', 'p1'] : ['p1'])
             assert.strict.ok(st.destroyed >= 1)
             assert.strict.deepStrictEqual(unhandled, [])
@@ -191,7 +195,7 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
                     }
                     let r = await settle(fsMergeFilesCore(fps, fp('out'), { fs: { ...fs, createWriteStream: () => ws } }))
                     await tick()
-                    assert.strict.deepStrictEqual(r, { state: 'reject', e: 'disk is gone' })
+                    assert.strict.deepStrictEqual(r, GONE)
                     assert.strict.deepStrictEqual(fs.readdirSync(fdt), at === 4 ? ['p1'] : ['p0', 'p1'])
                     assert.strict.ok(st.destroyed >= 1)
                     assert.strict.deepStrictEqual(unhandled, [])
@@ -219,7 +223,7 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
             let r = await settle(fsMergeFilesCore(fps, fp('out'), { fs: { ...fs, createWriteStream: () => ws } }))
             await tick()
             assert.strict.deepStrictEqual(seen, [['p0', 'p1'], 3])
-            assert.strict.deepStrictEqual(r, bErr ? { state: 'reject', e: 'disk is gone' } : { state: 'resolve', v: { filename: 'out', path: fp('out') } })
+            assert.strict.deepStrictEqual(r, bErr ? GONE : { state: 'resolve', v: { filename: 'out', path: fp('out') } })
             assert.strict.deepStrictEqual(fs.readdirSync(fdt), bErr ? ['p0', 'p1'] : ['out'])
             assert.strict.ok(bErr || fs.readFileSync(fp('out'), 'utf8') === c)
             assert.strict.deepStrictEqual(unhandled, [])
@@ -245,7 +249,7 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
         }
         let r = await settle(fsMergeFilesCore(fps, fp('out'), { fs: { ...fs, createWriteStream: () => ws } }))
         await tick()
-        assert.strict.deepStrictEqual(r, { state: 'reject', e: 'disk is gone' })
+        assert.strict.deepStrictEqual(r, GONE)
         assert.strict.deepStrictEqual([fs.readdirSync(fdt), st.nWrite], [['p0', 'p1'], 3])
         assert.strict.deepStrictEqual(unhandled, [])
     })
@@ -261,7 +265,7 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
         }
         let r = await settle(fsMergeFilesCore([fp('p0')], fp('out'), { fs: { ...fs, createWriteStream: () => ws } }))
         await tick()
-        assert.strict.deepStrictEqual(r, { state: 'reject', e: 'disk is gone' })
+        assert.strict.deepStrictEqual(r, GONE)
         assert.strict.ok(n < 20, String(n)) //已讀入者可能多寫數塊, 不得寫完全部
         assert.strict.deepStrictEqual(fs.readdirSync(fdt), ['p0'])
         assert.strict.deepStrictEqual(unhandled, [])
@@ -297,7 +301,7 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
             await new Promise((resolve) => setTimeout(resolve, 150))
             let exists = [ns[0] === 0, true] //第1片合併中者兩片皆在; 第2片合併中者第1片已併入而刪除
             assert.strict.deepStrictEqual(seen, [exists, nLast])
-            assert.strict.deepStrictEqual(r, { state: 'reject', e: 'disk is gone' })
+            assert.strict.deepStrictEqual(r, GONE)
             assert.strict.deepStrictEqual(ns.map((i) => fs.existsSync(fps[i])), exists)
             assert.strict.ok(st.destroyed >= 1)
             assert.strict.deepStrictEqual(unhandled, [])
@@ -325,7 +329,7 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
         let { fsx, st } = mkNodeWs((n, go, cb) => (n === 2 ? setImmediate(() => cb(new Error('disk is gone'))) : go()))
         let r = await settle(fsMergeFilesCore(fps, fp('out'), { fs: fsx }))
         await tick()
-        assert.strict.deepStrictEqual(r, { state: 'reject', e: 'disk is gone' })
+        assert.strict.deepStrictEqual(r, GONE)
         assert.strict.deepStrictEqual(fps.map((f) => fs.existsSync(f)), [true, true])
         assert.strict.strictEqual(st.ws.listenerCount('drain'), 0)
         assert.strict.deepStrictEqual(unhandled, [])
@@ -353,7 +357,7 @@ describe(`fsMergeFilesCore with an injected write stream`, function() {
         let r = await settle(fsMergeFilesCore(fps, fp('out'), { fs: { ...fs, createWriteStream } }))
         await new Promise((resolve) => setTimeout(resolve, 100))
         assert.strict.ok(codes.includes('ERR_STREAM_DESTROYED'), String(codes)) //前提: 該次write之回呼得此錯誤
-        assert.strict.deepStrictEqual(r, { state: 'reject', e: 'stopped by the user' })
+        assert.strict.deepStrictEqual(r, { state: 'reject', e: ['Error', 'stopped by the user', null] })
         assert.strict.deepStrictEqual(fps.map((f) => fs.existsSync(f)), [true, true])
         assert.strict.deepStrictEqual(unhandled, [])
     })

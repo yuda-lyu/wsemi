@@ -10,11 +10,12 @@
   1. 回傳事件物件(evem)且由實例持有重複計時器(setInterval)之模組,須提供公開之 `ev.clear` 釋放:清除計時器、取消已排定而未發出之事件計時器,其後不再發出事件,可重複呼叫不拋錯.內部骨架 `_detector` 用 `dispose`,不對外.
   2. 計時器為惰性建立者(如 alive 之 trigger 會重建偵測 interval),釋放須為終態:其後之觸發不建立計時器、不發事件,需重新偵測者另建實例.否則停止後才到之觸發會再撐住行程.
   3. 釋放途中可能由監聽器呼叫(派發中重入),逐筆派發之迴圈每次派發後須檢查已釋放並立即停止.派發前執行到之使用端程式(`onTrace` 之回調、複製資料時之存取器)亦可呼叫釋放,故派發前須再檢查一次,已由 `clear` 回傳之單元不得再派發.
+  5. **非同步之一輪於釋放後才接續者**(2026-12-25): 等待檔案讀取、雜湊、去除抖動或使用端之 `msg.pm` 之後,通報、派發、寫紀錄檔之前各查一次已釋放之旗標,已釋放即停止.寫紀錄檔會重建使用端於 `clear` 之後刪除之紀錄資料夾,故 `msg.pm` 於釋放後才 settle 者不更新紀錄;再次啟動時會再派發同一檔(JSDoc 已載).
   4. 釋放本身不發事件;使用端需補發者由回傳值提供(alive.clear 回傳已發出 enter 且尚未 leave 之 `[{ key, data }]`),回傳值與同族不同時須於 JSDoc 寫明.
 - 盤點指令: `git grep -l "evem()" -- src`,對所得各檔以 `git grep -n -E "setInterval\(|ev\.(clear|dispose|off)\s*=" -- <檔>` 比對有無釋放.
 - 站點全集與判準(2026-10-13 盤點,src 內 setInterval 共 17 處):
   - `src/alive.mjs`: 已套(2026-10-13 新增 clear,終態、回傳已 enter 者、逐出迴圈重入防護;2026-12-24 起另有: 單元數以計數器累計而不逐次列舉全部鍵,同時進出 n 個單元之耗時與 n 成正比;`leave` 事件、`get`、`clear` 之資料逐單元以同一函數 `copyData` 複製,複製拋錯者該單元之資料為 `null`,不拋錯、不影響其他單元與偵測之停止).
-  - `src/cacheSt.mjs`、`src/fsTask.mjs`、`src/fsWatchFile.mjs`、`src/fsWatchFolder.mjs`、`src/domDetect.mjs`(2 處): 已套(ev.clear).
+  - `src/cacheSt.mjs`、`src/fsTask.mjs`、`src/fsWatchFile.mjs`、`src/fsWatchFolder.mjs`、`src/domDetect.mjs`(2 處): 已套(ev.clear).規則 5 之旗標(`cleared`)另含 `src/fsTaskCp.mjs`、`src/fsEvem.mjs`(計時器在其所用之 `fsWatchFile`、`fsWatchFolder` 內);chokidar 之 `close()` 同步移除全部監聽器,故此四者只有「觀察回調內呼叫 `clear`」與 `fsTaskCp` 去除抖動中之一輪須自行判定.
   - `src/domIsStable.mjs`(event 模式): 經 `_detector` 之 dispose,已套.
   - `src/domDropFiles.mjs`: 僅一次性 setTimeout,釋放為 `off`(DOM 監聽),不適用.
   - `src/pmThrottle.mjs`: 事件物件只在內部使用、不回傳,不適用.

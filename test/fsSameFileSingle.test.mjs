@@ -11,19 +11,21 @@ import makeMemFs from './tools/memPathFs.mjs'
 import makeCapFs from './tools/capFs.mjs'
 import treeBytes from './tools/treeBytes.mjs'
 import { makeLink, removeSandbox } from './tools/linkSandbox.mjs'
+import { errShape, stateShape, sysShape, stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規則: R-FS-SAMEFILE-01(sgud/rule/rulebook_fssync.md)之單一檔部分
 //  1. 複製: 目標與來源為同一檔(字串相同, 或跟進連結後dev、ino相同)者回成功而不寫
-//  2. 合併: 輸出與任一切片為同一檔者於建立輸出與刪除切片之前拒收固定訊息(尚不存在之切片依R-FS-MERGE-CHK-01以切片不存在拒收, 字串相同者仍先得本規則之訊息); 途中某切片即輸出者同訊息中止
+//  2. 合併: 輸出與任一切片為同一檔者於建立輸出與刪除切片之前拒收固定訊息(先核對全部切片為既存檔案: 尚不存在之切片依R-FS-MERGE-CHK-01以切片不存在拒收); 途中某切片即輸出者同訊息中止
 //  3. 取不到ino者只能判定字串相同之情形, 其餘沿原行為; ENOENT、ENOTDIR以外之判定錯誤即失敗
 //實體fs案一律注入帶寫入上限之fs(makeCapFs): 舊版或改壞之版本寫入逾上限即失敗, 不寫滿磁碟
 let ok = (tar) => ({ success: `done: ${tar}` })
-let MSG = 'invalid fpOut: must not be the same file as any of fpsIn'
-let run = (pm) => pm.then((r) => ({ state: 'resolved', value: r }), (e) => ({ state: 'rejected', value: e }))
+//拒絕值以errShape描述: 狀態不合與系統錯誤為帶code之Error(R-FS-STATEERR-01), 引數無效為說明字串
+let run = (pm) => pm.then((r) => ({ state: 'resolved', value: r }), (e) => ({ state: 'rejected', value: errShape(e) }))
 let rejected = (value) => ({ state: 'rejected', value })
-let notFile = (i) => rejected(`invalid fpsIn[${i}]: must be an existing file`)
-let repeated = (i) => rejected(`invalid fpsIn[${i}]: must not repeat another item`)
+let SAME = rejected(stateShape('invalid fpOut: must not be the same file as any of fpsIn', 'EINVAL'))
+let notFile = (i, code = 'ENOENT') => rejected(stateShape(`invalid fpsIn[${i}]: must be an existing file`, code))
+let repeated = (i) => rejected(stateShape(`invalid fpsIn[${i}]: must not repeat another item`, 'EINVAL'))
 let inoOf = (fp) => fs.statSync(fp, { bigint: true }).ino
 
 
@@ -135,7 +137,7 @@ describe(`同一檔: fsCopyFile不寫到來源本身(R-FS-SAMEFILE-01)`, functio
             assert.strictEqual(r.error && r.error.code, 'EPERM')
             assert.deepStrictEqual(m.ops, [])
             assert.strictEqual(m.read('/r/b'), 'B')
-            assert.deepStrictEqual(await fsCopyFileCore('/r/x', '/r/x', { fs: m.fs, path: path.posix, useSync }), { error: 'invalid fpSrc: must be an existing file' })
+            assert.deepStrictEqual(await fsCopyFileCore('/r/x', '/r/x', { fs: m.fs, path: path.posix, useSync }), { error: stateErr('invalid fpSrc: must be an existing file', 'ENOENT') })
         })
 
     }
@@ -175,7 +177,7 @@ describe(`同一檔: fsMergeFiles拒收輸出即切片(R-FS-SAMEFILE-01)`, funct
             outs.push(J('p', 'B'))
         }
         for (let out of outs) {
-            assert.deepStrictEqual(await merge(fps, out), rejected(MSG), out)
+            assert.deepStrictEqual(await merge(fps, out), SAME, out)
             assert.deepStrictEqual(treeBytes(J()), b0, out)
         }
     })
@@ -186,12 +188,12 @@ describe(`同一檔: fsMergeFiles拒收輸出即切片(R-FS-SAMEFILE-01)`, funct
         fs.mkdirSync(J('q'))
         fs.linkSync(fps[1], J('q', 'hl'))
         let b0 = treeBytes(J())
-        assert.deepStrictEqual(await merge(fps, J('q', 'hl')), rejected(MSG))
+        assert.deepStrictEqual(await merge(fps, J('q', 'hl')), SAME)
         assert.deepStrictEqual(treeBytes(J()), b0)
         assert.strictEqual(inoOf(J('q', 'hl')), inoOf(fps[1]))
     })
 
-    it(`輸出尚不存在而列為切片(同一字串、相對路徑、經目錄連結、Windows大小寫): 拒收(字串相同得規則2之訊息, 其餘為切片不存在), 不建立輸出、不刪除任何切片`, async function() {
+    it(`輸出尚不存在而列為切片(同一字串、相對路徑、經目錄連結、Windows大小寫): 以切片不存在拒收, 不建立輸出、不刪除任何切片(R-FS-MERGE-CHK-01)`, async function() {
         let J = box()
         let fps = fill(J)
         makeLink(J('p'), J('alias'))
@@ -205,10 +207,10 @@ describe(`同一檔: fsMergeFiles拒收輸出即切片(R-FS-SAMEFILE-01)`, funct
             pairs.push([J('p', 'NEW'), J('p', 'new')])
         }
         for (let [part, out] of pairs) {
-            assert.deepStrictEqual(await merge([fps[0], part], out), part === out ? rejected(MSG) : notFile(1), part)
+            assert.deepStrictEqual(await merge([fps[0], part], out), notFile(1), part)
             assert.deepStrictEqual(treeBytes(J()), b0, part)
         }
-        assert.deepStrictEqual(await merge([fps[0], J('nofd', 'new')], J('nofd', 'new')), rejected(MSG))
+        assert.deepStrictEqual(await merge([fps[0], J('nofd', 'new')], J('nofd', 'new')), notFile(1))
         assert.deepStrictEqual(treeBytes(J()), b0, '上層不存在而字串相同者亦不建立資料夾')
     })
 
@@ -308,7 +310,7 @@ describe(`同一檔: fsMergeFiles拒收輸出即切片(R-FS-SAMEFILE-01)`, funct
             createReadStream: (fp, o) => cap.createReadStream(to(fp), o),
         }
         let a = fs.readFileSync(fps[0])
-        assert.deepStrictEqual(await run(fsMergeFilesCore([fps[0], alias], out, { fs: fsx })), rejected(MSG))
+        assert.deepStrictEqual(await run(fsMergeFilesCore([fps[0], alias], out, { fs: fsx })), SAME)
         assert.deepStrictEqual(fs.readFileSync(out), a)
     })
 
@@ -328,12 +330,12 @@ describe(`同一檔: fsMergeFiles拒收輸出即切片(R-FS-SAMEFILE-01)`, funct
             let fp = (s) => R + s
             let m = makeMemFs(p, { files: { [fp('a')]: 'A', [fp('b')]: 'B' }, links: { [fp('l')]: fp('b') } })
             for (let out of [fp('a'), fp('b'), fp('l')]) {
-                assert.deepStrictEqual(await run(fsMergeFilesCore([fp('a'), fp('b')], out, { fs: m.fs, path: p })), rejected(MSG), out)
+                assert.deepStrictEqual(await run(fsMergeFilesCore([fp('a'), fp('b')], out, { fs: m.fs, path: p })), SAME, out)
                 assert.deepStrictEqual(m.ops, [], out)
             }
             let cut = (s) => ({ ...s, ino: 0 })
             let fsx = { ...m.fs, statSync: (v, o) => cut(m.fs.statSync(v, o)), lstatSync: (v, o) => cut(m.fs.lstatSync(v, o)) }
-            assert.deepStrictEqual(await run(fsMergeFilesCore([fp('a'), fp('b')], fp('a'), { fs: fsx, path: p })), rejected(MSG))
+            assert.deepStrictEqual(await run(fsMergeFilesCore([fp('a'), fp('b')], fp('a'), { fs: fsx, path: p })), SAME)
             assert.deepStrictEqual(m.ops, [])
             assert.strictEqual((await run(fsMergeFilesCore([fp('a')], fp('c'), { fs: fsx, path: p }))).state, 'resolved') //不同路徑且取不到ino: 照常合併
         }
@@ -360,15 +362,15 @@ describe(`同一檔: fsMergeFiles拒收輸出即切片(R-FS-SAMEFILE-01)`, funct
         let m2 = makeMemFs(path.win32, { files: { 'C:\\r\\a': 'A' }, dirs: [cwd] })
         assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', 'C:\\r\\NEW'], 'C:\\r\\new', { fs: m.fs, path: path.win32 })), notFile(1))
         assert.deepStrictEqual(m.ops, [])
-        //輸出以分隔字元結尾者於入口先以R-FS-PROTECTED-01拒收(不查狀態; ws765d起, 原經上句之同一目錄項判定以MSG拒收; c774起訊息為'invalid fpOut: must be a file path'), 同為零操作
-        assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', 'C:\\r\\NEW'], 'C:\\r\\new\\', { fs: m.fs, path: path.win32 })), rejected('invalid fpOut: must be a file path'))
+        //輸出以分隔字元結尾者於入口先以R-FS-PROTECTED-01拒收(不查狀態; ws765d起, 原經上句之同一目錄項判定拒收; c774起訊息為'invalid fpOut: must be a file path'), 同為零操作
+        assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', 'C:\\r\\NEW'], 'C:\\r\\new\\', { fs: m.fs, path: path.win32 })), rejected(['string', 'invalid fpOut: must be a file path']))
         assert.deepStrictEqual(m.ops, [])
         assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', 'C:new'], 'C:NEW', { fs: m2.fs, path: path.win32 })), notFile(1))
         assert.deepStrictEqual(await run(fsMergeFilesCore(['C:\\r\\a', path.win32.join(cwd, 'new')], 'C:NEW', { fs: m2.fs, path: path.win32 })), notFile(1))
         assert.deepStrictEqual(m2.ops, [])
     })
 
-    it(`判定輸出時讀取出錯: reject固定詞彙加錯誤碼, 不開啟輸出(規則3)`, async function() {
+    it(`判定輸出時讀取出錯: 以帶code之Error拒絕, 不開啟輸出(規則3)`, async function() {
         let m = makeMemFs(path.posix, { files: { '/r/a': 'A', '/r/out': 'O' } })
         let fsx = {
             ...m.fs,
@@ -379,7 +381,7 @@ describe(`同一檔: fsMergeFiles拒收輸出即切片(R-FS-SAMEFILE-01)`, funct
                 return m.fs.statSync(fp, o)
             },
         }
-        assert.deepStrictEqual(await run(fsMergeFilesCore(['/r/a'], '/r/out', { fs: fsx, path: path.posix })), rejected('operation failed (code EPERM)'))
+        assert.deepStrictEqual(await run(fsMergeFilesCore(['/r/a'], '/r/out', { fs: fsx, path: path.posix })), rejected(sysShape('EPERM')))
         assert.deepStrictEqual(m.ops, [])
     })
 
@@ -439,9 +441,9 @@ describe(`fsMergeFiles先核對全部切片(R-FS-MERGE-CHK-01)`, function() {
             makeLink(J('d'), J('ld'))
             makeLink(J('gone'), J('dangling'))
             fs.rmdirSync(J('gone'))
-            for (let bad of ['d', 'ld', 'dangling']) {
-                assert.deepStrictEqual(await merge([J('a'), J(bad), J('nope')], J('up', 'sub', 'out')), notFile(1), bad)
-                assert.deepStrictEqual(await merge([J(bad), J('a')], J('up', 'sub', 'out')), notFile(0), bad)
+            for (let [bad, code] of [['d', 'EISDIR'], ['ld', 'EINVAL'], ['dangling', 'EINVAL']]) {
+                assert.deepStrictEqual(await merge([J('a'), J(bad), J('nope')], J('up', 'sub', 'out')), notFile(1, code), bad)
+                assert.deepStrictEqual(await merge([J(bad), J('a')], J('up', 'sub', 'out')), notFile(0, code), bad)
                 assert.strictEqual(fs.existsSync(J('up')), false, bad)
                 assert.strictEqual(fs.readFileSync(J('a'), 'utf8'), 'AAA', bad)
             }
@@ -464,8 +466,8 @@ describe(`fsMergeFiles先核對全部切片(R-FS-MERGE-CHK-01)`, function() {
                 assert.deepStrictEqual(await merge([J('p', 'b'), dup, J('p', 'a')], J('out')), repeated(2), dup)
                 assert.deepStrictEqual(treeBytes(J()), b0, dup)
             }
-            //只報第一個不合者: 重複先於不存在
-            assert.deepStrictEqual(await merge([J('p', 'a'), J('p', 'a'), J('nope')], J('out')), repeated(1))
+            //先核對全部切片為既存檔案, 再核對重複: 不存在先於重複回報
+            assert.deepStrictEqual(await merge([J('p', 'a'), J('p', 'a'), J('nope')], J('out')), notFile(2))
             assert.deepStrictEqual(await merge([J('p', 'a'), J('nope'), J('p', 'a')], J('out')), notFile(1))
             assert.deepStrictEqual(treeBytes(J()), b0)
         })
@@ -478,11 +480,13 @@ describe(`fsMergeFiles先核對全部切片(R-FS-MERGE-CHK-01)`, function() {
             assert.strictEqual(fs.readFileSync(J('out'), 'utf8'), 'SS')
         })
 
-        it(`${name}: 輸出與切片同一檔之判定先於切片之核對`, async function() {
+        it(`${name}: 先核對全部切片為既存檔案, 其後才核對與輸出是否為同一檔(先於重複之核對)`, async function() {
             let J = boxK()
             w(J('a'), 'AAA')
-            assert.deepStrictEqual(await merge([J('a'), J('nope')], J('a')), rejected(MSG))
-            assert.strictEqual(fs.readFileSync(J('a'), 'utf8'), 'AAA')
+            w(J('b'), 'BBB')
+            assert.deepStrictEqual(await merge([J('a'), J('nope')], J('a')), notFile(1))
+            assert.deepStrictEqual(await merge([J('b'), J('b'), J('a')], J('a')), SAME)
+            assert.deepStrictEqual([fs.readFileSync(J('a'), 'utf8'), fs.readFileSync(J('b'), 'utf8')], ['AAA', 'BBB'])
         })
 
     }

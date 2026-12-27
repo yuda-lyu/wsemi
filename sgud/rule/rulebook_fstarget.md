@@ -10,6 +10,7 @@
 | `fp` 之狀態 | 回傳 |
 |---|---|
 | 字面不合(空白、任一段為純空白〔2026-12-24〕、含 NUL、以分隔字元結尾、最末段非合法檔名、裝置命名空間等) | `chkPath(fp, name, { nonBlank: true, file: true })` 之訊息 |
+| Windows 上任一段為其他程式無法開啟或刪除之名稱(以點或半形空白結尾、不含副檔名之保留裝置名;2026-12-26) | `invalid <name>: must not contain a name that is reserved on Windows or ends with a dot or space` |
 | 最末段檔名超過平台上限(Windows 255 個 UTF-16 碼元;其他 255 個 UTF-8 位元組;`opt.nameMax: false` 不檢查) | `invalid <name>: file name too long` |
 | 既存之一般檔,或跟進連結(含 junction)後為一般檔 | `''` |
 | 既存之資料夾、指向資料夾之連結、FIFO、裝置檔、socket;目錄項為連結(含 junction)而跟進之 stat 失敗(不論錯誤碼: ENOENT、ELOOP、EACCES、EPERM…) | `invalid <name>: must be a file or not exist` |
@@ -19,9 +20,9 @@
 
 - **規則**:
   1. **單一實作**: 判定只有 `src/fsChkFileTargetCore.mjs` 之 `chkTargetWith`;公開版 `src/fsChkFileTarget.mjs` 固定內建 `fs`、`path`(不讀 `opt.fs`、`opt.path`),Core 取注入者(R-FS-DEPS-01).提供 Core 之理由: FIFO、socket、裝置檔、ELOOP 與權限錯誤須以注入之 fs 驗.
-  2. **順序**: 名稱淨化 → opt(只判定一次)→ 字面(`chkPath`,不查 fs)→ 相依檢查 → 長度 → 狀態.字面不合者不檢查相依;相依缺漏同步拋 `Error`(同 `fsRealPathCore`、`fsGetEntryKindCore`),公開版不拋錯.
+  2. **順序**: 名稱淨化 → opt(只判定一次)→ 字面(`chkPath`,不查 fs)→ 相依檢查 → Windows 名稱(`_chkFsWinName`,R-FS-WINNAME-01;不查 fs)→ 長度 → 狀態.寫入類函數於相同位置以同一判定拒收,故事前檢查與寫入之結果一致(只判最末段時,`CON/a.mp4` 會通過檢查而於寫檔時失敗).字面不合者不檢查相依;相依缺漏同步拋 `Error`(同 `fsRealPathCore`、`fsGetEntryKindCore`),公開版不拋錯.
   3. **種類判定以跟進連結之 stat 為主**(`_fsLink` 之 `statFollowOrNull`),跟進不到者再看目錄項本身(`statOrNull`);不用 `_fsSafe` 之 `kindOne`(不跟進連結).上層逐層取所給寫法之 `dirname`(不先正規化),層數以寫法之字元數為上限.
-  4. **判不出即拒收**(主控 2026-12-16 ws1273,原則 1 預設拒絕;取代 ws1272 之「判不出 → `''`」): 唯一由跟進失敗而放行者為「目錄項不存在且 stat 回 ENOENT(ENOTDIR)」,往上查上層.原放行使「連結而跟進遇權限錯誤」比使用端既有之判定寬.注入之 `path` 拋錯或回傳不合者(非狀態查詢之失敗,公開版不可能發生)仍回 `''`.本函數仍非寫入保證: 權限位元、唯讀屬性、占用、磁碟空間、整段路徑長度、上層各段檔名不檢查.
+  4. **判不出即拒收**(主控 2026-12-16 ws1273,原則 1 預設拒絕;取代 ws1272 之「判不出 → `''`」): 唯一由跟進失敗而放行者為「目錄項不存在且 stat 回 ENOENT(ENOTDIR)」,往上查上層.原放行使「連結而跟進遇權限錯誤」比使用端既有之判定寬.注入之 `path` 拋錯或回傳不合者(非狀態查詢之失敗,公開版不可能發生)仍回 `''`.本函數仍非寫入保證: 權限位元、唯讀屬性、占用、磁碟空間、整段路徑長度不檢查,上層各段檔名只檢查 Windows 名稱.
   5. `opt.nameMax` 依 K3 以 `getOptReader` 讀,只有原始布林 `false` 關閉.`name` 淨化同 `chkPath`(`_safeText`,64 字元),惟非非空字串者取預設 `'fp'`(K3;主控 2026-12-16 ws1273).
   6. **磁碟根之命名空間寫法改以 `X:\` 查詢**(2026-12-18,第 1350 項):上層回溯中,`path.sep` 為 `\` 時形如 `\\?\C:`、`\\.\C:\` 之磁碟根(`reNsDriveRoot`)於呼叫 `statFollowOrNull`／`statOrNull` 之前改寫為 `C:\`(`queryPath`):原 `statSync('\\\\?\\C:\\')` 在 Windows 回 EISDIR(被當成取不到狀態),使 `\\?\C:\<檔名>`、`\\?\C:\<不存在之夾>\…` 被判 `must be under a folder`,同一目標之 `C:\…` 寫法卻可寫.不存在之磁碟照舊判 `under`;非 `\\?\`／`\\.\` 寫法與上層已有既存夾者不受影響;posix 分隔字元之注入 `path` 不改寫.`\\?\C:\.\x`、`\\?\C:\a\..\x` 等經 `.`、`..` 化簡後為磁碟根者同此改寫(Node 於呼叫作業系統前即化簡).
 - **平台事實**: Windows 上指向檔案之 junction(目錄連結)跟進不到(stat 得 ENOENT),歸入「懸空連結」之列(拒收),經由它寫入(`writeFileSync`、`openSync('w')`)亦回 ENOENT(2026-12-16 實測);POSIX 上跟進為檔案而可.Windows 連結循環之 stat 為 ELOOP,其下之路徑為 ENOENT(其 junction 本身由上層之 lstat 看出).

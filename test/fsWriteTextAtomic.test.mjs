@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import fsWriteTextAtomic from '../src/fsWriteTextAtomic.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
@@ -161,7 +162,7 @@ describe(`fsWriteTextAtomic`, function() {
             fs.writeFileSync(join(target, 'inner.txt'), 'inner')
             let evs = []
             let r = fsWriteTextAtomic(target, 'x', { onTrace: (e) => evs.push(e) })
-            assert.strict.deepStrictEqual(r, { error: 'invalid fp: must be a file or not exist' })
+            assert.strict.deepStrictEqual(r, { error: stateErr('invalid fp: must be a file or not exist', 'EISDIR') })
             assert.strict.deepStrictEqual(evs, [{ type: 'done', ok: false, reason: 'prepare' }]) //不嘗試rename(不重試)
             assert.ok(fs.statSync(target).isDirectory())
             assert.strict.deepStrictEqual(rd(join(target, 'inner.txt')), 'inner')
@@ -174,7 +175,7 @@ describe(`fsWriteTextAtomic`, function() {
             let target = join(d, 'adir')
             fs.mkdirSync(target)
             let r = fsWriteTextAtomic(target, 'x', { fallbackOverwrite: true })
-            assert.strict.deepStrictEqual(r, { error: 'invalid fp: must be a file or not exist' })
+            assert.strict.deepStrictEqual(r, { error: stateErr('invalid fp: must be a file or not exist', 'EISDIR') })
             assert.ok(fs.statSync(target).isDirectory())
             assert.strict.deepStrictEqual(tmps(d), [])
         })
@@ -205,8 +206,8 @@ describe(`fsWriteTextAtomic`, function() {
                 },
             })
             assert.ok(tmpW !== '', 'the swap happened at the commit attempt') //前提: 注入確實發生
-            assert.strict.deepStrictEqual(r.error, 'not committed: the temporary file was replaced by another entry')
-            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmpW, 'not removed: the temporary file was replaced by another entry']])
+            assert.strict.deepStrictEqual(r.error, stateErr('not committed: the temporary file was replaced by another entry', 'E_REPLACED'))
+            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmpW, stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')]])
             assert.strict.deepStrictEqual(rd(join(tmpW, 'keep.txt')), '他方')
             assert.strict.deepStrictEqual(rd(fp), 'old')
             fs.rmSync(tmpW, { recursive: true })

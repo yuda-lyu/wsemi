@@ -194,7 +194,10 @@ describe(`_fsStreamDone`, function() {
     //SITES, 以串流寫檔之各對外函數: put建立輸入, run執行, ok為成功之結果, out為成功後之檔案內容, bad為寫入流出錯(ENOSPC)之結果
     //  目標一律於J('t')之內, 供核對「關閉前該資料夾不能改名、關閉後可以」
     let sha = (c) => crypto.createHash('sha256').update(c).digest('hex')
+    //  以Promise reject之各函數, 系統錯誤為帶code之Error(R-FS-STATEERR-01), bad、badRead以plain之形狀[訊息, code]描述
     let ENOSPC = 'operation failed (code ENOSPC)'
+    let failed = (code, pre = '') => ({ e: [`${pre}operation failed (code ${code})`, code] })
+    let DL = 'failed to download: '
     let folder = (J) => {
         fs.mkdirSync(J('s', 'd'), { recursive: true })
         fs.writeFileSync(J('s', 'd', 'a.txt'), 'hello')
@@ -224,8 +227,8 @@ describe(`_fsStreamDone`, function() {
             run: (J, f) => fsSyncFolderCore(J('s'), J('t'), { fs: f, path, crypto }),
             ok: () => true,
             out: ['d/a.txt', 'hello'],
-            bad: { e: ENOSPC },
-            badRead: { e: 'operation failed (code EIO)' },
+            bad: failed('ENOSPC'),
+            badRead: failed('EIO'),
         },
         {
             name: 'fsSyncFolderCore, a changed file',
@@ -237,7 +240,7 @@ describe(`_fsStreamDone`, function() {
             run: (J, f) => fsSyncFolderCore(J('s'), J('t'), { fs: f, path, crypto }),
             ok: () => true,
             out: ['d/a.txt', 'hello'],
-            bad: { e: ENOSPC },
+            bad: failed('ENOSPC'),
         },
         {
             name: 'fsMergeFilesCore',
@@ -248,8 +251,8 @@ describe(`_fsStreamDone`, function() {
             run: (J, f) => fsMergeFilesCore([J('p0'), J('p1')], J('t', 'a.txt'), { fs: f, path }),
             ok: (J) => ({ filename: 'a.txt', path: J('t', 'a.txt') }),
             out: ['a.txt', 'hello'],
-            bad: { e: ENOSPC },
-            badRead: { e: 'operation failed (code EIO)' },
+            bad: failed('ENOSPC'),
+            badRead: failed('EIO'),
         },
         {
             name: 'fsBuildWriteStreamText',
@@ -264,7 +267,7 @@ describe(`_fsStreamDone`, function() {
             },
             ok: () => undefined,
             out: ['a.txt', 'hello\n'],
-            bad: { e: ENOSPC },
+            bad: failed('ENOSPC'),
         },
         {
             name: 'fsDownloadFileCore',
@@ -272,7 +275,7 @@ describe(`_fsStreamDone`, function() {
             run: (J, f, src = 'ok') => fsDownloadFileCore(url(src), J('t', 'a.txt'), { fs: f, Readable, pipeline }),
             ok: (J) => J('t', 'a.txt'),
             out: ['a.txt', 'hello'],
-            bad: { e: `failed to download: ${ENOSPC}` },
+            bad: failed('ENOSPC', DL),
             cut: true,
         },
         {
@@ -381,7 +384,7 @@ describe(`_fsStreamDone`, function() {
                     o.put(J)
                     let g = gateFs(['write'])
                     let r = await heldThenDone(J, g, track(o.run(J, g.fs, 'cut')), 'write')
-                    assert.match(r.e, /^failed to download: |^E_NETWORK$/)
+                    assert.match(r.e instanceof Error ? `${r.e.code} ${r.e.message}` : r.e, /^E_NETWORK failed to download: |^E_NETWORK$/)
                     assert.deepEqual(fs.readdirSync(J('t')), [])
                 })
 
@@ -444,7 +447,7 @@ describe(`_fsStreamDone`, function() {
             fs.writeFileSync(J('p0'), '1'.repeat(300000)) //多塊, 失敗時尚未讀畢
             let g = gateFs(['read'], { write: native('ENOSPC') })
             let r = await heldThenDone(J, g, track(fsMergeFilesCore([J('p0')], J('t', 'a.txt'), { fs: g.fs, path })), 'read')
-            assert.deepEqual([r, fs.existsSync(J('p0'))], [{ e: ENOSPC }, true])
+            assert.deepEqual([plain(r), fs.existsSync(J('p0'))], [failed('ENOSPC'), true])
         })
 
         it(`fsMergeFilesCore, the write stream fails while the read stream gives no data: settles with that error, the read stream is destroyed`, async function() {
@@ -467,7 +470,7 @@ describe(`_fsStreamDone`, function() {
             assert.deepEqual([s.r, rs.closed], [null, true])
             ws.emit('close')
             await s.pm
-            assert.deepEqual([s.r, rs.destroyed, fs.existsSync(J('p0'))], [{ e: ENOSPC }, true, true])
+            assert.deepEqual([plain(s.r), rs.destroyed, fs.existsSync(J('p0'))], [failed('ENOSPC'), true, true])
         })
 
         it(`fsDownloadFileCore: a pipeline that settles before the file is even opened leaves no temporary file, and its success is still a whole file`, async function() {
@@ -481,14 +484,14 @@ describe(`_fsStreamDone`, function() {
             }
             let g1 = gateFs()
             let r1 = await track(fsDownloadFileCore(url('ok'), J('a.txt'), { fs: g1.fs, Readable: R, pipeline: () => Promise.reject(new Error('early')) })).pm
-            assert.deepEqual([r1, fs.readdirSync(J()), rs.destroyed, g1.ss.write[0].closed], [{ e: 'failed to download: Error: early' }, [], true, true])
+            assert.deepEqual([plain(r1), fs.readdirSync(J()), rs.destroyed, g1.ss.write[0].closed], [{ e: ['failed to download: Error: early', 'E_NETWORK'] }, [], true, true])
             let early = async (a, b) => {
                 a.pipe(b)
             }
             let r2 = await track(fsDownloadFileCore(url('ok'), J('a.txt'), { fs, Readable: R, pipeline: early })).pm
             assert.deepEqual([r2, fs.readdirSync(J()), fs.readFileSync(J('a.txt'), 'utf8')], [{ v: J('a.txt') }, ['a.txt'], 'hello'])
             let r3 = await track(fsDownloadFileCore(url('ok'), J('a.txt'), { fs: gateFs([], { write: native('ENOSPC') }).fs, Readable: R, pipeline: early })).pm
-            assert.deepEqual([r3, fs.readdirSync(J()), fs.readFileSync(J('a.txt'), 'utf8')], [{ e: `failed to download: ${ENOSPC}` }, ['a.txt'], 'hello']) //pipeline完成之後寫入才失敗
+            assert.deepEqual([plain(r3), fs.readdirSync(J()), fs.readFileSync(J('a.txt'), 'utf8')], [failed('ENOSPC', DL), ['a.txt'], 'hello']) //pipeline完成之後寫入才失敗
         })
 
         it(`fsDownloadFileCore: the write stream can not be created: the body of the response is released`, async function() {
@@ -504,7 +507,7 @@ describe(`_fsStreamDone`, function() {
                 throw native('EMFILE')
             }
             let r = await track(fsDownloadFileCore(url('ok'), J('a.txt'), { fs: { ...fs, createWriteStream }, Readable: R, pipeline })).pm
-            assert.deepEqual([r, rs.destroyed], [{ e: 'failed to download: operation failed (code EMFILE)' }, true])
+            assert.deepEqual([plain(r), rs.destroyed], [failed('EMFILE', DL), true])
         })
 
     })
@@ -532,7 +535,8 @@ describe(`_fsStreamDone`, function() {
                 fs.writeFileSync(J(k, 'd', 'b.txt'), 'same')
             }
         }
-        let EIO = { e: 'operation failed (code EIO)' }
+        //EIO, 讀取出錯之結果: 帶code之Error(R-FS-STATEERR-01)
+        let EIO = { e: ['operation failed (code EIO)', 'EIO'] }
         let HASH = [
             {
                 name: 'fsGetFileBasicHashCore',
@@ -581,7 +585,7 @@ describe(`_fsStreamDone`, function() {
                 let J = box()
                 o.put(J)
                 let g = gateFs(['read'], { read: native('EIO') })
-                assert.deepEqual(await heldThenDone(J, g, track(o.run(J, g.fs)), 'read', !o.held), EIO) //有來源者先讀來源, 出錯之檔不在J('t')之內
+                assert.deepEqual(plain(await heldThenDone(J, g, track(o.run(J, g.fs)), 'read', !o.held)), EIO) //有來源者先讀來源, 出錯之檔不在J('t')之內
                 assert.equal(moved(J), true)
                 assert.ok(g.ss.read.every((s) => s.closed))
             })
@@ -662,7 +666,7 @@ describe(`_fsStreamDone`, function() {
                     assert.deepEqual([r.r, s.n > 0], [null, true])
                     s.emit('close')
                     await r.pm
-                    assert.deepEqual(['e' in r.r, typeof r.r.e], [true, 'string'])
+                    assert.deepEqual([r.r.e instanceof Error, 'code' in r.r.e], [true, false]) //監聽器內所拋而沒有錯誤碼之Error原樣拒絕(R-FS-STATEERR-01)
                 })
             })
 
@@ -834,7 +838,7 @@ describe(`_fsStreamDone`, function() {
             await noTime(async () => {
                 let s = track(fsMergeFilesCore([J('p0')], J('t', 'a.txt'), { fs: { ...fs, createReadStream: () => rs, createWriteStream: () => ws }, path }))
                 await until(() => s.r !== null, 'settled')
-                assert.deepEqual([s.r, fs.existsSync(J('p0'))], [{ e: 'operation failed (code EIO)' }, true])
+                assert.deepEqual([plain(s.r), fs.existsSync(J('p0'))], [{ e: ['operation failed (code EIO)', 'EIO'] }, true])
             })
         })
 
@@ -929,7 +933,7 @@ describe(`_fsStreamDone`, function() {
                 return true
             }
             let r = await run(() => fsMergeFilesCore([J('p0')], J('t', 'a.txt'), { fs: { ...fs, createReadStream: () => rs, createWriteStream: () => ws }, path }))
-            assert.deepEqual([r, rs.n, ws.n, closed, fs.existsSync(J('p0'))], [{ e: ENOSPC }, 1, 1, 1, true])
+            assert.deepEqual([plain(r), rs.n, ws.n, closed, fs.existsSync(J('p0'))], [{ e: ['operation failed (code ENOSPC)', 'ENOSPC'] }, 1, 1, 1, true])
         })
 
         //src, 回應本體之讀取流: 不給內容, 被讀取時發出最先之錯誤
@@ -945,7 +949,7 @@ describe(`_fsStreamDone`, function() {
         it(`fsDownloadFileCore and fsDownloadFileVerifyCore, the stream of the response`, async function() {
             let J = box()
             let r1 = await run(() => fsDownloadFileCore('http://127.0.0.1:1/a', J('a.txt'), { fs, Readable: R, pipeline }))
-            assert.deepEqual(r1, { e: 'failed to download: operation failed (code EIO)' })
+            assert.deepEqual(plain(r1), { e: ['failed to download: operation failed (code EIO)', 'EIO'] })
             let r2 = await run(() => fsDownloadFileVerifyCore('http://127.0.0.1:1/a', J('a.txt'), { sha256: sha('hello') }, { fs, crypto, Readable: R, pipeline, fetch: async () => new Response('hello'), maxAttempts: 1 }))
             assert.deepEqual([r2.e.code, r2.e.message.includes('EIO'), r2.e.message.includes('aborted')], ['E_NETWORK', true, false])
             assert.deepEqual(fs.readdirSync(J()), [])
@@ -961,7 +965,7 @@ describe(`_fsStreamDone`, function() {
             ws.emit('error', native('EIO'))
             ws.emit('close')
             await r.pm
-            assert.deepEqual(r.r, { e: 'failed to download: operation failed (code ENOSPC)' })
+            assert.deepEqual(plain(r.r), { e: ['failed to download: operation failed (code ENOSPC)', 'ENOSPC'] })
         })
 
         it(`fsDownloadFileVerifyCore, the given pipeline fails by itself: that error is reported, not what destroying the write stream emits or throws`, async function() {

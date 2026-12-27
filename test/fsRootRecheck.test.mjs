@@ -14,12 +14,13 @@ import fsTreeFolderWithHash from '../src/fsTreeFolderWithHash.mjs'
 import fsGetFilesWithHashInFolder from '../src/fsGetFilesWithHashInFolder.mjs'
 import fsGetFolderBasicHash from '../src/fsGetFolderBasicHash.mjs'
 import parseNumOpt from '../src/_numOpt.mjs'
+import { errShape, stateShape, sysShape } from './tools/fsErrExpect.mjs'
 
 
 //排程第982項: 列舉函數於入口檢查後、列舉根資料夾前, 根資料夾被移除或替換(競態)時, 不得回傳空陣列偽裝成空資料夾
-//規格: 根資料夾之第二道檢查失敗即同步拋出Error(與入口檢查同訊息'invalid fd: must be an existing folder', 不帶路徑); Promise族以同文字之說明字串reject
-//規格: 子資料夾於列舉期間消失者照舊略過(該子資料夾仍列出, 其內容不列, 不拋錯)
-//規格: fsSyncFolderCore列舉來源或目標失敗時不刪除、不寫入任何項目(含子資料夾之取狀態失敗而非不存在者; 排程第920項外審)
+//規格: 根資料夾之第二道檢查失敗即同步拋出Error: 已不存在者與入口檢查同訊息'invalid fd: must be an existing folder'而code為ENOENT, 讀不到狀態者為'operation failed (code X)'而帶該code(R-FS-STATE-01), 皆不帶路徑; Promise族以同一Error reject
+//規格: 子資料夾於列舉期間消失者略過(該子資料夾仍列出, 其內容不列, 不拋錯); 讀不到其狀態者拋出, 不當成空資料夾(R-FS-LIST-01)
+//規格: fsSyncFolderCore列舉來源或目標失敗時不刪除、不寫入任何項目(含子資料夾之取狀態失敗而非不存在者)
 
 
 let fdRoot = path.resolve('./test/_tmp/fsRootRecheck')
@@ -29,9 +30,9 @@ let fdS2 = path.join(fdRoot, 's2')
 let fdT2 = path.join(fdRoot, 't2')
 
 
-//mkFs, 以真實fs為底之替身: 計數對指定根路徑之lstatSync、statSync, 自第failFrom次起拋EPERM(模擬根資料夾於檢查之間消失); 記錄對根路徑之第一次readdirSync發生於第幾次stat之後; 刪除與寫入類方法只記錄並拋錯, 不實際執行
-//failSub: 對該子資料夾之lstatSync拋subCode(預設EPERM: 無權限; ENOENT: 已消失); subOnce為true時只第一次拋(暫時性之失敗: 其後之取狀態皆成功, 修前即走到刪除寫入)
-function mkFs(root, failFrom, failSub = null, once = false, subCode = 'EPERM', subOnce = false) {
+//mkFs, 以真實fs為底之替身: 計數對指定根路徑之lstatSync、statSync, 自第failFrom次起拋rootCode(預設EPERM: 讀不到; ENOENT: 根資料夾於檢查之間消失); 記錄對根路徑之第一次readdirSync發生於第幾次stat之後; 刪除與寫入類方法只記錄並拋錯, 不實際執行
+//failSub: 對該子資料夾之lstatSync拋subCode(預設EPERM: 無權限; ENOENT、ENOTDIR: 已消失, 其後對上層之readdirSync亦不再列有該名); subOnce為true時只第一次拋(暫時性之失敗: 其後之取狀態皆成功, 修前即走到刪除寫入)
+function mkFs(root, failFrom, failSub = null, once = false, subCode = 'EPERM', subOnce = false, rootCode = 'EPERM') {
     let rootR = path.resolve(root)
     let st = { n: 0, nAtRead: null, dels: [], writes: [], nSub: 0 }
     let isPath = (p, q) => typeof p === 'string' && path.resolve(p) === q
@@ -46,7 +47,7 @@ function mkFs(root, failFrom, failSub = null, once = false, subCode = 'EPERM', s
         if (isPath(p, rootR)) {
             st.n++
             if (hit()) {
-                fail(p)
+                fail(p, rootCode)
             }
         }
         if (failSub !== null && isPath(p, failSub)) {
@@ -61,7 +62,7 @@ function mkFs(root, failFrom, failSub = null, once = false, subCode = 'EPERM', s
         if (isPath(p, rootR)) {
             st.n++
             if (hit()) {
-                fail(p)
+                fail(p, rootCode)
             }
         }
         return fs.statSync(p, ...a)
@@ -70,7 +71,11 @@ function mkFs(root, failFrom, failSub = null, once = false, subCode = 'EPERM', s
         if (isPath(p, rootR) && st.nAtRead === null) {
             st.nAtRead = st.n
         }
-        return fs.readdirSync(p, ...a)
+        let vs = fs.readdirSync(p, ...a)
+        if (failSub !== null && subCode !== 'EPERM' && st.nSub > 0 && isPath(p, path.dirname(failSub))) {
+            vs = vs.filter((v) => (typeof v === 'string' ? v : v.name) !== path.basename(failSub))
+        }
+        return vs
     }
     let block = (kind, name) => (...a) => {
         st[kind].push(name)
@@ -88,7 +93,7 @@ function mkFs(root, failFrom, failSub = null, once = false, subCode = 'EPERM', s
 
 
 //runCase, 先以不失敗之替身量出「根資料夾第一次被readdirSync前」已stat根幾次(最後一次即列舉內之第二道檢查), 再自該次起失敗(once為true時只該次失敗, 模擬一次性之失敗: 其後之取狀態皆成功, 修前即走到刪除寫入)
-async function runCase(root, fun, once = false) {
+async function runCase(root, fun, once = false, rootCode = 'EPERM') {
     let dry = mkFs(root, null)
     try {
         await fun(dry.fs)
@@ -96,7 +101,7 @@ async function runCase(root, fun, once = false) {
     catch (err) {} //同步之量測輪於第一個刪除或寫入即被替身擋下而reject, 只取nAtRead
     let failFrom = dry.st.nAtRead
     assert.ok(Number.isInteger(failFrom) && failFrom >= 2, `failFrom=${failFrom}: 須有入口檢查與第二道檢查`)
-    let wet = mkFs(root, failFrom, null, once)
+    let wet = mkFs(root, failFrom, null, once, undefined, undefined, rootCode)
     let out = null
     try {
         let r = await fun(wet.fs)
@@ -107,6 +112,13 @@ async function runCase(root, fun, once = false) {
     }
     return { out, st: wet.st, failFrom }
 }
+
+
+//ROOT_FAIL, 第二道檢查失敗之兩種情形: [代碼, (參數名) => 應得之錯誤之形狀]
+let ROOT_FAIL = [
+    ['ENOENT', (name) => stateShape(`invalid ${name}: must be an existing folder`, 'ENOENT')],
+    ['EPERM', () => sysShape('EPERM')],
+]
 
 
 describe(`fsRootRecheck`, function() {
@@ -133,7 +145,7 @@ describe(`fsRootRecheck`, function() {
         fs.rmSync(fdRoot, { recursive: true, force: true })
     })
 
-    //同步拋出族: 第二道檢查失敗(第failFrom次stat根資料夾)須拋Error, 訊息同入口檢查, 不帶路徑
+    //同步拋出族: 第二道檢查失敗(第failFrom次stat根資料夾)須拋Error, 不帶路徑
     let syncCases = [
         ['fsTreeFolderCore', (f) => fsTreeFolderCore(fdSrc, { path, fs: f })],
         ['fsGetFilesInFolderCore', (f) => fsGetFilesInFolderCore(fdSrc, { path, fs: f })],
@@ -141,17 +153,17 @@ describe(`fsRootRecheck`, function() {
     ]
     for (let [name, fun] of syncCases) {
         it(`${name}: 根資料夾於第二道檢查失敗即同步拋出Error(不回傳空陣列)`, async function() {
-            let { out, st, failFrom } = await runCase(fdSrc, fun)
-            assert.strictEqual(out.ok, false, `回傳${JSON.stringify(out.r)}, 應拋錯`)
-            assert.ok(out.err instanceof Error)
-            assert.strictEqual(out.err.message, 'invalid fd: must be an existing folder')
-            assert.ok(!out.err.message.includes(fdRoot))
-            assert.strictEqual(st.n, failFrom, '失敗後不得再取根資料夾之狀態')
-            assert.strictEqual(st.nAtRead, null, '失敗後不得列舉根資料夾')
+            for (let [code, want] of ROOT_FAIL) {
+                let { out, st, failFrom } = await runCase(fdSrc, fun, false, code)
+                assert.strictEqual(out.ok, false, `回傳${JSON.stringify(out.r)}, 應拋錯`)
+                assert.deepStrictEqual(errShape(out.err), want('fd'))
+                assert.strictEqual(st.n, failFrom, '失敗後不得再取根資料夾之狀態')
+                assert.strictEqual(st.nAtRead, null, '失敗後不得列舉根資料夾')
+            }
         })
     }
 
-    //Promise族: 以說明字串reject, 與其前置檢查同文字
+    //Promise族: 以同一Error reject
     let asyncCases = [
         ['fsTreeFolderWithHashCore', (f) => fsTreeFolderWithHashCore(fdSrc, { path, fs: f, crypto })],
         ['fsGetFilesWithHashInFolderCore', (f) => fsGetFilesWithHashInFolderCore(fdSrc, { path, fs: f, crypto })],
@@ -162,92 +174,99 @@ describe(`fsRootRecheck`, function() {
         ['fsGetFolderBasicHash', (f) => fsGetFolderBasicHash(fdSrc, { fs: f })],
     ]
     for (let [name, fun] of asyncCases) {
-        it(`${name}: 根資料夾於第二道檢查失敗即reject說明字串(不resolve空結果)`, async function() {
-            let { out, st, failFrom } = await runCase(fdSrc, fun)
-            assert.strictEqual(out.ok, false, `resolve${JSON.stringify(out.r)}, 應reject`)
-            assert.strictEqual(out.err, 'invalid fd: must be an existing folder')
-            assert.strictEqual(st.n, failFrom)
-            assert.strictEqual(st.nAtRead, null)
+        it(`${name}: 根資料夾於第二道檢查失敗即reject帶code之Error(不resolve空結果)`, async function() {
+            for (let [code, want] of ROOT_FAIL) {
+                let { out, st, failFrom } = await runCase(fdSrc, fun, false, code)
+                assert.strictEqual(out.ok, false, `resolve${JSON.stringify(out.r)}, 應reject`)
+                assert.deepStrictEqual(errShape(out.err), want('fd'))
+                assert.strictEqual(st.n, failFrom)
+                assert.strictEqual(st.nAtRead, null)
+            }
         })
     }
 
     it(`fsSyncFolderCore: 列舉來源時根資料夾第二道檢查失敗即reject, 不刪除、不寫入目標任何項目`, async function() {
-        let { out, st } = await runCase(fdSrc, (f) => fsSyncFolderCore(fdSrc, fdTar, { path, fs: f, crypto }), true)
-        assert.deepStrictEqual(st.dels, [], `不得刪除: ${st.dels.join(',')}`)
-        assert.deepStrictEqual(st.writes, [], `不得寫入: ${st.writes.join(',')}`)
-        assert.strictEqual(out.ok, false)
-        assert.strictEqual(out.err, 'invalid fdSrc: must be an existing folder')
+        for (let [code, want] of ROOT_FAIL) {
+            let { out, st } = await runCase(fdSrc, (f) => fsSyncFolderCore(fdSrc, fdTar, { path, fs: f, crypto }), true, code)
+            assert.deepStrictEqual(st.dels, [], `不得刪除: ${st.dels.join(',')}`)
+            assert.deepStrictEqual(st.writes, [], `不得寫入: ${st.writes.join(',')}`)
+            assert.strictEqual(out.ok, false)
+            assert.deepStrictEqual(errShape(out.err), want('fdSrc'))
+        }
         //目標內之檔案皆在
         assert.strictEqual(fs.readFileSync(path.join(fdTar, 'extra.txt'), 'utf8'), 'extra')
         assert.strictEqual(fs.readFileSync(path.join(fdTar, 'old', 'z9.txt'), 'utf8'), 'z9')
     })
 
     it(`fsSyncFolderCore: 列舉目標時根資料夾第二道檢查失敗即reject, 不刪除、不寫入目標任何項目`, async function() {
-        let { out, st } = await runCase(fdTar, (f) => fsSyncFolderCore(fdSrc, fdTar, { path, fs: f, crypto }), true)
-        assert.deepStrictEqual(st.dels, [], `不得刪除: ${st.dels.join(',')}`)
-        assert.deepStrictEqual(st.writes, [], `不得寫入: ${st.writes.join(',')}`)
-        assert.strictEqual(out.ok, false)
-        assert.strictEqual(out.err, 'invalid fdTar: must be an existing folder')
+        for (let [code, want] of ROOT_FAIL) {
+            let { out, st } = await runCase(fdTar, (f) => fsSyncFolderCore(fdSrc, fdTar, { path, fs: f, crypto }), true, code)
+            assert.deepStrictEqual(st.dels, [], `不得刪除: ${st.dels.join(',')}`)
+            assert.deepStrictEqual(st.writes, [], `不得寫入: ${st.writes.join(',')}`)
+            assert.strictEqual(out.ok, false)
+            assert.deepStrictEqual(errShape(out.err), want('fdTar'))
+        }
         assert.strictEqual(fs.readFileSync(path.join(fdTar, 'z1.txt'), 'utf8'), 'z1-old')
     })
 
     it(`fsSyncFolder(對外函數, 注入opt.fs): 來源與目標之第二道檢查失敗皆reject, 不刪除、不寫入`, async function() {
-        for (let [root, msg] of [[fdSrc, 'invalid fdSrc: must be an existing folder'], [fdTar, 'invalid fdTar: must be an existing folder']]) {
-            let { out, st } = await runCase(root, (f) => fsSyncFolder(fdSrc, fdTar, { fs: f }), true)
-            assert.deepStrictEqual(st.dels, [], `不得刪除: ${st.dels.join(',')}`)
-            assert.deepStrictEqual(st.writes, [], `不得寫入: ${st.writes.join(',')}`)
-            assert.strictEqual(out.ok, false)
-            assert.strictEqual(out.err, msg)
+        for (let [root, name] of [[fdSrc, 'fdSrc'], [fdTar, 'fdTar']]) {
+            for (let [code, want] of ROOT_FAIL) {
+                let { out, st } = await runCase(root, (f) => fsSyncFolder(fdSrc, fdTar, { fs: f }), true, code)
+                assert.deepStrictEqual(st.dels, [], `不得刪除: ${st.dels.join(',')}`)
+                assert.deepStrictEqual(st.writes, [], `不得寫入: ${st.writes.join(',')}`)
+                assert.strictEqual(out.ok, false)
+                assert.deepStrictEqual(errShape(out.err), want(name))
+            }
         }
         assert.strictEqual(fs.readFileSync(path.join(fdTar, 'extra.txt'), 'utf8'), 'extra')
     })
 
-    //子資料夾於列舉期間消失: 照舊略過(不拋錯), 子資料夾本身仍列出, 其內容不列; 對外列舉函數之子資料夾取狀態失敗(無權限)亦照舊略過
+    //子資料夾於列舉期間消失: 略過(不拋錯), 子資料夾本身仍列出, 其內容不列; 讀不到其狀態(無權限等)者拋出, 不當成空資料夾
     let rel = (r, fd) => r.map((v) => path.relative(fd, v.path).replaceAll('\\', '/')).sort()
-    it(`fsTreeFolderCore: 子資料夾於列舉期間消失者照舊略過(不拋錯); 取狀態失敗(EPERM)者亦照舊略過`, function() {
+    it(`fsTreeFolderCore: 子資料夾於列舉期間消失者(ENOENT、ENOTDIR)略過; 取狀態失敗(EPERM)即同步拋出固定詞彙加錯誤碼`, function() {
         let fdA = path.join(fdSrc, 'a')
-        for (let code of ['ENOENT', 'ENOTDIR', 'EPERM']) {
+        for (let code of ['ENOENT', 'ENOTDIR']) {
             let { fs: f } = mkFs(fdSrc, null, fdA, false, code)
             let r = fsTreeFolderCore(fdSrc, { path, fs: f })
             assert.deepStrictEqual(rel(r, fdSrc), ['a', 'z1.txt'], code)
             let ra = r.find((v) => v.name === 'a')
             assert.strictEqual(ra.isFolder, true)
         }
-    })
-
-    it(`fsTreeFolderWithHashCore: 子資料夾於列舉期間消失者照舊略過(resolve)`, async function() {
-        let fdA = path.join(fdSrc, 'a')
-        for (let code of ['ENOENT', 'EPERM']) {
-            let { fs: f } = mkFs(fdSrc, null, fdA, false, code)
-            let r = await fsTreeFolderWithHashCore(fdSrc, { path, fs: f, crypto })
-            assert.deepStrictEqual(rel(r, fdSrc), ['a', 'z1.txt'], code)
-        }
-    })
-
-    //外審修正(排程第920項, sol #01): 據以刪除與寫入之列舉(內部選項strictSub, 由fsSyncFolderCore給), 子資料夾之取狀態失敗而非不存在者拋出, 不當成空資料夾
-    it(`fsTreeFolderCore(strictSub): 子資料夾取狀態失敗(EPERM)即同步拋出固定詞彙加錯誤碼; 不存在(ENOENT、ENOTDIR)者照舊略過`, function() {
-        let fdA = path.join(fdSrc, 'a')
-        let { fs: f1 } = mkFs(fdSrc, null, fdA, false, 'EPERM')
-        assert.throws(() => fsTreeFolderCore(fdSrc, { path, fs: f1, strictSub: true }), (err) => err instanceof Error && err.message === 'operation failed (code EPERM)' && err.code === 'EPERM')
+        //對照: 取狀態恆為不存在而上層仍列有該名者不是消失, 其內容讀不到, 不回傳少列之結果(R-FS-LIST-01規則11)
         for (let code of ['ENOENT', 'ENOTDIR']) {
-            let { fs: f2 } = mkFs(fdSrc, null, fdA, false, code)
-            assert.deepStrictEqual(rel(fsTreeFolderCore(fdSrc, { path, fs: f2, strictSub: true }), fdSrc), ['a', 'z1.txt'], code)
+            let { fs: f } = mkFs(fdSrc, null, fdA, false, code)
+            f.readdirSync = fs.readdirSync
+            assert.throws(() => fsTreeFolderCore(fdSrc, { path, fs: f }), (err) => {
+                assert.deepStrictEqual(errShape(err), sysShape('ENOENT'))
+                return true
+            }, code)
         }
-        //strictSub只認true
-        assert.deepStrictEqual(rel(fsTreeFolderCore(fdSrc, { path, fs: f1, strictSub: 'true' }), fdSrc), ['a', 'z1.txt'])
+        let { fs: f1 } = mkFs(fdSrc, null, fdA, false, 'EPERM')
+        assert.throws(() => fsTreeFolderCore(fdSrc, { path, fs: f1 }), (err) => err instanceof Error && err.message === 'operation failed (code EPERM)' && err.code === 'EPERM')
     })
 
-    it(`fsTreeFolderCore(strictSub): 子資料夾取狀態為非資料夾(已換成檔案等)者略過其內容, 結果不含空項`, function() {
+    it(`fsTreeFolderWithHashCore: 子資料夾於列舉期間消失者略過(resolve); 取狀態失敗(EPERM)即reject`, async function() {
+        let fdA = path.join(fdSrc, 'a')
+        let { fs: f } = mkFs(fdSrc, null, fdA, false, 'ENOENT')
+        assert.deepStrictEqual(rel(await fsTreeFolderWithHashCore(fdSrc, { path, fs: f, crypto }), fdSrc), ['a', 'z1.txt'])
+        let { fs: f1 } = mkFs(fdSrc, null, fdA, false, 'EPERM')
+        let out = await fsTreeFolderWithHashCore(fdSrc, { path, fs: f1, crypto }).then((r) => ({ ok: true, r }), (err) => ({ ok: false, err }))
+        assert.deepStrictEqual([out.ok, errShape(out.err)], [false, sysShape('EPERM')])
+    })
+
+    it(`fsTreeFolderCore: 子資料夾取狀態為非資料夾(已換成檔案等)者, 其清單已不完整: 以ENOENT拋出, 不回傳少列之結果(R-FS-LIST-01規則7)`, function() {
         let fdA = path.join(fdSrc, 'a')
         let { fs: f } = mkFs(fdSrc, null)
         let lst = f.lstatSync
-        f.lstatSync = (p, ...a) => (typeof p === 'string' && path.resolve(p) === fdA ? { isDirectory: () => false } : lst(p, ...a))
-        let r = fsTreeFolderCore(fdSrc, { path, fs: f, strictSub: true })
-        assert.ok(r.every((v) => v !== null && typeof v === 'object'))
-        assert.deepStrictEqual(rel(r, fdSrc), ['a', 'z1.txt'])
+        f.lstatSync = (p, ...a) => (typeof p === 'string' && path.resolve(p) === fdA ? { isDirectory: () => false, isSymbolicLink: () => false, isFile: () => true } : lst(p, ...a))
+        assert.throws(() => fsTreeFolderCore(fdSrc, { path, fs: f }), (err) => {
+            assert.deepStrictEqual(errShape(err), sysShape('ENOENT'))
+            return true
+        })
     })
 
-    it(`fsTreeFolderCore(strictSub): 子資料夾實際位於他處(Windows之掛載點型目錄連結, 以注入fs之實際路徑判定)者略過其內容`, function() {
+    it(`fsTreeFolderCore: 子資料夾實際位於他處(Windows之掛載點型目錄連結, 以注入fs之實際路徑判定)者略過其內容`, function() {
         if (process.platform !== 'win32') {
             this.skip() //只於實際路徑為Windows形式時核對(同isRedirectDir)
         }
@@ -255,23 +274,15 @@ describe(`fsRootRecheck`, function() {
         let rp0 = fs.realpathSync
         let { fs: f } = mkFs(fdSrc, null)
         f.realpathSync = (p, ...a) => (typeof p === 'string' && path.resolve(p) === fdA ? path.join(path.parse(fdSrc).root, 'elsewhere-x', 'a') : rp0(p, ...a))
-        assert.deepStrictEqual(rel(fsTreeFolderCore(fdSrc, { path, fs: f, strictSub: true }), fdSrc), ['a', 'z1.txt'])
+        assert.deepStrictEqual(rel(fsTreeFolderCore(fdSrc, { path, fs: f }), fdSrc), ['a', 'z1.txt'])
         //對照: 實際位置未改者照常列出其內容
         let { fs: g } = mkFs(fdSrc, null)
         g.realpathSync = (p, ...a) => rp0(p, ...a)
-        assert.deepStrictEqual(rel(fsTreeFolderCore(fdSrc, { path, fs: g, strictSub: true }), fdSrc), ['a', 'a/b', 'a/b/z3.txt', 'a/z2.txt', 'z1.txt'])
-    })
-
-    it(`fsTreeFolderWithHashCore(strictSub): 子資料夾取狀態失敗(EPERM)即reject`, async function() {
-        let fdA = path.join(fdSrc, 'a')
-        let { fs: f } = mkFs(fdSrc, null, fdA, false, 'EPERM')
-        let out = await fsTreeFolderWithHashCore(fdSrc, { path, fs: f, crypto, strictSub: true }).then((r) => ({ ok: true, r }), (err) => ({ ok: false, err }))
-        assert.strictEqual(out.ok, false)
-        assert.strictEqual(String(out.err && out.err.message !== undefined ? out.err.message : out.err), 'operation failed (code EPERM)')
+        assert.deepStrictEqual(rel(fsTreeFolderCore(fdSrc, { path, fs: g }), fdSrc), ['a', 'a/b', 'a/b/z3.txt', 'a/z2.txt', 'z1.txt'])
     })
 
     let syncS2 = async(f, opt = {}) => {
-        return fsSyncFolderCore(fdS2, fdT2, { path, fs: f, crypto, ...opt }).then((r) => ({ ok: true, r }), (err) => ({ ok: false, err }))
+        return fsSyncFolderCore(fdS2, fdT2, { path, fs: f, crypto, ...opt }).then((r) => ({ ok: true, r }), (err) => ({ ok: false, err: errShape(err) }))
     }
 
     //subOnce: 列舉時之取狀態失敗一次(暫時性; 其後之連結核對取狀態成功, 修前即以不完整之清單刪除或寫入), 與持續失敗兩種
@@ -282,7 +293,7 @@ describe(`fsRootRecheck`, function() {
             let out = await syncS2(f)
             assert.deepStrictEqual(st.dels, [], `不得刪除: ${st.dels.join(',')}`)
             assert.deepStrictEqual(st.writes, [], `不得寫入: ${st.writes.join(',')}`)
-            assert.deepStrictEqual(out, { ok: false, err: 'operation failed (code EPERM)' })
+            assert.deepStrictEqual(out, { ok: false, err: sysShape('EPERM') })
             assert.strictEqual(fs.readFileSync(path.join(fdT2, 'sub', 'a.txt'), 'utf8'), 'A')
         })
 
@@ -291,13 +302,13 @@ describe(`fsRootRecheck`, function() {
             let out = await syncS2(f)
             assert.deepStrictEqual(st.dels, [], `不得刪除: ${st.dels.join(',')}`)
             assert.deepStrictEqual(st.writes, [], `不得寫入: ${st.writes.join(',')}`)
-            assert.deepStrictEqual(out, { ok: false, err: 'operation failed (code EPERM)' })
+            assert.deepStrictEqual(out, { ok: false, err: sysShape('EPERM') })
         })
     }
 
-    it(`fsTreeFolderCore(strictSub): 子資料夾之取狀態只失敗一次(暫時性)亦拋錯, 不當成空資料夾`, function() {
+    it(`fsTreeFolderCore: 子資料夾之取狀態只失敗一次(暫時性)亦拋錯, 不當成空資料夾`, function() {
         let { fs: f } = mkFs(fdSrc, null, path.join(fdSrc, 'a'), false, 'EPERM', true)
-        assert.throws(() => fsTreeFolderCore(fdSrc, { path, fs: f, strictSub: true }), (err) => err instanceof Error && err.message === 'operation failed (code EPERM)')
+        assert.throws(() => fsTreeFolderCore(fdSrc, { path, fs: f }), (err) => err instanceof Error && err.message === 'operation failed (code EPERM)')
     })
 
     it(`fsSyncFolderCore: 對照: 替身不失敗時內容相同者resolve, 不刪除、不寫入(含type為sha256)`, async function() {

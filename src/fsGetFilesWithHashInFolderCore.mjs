@@ -1,10 +1,11 @@
 import get from 'lodash-es/get.js'
 import pmSeries from './pmSeries.mjs'
 import isestr from './isestr.mjs'
-import fsIsFolderCore from './fsIsFolderCore.mjs'
+import { isMissing } from './_fsLink.mjs'
+import { entryOf, wantErr, GONE_KEY, chkGone } from './_fsSafe.mjs'
 import fsGetFilesInFolderCore from './fsGetFilesInFolderCore.mjs'
 import fsGetFileHashCore from './fsGetFileHashCore.mjs'
-import fsErrMsg from './_fsErrMsg.mjs'
+import { fsErrRej } from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -27,7 +28,7 @@ import { BLOB_HASH_TYPES, isBlobFs } from './_fsBlob.mjs'
  * @param {String} [opt.type='md5'] 輸入計算HASH方法字串，預設'md5'；雜湊演算法屬安全相關opt，為opt類參數「非預期改用預設」之例外：未給(undefined、null)取預設，給了須為'xxhash64'或crypto.getHashes()之成員(原始字串，包裝物件、數字、空字串皆無效)，無效時reject說明字串'invalid opt.type: must be \'xxhash64\' or one of crypto.getHashes()'(不帶輸入值)，不改用預設、先於列舉與讀檔(入口檢查，資料夾無檔案時亦檢查)；以openAsBlob計算者之允許集合為'md5'、'sha1'、'sha256'、'sha384'、'sha512'、'xxhash64'，無效時reject說明字串'invalid opt.type: must be one of …'(列出該集合)
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @returns {Promise} 回傳Promise，以createReadStream讀取者成功與失敗皆於所讀檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除該資料夾，resolve回傳列舉檔案陣列，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是資料夾時reject說明字串'invalid fd: must be an existing folder'；Node原生錯誤(列舉、讀檔失敗等)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOENT)'
+ * @returns {Promise} 回傳Promise，以createReadStream讀取者成功與失敗皆於所讀檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除該資料夾，resolve回傳列舉檔案陣列，引數無效時reject字串，其餘reject帶code之Error，由code得知原因(如資料夾不存在為'ENOENT'；R-FS-STATEERR-01)：路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是資料夾時reject訊息為'invalid fd: must be an existing folder'之Error，不存在者code為'ENOENT'，檔案、連結與特殊項目為'ENOTDIR'；讀不到該資料夾、須進入之子資料夾或其內之檔案(如無權限、被其他程式獨占、同時開啟之檔案過多)者，reject訊息為'operation failed (code EPERM)'而code為該系統錯誤碼之Error(不帶路徑)，不當成不存在，亦不以不完整之清單為結果；列舉途中消失之項目：種類尚未得知者不列，已得知為子資料夾者只不列其內容，列舉後、計算前消失之檔案(含隨其資料夾消失者)亦略去，皆不reject；有略去者於回傳前核對清單仍完整：略去之項目其後又出現(如他程式移開後放回)者，reject訊息為'operation failed (code ENOENT)'、code為'ENOENT'之Error，該資料夾本身已不存在或已不是資料夾者reject上述不是資料夾之Error(code為'ENOENT'或'ENOTDIR')；計算途中於該資料夾內改名之檔案，新舊名稱可能皆不在結果內(舊名已消失，新名不在先前之列舉內)；名稱無法以字串還原之檔案，或須進入之子資料夾(Windows為含單獨之surrogate者，其他平台為不是有效UTF-8者；Node以U+FFFD代替，以該字串開啟不到)，每次皆reject訊息為'operation failed (code ENOENT)'之Error，須先改名
  * @example
  * //need test in nodejs
  *
@@ -44,8 +45,8 @@ async function fsGetFilesWithHashInFolderCore(fd, opt = {}) {
         }
 
         //path, fs, crypto, 非一般物件之opt與讀取拋錯皆視為未給(R-FS-DEPS-01規則7)
-        let dep = fsDepsOpt(opt, ['path', 'fs', 'crypto'])
-        let { path, fs, crypto } = dep
+        let dep = fsDepsOpt(opt, ['path', 'fs', 'crypto', GONE_KEY])
+        let { path, fs, crypto, [GONE_KEY]: onGone } = dep
         opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
 
         //type, 未給(undefined、null)取預設, 給了須通過檢核(安全相關opt, 無效即拒絕不改用預設, 見下)
@@ -76,16 +77,24 @@ async function fsGetFilesWithHashInFolderCore(fd, opt = {}) {
         }
 
         //check
-        if (!fsIsFolderCore(fd, { fs })) {
-            return Promise.reject('invalid fd: must be an existing folder')
+        let e = entryOf(fd, { fs })
+        if (e.kind !== 'dir') {
+            throw wantErr(e, 'folder', 'invalid fd: must be an existing folder')
         }
+
+        //fpsGone, 列舉與雜湊途中所略去之項目; 內部呼叫端未附回調者於回傳前核對(chkGone)
+        let fpsGone = []
+        let gone = onGone || ((fp) => {
+            fpsGone.push(fp)
+        })
 
         //fps
         //optDbg, 本函數之opt轉交作為debug、funLog之來源(R-OPT-VAL-01), 由fsTreeFolderCore於opt.levelLimit非預期時才讀一次(V11), 有效時不讀; opt.levelLimit之判定由fsTreeFolderCore單一擁有
-        let fps = fsGetFilesInFolderCore(fd, { path, fs, levelLimit: get(opt, 'levelLimit'), optDbg: opt })
+        let fps = fsGetFilesInFolderCore(fd, { path, fs, levelLimit: get(opt, 'levelLimit'), optDbg: opt, [GONE_KEY]: gone })
 
-        //add hash
-        fps = await pmSeries(fps, async (v) => {
+        //add hash, 列舉後、計算前消失之檔案(isMissing)自結果略去; 其間又出現者由回傳前之核對判為清單不完整
+        let rs = []
+        await pmSeries(fps, async (v) => {
 
             //ph
             let ph = get(v, 'path', '')
@@ -94,22 +103,36 @@ async function fsGetFilesWithHashInFolderCore(fd, opt = {}) {
             v.hashType = type
             v.hash = ''
             if (isestr(ph)) {
-                v.hash = await fsGetFileHashCore(ph, {
-                    fs,
-                    crypto,
-                    type,
-                    useSync: false, //使用非同步才能支援大檔
-                })
+                try {
+                    v.hash = await fsGetFileHashCore(ph, {
+                        fs,
+                        crypto,
+                        type,
+                        useSync: false, //使用非同步才能支援大檔
+                    })
+                }
+                catch (err) {
+                    if (isMissing(err)) {
+                        gone(ph)
+                        return
+                    }
+                    throw err
+                }
             }
 
-            return v
+            //push
+            rs.push(v)
+
         })
 
-        return fps
+        //check, 有略去者核對清單仍完整(R-FS-LIST-01規則7)
+        chkGone(fd, fpsGone, { fs, path })
+
+        return rs
     }
     catch (err) {
-        //fsGetFilesInFolderCore之readdirSync(EPERM等)Error、注入之fs拋出之任意值, 一律轉字串; 已為字串者(fsGetFileHashCore之reject)原樣
-        return Promise.reject(fsErrMsg(err))
+        //前置檢查之說明字串原樣; 狀態不合、讀不到狀態與系統錯誤(列舉、讀檔)為帶code之Error, 其餘(注入之fs拋出之任意值)同結果物件之error(R-FS-STATEERR-01)
+        return Promise.reject(fsErrRej(err))
     }
 }
 

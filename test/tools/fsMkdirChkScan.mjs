@@ -3,9 +3,12 @@
 //  分類: discarded(結果被丟棄: 呼叫為運算式敘述本身、void之運算元、逗號運算式之非末項、for之初始與更新運算式、宣告之變數於其範圍內從未被引用)、used(其餘: 指派後引用、條件、回傳、引數、箭頭函數之簡寫本體等)、
 //        unknown(非呼叫之引用: 另存別名、當作引數傳遞等, 無法靜態判定其後是否丟棄結果, 一律列出)、blind(命名空間匯入、動態import: 盲點寫法之出現處, 一律列出)
 //  判定前先往上越過不改變「結果是否被使用」之包裝(外審C第7條、外審B第13條): 可選鏈(ChainExpression)、await、邏輯運算之右運算元(左運算元用於判斷, 為使用)、條件式之兩分支(測試部分為使用)、逗號運算式之末項
-//  不計: 註解與字串內之字樣(AST不含)、createFolderRaw(拋原錯誤模式, 無結果物件可丟棄)
+//  不計: 註解與字串內之字樣(AST不含)、createFolderRaw與mkdirDeep(拋錯模式, 無結果物件可丟棄)
 //  盲點(已知, 不抓): eval與Function字串碼、經其他模組轉匯出者; 命名空間匯入與動態import不判定而列為blind;
 //    宣告之變數以「所屬範圍(let/const為區塊, var為函數)內有無同名識別字之引用」判定, 內層同名之另一變數之引用會被當成已使用(偏向少報); 解構宣告(let { error } = f(x))一律當成使用
+//  另列出「直接以mkdirSync遞迴建立」之站點(scanMkdir): 遞迴建立一律經fsCreateFolderCore之mkdirDeep(上層為檔案之代碼一處決定), 其他檔不得自行呼叫
+//    分類: rec(呼叫屬性名為mkdirSync之方法而給了第2引數, 惟該引數為物件字面值而沒有recursive或其值為false者除外)、plain(其餘之呼叫: 只建一層, 供排他建立)、unknown(非呼叫之引用: 另存別名、解構、當作引數傳遞)
+//    不計: 物件字面值之鍵(替身與相依清單); 盲點: 以動態鍵存取(fs[name])、mkdir與promises.mkdir
 //  用法: node test/tools/fsMkdirChkScan.mjs <資料夾> [--selfcheck]; 印出掃描之檔數與各檔之分類計數(資料夾不遞迴, 只取.mjs)
 import fs from 'fs'
 import path from 'path'
@@ -201,13 +204,60 @@ function scanCode(code) {
 }
 
 
-//scanDir, 掃描資料夾下(不遞迴)之.mjs, 回傳{ n: 檔數, files: { 檔名: 結果 } }(只列有命中者)
-function scanDir(dir) {
+//isMkdirProp, 節點是否為屬性名mkdirSync之存取(點或括號字串)
+function isMkdirProp(n) {
+    if (n.type !== 'MemberExpression') {
+        return false
+    }
+    return n.computed ? n.property.type === 'Literal' && n.property.value === 'mkdirSync' : n.property.name === 'mkdirSync'
+}
+
+
+//isRecArg, mkdirSync之第2引數是否(可能)為遞迴: 物件字面值而沒有recursive鍵(且無展開)或其值為false者為否, 其餘(含變數)為是
+function isRecArg(a) {
+    if (!a) {
+        return false
+    }
+    if (a.type !== 'ObjectExpression') {
+        return true
+    }
+    if (a.properties.some((p) => p.type === 'SpreadElement')) {
+        return true
+    }
+    let p = a.properties.find((v) => (v.key.name || v.key.value) === 'recursive')
+    return p !== undefined && !(p.value.type === 'Literal' && p.value.value === false)
+}
+
+
+//scanMkdir, 回傳{ rec: [行], plain: [行], unknown: [行] }
+function scanMkdir(code) {
+    let ast = acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module', locations: true })
+    let r = { rec: [], plain: [], unknown: [] }
+    walk(ast, null, (n, parent) => {
+        let line = n.loc.start.line
+        if (isMkdirProp(n)) {
+            if (parent.type === 'CallExpression' && parent.callee === n) {
+                r[isRecArg(parent.arguments[1]) ? 'rec' : 'plain'].push(line)
+            }
+            else {
+                r.unknown.push(line)
+            }
+        }
+        else if (n.type === 'ObjectPattern' && n.properties.some((p) => p.key && (p.key.name || p.key.value) === 'mkdirSync')) {
+            r.unknown.push(line)
+        }
+    })
+    return r
+}
+
+
+//scanDir, 以scan(預設scanCode; 另有scanMkdir)掃描資料夾下(不遞迴)之.mjs, 回傳{ n: 檔數, files: { 檔名: 結果 } }(只列有命中者)
+function scanDir(dir, scan = scanCode) {
     let names = fs.readdirSync(dir).filter((v) => v.endsWith('.mjs')).sort()
     let files = {}
     for (let name of names) {
-        let r = scanCode(fs.readFileSync(path.join(dir, name), 'utf8'))
-        if (r.discarded.length + r.used.length + r.unknown.length + r.blind.length > 0) {
+        let r = scan(fs.readFileSync(path.join(dir, name), 'utf8'))
+        if (Object.values(r).some((v) => v.length > 0)) {
             files[name] = r
         }
     }
@@ -241,16 +291,30 @@ let SELF = [
 ]
 
 
+//SELF_MKDIR, scanMkdir之自測: [說明, 原始碼, 期望之[rec, plain, unknown]筆數]
+let SELF_MKDIR = [
+    ['點存取、括號字串存取、巢狀物件之遞迴建立', `fs.mkdirSync(fd, { recursive: true })\nfs['mkdirSync'](fd, { 'recursive': true })\nctx.fs.mkdirSync(fd, { recursive: true })`, [3, 0, 0]],
+    ['第2引數為變數、含展開、recursive為變數者視為遞迴', `fs.mkdirSync(fd, opt)\nfs.mkdirSync(fd, { ...opt })\nfs.mkdirSync(fd, { recursive: b })`, [3, 0, 0]],
+    ['可選鏈呼叫', `fs?.mkdirSync?.(fd, { recursive: true })`, [1, 0, 0]],
+    ['只建一層者', `fs.mkdirSync(fd)\nfs.mkdirSync(fd, { recursive: false })\nfs.mkdirSync(fd, { mode: 5 })`, [0, 3, 0]],
+    ['另存別名、解構、當作引數傳遞為無法判定', `let m = fs.mkdirSync\nlet { mkdirSync } = fs\nk(fs.mkdirSync)`, [0, 0, 3]],
+    ['註解、字串、相依清單、替身之鍵不計', `// fs.mkdirSync(fd, { recursive: true })\nlet s = ['mkdirSync']\nlet o = { mkdirSync: () => {} }`, [0, 0, 0]],
+]
+
+
 //selfcheck, 回傳不符之項目(空陣列為通過)
 function selfcheck() {
     let bad = []
-    for (let [name, code, exp] of SELF) {
-        let r = scanCode(code)
-        let got = [r.discarded.length, r.used.length, r.unknown.length, r.blind.length]
-        if (got.join(',') !== exp.join(',')) {
-            bad.push({ name, exp, got })
+    let chk = (rows, scan) => {
+        for (let [name, code, exp] of rows) {
+            let got = Object.values(scan(code)).map((v) => v.length)
+            if (got.join(',') !== exp.join(',')) {
+                bad.push({ name, exp, got })
+            }
         }
     }
+    chk(SELF, scanCode)
+    chk(SELF_MKDIR, scanMkdir)
     return bad
 }
 
@@ -261,7 +325,8 @@ if (isMain) {
     let args = process.argv.slice(2)
     if (args.includes('--selfcheck')) {
         let bad = selfcheck()
-        console.log(`[fsMkdirChkScan] selfcheck ${SELF.length - bad.length}/${SELF.length}`)
+        let n = SELF.length + SELF_MKDIR.length
+        console.log(`[fsMkdirChkScan] selfcheck ${n - bad.length}/${n}`)
         for (let b of bad) {
             console.log(`  FAIL ${b.name}: expect ${b.exp.join(',')} got ${b.got.join(',')}`)
         }
@@ -274,8 +339,11 @@ if (isMain) {
         for (let [name, r] of Object.entries(files)) {
             console.log(`  ${name}: discarded ${r.discarded.length} [${r.discarded.join(',')}], used ${r.used.length}, unknown ${r.unknown.length} [${r.unknown.join(',')}], blind ${r.blind.length}`)
         }
+        for (let [name, r] of Object.entries(scanDir(dir, scanMkdir).files)) {
+            console.log(`  ${name}: mkdirSync recursive ${r.rec.length} [${r.rec.join(',')}], plain ${r.plain.length} [${r.plain.join(',')}], unknown ${r.unknown.length} [${r.unknown.join(',')}]`)
+        }
     }
 }
 
 
-export { scanCode, scanDir, selfcheck, SELF }
+export { scanCode, scanMkdir, scanDir, selfcheck, SELF, SELF_MKDIR }

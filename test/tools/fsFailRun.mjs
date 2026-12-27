@@ -60,16 +60,17 @@ let ev0 = { unhandled: [], uncaught: [] }
  *
  * @param {String} v 輸入error之字串值(error為字串時), 或String(err)(error為Error物件時)
  * @param {Boolean} [isErr=false] 輸入error是否為Error物件布林值, 預設false(字串)
- * @returns {Object} 回傳{ s: 'return', k: 'result', keys: ['error'], error: { k, v } }
+ * @param {String} [code=null] 輸入error之錯誤碼字串, 預設null(error為字串, 或為無自有錯誤碼之Error)
+ * @returns {Object} 回傳{ s: 'return', k: 'result', keys: ['error'], error: { k, v } }, 給予code者error另含code
  */
-function rErr(v, isErr = false) {
-    return { s: 'return', k: 'result', keys: ['error'], error: { k: isErr ? 'Error' : 'string', v } }
+function rErr(v, isErr = false, code = null) {
+    return { s: 'return', k: 'result', keys: ['error'], error: { k: isErr ? 'Error' : 'string', v, ...(code === null ? {} : { code }) } }
 }
 
 
 //RULE_OU, opt不可讀案例之期望所對應之規則句(CLAUDE_rulebook.md), 同一規則句只寫於此
 let RULE_OU = {
-    reject: 'R-FS-REJECT-01 規則2: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)同, 對外函數之{ fs, ...opt }展開在try內, 不得同步拋出、不得以非字串reject',
+    reject: 'R-FS-REJECT-01 規則2: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)同, 對外函數之{ fs, ...opt }展開在try內, 不得同步拋出; R-FS-STATEERR-01: 沒有錯誤碼之Error原樣reject',
     result: 'R-FS-RESULT-01 規則7: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)同, 對外函數之{ fs, ...opt }展開在try內(useSync:false者resolve{ error })',
     core: 'R-FS-DEPS-01 規則7: Core之opt非一般物件或相依讀取拋錯同相依缺漏, 以缺漏之固定說明字串經原失敗通道回報, 不外拋原錯誤',
 }
@@ -79,10 +80,10 @@ let RULE_OU = {
  * 定義「opt不可讀」之mocha之it(於describe內呼叫): 執行fsFailRunner.mjs之'OU-<函數>'案例(getter拋Error('getter boom')、已撤銷之Proxy, 結果物件族另有useSync:false之getter形), 依族斷言
  *
  * @param {String} name 輸入函數名稱字串
- * @param {String} kind 輸入函數之族字串: 'reject'(回傳Promise, 拒絕值為String(err))、'rejectMsg'(回傳Promise, 拒絕值為message, 即fsMergeFilesCore與其對外fsMergeFiles)、'result'(同步回結果物件)、'resultAsync'(結果物件且支援useSync:false)
+ * @param {String} kind 輸入函數之族字串: 'reject'(回傳Promise, 拒絕值為Error)、'result'(同步回結果物件)、'resultAsync'(結果物件且支援useSync:false)
  */
 function itOptUnreadable(name, kind) {
-    let isReject = kind === 'reject' || kind === 'rejectMsg'
+    let isReject = kind === 'reject'
     let isCore = name.endsWith('Core')
     let rule = isCore ? RULE_OU.core : (isReject ? RULE_OU.reject : RULE_OU.result)
     it(`OU-${name} opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy) [${rule}]`, function() {
@@ -101,10 +102,10 @@ function itOptUnreadable(name, kind) {
             }
         }
         else if (isReject) {
-            //R-FS-REJECT-01 規則2、規則1: getter拋Error('getter boom')者不同步拋出而以字串reject, 值為String(err)(fsMergeFilesCore、fsMergeFiles依規則1之例外為message)
-            assert.strict.deepStrictEqual(o.getter, { s: 'reject', k: 'string', v: kind === 'rejectMsg' ? 'getter boom' : 'Error: getter boom' })
-            //R-FS-REJECT-01 規則2、規則1: 已撤銷之Proxy(展開或讀取即拋TypeError)者不同步拋出而以字串reject, 值為String(err)即'TypeError: 訊息'(fsMergeFilesCore、fsMergeFiles為message, 不帶名稱; 訊息全文為引擎之陷阱描述, 不屬規格)
-            assert.strict.deepStrictEqual({ s: rv.s, k: rv.k, typeErrorStr: /^TypeError: /.test(String(rv.v)) }, { s: 'reject', k: 'string', typeErrorStr: kind !== 'rejectMsg' })
+            //R-FS-REJECT-01 規則2、R-FS-STATEERR-01: getter拋Error('getter boom')者不同步拋出, 該Error沒有錯誤碼而原樣reject
+            assert.strict.deepStrictEqual(o.getter, { s: 'reject', k: 'Error', v: 'Error: getter boom', code: null })
+            //R-FS-REJECT-01 規則2、R-FS-STATEERR-01: 已撤銷之Proxy(展開或讀取即拋TypeError)者不同步拋出, 引擎之TypeError原樣reject(訊息全文為引擎之陷阱描述, 不屬規格)
+            assert.strict.deepStrictEqual({ s: rv.s, k: rv.k, code: rv.code, typeErrorStr: /^TypeError: /.test(String(rv.v)) }, { s: 'reject', k: 'Error', code: null, typeErrorStr: true })
         }
         else {
             //R-FS-RESULT-01 規則7、規則5: getter拋Error('getter boom')者不同步拋出而回{ error }, error為該Error原樣(真Error原樣回傳)

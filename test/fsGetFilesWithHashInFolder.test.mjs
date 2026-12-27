@@ -4,7 +4,8 @@ import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsWriteText from '../src/fsWriteText.mjs'
 import fsGetFilesWithHashInFolder from '../src/fsGetFilesWithHashInFolder.mjs'
-import { itFsHashFail, itOptUnreadable, rejected, RULE } from './tools/fsHashFailRunner.mjs'
+import { itFsHashFail, itOptUnreadable, rejected, rejectedAs, RULE } from './tools/fsHashFailRunner.mjs'
+import { stateShape, rejectShape } from './tools/fsErrExpect.mjs'
 
 
 describe(`fsGetFilesWithHashInFolder`, function() {
@@ -105,19 +106,19 @@ describe(`fsGetFilesWithHashInFolder 失敗回報(R-FS-REJECT-01)`, function() {
     this.timeout(60000)
 
     itFsHashFail([
-        //FW01、FW02: 不存在、不是資料夾/檔案之訊息固定且不帶路徑(V19、V20), 期望為固定字串(不含o.fd、o.fpDangling)
-        { id: 'FW01', when: '真實fs: 資料夾不存在', want: () => rejected('invalid fd: must be an existing folder'), rule: RULE.r1pre },
-        { id: 'FW02', when: '真實fs: 夾內含懸空junction', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r1pre },
+        //FW01、FW02: 不存在、不是資料夾/檔案之訊息固定且不帶路徑(V19、V20)而帶代碼, 期望為固定值(不含o.fd、o.fpDangling)
+        { id: 'FW01', when: '真實fs: 資料夾不存在', want: () => rejectedAs(stateShape('invalid fd: must be an existing folder', 'ENOENT')), rule: RULE.e1state },
+        { id: 'FW02', when: '真實fs: 夾內含懸空junction', want: () => rejectedAs(stateShape('invalid fp: must be an existing file', 'EINVAL')), rule: RULE.e1state },
         //FW03: type不支援('nope'不在'xxhash64'與crypto.getHashes())於入口以固定說明字串reject(允許集合含xxhash64, 故訊息與fsGetFolderBasicHash、fsTreeFolderWithHash不同; 舊為讀檔時createHash拋'Error: Digest method not supported')
         { id: 'FW03', when: '真實crypto: type不支援(不在xxhash64與crypto.getHashes())', want: () => rejected('invalid opt.type: must be \'xxhash64\' or one of crypto.getHashes()'), rule: RULE.rType },
-        //FW04~FW06: 原生錯誤(EPERM)之拒絕值為固定詞彙加錯誤碼(o.errStr為子行程對同一真實錯誤依fsErrStr算出之字串)
-        { id: 'FW04', when: '真實fs: 夾內檔案ACL拒讀, type=xxhash64', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
-        { id: 'FW05', when: '真實fs: 夾內檔案ACL拒讀, type預設md5', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
-        { id: 'FW06', when: '真實fs: 子資料夾ACL拒列(readdirSync EPERM)', want: (o) => rejected(o.errStr), rule: RULE.r2tree, win: true },
-        { id: 'FW07', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejected('invalid fd: must be an existing folder'), rule: RULE.r2entry },
+        //FW04~FW06: 原生錯誤(EPERM)之拒絕值為帶code之Error, 訊息為固定詞彙加錯誤碼(o.err為子行程對同一真實錯誤依rejectShape算出之形狀)
+        { id: 'FW04', when: '真實fs: 夾內檔案ACL拒讀, type=xxhash64', want: (o) => rejectedAs(o.err), rule: RULE.e1sys, win: true },
+        { id: 'FW05', when: '真實fs: 夾內檔案ACL拒讀, type預設md5', want: (o) => rejectedAs(o.err), rule: RULE.e1sys, win: true },
+        { id: 'FW06', when: '真實fs: 子資料夾ACL拒列(readdirSync EPERM)', want: (o) => rejectedAs(o.err), rule: RULE.e2tree, win: true },
+        { id: 'FW07', when: '對外函數+opt.fs: lstatSync拋null', want: () => rejectedAs(rejectShape(null)), rule: RULE.e2lstat },
     ])
 
-    //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.r2opt)
+    //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.e2opt)
     //已撤銷之Proxy於第2參數(opt)之遷移期檢查即判為非物件(R-LEVEL-LIMIT-02), 以固定說明字串reject
     itOptUnreadable(['fsGetFilesWithHashInFolder', 'fsGetFilesWithHashInFolderCore'], { revokedMsg: 'invalid opt: must be an object' })
 

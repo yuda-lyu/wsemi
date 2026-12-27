@@ -13,7 +13,9 @@ import pickDiagOpt from './pickDiagOpt.mjs'
  *
  * 只寫入一部分(磁碟已滿等)時回傳error而不截斷檔案(截斷可能刪到他方剛附寫之內容)，檔案可能留下不完整之最末列；下一次呼叫會先補換行，故其後附寫之各列不受影響，讀取端須能略過不完整之列
  *
- * 已知限制：Windows上fp為目標已不存在之目錄連結(junction)時，回傳code為'EISDIR'之Error物件而不寫入，惟系統會於該連結所指之處建出空資料夾(以附寫方式開檔所致；fsWriteText以覆寫方式開檔，為ENOENT且不建出)
+ * Windows上fp為指向已不存在處之連結時，回傳code為'ENOENT'之Error物件，不寫入亦不建立連結所指之資料夾；其他平台經連結建立其指向之檔案
+ *
+ * Windows上，fp之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsAppendLine.test.mjs Github}
  * @memberOf wsemi
@@ -22,7 +24,7 @@ import pickDiagOpt from './pickDiagOpt.mjs'
  * @param {Object} [opt={}] 輸入設定物件，只讀取其logDetail與funLog鍵(fs與path固定為Node內建)，讀取拋錯或非物件者視為未給，預設{}
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsAppendLineCore
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsAppendLine] can not append line'，detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsAppendLineCore
- * @returns {Object} 回傳結果物件，不拋錯，提供鍵success代表附寫之檔案路徑字串，提供鍵error代表錯誤訊息：路徑無效者為說明字串(同fsWriteText，惟本機之Windows具名管道亦拒收，為'invalid fp: must be a file path')，路徑實際為具名管道、裝置等非一般檔案者為說明字串'invalid fp: must be a file or not exist'，為資料夾、被占用、無權限、檔尾讀不到、只寫入一部分或上層資料夾建立失敗者為帶code之Error物件(訊息不帶路徑)，細節見fsAppendLineCore
+ * @returns {Object} 回傳結果物件，不拋錯，提供鍵success代表附寫之檔案路徑字串，提供鍵error代表錯誤訊息：路徑無效者為說明字串(同fsWriteText，惟本機之Windows具名管道亦拒收，為'invalid fp: must be a file path')，路徑實際為具名管道、裝置等非一般檔案者為訊息'invalid fp: must be a file or not exist'、code為'EINVAL'之Error物件，為資料夾(code為'EISDIR')、被占用、無權限、檔尾讀不到、只寫入一部分或上層資料夾建立失敗者為帶code之Error物件(訊息不帶路徑)，細節見fsAppendLineCore；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；上層路徑之某一段為檔案者code為'ENOTDIR'
  * @example
  * need test in nodejs.
  *

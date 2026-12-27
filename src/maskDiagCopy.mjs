@@ -3,7 +3,7 @@ import {
     MASK, LIM, NONE, ERR_CTORS,
     BL_AB, BL_SAB, BL_TA, BL_DV, SZ_MAP, SZ_SET, DATE_TIME, MAP_ENTRIES, SET_VALUES, MAP_IT_NEXT, SET_IT_NEXT,
     gd, hasOwn, tryCall, ownData, unbox, kindOf, className, readStack, isIndexKey, symDesc, isCredKey, pickList, getMatcher, getCtx, maskStr, optMode, BUDGET_KEY,
-    freeKey, defKey, markDropped, isSharedConn
+    isTextFn, defText, freeKey, defKey, markDropped, isSharedConn
 } from './_diagKit.mjs'
 
 
@@ -207,6 +207,7 @@ let cpOwn = (r, v, c, depth) => {
         c.n++
         cpProp(r, v, ks[i], false, c, depth)
     }
+    addText(r, c)
 }
 
 
@@ -246,7 +247,16 @@ let cpArr = (v, c, depth) => {
         c.n++
         cpProp(r, v, k, true, c, depth)
     }
+    addText(r, c)
     return r
+}
+
+
+//addText, 對外錯誤值(maskDiagErr)之副本r之自有屬性皆已定義後, 沒有可取文字之方法(如帶入之toString不是函數)者補上固定之文字
+let addText = (r, c) => {
+    if (c.ctx.mode === 'reject') {
+        defText(r)
+    }
 }
 
 
@@ -255,6 +265,9 @@ let cpProp = (r, v, k, isArr, c, depth) => {
     let d = gd(v, k)
     if (d === undefined) {
         return
+    }
+    if (c.ctx.mode === 'reject' && isTextFn(k, d)) {
+        return //對外錯誤值(maskDiagErr)之副本不帶取文字之方法(函數與存取器於此皆替換為字樣)
     }
     let val = '[Getter/Setter]'
     if (hasOwn(d, 'value')) {
@@ -315,6 +328,7 @@ let cpObj = (v, isE, c, depth) => {
                 Object.defineProperty(r, 'name', { value: cn, writable: true, enumerable: false, configurable: true })
             }
         }
+        addText(r, c)
     }
     finally {
         if (saved !== null) {

@@ -168,7 +168,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
     })
 
     it(`should pin the call sites of isProtectedPath and isProtectedFilePath in src/ per file (a new or vanished site turns red)`, function() {
-        //規則帳本R-FS-PROTECTED-01站點全集: _fsProtected(定義內之遞迴2與isProtectedFilePath 1; 第1081項⑫自_fsLink移出)、_fsSafe(targetKind、deleteSafe)、fsDeleteFolderCore、fsDeleteFileCore(經isProtectedFilePath)、fsCleanFolderCore(ws765c)、fsMergeFilesCore(經isProtectedFilePath: 入口之輸出與切片2、逐片使用處1, ws765d)
+        //規則帳本R-FS-PROTECTED-01站點全集: _fsProtected(定義內之遞迴2與isProtectedFilePath 1; 第1081項⑫自_fsLink移出)、_fsSafe(targetKind、deleteSafe)、fsDeleteFolderCore、fsDeleteFileCore(經isProtectedFilePath)、fsCleanFolderCore(ws765c)、fsRenameFolderCore(新路徑既存者)、fsRenameFolderSafeCore與fsCopyFolderSafeCore(目標, 重疊判定之後)、fsMergeFilesCore(經isProtectedFilePath: 入口之輸出與切片2、逐片使用處1, ws765d)
         //  c774(第769項其餘): 以檔案路徑為輸入之寫入類入口各經isProtectedFilePath, 每個路徑參數1處: fsWriteTextCore、fsWriteJson(序列化之前)、fsBuildWriteStreamText、fsCopyFileCore(fpSrc、fpTar)、fsRenameFileCore(fpOld、fpNew)、fsRenameFileSafeCore(fpOld、fpNew)、fsCreateFileCore、downloadExcelFileFromData(Node分支)、fsCopyFileSafeCore(fpSrc、fpTar)、fsDownloadFileCore、fsDownloadFileVerifyCore、execCliJsonFile(opt.outputPath)
         let all = fs.readdirSync('./src').filter((f) => f.endsWith('.mjs'))
         let sites = {}
@@ -196,6 +196,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
             'fsCleanFolderCore.mjs': { isProtectedPath: 1 },
             'fsCopyFileCore.mjs': { isProtectedFilePath: 2 },
             'fsCopyFileSafeCore.mjs': { isProtectedFilePath: 2 },
+            'fsCopyFolderSafeCore.mjs': { isProtectedPath: 1 }, //目標: 重疊判定之後、種類判定之前(R-FS-STATEERR-01: 受保護路徑為引數無效, 以說明字串回報)
             'fsCreateFileCore.mjs': { isProtectedFilePath: 1 },
             'fsDeleteFileCore.mjs': { isProtectedFilePath: 1 },
             'fsDeleteFolderCore.mjs': { isProtectedPath: 1 },
@@ -204,6 +205,8 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
             'fsMergeFilesCore.mjs': { isProtectedFilePath: 3 },
             'fsRenameFileCore.mjs': { isProtectedFilePath: 2 },
             'fsRenameFileSafeCore.mjs': { isProtectedFilePath: 2 },
+            'fsRenameFolderCore.mjs': { isProtectedPath: 1 }, //新路徑既存而為受保護路徑者以說明字串回報
+            'fsRenameFolderSafeCore.mjs': { isProtectedPath: 1 }, //同fsCopyFolderSafeCore
             '_fsWriteAtomic.mjs': { isProtectedFilePath: 1 }, //774b: 原子寫入家族之fp(R-FS-ATOMIC-01規則1)
             'fsWriteJsonCore.mjs': { isProtectedFilePath: 1 },
             'fsWriteTextCore.mjs': { isProtectedFilePath: 1 },
@@ -231,7 +234,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
             'fsCopyFileCore.mjs': { isLocalPipeOut: 1 },
             'fsMergeFilesCore.mjs': { isLocalPipeOut: 2 }, //輸出之受保護判定與資料流判定(R-FS-MERGE-CHK-01規則7: 管道名稱可含冒號)各1
             'fsWriteJsonCore.mjs': { isLocalPipeOut: 1 },
-            'fsWriteTextCore.mjs': { isLocalPipeOut: 1 },
+            'fsWriteTextCore.mjs': { isLocalPipeOut: 2 }, //受保護判定與建立上層之前取目標狀態(管道不取狀態, R-FS-STATE-01規則1)各1
         })
     })
 

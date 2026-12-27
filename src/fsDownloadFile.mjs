@@ -7,15 +7,19 @@ import fsDownloadFileCore from './fsDownloadFileCore.mjs'
 /**
  * 後端nodejs下載網址成為檔案
  *
- * 下載內容先寫入與fpOut同資料夾之暫存檔(每次唯一之名稱`<fpOut>.<pid>-<時間>-<亂數>.tmp`，以排他方式建立，同名項目已存在即reject而不經之寫到他檔；R-FS-HARDLINK-01)，傳輸完成且暫存檔關閉後才改名為fpOut，故中途失敗時fpOut不會殘留截斷檔，下次呼叫自然重新下載。回應帶content-length且未經內容編碼(gzip等會自動解壓，該標頭為壓縮後大小故不核對)時，改名前會核對暫存檔大小。任何失敗(非2xx回應、連線被拒、下載中途斷線、大小不符、寫檔錯誤)皆reject字串`failed to download: 原因`(訊息不帶網址與檔案路徑，原因為回應狀態、大小核對結果，或Node原生錯誤之固定詞彙加錯誤碼如'operation failed (code ENOENT)'、網路錯誤之'TypeError: fetch failed (code ECONNREFUSED)')，並只清除本次建立之暫存檔；輸入檢查不通過(urlIn非空字串、可解析之http或https網址且不帶帳密，fpOut非空字串且不含NUL)時reject說明字串(如'invalid urlIn: must be a non-empty string'，不帶輸入值)，fpOut以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者reject說明字串'invalid fpOut: must be a file path'，皆先於建立資料夾、fetch與寫檔。同一fpOut之並行下載各用各的暫存檔，一方失敗不刪除他方之暫存檔(細節與已知限制見fsDownloadFileCore)
+ * 下載內容先寫入與fpOut同資料夾之暫存檔(每次唯一之名稱`<fpOut>.<pid>-<時間>-<亂數>.tmp`，以排他方式建立，同名項目已存在即reject而不經之寫到他檔；R-FS-HARDLINK-01)，傳輸完成且暫存檔關閉後才改名為fpOut，故中途失敗時fpOut不會殘留截斷檔，下次呼叫自然重新下載。回應帶content-length且未經內容編碼(gzip等會自動解壓，該標頭為壓縮後大小故不核對)時，改名前會核對暫存檔大小。任何失敗(非2xx回應、連線被拒、下載中途斷線、大小不符、寫檔錯誤)皆reject訊息為`failed to download: 原因`之Error，由code得知原因(見〈回傳〉；訊息不帶網址與檔案路徑，原因為回應狀態、大小核對結果，或Node原生錯誤之固定詞彙加錯誤碼如'operation failed (code ENOENT)'、網路錯誤之'TypeError: fetch failed (code ECONNREFUSED)')，並只清除本次建立之暫存檔；輸入檢查不通過(urlIn非空字串、可解析之http或https網址且不帶帳密，fpOut非空字串且不含NUL)時reject說明字串(如'invalid urlIn: must be a non-empty string'，不帶輸入值)，fpOut以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者reject說明字串'invalid fpOut: must be a file path'，皆先於建立資料夾、fetch與寫檔。同一fpOut之並行下載各用各的暫存檔，一方失敗不刪除他方之暫存檔(細節與已知限制見fsDownloadFileCore)
+ *
+ * fpOut為資料夾或指向資料夾之連結時，於建立上層資料夾與送出請求之前即失敗，code為'EISDIR'；為特殊項目(裝置等)者為'EINVAL'。讀不到fpOut之狀態(如無權限、開啟之檔案過多)者不當成不存在，亦於送出請求之前失敗，code為該系統錯誤碼(R-FS-STATE-01)，不寫入、不改名、不刪除任何檔。須建立上層資料夾而上層路徑中有一段是檔案者code為'ENOTDIR'
  *
  * 沒有整體時限亦不收時限選項(只有urlIn與fpOut兩個引數)：伺服器不回應或持續緩慢傳送時，只受執行環境之fetch自身逾時限制，可能等待很久。需要時限者改用fsDownloadFileVerify(opt.stallMs為連續沒收到資料之上限，opt.totalMs為整體上限；該函數須給期望之sha256)
+ *
+ * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDownloadFile.test.mjs Github}
  * @memberOf wsemi
  * @param {String} urlIn 輸入下載網址字串
  * @param {String} fpOut 輸入儲存檔案路徑字串
- * @returns {Promise} 回傳Promise，resolve回傳下載後檔案路徑，reject回傳錯誤訊息字串
+ * @returns {Promise} 回傳Promise，resolve回傳下載後檔案路徑，引數無效時reject字串，其餘reject帶code之Error(R-FS-STATEERR-01)：錯誤本身帶系統錯誤碼者code為該碼(如磁碟已滿為'ENOSPC')，非2xx回應與沒有回應本體之2xx回應(如204、205；不寫入空檔，既有之fpOut不變)為'E_HTTP'，收到之大小與content-length不符為'E_SIZE_MISMATCH'，其餘連線或傳輸失敗為'E_NETWORK'(如'TypeError: fetch failed (code ECONNREFUSED)'，原因之錯誤碼只在訊息內；含只帶'ERR_'起首等非系統錯誤碼者)
  * @example
  * //need test in nodejs
  *

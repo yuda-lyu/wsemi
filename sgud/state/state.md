@@ -6,6 +6,26 @@
 
 ## 索引(哪類查哪檔)
 
+### 2026-12-27 一批: Excel 寫出之整欄格式,標題文字之去空白(接 1.9.127,與下一節同版生效):
+
+- **已做(Excel)**: `getExcelWorksheetFromData`、`getExcelWorkbookFromData`(第 3 參數 `opt`)、`addExcelWorksheetFromData`(第 4 參數 `opt`)、`getExcelU8ArrFromData`、`downloadExcelFileFromData` 收 `opt.columnFormats`,依欄序指定整欄之數值格式代碼(`'@'` 為文字),含表頭與尚無資料之儲存格;未給者輸出不變(R-EXCEL-FORMAT-01,`rulebook_excel.md`;Gitea #427).
+- **已做(markdown)**: `mdGetSections` 之標題文字只去除前後之半形空白與定位字元,全形空白等照留,與 CommonMark 一致(`rulebook_md.md` 規則 6).
+- **測試檔**: 新增 `excelColumnFormats.test.mjs` 與工具 `test/tools/readXlsxParts.mjs`;`mdGetSections.test.mjs` 增規則 6.
+- **最近一次驗證(本節與下一節合併之工作樹)**: 全套 `npm test` 41496 passing／12 pending／0 failing(Windows,Node 26.15.1,2026-12-27).
+
+### 2026-12-25 一批: 檔案系統之狀態、代碼與名稱,診斷之代碼與遮罩(接 1.9.127,晚於 1.9.127 之版本起生效):
+
+- **已做(狀態與代碼)**: 讀不到狀態(無權限、占用、開檔數用盡等)者以系統錯誤碼失敗而不改動任何項目(R-FS-STATE-01);狀態不合一律為帶 `code` 之 Error,引數、相依與名稱之無效維持字串(R-FS-STATEERR-01);代碼之全表在 `README.md`〈Codes of file functions〉.
+- **已做(建立資料夾)**: 建立上層之函數先取目標之狀態,讀不到者不留下資料夾;遞迴建立只經 `mkdirDeep`(規則所列之例外除外),上層有一段是檔案者一律 `ENOTDIR`(R-FS-MKDIR-CHK-01);複製、下載與同步之目標種類先於任何寫入或送出請求判定;`fsRenameFolder` 納入重疊判定(R-FS-OVERLAP-01).
+- **已做(列舉與輪詢)**: 列舉不回傳不完整之清單:讀不到即失敗,途中消失而略去者於回傳前核對其仍不存在且根資料夾仍在,名稱無法以字串還原者照列而雜湊與同步以 `ENOENT` 失敗;`fsSyncFolder` 之來源不略過任何項目,刪除之前再列舉來源兩次(間隔 30 毫秒;途中有項目消失之一次不算數,合計至多 5 次)並確認將寫入之檔案仍在;`fsTask`、`fsTaskCp` 被監看之資料夾讀不到時該輪略過並以 `error` 事件 `readFolder` 通報,途中消失者(含被監看之資料夾本身)由下一輪決定,發刪除之前於同輪再列舉一次(R-FS-LIST-01).
+- **已做(釋放)**: `fsTask`、`fsTaskCp`、`fsWatchFile`、`fsWatchFolder`、`fsEvem` 於 `clear()` 之後不發事件、不寫紀錄檔,進行中之一輪與觀察回調內之呼叫亦然(R-TIMER-RELEASE-01 規則 5).
+- **已做(名稱)**: 27 個建立類函數(含 Node 環境之 `downloadExcelFileFromData`)於 Windows 拒收以點或空白結尾之名稱與不帶副檔名之保留裝置名(R-FS-WINNAME-01).
+- **已做(診斷與遮罩)**: `getDiagBriefErr`、`getDiag`、`chkFsResult` 收本套件之 18 個 `E_*` 與 Node 之全部系統錯誤名;`maskDiagErr` 之陣列元素保有類別而遮蔽類別所定之取文字與檢視方法,並檢查 `toJSON`、`toString` 所得之文字;副本不帶入會被換成字樣之自有 `toString`、`Symbol.toPrimitive`,其原本遮住之類別自訂方法一併遮住,`String(副本)` 不因此二鍵拋錯(最外層之值與各層錯誤之類別方法讀取私有欄位者仍拋錯);以 `URLSearchParams` 編碼之秘密可遮(R-DIAG-01 規則 3、6、7;共用語料 213 案).
+- **破壞性變更**: 第 171～188 項(`rulebook_breaking_171on.md`).
+- **測試檔**: 新增 `fsStateCore`、`fsStateUnreadable`、`fsStateErrShape`、`fsRejectState`、`fsListUnreadable`、`fsWinName` 各 `.test.mjs` 與工具 `fsFaultKit`、`fsStateMsgScan`、`errCodeScan`、`wsemiCodeKit`、`diagItemShapes`(皆於 `test/tools/`),其餘改於各函數既有之測試檔.
+- **已知限制**: `fsGetFileHash` 系之 Blob 內容不完整仍以沒有 `code` 之字串 reject;同步模式下注入相依所拋之非 Error 值原樣拋出;`fsTask` 之被監看資料夾內有懸空連結時該資料夾之 `change` 全停,只通報一次且不指出哪一項;列舉之當下不在者無從分辨是已刪除或暫時不在,故來源之檔反覆以「刪除後重建」改寫而三次列舉皆不在時,`fsSyncFolder` 仍刪去目標內之對應項目,`fsTask` 於兩次列舉皆不在時亦會發刪除再發新增;計算雜湊途中於同一資料夾內改名者,新舊名稱可能皆不在結果內;有名稱無法以字串還原之項目(Windows 為含單獨之 surrogate,其他平台為不是有效 UTF-8)時,雜湊類與 `fsSyncFolder` 每次皆為 `ENOENT` 且不指出哪一項,`fsTask` 不通報該檔;三個雜湊函數於列舉後遇檔案換成資料夾者,訊息仍為 `invalid fp: must be an existing file`(`EISDIR`);`fsEnsureBins` 只判定 `opt.cacheDir` 之名稱;`maskDiagErr` 對位於一般物件內之陣列不保元素之類別,陣列元素以外之物件之 `valueOf`、`Symbol.toPrimitive`,與錯誤、陣列、Map、Set 自帶之 `toJSON`、`toString` 仍可帶出秘密.皆待裁示是否另立項.
+- **待辦**: 內嵌診斷程式之產物(`toolparfor/dist`)重建後,低層級套件換入新產物(內嵌之代碼清單有變;引用站點見 R-BUNDLE-LOWER-01).
+
 ### 2026-12-24 第二批: 檔案附寫與串流之完成時點、markdown、截斷與診斷代碼、錯誤訊息(接 1.9.126,晚於 1.9.126 之版本起生效):
 
 - **已做(檔案系統)**: 新增 `fsAppendLine`、`fsAppendLineCore`(逐列附寫,檔尾缺換行者先補換行並與各列同一次寫入;R-FS-APPEND-LINE-01);以串流寫檔者(非同步之 `fsCopyFile`、`fsCopyFolder`,`fsSyncFolder`、`fsMergeFiles`、`fsBuildWriteStreamText`、`fsDownloadFile`)與以串流讀檔計算雜湊者(`fsGetFileBasicHash`、`fsGetFileXxHash`、非同步之 `fsGetFileHash`、`fsGetFolderBasicHash`、`fsGetFilesWithHashInFolder`、`fsTreeFolderWithHash`)於檔案關閉後才落定,共用內部檔 `src/_fsStreamDone.mjs`(R-FS-STREAM-DONE-01),銷毀時同步再發出錯誤之串流亦以最先之錯誤立即落定;`fs*Core` 共 44 個.
@@ -14,7 +34,7 @@
 - **已做(錯誤訊息)**: `getErrorMessage` 對訊息為空且取不到 `cause` 之文字者,不論 `useAggregate` 取 `errors` 各項(`cause` 鏈之各層同);`cvErr` 仍不帶出 `cause` 與 `errors` 之文字(R-CV-ERR-01 規則 4、5).
 - **破壞性變更**: 第 166～170 項(`rulebook_breaking_134on.md`).
 - **測試檔**: 新增 `fsAppendLine`、`fsAppendLineCore`、`_fsStreamDone`、`mdTable`、`mdQuote`、`mdCode`、`mdCodeBlock`、`mdGetSections`、`_textOf` 各 `.test.mjs`(md 系共用工具 `test/tools/mdKit.mjs`),其餘改於各函數既有之測試檔.
-- **已知限制**: `chkFsResult` 轉拋時不帶出本套件自訂之 `E_WRITE_PARTIAL`、`E_READ_TAIL`;其他函數之 `E_*` 代碼未收入 `getDiagBriefErr` 之摘要;Windows 保留裝置名與結尾為點或空白之檔名,`fsMergeFiles`、`fsWriteText`、`fsAppendLine` 等寫檔函數仍照字面建檔(R-FS-NAME-01 之已知處置).三者之提案見回饋.
+- **已補**: 當時所列之三項已知限制(`chkFsResult` 不帶出本套件之 `E_*`、摘要不收其他函數之 `E_*`、寫檔函數照字面建出 Windows 保留名)皆於 2026-12-25 一批處置.
 - **待辦**: 內嵌診斷程式之產物(`toolparfor/dist`)重建後,低層級套件換入新產物(內嵌之代碼清單、截斷與 `opt.tag` 有變;引用站點見 R-BUNDLE-LOWER-01).
 
 ### 2026-12-24 一批: 選項讀取與工具函數、檔案系統與外部程序、診斷與錯誤、前端、測試(接 1.9.125,晚於 1.9.125 之版本起生效):
@@ -27,7 +47,6 @@
 - **破壞性變更**: 第 144～165 項(`rulebook_breaking_134on.md`).
 - **測試檔**: 新增 `getOptReaderPrefixRest`、`j2oMaxNodes`、`enginesDeps`、`execProcessKillPidStartMs`、`fsRenameSameEntry`、`fsLinkRootRecipe`、`useSyncRemovedNames`、`scanCaseBudget` 各 `.test.mjs`,其餘改於各函數既有之測試檔.
 - **已知限制**: `rejectUnknown` 於 `ropt` 為已撤銷之 Proxy 時視為未給;`rd.rest` 於 `opt` 給了而非一般物件時回 `{}`,下層有嚴格鍵者須先呼叫 `rd.assertOpt()`(規則 24);`j2o` 之 `maxNodes` 計數耗時與 `JSON.parse` 同量級,未給者不計數;`opt.startMs` 於 Linux、macOS 只以替身驗,精度為秒;Windows 之 8.3 短檔名改為長檔名未實測;標頭名稱與值分列之陣列不遮罩 Cookie;`domAlert` 關閉按鈕之 Tab 停駐、Enter 與空白鍵、焦點外框未以真瀏覽器驗證,聚焦不暫停倒數;`fsEvem` 單獨打包未縮小(仍匯入 `getDiag`).
-- **未做**: fs 系讀不到狀態與狀態不合之 `error` 改為帶 `code` 之 Error.
 - **待辦**: `dist`、`toolfp/dist`、`toolparfor/dist` 重建後,低層級套件換入新產物(引用站點見 R-BUNDLE-LOWER-01);各使用端是否給 `maxNodes` 由各套件決定.
 
 ### ws1526(2026-12-23,第 1526、1536、1540 項,Gitea #402、#403;接 1.9.124,晚於 1.9.124 之版本起生效,未提交):

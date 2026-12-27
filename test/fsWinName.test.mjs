@@ -1,0 +1,644 @@
+import assert from 'assert/strict'
+import crypto from 'crypto'
+import fs from 'fs'
+import path from 'path'
+import { isBuiltin } from 'module'
+import { spawn } from 'child_process'
+import { Readable } from 'stream'
+import { pipeline } from 'stream/promises'
+import importClosure, { sourcesOf } from './tools/importClosure.mjs'
+import { READS, WRITES, faultRealFs } from './tools/fsFaultKit.mjs'
+import { ARGV_SCALE, scaleOk } from './tools/workScale.mjs'
+import { runChildCase } from './tools/runChildCase.mjs'
+import makeMemFs from './tools/memPathFs.mjs'
+
+
+//將建立之檔案或資料夾之路徑是否含Windows上其他程式無法開啟或刪除之名稱(規則R-FS-WINNAME-01), 判定之單一實作為src/_chkFsWinName.mjs
+//  只看字面, 不碰檔案系統; 平台語意以注入之path.win32、path.posix指定, 與執行測試之平台無關
+//  各函數之接線: 以實體檔案系統(只在Windows)與記憶體檔案系統(posix語意)驗; 夾具在test/_tmp/fsWinName之下, 以'\\?\'起首之絕對路徑列出與清除(一般寫法刪不到'a.'、'a '等名稱); 不連網(fetch換替身)
+let MSG = (name) => `invalid ${name}: must not contain a name that is reserved on Windows or ends with a dot or space`
+let win = { path: path.win32 }
+let posix = { path: path.posix }
+
+
+//BAD, 拒絕之名稱: 不含副檔名之保留裝置名、以點或半形空白結尾、整段為空白、NTFS資料流寫法之前段
+let BAD = ['NUL', 'con', 'COM1', 'LPT\xB9', 'CONIN$', 'a.', 'a ', ' ', '...', 'a.:s', 'a :s', 'a.::$DATA', 'NUL:s']
+
+
+//FORMS, 路徑之寫法
+let FORMS = {
+    'relative': (...a) => a.join('\\'),
+    'relative with ./': (...a) => `./${a.join('/')}`,
+    'drive relative': (...a) => `C:${a.join('\\')}`,
+    'absolute': (...a) => `C:\\w\\${a.join('\\')}`,
+    'absolute with /': (...a) => `C:/w/${a.join('/')}`,
+    'root of the current drive': (...a) => `\\${a.join('\\')}`,
+    'UNC': (...a) => `\\\\srv\\share\\${a.join('\\')}`,
+    '\\\\?\\ drive': (...a) => `\\\\?\\C:\\w\\${a.join('\\')}`,
+    '\\\\?\\UNC': (...a) => `\\\\?\\UNC\\srv\\share\\${a.join('\\')}`,
+    '\\\\.\\ drive': (...a) => `\\\\.\\C:\\w\\${a.join('\\')}`,
+}
+
+
+//夾具位置: fdBase為本檔專用夾, long將絕對路徑轉為'\\?\'寫法(各段名稱照字面交給系統)
+let fdBase = path.resolve('./test/_tmp/fsWinName')
+let J = (...a) => path.join(fdBase, ...a)
+let long = (...a) => ['\\\\?\\' + fdBase, ...a].join('\\')
+
+
+//wipe, 遞迴刪除(只供本檔之夾具, 其內沒有連結): 逐項以lstat分辨, 不經path.join之正規化
+let wipe = (p) => {
+    let st = null
+    try {
+        st = fs.lstatSync(p)
+    }
+    catch (err) {
+        return
+    }
+    if (!st.isDirectory()) {
+        fs.unlinkSync(p)
+        return
+    }
+    for (let n of fs.readdirSync(p)) {
+        wipe(`${p}\\${n}`)
+    }
+    fs.rmdirSync(p)
+}
+
+
+//tree, 夾具內全部項目之相對路徑
+let tree = (p = long(), rel = '') => {
+    let rs = []
+    for (let n of fs.readdirSync(p).sort()) {
+        rs.push(`${rel}${n}`)
+        if (fs.lstatSync(`${p}\\${n}`).isDirectory()) {
+            rs.push(...tree(`${p}\\${n}`, `${rel}${n}/`))
+        }
+    }
+    return rs
+}
+
+
+//build, 重建夾具: 來源檔s.txt、來源夾src(內有a.txt)、放目標之空夾d; 夾具之根保留(可能為現行工作目錄)
+let build = () => {
+    fs.mkdirSync(fdBase, { recursive: true })
+    for (let n of fs.readdirSync(long())) {
+        wipe(long(n))
+    }
+    fs.mkdirSync(J('src'))
+    fs.writeFileSync(J('src', 'a.txt'), 'a')
+    fs.writeFileSync(J('s.txt'), 's')
+    fs.mkdirSync(J('d'))
+}
+
+
+//下載與執行檔安裝之輸入: fetch為替身並計次
+let U = 'https://example.invalid/a.bin'
+let body = Buffer.from('body')
+let sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
+let nFetch = 0
+let fetchFake = async () => {
+    nFetch++
+    return new Response(body, { headers: { 'content-length': String(body.length) } })
+}
+let MF = { schema: 1, pkg: 'w-t', mode: 'pinned', repo: 'o/w-t', commit: '0123456789abcdef0123456789abcdef01234567', files: [{ name: 'tool.exe', path: 'bin/tool.exe', sha256: sha(body), size: body.length }] }
+
+
+//clearOf, 停止函數所回之物件之計時器與監看
+let clearOf = (r) => {
+    if (r !== null && r !== undefined && typeof r.clear === 'function') {
+        r.clear()
+    }
+}
+
+
+//SITES, 規則之27個函數與參數: [函數名, 參數名, 呼叫(函數f, 目標t, 選項o), 其他]
+//  how為回報方式: result(結果物件之error為說明字串)、reject(以說明字串reject)、throw(同步拋出沒有code之Error)、earg(reject code為E_ARG之Error)
+//  core為true者另以Core驗; sync為true者另驗opt.useSync之兩種模式; mk為由目標推得實際建立之項目(預設為目標本身)
+let SITES = [
+    ['fsWriteText', 'fp', (f, t, o) => f(t, 'x', o), { how: 'result', core: true }],
+    ['fsWriteJson', 'fp', (f, t, o) => f(t, { a: 1 }, o), { how: 'result', core: true }],
+    ['fsWriteTextAtomic', 'fp', (f, t, o) => f(t, 'x', o), { how: 'result', core: true }],
+    ['fsWriteBufferAtomic', 'fp', (f, t, o) => f(t, new Uint8Array([1]), o), { how: 'result', core: true }],
+    ['fsCreateFile', 'fp', (f, t, o) => f(t, 'x', o), { how: 'result', core: true }],
+    ['fsAppendLine', 'fp', (f, t, o) => f(t, 'x', o), { how: 'result', core: true }],
+    ['fsBuildWriteStreamText', 'fp', async (f, t) => {
+        let ws = f()
+        let pm = ws.create(t)
+        ws.write('x')
+        await ws.end()
+        return pm
+    }, { how: 'reject', noParent: true }],
+    ['fsCopyFile', 'fpTar', (f, t, o) => f(J('s.txt'), t, o), { how: 'result', core: true, sync: true }],
+    ['fsCopyFileSafe', 'fpTar', (f, t, o) => f(J('s.txt'), t, o), { how: 'result', core: true }],
+    ['fsMergeFiles', 'fpOut', (f, t, o) => f([J('s.txt')], t, o), { how: 'reject', core: true }],
+    ['fsDownloadFile', 'fpOut', (f, t, o) => f(U, t, o), { how: 'reject', core: true }],
+    ['fsDownloadFileVerify', 'fpOut', (f, t, o) => f(U, t, { sha256: sha(body) }, { ...o, fetch: fetchFake }), { how: 'earg', core: true, pre: '' }],
+    ['fsEnsureBins', 'opt.cacheDir', (f, t, o) => f(MF, { ...o, pkgRoot: J('src'), cacheDir: t, env: {}, fetch: fetchFake }), { how: 'earg', core: true, pre: 'fsEnsureBins: ' }],
+    ['fsRenameFile', 'fpNew', (f, t, o) => f(J('s.txt'), t, o), { how: 'result', core: true }],
+    ['fsRenameFileSafe', 'fpNew', (f, t, o) => f(J('s.txt'), t, o), { how: 'result', core: true }],
+    ['fsCreateFolder', 'fd', (f, t, o) => f(t, o), { how: 'result', core: true }],
+    ['fsRenameFolder', 'fdNew', (f, t, o) => f(J('src'), t, o), { how: 'result', core: true }],
+    ['fsRenameFolderSafe', 'fdNew', (f, t, o) => f(J('src'), t, o), { how: 'result', core: true }],
+    ['fsCopyFolder', 'fpTar', (f, t, o) => f(J('src'), t, o), { how: 'result', core: true, sync: true }],
+    ['fsCopyFolderSafe', 'fpTar', (f, t, o) => f(J('src'), t, o), { how: 'result', core: true }],
+    ['fsSyncFolder', 'fdTar', (f, t, o) => f(J('src'), t, o), { how: 'reject', core: true }],
+    ['fsTask', 'opt.fdStorage', (f, t) => clearOf(f(J('src'), { fdStorage: t })), { how: 'throw' }],
+    ['fsTaskCp', 'fdSrc', (f, t) => clearOf(f(t, J('src'))), { how: 'throw' }],
+    ['fsTaskCp', 'fdTar', (f, t) => clearOf(f(J('src'), t)), { how: 'throw' }],
+    ['fsSrlog', 'opt.fdLog', (f, t) => clearOf(f({ fdLog: t })), { how: 'throw' }],
+    ['fsEvem', 'opt.fd', (f, t) => clearOf(f({ fd: t })), { how: 'throw', gone: true }],
+    ['downloadExcelFileFromData', 'fileName', (f, t) => f(t, 'data', [[1]]), { how: 'result', noParent: true }],
+]
+
+
+//w, 上列各函數、其Core, 與既有項目之讀取、刪除類
+let w = {}
+for (let name of [...new Set([...SITES.flatMap(([n, , , o]) => (o.core ? [n, `${n}Core`] : [n])), 'fsCleanFolder', 'fsCleanFolderCore', 'fsDeleteFile', 'fsDeleteFolder', 'fsDeleteFileSafe', 'fsDeleteFolderSafe', 'fsReadText', 'fsReadJson', 'fsGetFileHash', 'fsIsFile', 'fsIsFolder'])]) {
+    w[name] = (await import(`../src/${name}.mjs`)).default
+}
+
+
+//waysOf, SITES之一列之全部呼叫方式: 對外函數與Core(注入deps), 有opt.useSync者各兩種模式; 回傳[說明, (目標t, 其他選項) => 執行]
+let depsAll = { fs, path, crypto, Readable, pipeline, spawn }
+let waysOf = ([name, param, run, o]) => {
+    let rs = []
+    for (let more of o.sync ? [{ useSync: true }, { useSync: false }] : [{}]) {
+        let tail = `(${param})${o.sync ? ` useSync ${more.useSync}` : ''}`
+        rs.push([name + tail, async (t, opt) => run(w[name], t, { ...more, ...opt })])
+        if (o.core) {
+            rs.push([`${name}Core` + tail, async (t, opt) => run(w[`${name}Core`], t, { ...depsAll, ...more, ...opt })])
+        }
+    }
+    return rs
+}
+
+
+//failOf, 執行並描述其失敗: 結果物件為['result', 型別, 訊息], reject與同步拋出為['throw', 型別, 訊息, code]; 成功回null
+let failOf = async (run) => {
+    let kind = (v) => (v instanceof Error ? 'Error' : typeof v)
+    let r = null
+    try {
+        r = await run()
+    }
+    catch (err) {
+        return err instanceof Error ? ['throw', 'Error', err.message, err.code] : ['throw', kind(err), String(err)]
+    }
+    return r !== null && r !== undefined && r.error !== undefined ? ['result', kind(r.error), String(r.error.message || r.error)] : null
+}
+
+
+//wantOf, 檔名不合之期望值
+let wantOf = ([, param, , o], msg = MSG(param)) => {
+    if (o.how === 'result') {
+        return ['result', 'string', msg]
+    }
+    if (o.how === 'reject') {
+        return ['throw', 'string', msg]
+    }
+    return ['throw', 'Error', (o.pre || '') + msg, o.how === 'earg' ? 'E_ARG' : undefined]
+}
+
+
+//PLACES, 目標之寫法: 相對(以fdBase為工作目錄)、絕對、'\\\\?\\'起首; 引數為放目標之空夾d之下之各段
+let PLACES = {
+    'relative': (...a) => ['d', ...a].join('\\'),
+    'absolute': (...a) => [fdBase, 'd', ...a].join('\\'),
+    '\\\\?\\': (...a) => long('d', ...a),
+}
+
+
+//inBase, 以fdBase為工作目錄執行, 結束一律還原
+let inBase = async (fn) => {
+    let cwd = process.cwd()
+    process.chdir(fdBase)
+    try {
+        return await fn()
+    }
+    finally {
+        process.chdir(cwd)
+    }
+}
+
+
+//counted, 執行期間計本行程之fs之讀取類與寫入類方法之呼叫次數(對外函數用內建之fs, Core注入同一物件)
+let counted = async (fn) => {
+    let n = { reads: [], writes: [] }
+    let back = faultRealFs([...READS, ...WRITES, 'existsSync', 'appendFileSync', 'createReadStream'], (name) => {
+        n[READS.includes(name) || name === 'existsSync' || name === 'createReadStream' ? 'reads' : 'writes'].push(name)
+        return null
+    })
+    try {
+        return [await fn(), n]
+    }
+    finally {
+        back()
+    }
+}
+
+
+describe(`fsWinName`, function() {
+
+    describe(`_chkFsWinName(R-FS-WINNAME-01)`, function() {
+
+        let chk = null
+        before(async function() {
+            chk = (await import('../src/_chkFsWinName.mjs')).default
+        })
+
+        for (let [form, mk] of Object.entries(FORMS)) {
+            it(`${form}: refuses each of the ${BAD.length} names as the last part, a middle part and the first part, with the parameter name in the message; the same path with an ordinary name is accepted`, function() {
+                for (let name of BAD) {
+                    assert.equal(chk(mk('d', name), 'fp', win), MSG('fp'), `last ${name}`)
+                    assert.equal(chk(mk('d', name, 'b.txt'), 'fd', win), MSG('fd'), `middle ${name}`)
+                    assert.equal(chk(mk(name, 'b.txt'), 'opt.fdLog', win), MSG('opt.fdLog'), `first ${name}`)
+                    assert.equal(chk(mk('d', name) + '\\', 'fp', win), MSG('fp'), `with a trailing separator ${name}`)
+                }
+                for (let name of ['ok1', 'ok1:s']) {
+                    assert.equal(chk(mk('d', name), 'fp', win), null)
+                    assert.equal(chk(mk('d', name, 'b.txt'), 'fp', win), null)
+                    assert.equal(chk(mk(name, 'b.txt'), 'fp', win), null)
+                }
+            })
+        }
+
+        it(`accepts names that other programs can open: with an extension, names that only look alike, a full-width space, and the roots themselves`, function() {
+            for (let p of [
+                'con.txt', 'nul.tar.gz', 'NUL .txt', 'COM1.log', '.gitignore', '..a', 'a.b', 'COM10', 'CONSOLE', 'NULL', 'COM', '\u3000', 'a\u3000',
+                '.', '..', './', '../', '..\\x', '.\\x', '..\\..\\x', './..', 'C:', 'C:\\', 'C:/', '/', '\\', 'C:..\\x', '\\\\srv\\share', '\\\\srv\\share\\', '\\\\srv.\\share \\x', '\\\\?\\UNC\\srv.\\share \\x', '//?/unc/srv./share /x', '\\\\?\\C:\\', '\\\\?\\C:', 'a//b', 'a:', ':s',
+            ]) {
+                assert.equal(chk(p, 'fp', win), null, JSON.stringify(p))
+            }
+        })
+
+        it(`'.' and '..' are removed by the text alone first: a refused name removed by a following '..' is accepted, a '..' with no name before it (above the root, at the start of a relative path) removes nothing`, function() {
+            for (let p of ['a./../b.txt', 'NUL/./../b.txt', 'NUL/../b.txt', 'a /x/../../b.txt', 'C:\\w\\a.\\..\\b.txt', 'C:\\..\\..\\b.txt', '\\\\srv\\share\\NUL\\..\\b.txt', './a./../b.txt']) {
+                assert.equal(chk(p, 'fp', win), null, p)
+            }
+            for (let p of ['x/../a.', 'x/../NUL', 'a./x/..', 'a./.', 'a././b.txt', '../a.', '../../NUL/b.txt', 'C:\\..\\NUL', 'NUL/x/../b.txt', '../x/../../a./b.txt']) {
+                assert.equal(chk(p, 'fp', win), MSG('fp'), p)
+            }
+            //其前沒有名稱之'..'不影響其後之名稱: 'a./..'消去後再接'..'
+            assert.equal(chk('a./../../b.txt', 'fp', win), null)
+            assert.equal(chk('../../a./b.txt', 'fp', win), MSG('fp'))
+        })
+
+        it(`a path that starts with \\\\?\\ keeps its '..': a refused name followed by '..' is still refused`, function() {
+            assert.equal(chk('\\\\?\\C:\\w\\a.\\..\\b.txt', 'fp', win), MSG('fp'))
+            assert.equal(chk('//?/C:/w/NUL/../b.txt', 'fp', win), MSG('fp'))
+            assert.equal(chk('\\\\?\\C:\\w\\x\\..\\b.txt', 'fp', win), null)
+            assert.equal(chk('\\\\.\\C:\\w\\a.\\..\\b.txt', 'fp', win), null) //'\\.\'起首者照消
+        })
+
+        it(`a name directly after the namespace prefix is a name, not a prefix; a local named pipe is not checked at all`, function() {
+            for (let p of ['\\\\.\\NUL', '\\\\?\\CON', '//./aux', '\\\\?\\Volume{0}\\a.']) {
+                assert.equal(chk(p, 'fp', win), MSG('fp'), p)
+            }
+            for (let p of ['\\\\.\\pipe\\x', '\\\\.\\pipe\\a.', '\\\\?\\pipe\\NUL', '//./pipe/a ', '\\\\?\\Volume{0}\\a']) {
+                assert.equal(chk(p, 'fp', win), null, p)
+            }
+        })
+
+        it(`on other platforms every name is accepted (opt.path with the separator '/')`, function() {
+            for (let mk of Object.values(FORMS)) {
+                for (let name of BAD) {
+                    assert.equal(chk(mk('d', name, 'b.txt'), 'fp', posix), null)
+                }
+            }
+        })
+
+        it(`without a usable opt.path (dirname not a function, not given, unreadable) the running platform decides`, function() {
+            let exp = process.platform === 'win32' ? MSG('fp') : null
+            let p = Proxy.revocable({}, {})
+            p.revoke()
+            for (let opt of [undefined, null, {}, { path: null }, { path: {} }, { path: { sep: process.platform === 'win32' ? '/' : '\\' } }, { path: p.proxy }]) {
+                assert.equal(chk('d/a.', 'fp', opt), exp)
+            }
+        })
+
+        it(`takes linear time: 160000 spaces, dots or separators against 20000 (CPU time of the process)`, function() {
+            //R-TEST-PERF-01: 兩種規模之行程CPU時間比, 不以牆鐘門檻. 規模×8, 線性者約8倍, 平方之寫法(如/[. ]+$/)約64倍, 取24; 單次不足一格, 取累計之平均(avgCpuUs)
+            //規則8: 於獨立子行程量, 不受同一行程先跑之測試檔換掉內建方法之影響
+            let rs = runChildCase(path.resolve('./test/tools/winNameLenRunner.mjs'), 'all', { execArgv: ARGV_SCALE, timeout: 60000 }).r
+            assert.equal(rs.length, 7)
+            rs.forEach((v) => {
+                let r = scaleOk(v.small, v.big, 24, 50)
+                assert.ok(r.ok, `${v.form}: ${r.msg}`)
+            })
+        })
+
+        it(`imports no Node built-in module (it is shared with functions used in browsers)`, function() {
+            let names = [...importClosure(['./src/_chkFsWinName.mjs'])]
+            for (let n of ['_fsParentDir.mjs', '_winDevName.mjs', '_fsLink.mjs']) { //走訪範圍: 含已知之相依
+                assert.ok(names.includes(n), n)
+            }
+            let outer = names.flatMap((n) => sourcesOf(fs.readFileSync(path.resolve('./src', n), 'utf8'))).filter((s) => !s.startsWith('.'))
+            assert.ok(outer.length > 0) //走訪到套件名之匯入(lodash-es)
+            assert.deepEqual(outer.filter((s) => isBuiltin(s)), [])
+        })
+
+        it(`an opt.path whose separator can not be read is treated as not given: nothing is thrown, the running platform decides`, function() {
+            let bad = {
+                dirname: path.dirname,
+                get sep() {
+                    throw new Error('can not read')
+                },
+            }
+            assert.equal(chk('d/a.', 'fp', { path: bad }), process.platform === 'win32' ? MSG('fp') : null)
+            assert.equal(chk('d/a', 'fp', { path: bad }), null)
+        })
+
+    })
+
+    describe(`the functions that create a file or a folder, on Windows`, function() {
+
+        let fetchOld = null
+        before(function() {
+            if (process.platform !== 'win32') {
+                this.skip() //其他平台皆為合法之名稱, 見下一節
+            }
+            fetchOld = globalThis.fetch
+            globalThis.fetch = fetchFake
+        })
+
+        beforeEach(function() {
+            nFetch = 0
+            build()
+        })
+
+        after(function() {
+            if (fetchOld !== null) {
+                globalThis.fetch = fetchOld
+            }
+            if (process.platform === 'win32') {
+                wipe(long())
+                assert.equal(fs.existsSync(fdBase), false)
+            }
+        })
+
+        it(`the table has 27 functions, 26 of them with a parameter that is refused at once`, function() {
+            let names = new Set(SITES.map((v) => v[0]))
+            assert.equal(names.size, 26) //另一個為fsCleanFolder(見下)
+            assert.equal(names.has('fsCleanFolder'), false)
+        })
+
+        for (let site of SITES) {
+            let [name, param, , o] = site
+
+            it(`${name}(${param}): refuses each of the ${BAD.length} names as the last and as a middle part, in the relative, absolute and \\\\?\\ form, before any state is read; nothing is created`, async function() {
+                let old = tree()
+                await inBase(async () => {
+                    for (let [title, run] of waysOf(site)) {
+                        for (let [form, at] of Object.entries(PLACES)) {
+                            for (let bad of BAD) {
+                                for (let [pos, t] of [['last', at(bad)], ['middle', at(bad, 'b.txt')]]) {
+                                    let [r, n] = await counted(() => failOf(() => run(t)))
+                                    //fsDownloadFileVerify之檔名含冒號者於此之前即拒收(沿用原訊息)
+                                    let want = name === 'fsDownloadFileVerify' && pos === 'last' && bad.includes(':') ? wantOf(site, `invalid fpOut: must have a file name that does not contain ':'`) : wantOf(site)
+                                    assert.deepEqual([r, n], [want, { reads: [], writes: [] }], `${title}, ${form}, ${pos}, ${JSON.stringify(bad)}`)
+                                }
+                            }
+                        }
+                    }
+                })
+                assert.deepEqual([tree(), nFetch], [old, 0])
+            })
+
+            it(`${name}(${param}): the same call with an ordinary name, a name with an extension after a device name, and a refused name that a following '..' removes creates the entry`, async function() {
+                for (let [title, run] of waysOf(site)) {
+                    for (let [form, at] of Object.entries(PLACES)) {
+                        for (let segs of [['ok1'], ['con.txt'], ['ok1', 'b.txt'], ...(form === '\\\\?\\' ? [] : [['a.', '..', 'ok1']])]) {
+                            build()
+                            if (o.noParent && segs[0] === 'ok1' && segs.length > 1) {
+                                fs.mkdirSync(J('d', 'ok1')) //不建立上層資料夾之函數
+                            }
+                            let r = await inBase(() => failOf(() => run(at(...segs))))
+                            let made = segs.filter((v, i) => v !== '..' && segs[i + 1] !== '..')
+                            let info = `${title}, ${form}, ${segs.join('/')}`
+                            assert.deepEqual(r, null, info)
+                            if (!o.gone) { //fsEvem於clear時移除其建立之空夾
+                                assert.deepEqual(fs.existsSync(J('d', ...made)), true, info)
+                            }
+                            assert.deepEqual(fs.readdirSync(long('d')), o.gone ? made.slice(0, made.length - 1) : [made[0]], info)
+                        }
+                    }
+                }
+            })
+        }
+
+        it(`a path that starts with \\\\?\\ is refused also when '..' follows the name (the system does not remove '..' there)`, async function() {
+            for (let site of SITES) {
+                for (let [title, run] of waysOf(site)) {
+                    let [r, n] = await counted(() => failOf(() => run(long('d', 'a.', '..', 'b.txt'))))
+                    assert.deepEqual([r, n], [wantOf(site), { reads: [], writes: [] }], title)
+                }
+            }
+        })
+
+        it(`fsCleanFolder: a folder that does not exist is refused after its state is read once and is not created; an existing one is emptied`, async function() {
+            for (let name of ['fsCleanFolder', 'fsCleanFolderCore']) {
+                for (let [form, at] of Object.entries(PLACES)) {
+                    for (let bad of BAD) {
+                        build()
+                        for (let t of [at(bad), at(bad, 'n')]) {
+                            let [r, n] = await inBase(() => counted(() => failOf(async () => w[name](t, { fs, path }))))
+                            assert.deepEqual([r, n], [['result', 'string', MSG('fd')], { reads: ['lstatSync'], writes: [] }], `${name}, ${form}, ${JSON.stringify(t)}`)
+                        }
+                        assert.deepEqual(fs.readdirSync(long('d')), [])
+
+                        //既存者: 以node:fs建出(冒號起為資料流名稱, 不是資料夾之名稱, 略過)
+                        if (!bad.includes(':')) {
+                            fs.mkdirSync(long('d', bad))
+                            fs.writeFileSync(long('d', bad, 'x.txt'), 'x')
+                            fs.mkdirSync(long('d', bad, 'y'))
+                            let r = await inBase(async () => w[name](at(bad), { fs, path }))
+                            assert.deepEqual([r.error, fs.readdirSync(long('d')), fs.readdirSync(long('d', bad))], [undefined, [bad], []], `${name}, ${form}, existing ${JSON.stringify(bad)}`)
+                        }
+                    }
+                }
+            }
+        })
+
+        it(`fsCreateFolder refuses such a name also when the folder already exists`, async function() {
+            for (let bad of ['a.', 'NUL']) {
+                fs.mkdirSync(long('d', bad))
+                assert.deepEqual([w.fsCreateFolder(J('d') + '\\' + bad), w.fsCreateFolderCore(J('d') + '\\' + bad, { fs })], [{ error: MSG('fd') }, { error: MSG('fd') }])
+            }
+        })
+
+        it(`an existing entry with such a name can be read, renamed, copied as the source, emptied and deleted`, async function() {
+            await inBase(async () => {
+                for (let bad of ['a.', 'a ', 'NUL', 'CON', '...']) {
+                    let f = `d\\${bad}`
+                    let put = () => fs.writeFileSync(long('d', bad), '{"v":1}')
+                    let dir = () => {
+                        fs.mkdirSync(long('d', bad))
+                        fs.writeFileSync(long('d', bad, 'x.txt'), 'x')
+                    }
+
+                    //檔案
+                    put()
+                    assert.deepEqual(w.fsReadText(f).success, '{"v":1}')
+                    assert.deepEqual(w.fsReadJson(f).success, { v: 1 })
+                    assert.equal(await w.fsGetFileHash(f, { type: 'md5' }), crypto.createHash('md5').update('{"v":1}').digest('hex'))
+                    assert.equal(w.fsIsFile(f), true)
+                    assert.equal(w.fsCopyFile(f, 'd\\ok').error, undefined)
+                    assert.equal(w.fsCopyFileSafe(f, 'd\\ok').error, undefined)
+                    assert.equal(w.fsRenameFile(f, 'd\\ok2').error, undefined)
+                    put()
+                    assert.equal(w.fsRenameFileSafe(f, 'd\\ok3').error, undefined)
+                    put()
+                    assert.equal(w.fsDeleteFile(f).error, undefined)
+                    put()
+                    assert.equal(w.fsDeleteFileSafe(f).error, undefined)
+                    assert.deepEqual(fs.readdirSync(long('d')), ['ok', 'ok2', 'ok3'], bad)
+
+                    //資料夾
+                    build()
+                    dir()
+                    assert.equal(w.fsIsFolder(f), true)
+                    assert.equal(w.fsCopyFolder(f, 'd\\ok').error, undefined)
+                    assert.equal(w.fsRenameFolder(f, 'd\\ok2').error, undefined)
+                    dir()
+                    assert.equal(w.fsRenameFolderSafe(f, 'd\\ok3').error, undefined)
+                    dir()
+                    assert.equal(w.fsCleanFolder(f).error, undefined)
+                    assert.equal(w.fsDeleteFolder(f).error, undefined)
+                    dir()
+                    assert.equal(w.fsDeleteFolderSafe(f).error, undefined)
+                    assert.deepEqual(tree(long('d')), ['ok', 'ok/x.txt', 'ok2', 'ok2/x.txt', 'ok3', 'ok3/x.txt'], bad)
+                    build()
+                }
+            })
+        })
+
+        it(`an item with such a name inside a copied or synchronized folder is not checked`, async function() {
+            fs.writeFileSync(long('src', 'a.'), 'dot')
+            fs.mkdirSync(long('src', 'NUL'))
+            fs.writeFileSync(long('src', 'NUL', 'x.txt'), 'x')
+            assert.equal(w.fsCopyFolder(J('src'), J('d', 'n1')).error, undefined)
+            assert.equal(await w.fsSyncFolder(J('src'), J('d', 'n2')), true)
+            for (let n of ['n1', 'n2']) {
+                assert.deepEqual(tree(long('d', n)), ['NUL', 'NUL/x.txt', 'a.', 'a.txt'])
+            }
+        })
+
+        it(`names that other programs can open are accepted, and a local named pipe is not checked`, async function() {
+            for (let n of ['con.txt', '.gitignore', 'a.b', '\u3000', 'COM10', 'CONSOLE']) {
+                assert.deepEqual([w.fsWriteText(J('d', n), 'x').error, fs.readdirSync(long('d'))], [undefined, [n]])
+                fs.unlinkSync(long('d', n))
+            }
+            await inBase(async () => {
+                for (let [t, made] of [['a./../b1.txt', 'b1.txt'], ['NUL/../b2.txt', 'b2.txt'], ['.\\b3.txt', 'b3.txt'], ['d\\..\\b4.txt', 'b4.txt']]) {
+                    assert.equal(w.fsWriteText(t, 'x').error, undefined, t)
+                    assert.equal(fs.existsSync(J(made)), true, t)
+                }
+                process.chdir(J('d'))
+                assert.equal(w.fsWriteText('..\\b5.txt', 'x').error, undefined)
+                process.chdir(fdBase)
+            })
+            assert.deepEqual(tree(), ['b1.txt', 'b2.txt', 'b3.txt', 'b4.txt', 'b5.txt', 'd', 's.txt', 'src', 'src/a.txt']) //'a.'、'NUL'未建立
+            let r = w.fsWriteText('\\\\.\\pipe\\wsemi-no-such-pipe.', 'x')
+            assert.deepEqual([r.error.message, r.error.code], ['operation failed (code ENOENT)', 'ENOENT'])
+        })
+
+        it(`the name is checked after the modules, so that a missing module is reported first`, async function() {
+            for (let site of SITES.filter((v) => v[3].core && !['fsDownloadFileVerify'].includes(v[0]))) { //fsDownloadFileVerify之全部路徑檢查原即先於相依
+                let r = await failOf(async () => site[2](w[`${site[0]}Core`], J('d') + '\\a.', { ...depsAll, fs: {} }))
+                assert.ok(/invalid opt\.fs: must be an object providing /.test(r[2]), `${site[0]}: ${r[2]}`)
+            }
+        })
+
+    })
+
+    describe(`the Core functions with the semantics of another platform (opt.path)`, function() {
+
+        let P = path.posix
+        let W = path.win32
+
+        //mem, 記憶體檔案系統: 來源檔、來源夾與放目標之夾
+        let mem = (p) => {
+            let r = p === P ? '/w' : 'C:\\w'
+            let m = makeMemFs(p, { files: { [p.join(r, 's.txt')]: 's', [p.join(r, 'src', 'a.txt')]: 'a' }, dirs: [p.join(r, 'd')] })
+            return { m, r, s: p.join(r, 's.txt'), src: p.join(r, 'src'), d: p.join(r, 'd'), o: { fs: m.fs, path: p, crypto, Readable, pipeline } }
+        }
+
+        //CORES, 收opt.path之Core: 呼叫(記憶體檔案系統k, 目標t)
+        let CORES = [
+            ['fsWriteTextCore', 'fp', (f, k, t) => f(t, 'x', k.o)],
+            ['fsWriteJsonCore', 'fp', (f, k, t) => f(t, { a: 1 }, k.o)],
+            ['fsWriteTextAtomicCore', 'fp', (f, k, t) => f(t, 'x', k.o)],
+            ['fsWriteBufferAtomicCore', 'fp', (f, k, t) => f(t, new Uint8Array([1]), k.o)],
+            ['fsCreateFileCore', 'fp', (f, k, t) => f(t, 'x', k.o)],
+            ['fsAppendLineCore', 'fp', (f, k, t) => f(t, 'x', k.o)],
+            ['fsCopyFileCore', 'fpTar', (f, k, t) => f(k.s, t, k.o)],
+            ['fsCopyFileSafeCore', 'fpTar', (f, k, t) => f(k.s, t, k.o)],
+            ['fsMergeFilesCore', 'fpOut', (f, k, t) => f([k.s], t, k.o)],
+            ['fsDownloadFileCore', 'fpOut', (f, k, t) => f(U, t, k.o)],
+            ['fsRenameFileCore', 'fpNew', (f, k, t) => f(k.s, t, k.o)],
+            ['fsRenameFileSafeCore', 'fpNew', (f, k, t) => f(k.s, t, k.o)],
+            ['fsCreateFolderCore', 'fd', (f, k, t) => f(t, k.o)],
+            ['fsCleanFolderCore', 'fd', (f, k, t) => f(t, k.o)],
+            ['fsRenameFolderCore', 'fdNew', (f, k, t) => f(k.src, t, k.o)],
+            ['fsRenameFolderSafeCore', 'fdNew', (f, k, t) => f(k.src, t, k.o)],
+            ['fsCopyFolderCore', 'fpTar', (f, k, t) => f(k.src, t, k.o)],
+            ['fsCopyFolderSafeCore', 'fpTar', (f, k, t) => f(k.src, t, k.o)],
+            ['fsSyncFolderCore', 'fdTar', (f, k, t) => f(k.src, t, k.o)],
+        ]
+
+        let fetchOld = null
+        before(function() {
+            fetchOld = globalThis.fetch
+            globalThis.fetch = fetchFake
+        })
+        after(function() {
+            globalThis.fetch = fetchOld
+        })
+
+        for (let [name, param, run] of CORES) {
+
+            it(`${name}: with '/' as the separator every name is created as written; with '\\' the same names are refused on every platform`, async function() {
+                for (let bad of BAD) {
+                    for (let last of [true, false]) {
+                        let k = mem(P)
+                        let t = last ? P.join(k.d, bad) : P.join(k.d, bad, 'b')
+                        assert.deepEqual([await failOf(async () => run(w[name], k, t)), k.m.has(t)], [null, true], `posix ${JSON.stringify(t)}`)
+
+                        k = mem(W)
+                        t = last ? W.join(k.d, 'x') + bad : W.join(k.d, 'x') + bad + '\\b' //名稱前加字元者不屬保留名, 另以原名稱驗
+                        for (let [v, refused] of [[`${k.d}\\${bad}${last ? '' : '\\b'}`, true], [t, !/^(NUL|con|COM1|LPT\xB9|CONIN\$)/.test(bad)]]) {
+                            let n = k.m.ops.length
+                            let r = await failOf(async () => run(w[name], k, v))
+                            assert.equal(r !== null && r[2] === MSG(param), refused, `win32 ${JSON.stringify(v)}: ${JSON.stringify(r)}`)
+                            if (refused) {
+                                assert.equal(k.m.ops.length, n)
+                            }
+                        }
+                    }
+                }
+            })
+        }
+
+        it(`fsWriteJsonCore checks the name before it serializes the value, so that toJSON of the value is not called for a name that is refused`, function() {
+            let n = 0
+            let inp = {
+                toJSON: () => {
+                    n++
+                    return { a: 1 }
+                }
+            }
+            let k = mem(W)
+            assert.deepEqual([w.fsWriteJsonCore(W.join(k.d, 'x') + '.', inp, k.o), n], [{ error: MSG('fp') }, 0])
+            assert.deepEqual([w.fsWriteJsonCore(W.join(k.d, 'x'), inp, k.o).error, n], [undefined, 1]) //對照: 名稱可用者有呼叫
+        })
+
+        it(`fsCopyFolderCore with a target inside the source (opt.funSkip): the platform of opt.path is used when the target is created`, function() {
+            let k = mem(P)
+            let t = P.join(k.src, 'NUL', 'a.')
+            let r = w.fsCopyFolderCore(k.src, t, { ...k.o, funSkip: (rel) => rel === 'NUL' })
+            assert.deepEqual([r.error, k.m.has(P.join(t, 'a.txt'))], [undefined, true])
+        })
+
+    })
+
+})

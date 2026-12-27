@@ -2,6 +2,8 @@ import get from 'lodash-es/get.js'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { dirnameWin32 } from './_fsParentDir.mjs'
 import { isProtectedPath, isProtectedFilePath } from './_fsProtected.mjs'
+import { fsErrCode, fsErrAs, fsStateErr } from './_fsErrMsg.mjs'
+import { opFailedMsg } from './_opFailed.mjs'
 
 
 //複製、同步與合併之連結、同一檔、硬連結判定, 內部共用不對外(R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-SAMEFILE-01、R-FS-HARDLINK-01); 資料夾內之項目一律以注入之lstatSync(不跟進連結)判定, 單一檔之寫入目標以statSync(跟進連結)判定
@@ -121,7 +123,7 @@ function isListedLink(fd, name, { fs }) {
 //  最末段之比較: 只不分大小寫(尾端點與空白照字面); 相同者(一般資料夾, 含大小寫不同之寫法)不列舉, 不同者(同層他項之連結, 或以8.3短名指定者)才列舉上層一次
 //  名稱(去尾端分隔字元後之最末段)為空、'.'、'..'(根或無法定位之目錄項)者不核對回false; fs未提供realpathSync者無從核對回false(未提供readdirSync者不做列舉之核對); 實際路徑取不到(realpathSync拋錯或回傳非字串)或列舉拋錯者無法證明位於原處, 回true
 //  延伸前綴之根(\\?\C:\、\\?\UNC\伺服器\分享)其上層無從解析(原生realpathSync對其上層拋ENOENT或EISDIR): 同取不到, 回true(fsIsFolder為false, fsGetEntryKind為{ error }; 與HEAD相同之既有限制, 外審B 5、16)
-//  st為選配之狀態物件(第1081項⑧之三態: 位於原處、位於他處、判不出): 核對出錯而回true者設st.failed為true、st.err為該錯誤(原值), 位於他處(上層不同)而回true者不設; 刪除類流程(kindOne之呼叫端removeEntry、targetKind)不給st, 照舊把判不出視為位於他處(fail-closed); 對外之fsGetEntryKind給st, 判不出時回{ error }而不歸為連結
+//  st為選配之狀態物件(第1081項⑧之三態: 位於原處、位於他處、判不出): 核對出錯而回true者設st.failed為true、st.err為該錯誤(原值), 位於他處(上層不同)而回true者不設; 刪除資料夾之走訪(rmTree、fsCleanFolderCore)不給st, 照舊把判不出視為位於他處(fail-closed); 種類之判定一律經dirKind給st, 判不出時拋出原因而不歸為連結(R-FS-STATE-01)
 let reWinReal = /^([A-Za-z]:[\\/]|[\\/]{2}[^\\/])/
 function isRedirectDir(fp, { fs }, st = null) {
     let rp = realFn(fs)
@@ -174,6 +176,26 @@ function isRedirectDir(fp, { fs }, st = null) {
 }
 
 
+//dirKind, lstat已知為資料夾者之種類(R-FS-STATE-01): 'dir'(位於原處)、'link'(實際位於他處, 判定同isRedirectDir)、'none'(核對途中已被移除); 核對實際位置出錯者拋出原因, 不歸為連結
+//  核對出錯而錯誤碼為ENOENT、ENOTDIR、EISDIR者再取一次lstat: 已不存在為'none'; 仍存在者拋代碼EINVAL(原錯誤經fsErrAs登記, 診斷與cause仍交出原錯誤): 此三碼對外代表不存在或種類不符, 不得用以回報存在之資料夾(如延伸前綴之根之下一層, 其上層無從解析)
+//  其餘錯誤碼(EPERM、EBUSY等)與無碼之錯誤原樣拋出
+let CODES_GONE = ['ENOENT', 'ENOTDIR', 'EISDIR']
+function dirKind(fp, { fs }) {
+    let st = { failed: false, err: null }
+    let redirect = isRedirectDir(fp, { fs }, st)
+    if (!st.failed) {
+        return redirect ? 'link' : 'dir'
+    }
+    if (!CODES_GONE.includes(fsErrCode(st.err))) {
+        throw st.err
+    }
+    if (statOrNull(fp, { fs }) === null) {
+        return 'none'
+    }
+    throw fsErrAs(st.err, 'EINVAL')
+}
+
+
 //lstatOrFalse, 判定函數(fsIsFileCore、fsIsFolderCore)之lstatSync: 任何錯誤(不存在、上層不是資料夾、無權限等)皆回false, 不拋錯
 //  排程第917項(ds916回饋#10): 原於lstatSync拋出不存在以外之錯誤而statSync可取得時照拋lstatSync之錯誤(Node原生錯誤之訊息帶路徑); 判定函數不得以帶路徑之錯誤拋出, 項目本身之種類判不出者依「只認項目本身」之語意為否
 function lstatOrFalse(fp, { fs }) {
@@ -197,7 +219,7 @@ function statOrFalse(fp, { fs }) {
 }
 
 
-//kindOf, 狀態之種類: 'link'(符號連結、Windows之junction, 及lstat為資料夾而實際位於他處者)、'dir'、'other', 無狀態(不存在)為'none'
+//kindOf, 狀態之種類: 'link'(符號連結、Windows之junction, 及lstat為資料夾而實際位於他處者)、'dir'、'other', 無狀態(不存在)為'none'; 核對實際位置出錯者拋出原因, 不歸為連結(dirKind)
 function kindOf(s, fp, { fs }) {
     if (s === null) {
         return 'none'
@@ -206,7 +228,7 @@ function kindOf(s, fp, { fs }) {
         return 'link'
     }
     if (s.isDirectory()) {
-        return isRedirectDir(fp, { fs }) ? 'link' : 'dir'
+        return dirKind(fp, { fs })
     }
     return 'other'
 }
@@ -416,17 +438,40 @@ function chkCopyTree(fdSrc, fdTar, { fs, join, skip }) {
 }
 
 
-//detachHardLink, 覆寫既存目標檔之前(目標不存在、為資料夾或連結者不處理, 回false):
+//isDirOrLinkToDir, 以lstat之狀態t判定fp是否為資料夾, 或為指向資料夾之連結(連結再以statFollowOrNull跟進; 懸空者為否, 互相指向等錯誤照拋); t為null(不存在)者為否
+function isDirOrLinkToDir(t, fp, { fs }) {
+    if (t === null) {
+        return false
+    }
+    if (t.isDirectory()) {
+        return true
+    }
+    if (!t.isSymbolicLink()) {
+        return false
+    }
+    let s = statFollowOrNull(fp, { fs })
+    return s !== null && s.isDirectory()
+}
+
+
+//detachHardLink, 覆寫既存目標檔之前(目標不存在、為指向檔案或懸空之連結者不處理, 回false):
 //  ①目標與來源為同一檔(dev與ino相同; 不論連結數, 含經不同路徑到達者, R-FS-SAMEFILE-01)回傳true: 目標即來源本身, 不得覆寫亦不得移除, 呼叫端不得寫入(視為已同步)
 //  ②目標為連結數大於1者先移除該路徑(只移除此一名稱, 其他硬連結之內容與屬性不變, R-FS-HARDLINK-01), 其後之寫入建立新檔
-//  拋說明字串者呼叫端不得寫入(寫入即改到其他硬連結): 缺unlinkSync、來源此時已非檔案(為連結者拋來源含連結之訊息); ino、dev以bigint取得(超過2^53之檔案識別碼以Number比較會誤判為相同)
+//  拋錯者呼叫端不得寫入:
+//    目標為資料夾, 或為指向資料夾之連結(寫入必失敗, 於寫入前以同一代碼回報): 代碼EISDIR之狀態不合
+//    來源此時已非檔案(寫入即改到其他硬連結): 狀態不合, 連結EINVAL(來源含連結之訊息)、資料夾EISDIR
+//    缺unlinkSync: 說明字串
+//  ino、dev以bigint取得(超過2^53之檔案識別碼以Number比較會誤判為相同)
 //  目標為Windows具名管道(rePipe)者不取狀態回false(同detachTarget: 取狀態會連上管道並耗用一個連線)
 function detachHardLink(fpSrc, fpTar, { fs }) {
     if (rePipe.test(fpTar)) {
         return false
     }
     let t = statOrNull(fpTar, { fs }, { bigint: true })
-    if (t === null || t.isDirectory() || t.isSymbolicLink()) {
+    if (isDirOrLinkToDir(t, fpTar, { fs })) {
+        throw fsStateErr(opFailedMsg('EISDIR'), 'EISDIR')
+    }
+    if (t === null || t.isSymbolicLink()) {
         return false
     }
     let s = statOrNull(fpSrc, { fs }, { bigint: true })
@@ -440,10 +485,10 @@ function detachHardLink(fpSrc, fpTar, { fs }) {
         s = fs.lstatSync(fpSrc, { bigint: true }) //來源此時不存在: 拋出原錯誤, 不移除目標
     }
     if (s.isSymbolicLink()) {
-        throw MSG_COPY_SRC_LINK
+        throw fsStateErr(MSG_COPY_SRC_LINK, 'EINVAL')
     }
     if (s.isDirectory()) {
-        throw MSG_COPY_SRC_FILE
+        throw fsStateErr(MSG_COPY_SRC_FILE, 'EISDIR')
     }
     let msg = chkFsDeps({ fs }, { fs: ['unlinkSync'] })
     if (msg) {
@@ -451,6 +496,28 @@ function detachHardLink(fpSrc, fpTar, { fs }) {
     }
     fs.unlinkSync(fpTar)
     return false
+}
+
+
+//isBrokenLink, 項目本身是否為所指不存在之連結(懸空連結); 不存在、非連結、互相指向者與取狀態出錯者為否, 不拋錯; Windows具名管道(rePipe)不取狀態而為否
+function isBrokenLink(fp, { fs }) {
+    if (rePipe.test(fp)) {
+        return false
+    }
+    try {
+        let t = statOrNull(fp, { fs })
+        return t !== null && t.isSymbolicLink() && statFollowOrNull(fp, { fs }) === null
+    }
+    catch (err) {
+        return false
+    }
+}
+
+
+//copyFileErr, copyFileSync之錯誤之對外代碼: Windows之copyFileSync對懸空連結回EPERM(串流寫入同一路徑為ENOENT), 錯誤為EPERM、EACCES而目標為懸空連結者回代碼ENOENT之錯誤(經fsErrAs登記原錯誤, 診斷與cause仍交出原錯誤), 其餘(含目標狀態取不到者)回原錯誤; 不拋錯
+//  目標為Windows具名管道者不取狀態而回原錯誤(isBrokenLink)
+function copyFileErr(err, fpTar, { fs }) {
+    return ['EPERM', 'EACCES'].includes(fsErrCode(err)) && isBrokenLink(fpTar, { fs }) ? fsErrAs(err, 'ENOENT') : err
 }
 
 
@@ -488,6 +555,7 @@ export {
     statOrNull,
     statFollowOrNull,
     rePipe,
+    reLocalPipe,
     reNsUnc,
     isProtectedPath,
     isProtectedFilePath,
@@ -498,6 +566,7 @@ export {
     realFn,
     isListedLink,
     isRedirectDir,
+    dirKind,
     kindByLstat,
     fileId,
     sameOfStats,
@@ -505,5 +574,8 @@ export {
     isSameFileFollow,
     chkCopyTree,
     detachHardLink,
+    MSG_COPY_SRC_FILE,
+    isBrokenLink,
+    copyFileErr,
     detachTarget
 }

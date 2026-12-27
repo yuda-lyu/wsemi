@@ -322,6 +322,23 @@ let protoChain = (v) => {
 }
 
 
+//protoDesc, 原型鏈(不含v自身)上首個k之描述子: 無k為null; 無從確認者(遇可偵測之Proxy、原型鏈超過上限〔LIM.proto層〕而未走到底)為NONE
+let protoDesc = (v, k) => {
+    let ch = protoChain(v)
+    for (let x of ch) {
+        if (isProxy(x)) {
+            return NONE
+        }
+        let d = gd(x, k)
+        if (d !== undefined) {
+            return d
+        }
+    }
+    let last = ch.length > 0 ? ch[ch.length - 1] : v
+    return Object.getPrototypeOf(last) === null ? null : NONE
+}
+
+
 //isErrProto, 原型物件是否為(本realm或跨realm之)Error.prototype: 跨realm者以自有資料constructor之自有資料name為Error、且自有資料name為Error判定
 let isErrProto = (p) => {
     if (p === Error.prototype) {
@@ -1670,6 +1687,8 @@ let ctlToQ = (s) => {
 //optMode, 內部呼叫所附之模式(maskDiagErr轉交maskDiagCopy時為reject: 不併入錯誤自帶之路徑、不用detailOnly樣式); 使用端之opt無此鍵
 const MODE_KEY = Symbol('diagMode')
 const BUDGET_KEY = Symbol('diagBudget')
+//SELF_TEXT_KEY, 內部呼叫(cvErr)於opt附此鍵且值為true者: maskDiagErr不呼叫物件之toJSON、toString(呼叫端自行取文字, 且將所得文字再遮罩)
+const SELF_TEXT_KEY = Symbol('diagSelfText')
 let optMode = (opt) => {
     return ownData(opt, MODE_KEY) === 'reject' ? 'reject' : 'detail'
 }
@@ -1843,6 +1862,44 @@ let isClassProto = (p) => {
 }
 
 
+//isTextFn, 自有屬性k(描述子d)是否為String()與樣板字串取文字時所用之方法: toString、Symbol.toPrimitive之值為函數或為存取器者; 對外錯誤值之副本上被替換為字樣者不帶入(字樣不是函數, 對副本取String()會拋TypeError)
+//  Symbol.toPrimitive為undefined、null者同沒有此方法, 亦不帶入
+let isTextFn = (k, d) => {
+    if (k !== 'toString' && k !== Symbol.toPrimitive) {
+        return false
+    }
+    return !hasOwn(d, 'value') || typeof d.value === 'function' || (k === Symbol.toPrimitive && (d.value === undefined || d.value === null))
+}
+
+
+//TEXT_NOT, 為函數而本身不給出文字者: 內建之valueOf回傳物件本身, 日期之Symbol.toPrimitive只轉呼叫toString、valueOf
+const TEXT_NOT = [Object.prototype.valueOf, Date.prototype[Symbol.toPrimitive]]
+
+//canText, 對副本r取String()時有無方法可用, 不呼叫: toString、valueOf或Symbol.toPrimitive為函數(TEXT_NOT除外), 或Symbol.toPrimitive為其他值(原物件取文字即拋錯); 存取器與無從確認者視為有(類別定義之一部分, 照留)
+let canText = (r) => {
+    return ['toString', 'valueOf', Symbol.toPrimitive].some((k) => {
+        let d = gd(r, k) || protoDesc(r, k)
+        if (d === null) {
+            return false
+        }
+        if (d === NONE || !hasOwn(d, 'value')) {
+            return true
+        }
+        return typeof d.value === 'function' ? !TEXT_NOT.includes(d.value) : k === Symbol.toPrimitive && d.value !== undefined && d.value !== null
+    })
+}
+
+
+//defText, 對外錯誤值之副本r沒有可取文字之方法(如toString為字串; canText)者, 取String()會拋TypeError: 以不可列舉之Symbol.toPrimitive補上固定之文字; 已有者不補(補上者亦改變轉為數字之結果, 如Date之副本)
+//  呼叫端於自有屬性皆已定義後才呼叫
+let defText = (r) => {
+    if (canText(r)) {
+        return
+    }
+    Object.defineProperty(r, Symbol.toPrimitive, { value: () => '[object Object]', writable: true, enumerable: false, configurable: true })
+}
+
+
 //markHandled, 診斷之回傳值(funLog、write)標記已處理: 可偵測之Proxy不處理(不觸發其陷阱), 其餘交單一擁有者_pmMarkHandled(只對原生Promise, 不呼叫一般thenable之then)
 let markHandled = (r, pmMarkHandled) => {
     if (!isProxy(r)) {
@@ -1937,7 +1994,7 @@ let hasUtil = () => {
 export {
     MASK, LIM, TYPES, NONE, STACK_GETTER, ERR_CTORS, RE_INDEX,
     BL_AB, BL_SAB, BL_TA, BL_DV, SZ_MAP, SZ_SET, RE_SOURCE, DATE_TIME, MAP_ENTRIES, SET_VALUES, MAP_IT_NEXT, SET_IT_NEXT,
-    gd, hasOwn, tryCall, isObjLike, readOpt, isProxy, ownData, declOf, protoChain, isErr, unbox, kindOf, className, ctorName, errCtorOf, stackReadable, readStack,
+    gd, hasOwn, tryCall, isObjLike, readOpt, isProxy, ownData, declOf, protoChain, protoDesc, isErr, unbox, kindOf, className, ctorName, errCtorOf, stackReadable, readStack,
     CRED_SCHEME_SRC, isIndexKey, symDesc, isCredKey, pickList, getMatcher, getCtx, maskStr, maskLine, readLineOpt, ownPlain, normLine, INPUT_MAX, maskUrlCred, applyIvs, remaskLabels, addUrlCred, addSecrets, spansOf, ctlToQ, normLabel, normSafe, hasUtil, cutAt, splitsPair,
-    MODE_KEY, BUDGET_KEY, optMode, isClassProto, markHandled, markDropped, freeKey, defKey, arrVals, LIST_FAIL_ITEM, isSharedConn
+    MODE_KEY, BUDGET_KEY, SELF_TEXT_KEY, optMode, isRootObjProto, isClassProto, isTextFn, defText, markHandled, markDropped, freeKey, defKey, arrVals, LIST_FAIL_ITEM, isSharedConn
 }

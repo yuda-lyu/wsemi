@@ -114,4 +114,8 @@ let PROTECTED = [
 let NOT_PROTECTED = ['C:\\w', 'C:\\w\\a.b', '\\\\localhost\\C$\\w', '\\\\?\\C:\\w', '\\\\.\\C:\\w', '\\\\?\\UNC\\localhost\\C$\\w', 'w...', '.w', '..w']
 
 
-export { seqFs, recFs, traceOf, errOf, PROTECTED, NOT_PROTECTED }
+//NOT_PROTECTED_WRITE, 寫入類之對照: 以點結尾者於Windows上不得建立(R-FS-WINNAME-01), 改為其後另有字元者, 其餘與NOT_PROTECTED相同
+let NOT_PROTECTED_WRITE = NOT_PROTECTED.map((v) => (v === 'w...' ? 'w...x' : v))
+
+
+export { seqFs, recFs, traceOf, errOf, PROTECTED, NOT_PROTECTED, NOT_PROTECTED_WRITE }

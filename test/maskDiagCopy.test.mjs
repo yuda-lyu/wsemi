@@ -43,6 +43,12 @@ describe(`maskDiagCopy`, function() {
         assert.strict.deepStrictEqual([r.sql, Object.keys(r)[1], r.e.message], ['PRAGMA key=\'***\'', 'PRAGMA key=\'***\'', 'PRAGMA rekey=***'])
     })
 
+    it(`should keep an own function toString or Symbol.toPrimitive as the text [Function] like any other function (only the copies of maskDiagErr leave them out)`, function() {
+        assert.strict.deepStrictEqual(maskDiagCopy({ a: 1, [Symbol.toPrimitive]: () => 'x' }), { a: 1, [Symbol.toPrimitive]: '[Function]' })
+        assert.strict.deepStrictEqual(Reflect.ownKeys(maskDiagCopy({ toString: 'x' })), ['toString'])
+        assert.strict.deepStrictEqual(maskDiagCopy({ a: 1, toString: () => 'x', f: () => 1 }), { a: 1, toString: '[Function]', f: '[Function]' })
+    })
+
     it(`should mask the value of boxed credential keys in a Map (terra #10)`, function() {
         //設計§6.4: Map之憑證鍵名之值整體***; 包裝之鍵先解包
         let m = new Map([[new String('password'), 'unregABC'], [Object(Symbol('apiKey')), 'unregXYZ']]) // eslint-disable-line no-new-wrappers

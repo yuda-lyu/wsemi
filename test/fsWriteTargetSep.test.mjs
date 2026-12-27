@@ -27,8 +27,9 @@ import fsDownloadFileCore from '../src/fsDownloadFileCore.mjs'
 import fsDownloadFileVerify from '../src/fsDownloadFileVerify.mjs'
 import fsDownloadFileVerifyCore from '../src/fsDownloadFileVerifyCore.mjs'
 import execCliJsonFile from '../src/execCliJsonFile.mjs'
-import { PROTECTED, NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
+import { PROTECTED, NOT_PROTECTED_WRITE as NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
+import { errShape, stateShape, stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規格: 第769項其餘(c774; 規則帳本R-FS-PROTECTED-01; 各函數之JSDoc): 以檔案路徑為輸入之寫入類函數, 於全部路徑參數之有效性檢查之後、任何副作用(讀取opt後之查詢、建立資料夾、下載、轉換、序列化、開檔、起子程序)之前,
@@ -584,7 +585,7 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
             rec.fs.writeFileSync = () => {
                 throw Object.assign(new Error(`EEXIST: file already exists, open 'C:\\w\\new.txt'`), { code: 'EEXIST' })
             }
-            assert.deepStrictEqual(fsCreateFileCore('C:\\w\\new.txt', 'x', { fs: rec.fs, path: path.win32 }), { error: 'invalid fp: must not already exist' })
+            assert.deepStrictEqual(fsCreateFileCore('C:\\w\\new.txt', 'x', { fs: rec.fs, path: path.win32 }), { error: stateErr('invalid fp: must not already exist', 'EEXIST') })
             rec.fs.writeFileSync = () => {
                 throw Object.assign(new Error(`EACCES: permission denied, open 'C:\\w\\new.txt'`), { code: 'EACCES' })
             }
@@ -606,7 +607,7 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
                 },
             }
             let r = fsCreateFileCore(fp, 'NEW', { fs: fsx })
-            assert.deepStrictEqual({ r, victim: fs.readFileSync(victim, 'utf8'), nlink: fs.statSync(victim).nlink }, { r: { error: 'invalid fp: must not already exist' }, victim: 'VICTIM', nlink: 2 })
+            assert.deepStrictEqual({ r, victim: fs.readFileSync(victim, 'utf8'), nlink: fs.statSync(victim).nlink }, { r: { error: stateErr('invalid fp: must not already exist', 'EEXIST') }, victim: 'VICTIM', nlink: 2 })
         })
 
     })
@@ -643,7 +644,7 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
             assert.ok(fs.existsSync(tempA), 'A temp exists')
             assert.notStrictEqual(tempA, `${fpOut}.download`) //暫存檔名非固定名
             let errB = await fsDownloadFile(urlOf('/fail'), fpOut).then(() => null, (e) => e)
-            assert.strictEqual(errB, 'failed to download: status[500] Internal Server Error')
+            assert.deepStrictEqual(errShape(errB), stateShape('failed to download: status[500] Internal Server Error', 'E_HTTP'))
             assert.ok(fs.existsSync(tempA), 'B must not remove the temp file of A') //修前: B之失敗刪除固定名之暫存檔(即A之暫存檔)
             assert.strictEqual(gates.length, g0 + 1)
             gates[g0]() //放行A之後半段
@@ -681,7 +682,7 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
             assert.strictEqual(gates.length, g0 + 1)
             gates[g0]() //放行: 伺服器中途斷線
             let err = await pm
-            assert.ok(typeof err === 'string' && err.startsWith('failed to download: '), String(err))
+            assert.deepStrictEqual([err instanceof Error, err.code, err.message.startsWith('failed to download: ')], [true, 'E_NETWORK', true], String(err))
             assert.deepStrictEqual({ temp: fs.existsSync(temp), rest: fs.readdirSync(d) }, { temp: false, rest: [] }) //JSDoc: 只清除本次建立之暫存檔(已開檔者)
         })
 
@@ -699,7 +700,7 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
                 },
             }
             let err = await fsDownloadFileCore(urlOf('/dl'), '/w/out.bin', { fs: fsx, Readable, pipeline, path: path.posix }).then(() => null, (e) => e)
-            assert.strictEqual(err, 'failed to download: operation failed (code EPERM)')
+            assert.deepStrictEqual(errShape(err), stateShape('failed to download: operation failed (code EPERM)', 'EPERM'))
             assert.strictEqual(temps.length, 1)
             assert.deepStrictEqual({ temp: m.has(temps[0]), out: m.has('/w/out.bin') }, { temp: false, out: false })
         })
@@ -725,11 +726,34 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
             assert.ok(m.has('/w/out.bin'))
         })
 
-        it(`should remove only its own temp file on a failure after creating it (rename onto a folder fails), keeping other entries`, async function() {
+        it(`should remove only its own temp file on a failure after creating it (the rename fails), keeping other entries`, async function() {
             let d = path.join(root, `dlown-${process.pid}`)
             fs.mkdirSync(d, { recursive: true })
             let fpOut = path.join(d, 'out.bin')
-            fs.mkdirSync(fpOut) //fpOut為資料夾: 下載完成後改名失敗
+            fs.writeFileSync(fpOut, 'OLD')
+            fs.writeFileSync(`${fpOut}.download`, 'OLD-FIXED-NAME') //原固定名之殘留(非本次建立者)
+            let created = []
+            let fsx = {
+                ...fs,
+                createWriteStream: (p, o) => {
+                    created.push(p)
+                    return fs.createWriteStream(p, o)
+                },
+                renameSync: () => {
+                    throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' })
+                },
+            }
+            let err = await fsDownloadFileCore(urlOf('/dl'), fpOut, { fs: fsx, Readable, pipeline }).then(() => null, (e) => e)
+            assert.deepStrictEqual(errShape(err), stateShape('failed to download: operation failed (code EPERM)', 'EPERM'))
+            assert.strictEqual(created.length, 1)
+            assert.deepStrictEqual({ rest: fs.readdirSync(d).sort(), out: fs.readFileSync(fpOut, 'utf8'), old: fs.readFileSync(`${fpOut}.download`, 'utf8') }, { rest: ['out.bin', 'out.bin.download'], out: 'OLD', old: 'OLD-FIXED-NAME' })
+        })
+
+        it(`should fail with EISDIR before the request when fpOut is a folder: no temp file is created and every entry is kept`, async function() {
+            let d = path.join(root, `dldir-${process.pid}`)
+            fs.mkdirSync(d, { recursive: true })
+            let fpOut = path.join(d, 'out.bin')
+            fs.mkdirSync(fpOut) //fpOut為資料夾: 送出請求之前即失敗(原下載完成後才於改名失敗)
             fs.writeFileSync(path.join(fpOut, 'keep.txt'), 'K')
             fs.writeFileSync(`${fpOut}.download`, 'OLD-FIXED-NAME') //原固定名之殘留(非本次建立者)
             let created = []
@@ -741,9 +765,9 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
                 },
             }
             let err = await fsDownloadFileCore(urlOf('/dl'), fpOut, { fs: fsx, Readable, pipeline }).then(() => null, (e) => e)
-            assert.ok(typeof err === 'string' && err.startsWith('failed to download: operation failed (code '), String(err))
-            assert.strictEqual(created.length, 1)
-            assert.deepStrictEqual({ own: fs.existsSync(created[0]), rest: fs.readdirSync(d).sort(), keep: fs.readFileSync(path.join(fpOut, 'keep.txt'), 'utf8'), old: fs.readFileSync(`${fpOut}.download`, 'utf8') }, { own: false, rest: ['out.bin', 'out.bin.download'], keep: 'K', old: 'OLD-FIXED-NAME' })
+            assert.deepStrictEqual(errShape(err), stateShape('failed to download: operation failed (code EISDIR)', 'EISDIR'))
+            assert.strictEqual(created.length, 0)
+            assert.deepStrictEqual({ rest: fs.readdirSync(d).sort(), keep: fs.readFileSync(path.join(fpOut, 'keep.txt'), 'utf8'), old: fs.readFileSync(`${fpOut}.download`, 'utf8') }, { rest: ['out.bin', 'out.bin.download'], keep: 'K', old: 'OLD-FIXED-NAME' })
         })
 
     })

@@ -14,7 +14,7 @@ import { isFolderWith } from './fsIsFolderCore.mjs'
  * @param {Boolean} [opt.followLink=false] 輸入是否跟進連結判定布林值，true時以statSync判定(指向資料夾之連結含junction為true，懸空連結與任何錯誤為false)，非預期之輸入視為未給，預設false
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.followLink為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @returns {Boolean} 回傳是否布林值
+ * @returns {Boolean} 回傳是否布林值；讀不到狀態(如無權限)者亦為false，故不得只因回傳false而刪除或重建任何項目，須分辨者用fsGetEntryKind(讀不到狀態者回報為錯誤)
  * @example
  * need test in nodejs.
  *

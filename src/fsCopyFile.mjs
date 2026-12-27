@@ -13,15 +13,17 @@ import readUseSync, { omitUseSync } from './_readUseSync.mjs'
  *
  * 目標已存在且為他檔之硬連結(連結數大於1，與來源非同一檔)時，先移除目標此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)；目標本身為符號連結者照舊經連結寫入其指向。詳見fsCopyFileCore
  *
+ * Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFile.test.mjs Github}
  * @memberOf wsemi
- * @param {String} fpSrc 輸入來源檔案路徑字串，須為一般檔案：來源本身為連結(符號連結，不論其所指為何)者不跟進，回傳error說明字串'invalid fpSrc: must be an existing file'；要複製連結所指之檔案者，先以fsRealPath取其真實路徑再傳入：fsCopyFile(fsRealPath(fpSrc), fpTar)(fsRealPath於無法取得時回傳null，傳入即因路徑無效而回error)
- * @param {String} fpTar 輸入目的檔案路徑字串
+ * @param {String} fpSrc 輸入來源檔案路徑字串，須為一般檔案：來源本身為連結(符號連結，不論其所指為何)者不跟進，回傳error，其訊息為'invalid fpSrc: must be an existing file'(code：不存在為'ENOENT'，資料夾為'EISDIR'，連結與特殊項目為'EINVAL')；要複製連結所指之檔案者，先以fsRealPath取其真實路徑再傳入：fsCopyFile(fsRealPath(fpSrc), fpTar)(fsRealPath於無法取得時回傳null，傳入即因路徑無效而回error)
+ * @param {String} fpTar 輸入目的檔案路徑字串；為資料夾或指向資料夾之連結者回傳error，其訊息為'operation failed (code EISDIR)'(code：'EISDIR')，不寫入；為指向已不存在處之連結者，Windows為code為'ENOENT'之Error物件，其他平台經連結建立其指向之檔案
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.useSync=true] 輸入是否使用同步函數布林值，須恰為false才改為非同步並回傳Promise(只讀一般物件之自有屬性)，給了而非布林(如'false'、0、null)、讀取拋錯、為繼承鍵，或opt非一般物件(類別實例、陣列、函數)者視為未給取預設true(同步)，預設true
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsCopyFileCore
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsCopyFile] can not copy file'，detail為原錯誤，其path、dest遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsCopyFileCore
- * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤訊息(說明字串或Error物件)，不觸發reject，複製完成與失敗皆於讀寫兩端之檔案關閉後才resolve(R-FS-STREAM-DONE-01)，故可立即改名、刪除所在之資料夾，寫入端於關閉時才回報之錯誤亦為error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'，不讀不寫(目標為本機之Windows具名管道者照常寫入，細節見fsCopyFileCore)
+ * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(同上)，不觸發reject，複製完成與失敗皆於讀寫兩端之檔案關閉後才resolve(R-FS-STREAM-DONE-01)，故可立即改名、刪除所在之資料夾，寫入端於關閉時才回報之錯誤亦為error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'，不讀不寫(目標為本機之Windows具名管道者照常寫入，細節見fsCopyFileCore)；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；上層路徑之某一段為檔案者code為'ENOTDIR'，'EEXIST'只表示新路徑本身已存在
  * @example
  * need test in nodejs.
  *

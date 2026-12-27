@@ -2,7 +2,8 @@ import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
 import { makeLink, removeSandbox } from './tools/linkSandbox.mjs'
-import { scanDir, selfcheck, SELF } from './tools/fsMkdirChkScan.mjs'
+import { scanDir, scanMkdir, selfcheck, SELF, SELF_MKDIR } from './tools/fsMkdirChkScan.mjs'
+import { errShape, sysShape } from './tools/fsErrExpect.mjs'
 import * as fcf from '../src/fsCreateFolderCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
 import fsAppendLineCore from '../src/fsAppendLineCore.mjs'
@@ -16,13 +17,17 @@ import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 
 //規則: R-FS-MKDIR-CHK-01(sgud/rule/rulebook_fsdiag.md)
 //  1. 建立資料夾(fsCreateFolderCore、createFolderWith、fsCreateFolder)之結果物件不得被丟棄; 允許清單為其後另以狀態核對可用者(fsEvem、fsTask、fsTaskCp)與刻意不改者(fsSrlog)
-//  2. 以「該資料夾須可用」為前提之內部呼叫改用createFolderRaw: 已為資料夾者不動, 否則mkdirSync(recursive), 任何錯誤原樣拋出
+//  2. 以「該資料夾須可用」為前提之內部呼叫改用createFolderRaw: 已為資料夾者不動, 否則經mkdirDeep以mkdirSync(recursive)建立; 錯誤碼EEXIST改ENOTDIR(原錯誤登記, 供診斷與cause), 其餘原樣拋出
+//  3. 遞迴建立一律經mkdirDeep: 直接呼叫mkdirSync(recursive)者只有MKDIR_ALLOW所列之檔
 //  夾具在test/_tmp/fsMkdirChk之下, after清除(linkSandbox.removeSandbox)
 let fdBase = path.resolve('./test/_tmp/fsMkdirChk')
 
 
-//ALLOW, 允許丟棄回傳之站點(檔 → 筆數): fsEvem、fsTask、fsTaskCp其後以狀態核對資料夾可用(不可用即走各自之錯誤通道), fsSrlog刻意不改(待辦, 見規則帳本)
-let ALLOW = { 'fsEvem.mjs': 1, 'fsSrlog.mjs': 1, 'fsTask.mjs': 1, 'fsTaskCp.mjs': 1 }
+//ALLOW, 允許丟棄回傳之站點(檔 → 筆數): fsEvem其後以狀態核對資料夾可用(不可用即走其錯誤通道), fsSrlog刻意不改(待辦, 見規則帳本)
+let ALLOW = { 'fsEvem.mjs': 1, 'fsSrlog.mjs': 1 }
+
+//MKDIR_ALLOW, 直接以mkdirSync遞迴建立之站點(檔 → 筆數): fsCreateFolderCore為createFolderWith與mkdirDeep各1; fsDownloadFileVerifyCore、fsEnsureBinsCore以自己之代碼(E_FS)回報, 不改用
+let MKDIR_ALLOW = { 'fsCreateFolderCore.mjs': 2, 'fsDownloadFileVerifyCore.mjs': 1, 'fsEnsureBinsCore.mjs': 9 }
 
 //BLIND, 盲點寫法之出現處(檔 → 筆數): 兩檔之動態import來源非字面值(與建立資料夾無關), 釘住以使新增之盲點寫法現形
 let BLIND = { 'downloadExcelFileFromData.mjs': 1, 'execJsCode.mjs': 1 }
@@ -36,6 +41,25 @@ describe(`建立資料夾之回傳須被處理(R-FS-MKDIR-CHK-01)`, function() {
             //R-FS-MKDIR-CHK-01 盤點: 掃描器本身之盲點寫法各一正例
             assert.strict.deepStrictEqual(selfcheck(), [])
             assert.ok(SELF.length >= 21, 'self cases')
+            assert.ok(SELF_MKDIR.length >= 6, 'self cases of scanMkdir')
+        })
+
+        it(`./src should call mkdirSync recursively only in mkdirDeep and the pinned sites (rule 3)`, function() {
+            let { n, files } = scanDir(path.resolve('./src'), scanMkdir)
+            assert.ok(n >= 600, `scanned ${n} files`)
+            let rec = {}
+            let unknown = {}
+            for (let [name, r] of Object.entries(files)) {
+                if (r.rec.length > 0) {
+                    rec[name] = r.rec.length
+                }
+                if (r.unknown.length > 0) {
+                    unknown[name] = r.unknown.length
+                }
+            }
+            //規則3: 逐檔計數等於允許清單(新增或消失皆失敗)
+            assert.strict.deepStrictEqual(rec, MKDIR_ALLOW)
+            assert.strict.deepStrictEqual(unknown, {})
         })
 
         it(`./src should have no discarded result except the allow list, no unknown reference and only the pinned blind spots`, function() {
@@ -125,19 +149,27 @@ describe(`建立資料夾之回傳須被處理(R-FS-MKDIR-CHK-01)`, function() {
             assert.strict.deepStrictEqual(fs.statSync(fd).isDirectory(), true)
         })
 
-        it(`should throw the native error as is: EEXIST for a path that is a file, ENOTDIR for a path whose parent is a file`, function() {
+        it(`should throw ENOTDIR for a path that is a file (the system code is EEXIST) and for a path whose parent is a file`, function() {
             let fp = path.join(fdBase, 'f.txt')
             fs.writeFileSync(fp, 'f')
-            let codeOf = (fd) => {
+            let shapeOf = (fun, fd) => {
                 try {
-                    fcf.createFolderRaw(fd, fs)
+                    fun(fd, fs)
                     return 'no throw'
                 }
                 catch (err) {
-                    return err instanceof Error ? err.code : `non-Error ${typeof err}`
+                    return errShape(err)
                 }
             }
-            assert.strict.deepStrictEqual([codeOf(fp), codeOf(path.join(fp, 'sub'))], ['EEXIST', 'ENOTDIR'])
+            //鑑別前提: 系統對兩者之錯誤碼不同
+            assert.throws(() => fs.mkdirSync(fp, { recursive: true }), { code: 'EEXIST' })
+            assert.throws(() => fs.mkdirSync(path.join(fp, 'sub'), { recursive: true }), { code: 'ENOTDIR' })
+            //規則2: 上層路徑中某一段為檔案者一律ENOTDIR; 改碼者之訊息為固定詞彙(不含路徑)
+            for (let fun of [fcf.createFolderRaw, fcf.mkdirDeep]) {
+                assert.strict.deepStrictEqual(shapeOf(fun, fp), sysShape('ENOTDIR'))
+                assert.strict.deepStrictEqual(shapeOf(fun, path.join(fp, 'sub'))[2], 'ENOTDIR')
+            }
+            assert.strict.deepStrictEqual(fs.readFileSync(fp, 'utf8'), 'f')
         })
 
         it(`should rethrow the very error thrown by mkdirSync (identity, not sanitized)`, function() {
@@ -225,14 +257,14 @@ describe(`建立資料夾之回傳須被處理(R-FS-MKDIR-CHK-01)`, function() {
             ['fsMergeFilesCore', ['n'], (J, fsx) => fsMergeFilesCore([J('a.txt')], J('n', 'm.bin'), { fs: fsx, path })],
         ]
 
-        //outcome, 結果物件取error之code, reject者(fsMergeFilesCore)取其說明字串
+        //outcome, 結果物件取error之code, reject者(fsMergeFilesCore)取其errShape
         let outcome = async (run) => {
             try {
                 let r = await run()
                 return r && r.error instanceof Error ? `code ${r.error.code}` : `result ${JSON.stringify(r)}`
             }
             catch (err) {
-                return `reject ${String(err)}`
+                return errShape(err)
             }
         }
 
@@ -259,7 +291,7 @@ describe(`建立資料夾之回傳須被處理(R-FS-MKDIR-CHK-01)`, function() {
                 }
                 let got = await outcome(() => run(J, fsx))
                 assert.strict.deepStrictEqual(hit, 1, 'the injected failure must be hit')
-                assert.strict.deepStrictEqual(got, name === 'fsMergeFilesCore' ? 'reject operation failed (code EPERM)' : 'code EPERM')
+                assert.strict.deepStrictEqual(got, name === 'fsMergeFilesCore' ? sysShape('EPERM') : 'code EPERM')
                 assert.strict.deepStrictEqual(fs.existsSync(fdFail), false)
             })
         }

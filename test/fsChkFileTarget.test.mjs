@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url'
 import fsChkFileTarget from '../src/fsChkFileTarget.mjs'
 import fsChkFileTargetCore from '../src/fsChkFileTargetCore.mjs'
 import chkPath from '../src/chkPath.mjs'
+import fsWriteText from '../src/fsWriteText.mjs'
 import { makeLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -122,6 +123,43 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
             assert.strict.strictEqual(fsChkFileTarget('nul'), 'invalid fp: must be a file path')
             assert.strict.strictEqual(fsChkFileTarget('\\\\.\\NUL'), 'invalid fp: must be a file path')
             assert.strict.strictEqual(fsChkFileTarget(1), 'invalid fp: must be a non-empty string')
+        })
+
+    })
+
+    describe(`Windows上其他程式無法開啟或刪除之名稱(R-FS-WINNAME-01)`, function() {
+
+        let msg = 'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'
+        let names = ['CON', 'nul', 'c.', 'c ']
+
+        it(`win32語意: 上層任一段為此類名稱者拒收, 先於取狀態, 既存者亦同; 含副檔名之保留名作為上層者可`, function() {
+            for (let nm of names) {
+                for (let fp of [`/d/${nm}/a.txt`, `/d/${nm}/e/a.txt`, `${nm}/a.txt`]) {
+                    let f = fakeFs({ '/d': 'dir', [`/d/${nm}`]: 'dir', [fp]: 'file', '.': 'dir' })
+                    assert.strict.strictEqual(fsChkFileTargetCore(fp, 'fpOut', { fs: f.fs, path: path.win32 }), msg, fp)
+                    assert.strict.deepStrictEqual(f.calls, [], fp)
+                }
+            }
+            assert.strict.strictEqual(fsChkFileTargetCore('/d/con.txt/a.txt', 'fpOut', { fs: fakeFs({ '/d': 'dir' }).fs, path: path.win32 }), '')
+        })
+
+        it(`posix語意: 此類名稱為合法之上層, 照常依狀態判定`, function() {
+            for (let nm of names) {
+                assert.strict.strictEqual(fsChkFileTargetCore(`/d/${nm}/a.txt`, 'fpOut', { fs: fakeFs({ '/d': 'dir' }).fs, path: path.posix }), '', nm)
+            }
+        })
+
+        it(`與寫入函數一致: 執行平台上寫入函數拒收者, 公開版回同一訊息`, async function() {
+            for (let nm of names) {
+                let fp = `./test/_tmp/fsChkFileTargetName/${nm}/a.txt`
+                let r = fsChkFileTarget(fp, 'fp')
+                if (process.platform !== 'win32') {
+                    assert.strict.strictEqual(r, '')
+                    continue
+                }
+                assert.strict.deepStrictEqual(fsWriteText(fp, 'x'), { error: r })
+            }
+            assert.strict.strictEqual(fs.existsSync('./test/_tmp/fsChkFileTargetName'), false)
         })
 
     })

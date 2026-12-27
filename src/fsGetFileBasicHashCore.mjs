@@ -1,7 +1,7 @@
 import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
-import fsIsFileCore from './fsIsFileCore.mjs'
-import fsErrMsg from './_fsErrMsg.mjs'
+import { fsErrRej } from './_toResultError.mjs'
+import { entryOf, wantErr } from './_fsSafe.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -21,7 +21,7 @@ import getFileBasicHash from './getFileBasicHash.mjs'
  * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync(讀取串流之createReadStream於用到時才檢查；沒有createReadStream而有openAsBlob者(如瀏覽器內以使用者選入之File為內容之fs)改以openAsBlob所得之Blob分塊計算，雜湊值相同且不需opt.crypto)；createReadStream所回串流須於檔案關閉後發出'close'，或以布林值之closed屬性表示是否已關閉；兩者皆無者無從得知何時關閉，於讀畢或出錯後等滿5秒才落定(R-FS-STREAM-DONE-01)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing statSync, lstatSync'(不帶輸入值)
  * @param {Object} opt.crypto 輸入crypto物件，須提供createHash(opt.fs以openAsBlob計算時不需要)；缺漏同opt.fs，reject說明字串'invalid opt.crypto: must be an object providing createHash'
  * @param {String} [opt.type='sha512'] 輸入計算HASH方法字串，預設'sha512'；雜湊演算法屬安全相關opt，為opt類參數「非預期改用預設」之例外：未給(undefined、null)取預設，給了須為crypto.getHashes()之成員(原始字串，包裝物件、數字、空字串皆無效)，無效時reject說明字串'invalid opt.type: must be one of crypto.getHashes()'(不帶輸入值)，不改用預設、先於讀檔(入口檢查)；以openAsBlob計算者之允許集合為'md5'、'sha1'、'sha256'、'sha384'、'sha512'，無效時reject說明字串'invalid opt.type: must be one of …'(列出該集合)
- * @returns {Promise} 回傳Promise，以createReadStream讀取者成功與失敗皆於檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除該檔案或其所在之資料夾，resolve回傳檔案HASH值，reject回傳錯誤訊息字串，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是檔案時reject說明字串'invalid fp: must be an existing file'；Node原生錯誤(讀檔失敗等)之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOENT)'
+ * @returns {Promise} 回傳Promise，以createReadStream讀取者成功與失敗皆於檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除該檔案或其所在之資料夾，resolve回傳檔案HASH值，引數無效時reject字串，其餘reject帶code之Error，由code得知原因(如檔案不存在為'ENOENT'；R-FS-STATEERR-01)：路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是檔案(連結不算檔案)時reject訊息為'invalid fp: must be an existing file'之Error，不存在者code為'ENOENT'、資料夾為'EISDIR'、連結與特殊項目(裝置、具名管道等)為'EINVAL'；讀不到路徑之狀態(如無權限、開啟之檔案過多)者不當成不存在，不開啟檔案，與讀檔失敗同為訊息'operation failed (code EPERM)'而code為該系統錯誤碼之Error(R-FS-STATE-01，不帶路徑)
  * @example
  * need test in nodejs.
  *
@@ -37,9 +37,9 @@ function fsGetFileBasicHashCore(fp, opt = {}) {
     let input = null
     let settle = genSettle()
 
-    //fail, 銷毀讀取流(尚未建立者略過), 其關閉後以說明字串reject; 先settle才銷毀, 銷毀所引起之錯誤不取代真正之原因
+    //fail, 銷毀讀取流(尚未建立者略過), 其關閉後reject(系統錯誤為帶code之Error, R-FS-STATEERR-01); 先settle才銷毀, 銷毀所引起之錯誤不取代真正之原因
     let fail = (err) => {
-        settle(input, pm.reject, fsErrMsg(err)) //注入之crypto、fs可拋出任意值, 其所產stream亦可以非Error之值結束, 不可直接err.toString()(監聽器內再拋即成未捕捉例外且pm永不settle); 原生錯誤改固定詞彙加錯誤碼(不帶路徑)
+        settle(input, pm.reject, fsErrRej(err)) //注入之crypto、fs可拋出任意值, 其所產stream亦可以非Error之值結束, 不可直接err.toString()(監聽器內再拋即成未捕捉例外且pm永不settle); 原生錯誤改固定詞彙加錯誤碼並保留code(不帶路徑)
         destroyStream(input)
     }
 
@@ -81,18 +81,19 @@ function fsGetFileBasicHashCore(fp, opt = {}) {
             type = 'sha512'
         }
 
-        //check
-        if (!fsIsFileCore(fp, { fs })) {
-            pm.reject('invalid fp: must be an existing file')
+        //check, 一次取得種類, 讀不到狀態者不當成不存在(R-FS-STATE-01)
+        let ent = entryOf(fp, { fs })
+        if (ent.kind !== 'file') {
+            pm.reject(fsErrRej(wantErr(ent, 'file', 'invalid fp: must be an existing file')))
             return pm
         }
 
-        //useBlob, 開檔與讀取失敗同原途徑以說明字串reject
+        //useBlob, 開檔與讀取失敗之拒絕值同串流途徑
         if (useBlob) {
             openBlob(fp, fs)
                 .then((b) => getFileBasicHash(b, { type }))
                 .then(pm.resolve)
-                .catch((err) => pm.reject(fsErrMsg(err)))
+                .catch((err) => pm.reject(fsErrRej(err)))
             return pm
         }
 

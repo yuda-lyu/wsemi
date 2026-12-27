@@ -20,6 +20,7 @@ import strdelright from './strdelright.mjs'
 import fsIsFolder from './fsIsFolder.mjs'
 import fsCreateFolder from './fsCreateFolder.mjs'
 import chkFsPath from './_chkFsPath.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 import getDiag from './getDiag.mjs'
 import getOptReader from './getOptReader.mjs'
 
@@ -30,6 +31,8 @@ import getOptReader from './getOptReader.mjs'
  * log函數之本務為以console.log顯示並寫入log檔；本函數自身之診斷(寫入log檔失敗、呼叫端位置無法解碼、useLoc=true而無法解析呼叫堆疊)經getDiag(opt)之出口(R-DIAG-01規則14、20)：
  * 預設以console.error只輸出固定詞彙之label('[wsemi fsSrlog] can not save log'、'[wsemi fsSrlog] can not decode the caller location'、'[wsemi fsSrlog] can not parse stackLines')與安全摘要{ errType, errCode }(不輸出錯誤本體、路徑與堆疊行)；
  * opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只交給它而不寫console；opt於建立時取快照
+ *
+ * Windows上，opt.fdLog之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面同步拋出Error，訊息為'invalid opt.fdLog: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsSrlog.test.mjs Github}
  * @memberOf wsemi
@@ -58,7 +61,7 @@ function fsSrlog(opt = {}) {
     //fdLog, 決定寫入目標(log檔所在資料夾)之鍵, 為dspec K3之例外(主控裁定, 第784項; R-OPT-WRITE-TARGET-01): 未給(undefined、null)取預設'./syslog', 給了而無效(非原始字串、空字串、含NUL、讀取拋錯)即同步拋錯(V19, 不帶輸入值), 不改用預設; opt本身給了而非一般物件或不可讀亦拋錯(rd.strict, dspec §4 V4丙); 先於讀取其他鍵(opt本身之判定先於lodash get之讀取)與建立資料夾
     let rd = getOptReader('wsemi fsSrlog', opt, { keys: ['fdLog'] })
     let fdLog = rd.strict('fdLog', './syslog', (v) => typeof v === 'string', 'a non-empty string')
-    let msgFdLog = chkFsPath(fdLog, 'opt.fdLog') //空字串、含NUL(R-FS-INVALID-PATH-01之訊息)
+    let msgFdLog = chkFsPath(fdLog, 'opt.fdLog') || chkFsWinName(fdLog, 'opt.fdLog') //空字串、含NUL(R-FS-INVALID-PATH-01之訊息), 含Windows上其他程式無法開啟或刪除之名稱(R-FS-WINNAME-01)
     if (msgFdLog !== null) {
         throw new Error(msgFdLog)
     }

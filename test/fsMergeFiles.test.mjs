@@ -9,9 +9,10 @@ import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 import { thrower, revoked } from './tools/codecThrown.mjs'
 import { settleShown } from './tools/caseKit.mjs'
 import { runFsFail, ev, ev0, itOptUnreadable } from './tools/fsFailRun.mjs'
-import { recFs, PROTECTED, NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
+import { recFs, PROTECTED, NOT_PROTECTED, NOT_PROTECTED_WRITE } from './tools/fsDelSafeKit.mjs'
 import { mkRoot, rmRoot, put, tree, holdLocked } from './tools/fsSafeKit.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
+import { errShape, stateShape, sysShape } from './tools/fsErrExpect.mjs'
 
 
 describe(`fsMergeFiles`, function() {
@@ -160,8 +161,7 @@ describe(`fsMergeFiles error paths`, function() {
         await delay(200)
         // console.log('dir r', r)
         assert.strict.deepStrictEqual(r.state, 'reject')
-        assert.strict.deepStrictEqual(typeof r.e, 'string')
-        assert.strict.deepStrictEqual(r.e, 'operation failed (code EISDIR)') //原生錯誤(EISDIR)為固定詞彙加錯誤碼(R-FS-ERRMSG-01), 不帶路徑與系統訊息
+        assert.strict.deepStrictEqual(errShape(r.e), sysShape('EISDIR')) //系統錯誤為帶code之Error(R-FS-STATEERR-01), 訊息為固定詞彙加錯誤碼(R-FS-ERRMSG-01), 不帶路徑與系統訊息
         assert.strict.deepStrictEqual(nUncaught - before, 0)
         assert.strict.deepStrictEqual(fs.existsSync(`${fdt}/b_0`), true) //失敗時不得誤刪切片
     })
@@ -170,7 +170,7 @@ describe(`fsMergeFiles error paths`, function() {
         let { fsProxy, st } = mkProxy()
         fs.writeFileSync(`${fdt}/m_0`, 'AAA')
         let r = await settle(fsMergeFilesCore([`${fdt}/m_0`, `${fdt}/m_1`], `${fdt}/m.out`, { fs: fsProxy }))
-        assert.strict.deepStrictEqual(r, { state: 'reject', e: 'invalid fpsIn[1]: must be an existing file' }) //缺少之切片為第2片(索引1), 訊息只帶索引不帶路徑(V19、V20)
+        assert.strict.deepStrictEqual([r.state, errShape(r.e)], ['reject', stateShape('invalid fpsIn[1]: must be an existing file', 'ENOENT')]) //缺少之切片為第2片(索引1), 訊息只帶索引不帶路徑(V19、V20), 帶code(R-FS-STATEERR-01)
         assert.strict.deepStrictEqual({ ws: st.ws, out: fs.existsSync(`${fdt}/m.out`), slice: fs.readFileSync(`${fdt}/m_0`, 'utf8') }, { ws: null, out: false, slice: 'AAA' })
     })
 
@@ -187,7 +187,7 @@ describe(`fsMergeFiles error paths`, function() {
         let r = await settle(fsMergeFilesCore([`${fdt}/c_0`, `${fdt}/c_1`], `${fdt}/c.out`, { fs: fsProxy }))
         // console.log('missing r', r, st.ws.destroyed, st.ws.fd)
         assert.strict.deepStrictEqual(r.state, 'reject')
-        assert.strict.deepStrictEqual(r.e, 'invalid fpsIn[1]: must be an existing file') //逐片讀取前再判
+        assert.strict.deepStrictEqual(errShape(r.e), stateShape('invalid fpsIn[1]: must be an existing file', 'ENOENT')) //逐片讀取前再判
         assert.strict.deepStrictEqual(fs.existsSync(`${fdt}/c_0`), false) //已併入者已刪除(JSDoc載明)
         //throw路徑之寫入流已成功開檔, 若未destroy則fd殘留: 等寫入流close(open完成後隨destroy關閉fd; 已關閉者即成立), 取代原固定delay(300)等open完成; 未destroy者永不close, 防懸置上限後reject
         await streamClosed(st.ws)
@@ -209,7 +209,7 @@ describe(`fsMergeFiles error paths`, function() {
         fs.chmodSync(`${fdt}/d.out`, 0o666)
         // console.log('readonly r', r)
         assert.strict.deepStrictEqual(r.state, 'reject')
-        assert.strict.deepStrictEqual(/^operation failed \(code (EPERM|EACCES)\)$/.test(r.e), true) //原生錯誤為固定詞彙加錯誤碼(R-FS-ERRMSG-01), 不帶路徑與系統訊息
+        assert.strict.deepStrictEqual([['EPERM', 'EACCES'].includes(r.e.code), errShape(r.e)], [true, sysShape(r.e.code)]) //系統錯誤為帶code之Error, 訊息為固定詞彙加錯誤碼(R-FS-ERRMSG-01), 不帶路徑與系統訊息
         assert.strict.deepStrictEqual(nUncaught - before, 0)
         assert.strict.deepStrictEqual(fs.readFileSync(`${fdt}/d.out`, 'utf8'), 'OLD')
         assert.strict.deepStrictEqual(fs.existsSync(`${fdt}/d_0`), true)
@@ -225,7 +225,7 @@ describe(`fsMergeFiles error paths`, function() {
         await delay(300)
         // console.log('enospc r', r, st.ws.destroyed)
         assert.strict.deepStrictEqual(r.state, 'reject')
-        assert.strict.deepStrictEqual(r.e, 'operation failed (code ENOSPC)') //注入之Error帶原生code(ENOSPC), 為固定詞彙加錯誤碼(R-FS-ERRMSG-01), 不再帶系統訊息'ENOSPC: no space left on device, write'
+        assert.strict.deepStrictEqual(errShape(r.e), sysShape('ENOSPC')) //注入之Error帶原生code(ENOSPC), 訊息為固定詞彙加錯誤碼(R-FS-ERRMSG-01), 不再帶系統訊息'ENOSPC: no space left on device, write'
         assert.strict.deepStrictEqual(nUncaught - before, 0)
         assert.strict.deepStrictEqual(st.ws.destroyed, true)
         //已合併之切片刪除, 出錯與其後之切片保留
@@ -265,7 +265,7 @@ describe(`fsMergeFiles error paths`, function() {
         await delay(300)
         // console.log('drain-fail r', r, st.nWrite)
         assert.strict.deepStrictEqual(r.state, 'reject')
-        assert.strict.deepStrictEqual(r.e, 'operation failed (code ENOSPC)') //注入之Error帶原生code(ENOSPC), 為固定詞彙加錯誤碼(R-FS-ERRMSG-01), 不再帶系統訊息'ENOSPC: no space left on device, write'
+        assert.strict.deepStrictEqual(errShape(r.e), sysShape('ENOSPC')) //注入之Error帶原生code(ENOSPC), 訊息為固定詞彙加錯誤碼(R-FS-ERRMSG-01), 不再帶系統訊息'ENOSPC: no space left on device, write'
         assert.strict.deepStrictEqual(nUncaught - before, 0)
         assert.strict.deepStrictEqual(st.ws.destroyed, true)
         assert.strict.deepStrictEqual([0, 1, 2].map((i) => fs.existsSync(`${fdt}/h_${i}`)), [false, true, true])
@@ -298,19 +298,18 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
     //settle逾時判定, 放寬逾時
     this.timeout(15000)
 
-    //reject值規則: 取拋出值之message; message非字串者(undefined、數字、null等; 外審 opus F15)轉字串(_errToStr: 先String(err), 拋錯則讀字串message, 再無則'unknown error')
-    //  故Error只得message('boom', 不是err.toString()之'Error: boom'), 帶字串message之一般物件得其message(不是'[object Object]'), 與其餘站點之_errToStr結果不同, 不共用thrownCases
+    //reject值規則(R-FS-STATEERR-01): 沒有錯誤碼之Error原樣交出(settleShown描述為'<object> Error: boom'); 非Error之值為說明字串(_errToStr: 先String(err), 拋錯則讀字串message, 再無則'unknown error'), 帶message之一般物件同此, 得'[object Object]'
     //修正前catch內以get(err, 'message', String(err))求值, 預設值引數先求String(err): 無原型物件、已撤銷之Proxy使其拋TypeError, async函數改以該TypeError reject, 且跳過其後寫入流之destroy
-    //same為true者修正前後結果相同(守門: 防止機械替換成err.toString()或errToStr(err), 或不防null、undefined之直接讀message); sameL為寫入流error監聽之注入點(注入點3)之同義旗標
+    //same為true者修正前後結果相同(守門: 防止不防null、undefined之直接讀message); sameL為寫入流error監聽之注入點(注入點3)之同義旗標
     let mergeCases = [
-        { name: 'an Error', mk: () => new Error('boom'), msg: 'boom', same: true, sameL: true },
-        { name: 'a plain object with a string message', mk: () => ({ message: 'plain-msg' }), msg: 'plain-msg', same: true, sameL: true },
+        { name: 'an Error', mk: () => new Error('boom'), msg: '<object> Error: boom', same: false, sameL: false },
+        { name: 'a plain object with a string message', mk: () => ({ message: 'plain-msg' }), msg: '[object Object]', same: false, sameL: false },
         { name: 'null', mk: () => null, msg: 'null', same: true, sameL: false },
         { name: 'undefined', mk: () => undefined, msg: 'undefined', same: true, sameL: false },
         { name: 'an object without prototype', mk: () => Object.create(null), msg: 'unknown error', same: false, sameL: false },
         { name: 'a revoked Proxy', mk: () => revoked(), msg: 'unknown error', same: false, sameL: false },
         { name: 'an object without prototype but with a string message', mk: () => Object.assign(Object.create(null), { message: 'np-msg' }), msg: 'np-msg', same: false, sameL: false },
-        //外審 opus F15: message非字串之一般物件, 原以message原值(數字42、null)reject; R-FS-REJECT-01 規則1: 拒絕值一律為字串, R-CODEC-ERR-01 規則2(改訂): message非字串才_errToStr(一般物件得'[object Object]', R-CODEC-ERR-01 已知限制)
+        //外審 opus F15: message非字串之一般物件, 原以message原值(數字42、null)reject; 非Error之值一律為說明字串(一般物件得'[object Object]', R-CODEC-ERR-01 已知限制)
         { name: 'a plain object whose message is a number', mk: () => ({ message: 42 }), msg: '[object Object]', same: false, sameL: false },
         { name: 'a plain object whose message is null', mk: () => ({ message: null }), msg: '[object Object]', same: false, sameL: false },
     ]
@@ -363,10 +362,11 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
         })
     }
 
-    //R-FS-MERGE-CHK-01: 事前核對時切片之狀態讀取拋出(任何值; lstatSync或跟進連結之statSync), 以固定訊息reject(只帶索引不帶路徑), 不開啟輸出、不刪除任何切片
+    //R-FS-MERGE-CHK-01: 事前核對時切片之狀態讀取拋出(任何值), 不開啟輸出、不刪除任何切片: lstatSync(種類之核對)所拋而沒有錯誤碼者為固定訊息(只帶索引不帶路徑); 跟進連結之statSync(同一檔之核對)所拋者同其他出口之拒絕值
     for (let c of mergeCases) {
         for (let key of ['lstatSync', 'statSync']) {
-            it(`should reject 'invalid fpsIn[0]: must be an existing file' without opening the output when fs.${key} throws ${c.name} for the slice during the check`, async function() {
+            let want = key === 'lstatSync' ? 'invalid fpsIn[0]: must be an existing file' : c.msg
+            it(`should reject '${want}' without opening the output when fs.${key} throws ${c.name} for the slice during the check`, async function() {
                 let thrown = thrower(c.mk())
                 let calls = []
                 let fsFake = mkFs({
@@ -391,7 +391,7 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
                     return org(p, o)
                 }
                 let r = await settleShown(fsMergeFilesCore([fpIn], fpOut, { fs: fsFake }))
-                assert.strict.deepStrictEqual({ r, calls }, { r: { s: 'reject', v: 'invalid fpsIn[0]: must be an existing file' }, calls: [] })
+                assert.strict.deepStrictEqual({ r, calls }, { r: { s: 'reject', v: want }, calls: [] })
             })
         }
     }
@@ -462,7 +462,7 @@ describe(`fsMergeFilesCore 非Error拋出值(R-CODEC-ERR-01之2)`, function() {
 describe(`fsMergeFiles 失敗回報(R-FS-REJECT-01)`, function() {
 
     //每案於獨立子行程執行(test/tools/fsFailRunner.mjs之MG*), 夾具建於test/_tmp/fsFail-<案名>/並於案例結束刪除
-    //結果值經執行器之dv描述: { s: 'resolve'|'reject'|'syncThrow'|'pending', k: 值之類別('string'、'Error'等), v }, 故可分辨以字串或以Error物件reject
+    //結果值經執行器之dv描述: { s: 'resolve'|'reject'|'syncThrow'|'pending', k: 值之類別('string'、'Error'等), v, code(以Error拒絕者) }, 故可分辨以字串或以Error物件reject
     //ev(r)、ev0: 子行程之未處理rejection與未捕捉例外及其期望(皆空)
     this.timeout(60000)
 
@@ -480,31 +480,30 @@ describe(`fsMergeFiles 失敗回報(R-FS-REJECT-01)`, function() {
         assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'reject', k: 'string', v: 'invalid fpsIn: must be a non-empty array' }, ...ev0 })
     })
 
-    it(`MG03 (守門) should reject the message string when a slice does not exist`, function() {
+    it(`MG03 (守門) should reject an Error with the code ENOENT when a slice does not exist`, function() {
         let { r } = runFsFail('MG03')
-        //R-FS-REJECT-01 規則1之例外: fsMergeFilesCore之拒絕值為message(R-CODEC-ERR-01 規則2)
+        //R-FS-STATEERR-01: 狀態不合之拒絕值為帶code之Error
         //訊息固定且只帶索引不帶路徑(V19、V20; 舊為`fpIn[<路徑>] is not a file`), noPath為拒絕值不含該切片路徑(r.out.p)
         let res = r.out.res
-        assert.strict.deepStrictEqual({ res, noPath: !String(res.v).includes(r.out.p), ...ev(r) }, { res: { s: 'reject', k: 'string', v: 'invalid fpsIn[0]: must be an existing file' }, noPath: true, ...ev0 })
+        assert.strict.deepStrictEqual({ res, noPath: !String(res.v).includes(r.out.p), ...ev(r) }, { res: { s: 'reject', k: 'Error', v: 'Error: invalid fpsIn[0]: must be an existing file', code: 'ENOENT' }, noPath: true, ...ev0 })
     })
 
-    it(`MG04 (守門) should reject the message string without the 'Error: ' prefix and keep the slice when the output path is a folder`, function() {
+    it(`MG04 (守門) should reject an Error with the code EISDIR and keep the slice when the output path is a folder`, function() {
         let { r } = runFsFail('MG04')
         let res = r.out.res
-        //R-FS-REJECT-01 規則1之例外: fsMergeFilesCore之拒絕值為message(原生錯誤為固定詞彙加錯誤碼, R-FS-ERRMSG-01), 不得機械替換成_errToStr而變成'Error: …'(R-CODEC-ERR-01 規則2)
-        //拒絕值為'operation failed (code EISDIR)'(舊為以'EISDIR: '起頭之系統訊息, 帶出輸出路徑), 即不帶'Error: '前綴亦不帶路徑
-        assert.strict.deepStrictEqual({ s: res.s, k: res.k, v: res.v, sliceKept: r.out.sliceKept, ...ev(r) }, { s: 'reject', k: 'string', v: 'operation failed (code EISDIR)', sliceKept: true, ...ev0 })
+        //R-FS-STATEERR-01: 系統錯誤之拒絕值為帶code之Error; 訊息為'operation failed (code EISDIR)'(R-FS-ERRMSG-01; 舊為以'EISDIR: '起頭之系統訊息, 帶出輸出路徑), 不帶路徑
+        assert.strict.deepStrictEqual({ res, sliceKept: r.out.sliceKept, ...ev(r) }, { res: { s: 'reject', k: 'Error', v: 'Error: operation failed (code EISDIR)', code: 'EISDIR' }, sliceKept: true, ...ev0 })
     })
 
-    it(`MG05 should reject the message string (not an Error) when opt.fs.lstatSync throws while checking the output folder`, function() {
+    it(`MG05 should reject the thrown Error when opt.fs.lstatSync throws an Error without a code while checking the output folder`, function() {
         let { r } = runFsFail('MG05')
-        //R-FS-REJECT-01 規則2: 前置檢查(呼叫端opt.fs經{ fs, ...opt }覆蓋內建fs後之lstatSync拋錯)一律在try內; 規則1之例外: 拒絕值為message
-        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'reject', k: 'string', v: 'lstat boom' }, ...ev0 })
+        //R-FS-REJECT-01 規則2: 前置檢查(呼叫端opt.fs經{ fs, ...opt }覆蓋內建fs後之lstatSync拋錯)一律在try內; R-FS-STATEERR-01: 沒有錯誤碼之Error原樣拒絕
+        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'reject', k: 'Error', v: 'Error: lstat boom', code: null }, ...ev0 })
     })
 
     it(`MG06 should reject a string (not the non-string message) when opt.fs.lstatSync throws { message: 42 } or { message: null }`, function() {
         let { r } = runFsFail('MG06')
-        //R-FS-REJECT-01 規則1: 拒絕值一律為字串(typeof v === 'string'); R-CODEC-ERR-01 規則2(改訂, 外審 opus F15): message非字串才_errToStr, 一般物件得'[object Object]'
+        //R-FS-STATEERR-01: 注入之相依拋出非Error之值者, 拒絕值為說明字串(typeof v === 'string'), 一般物件得'[object Object]'
         let want = { s: 'reject', k: 'string', v: '[object Object]' }
         assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { message42: want, messageNull: want }, ...ev0 })
     })
@@ -516,13 +515,13 @@ describe(`fsMergeFiles 失敗回報(R-FS-REJECT-01)`, function() {
         //R-FS-DEPS-01 規則7: Core之相依讀取拋錯(任何值)同相依缺漏, 固定說明字串
         let miss = rj('invalid opt.fs: must be an object providing statSync, lstatSync, openSync, closeSync, createReadStream, createWriteStream, unlinkSync')
         assert.strict.deepStrictEqual(Object.keys(res).filter((k) => JSON.stringify(res[k].core) !== JSON.stringify(miss)), [])
-        //R-FS-REJECT-01 規則1、R-CODEC-ERR-01 規則2(改訂): 對外之展開失敗, message為字串者取message(Error不帶'Error: '前綴), 否則_errToStr(null得'null'、字串原樣、一般物件得'[object Object]'、無原型物件讀字串message)
+        //R-FS-STATEERR-01: 對外之展開失敗, 沒有錯誤碼之Error原樣拒絕, 非Error之值為說明字串(null得'null'、字串原樣、一般物件不論message得'[object Object]'、無原型物件讀字串message)
         assert.strict.deepStrictEqual(Object.fromEntries(Object.entries(res).map(([k, o]) => [k, o.outer])), {
-            Error: rj('getter boom'),
+            Error: { s: 'reject', k: 'Error', v: 'Error: getter boom', code: null },
             null: rj('null'),
             string: rj('str'),
             message42: rj('[object Object]'),
-            plainMsg: rj('pm'),
+            plainMsg: rj('[object Object]'),
             noProtoMsg: rj('np'),
         })
         //R-PM-SETTLE-01 規則2: 不得產生unhandledRejection或uncaughtException
@@ -530,9 +529,9 @@ describe(`fsMergeFiles 失敗回報(R-FS-REJECT-01)`, function() {
     })
 
     //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: R-FS-REJECT-01 規則2)
-    //  對外之展開失敗不經Core, 依裁定(fsopt ⑦-1): message為字串者取message, 否則_errToStr; Core之不可讀同相依缺漏(R-FS-DEPS-01 規則7)
-    itOptUnreadable('fsMergeFiles', 'rejectMsg')
-    itOptUnreadable('fsMergeFilesCore', 'rejectMsg')
+    //  對外之展開失敗不經Core, 該Error沒有錯誤碼而原樣reject; Core之不可讀同相依缺漏(R-FS-DEPS-01 規則7)
+    itOptUnreadable('fsMergeFiles', 'reject')
+    itOptUnreadable('fsMergeFilesCore', 'reject')
 
 })
 
@@ -626,14 +625,15 @@ describe(`fsMergeFilesCore 受保護路徑與以分隔字元結尾之切片與�
 
     it(`control: ordinary slice and output paths (NOT_PROTECTED) still merge, reading and deleting the slice and opening the output`, async function() {
         //對照(修前亦綠): 字面判定不得誤擋一般路徑(與fsDeleteFileCore同一組NOT_PROTECTED)
-        for (let p of NOT_PROTECTED) {
+        for (let [i, p] of NOT_PROTECTED.entries()) {
             let rec = mergeRec()
             let r = await settleOf(fsMergeFilesCore([p], OUT, { fs: rec.fs }))
             let has = (m, v) => rec.calls.some((c) => c[0] === m && c[1] === v)
             assert.strict.deepStrictEqual({ p, s: r.s, read: has('createReadStream', p), unlink: has('unlinkSync', p), open: has('createWriteStream', OUT) }, { p, s: 'resolve', read: true, unlink: true, open: true })
             let rec2 = mergeRec()
-            let r2 = await settleOf(fsMergeFilesCore([OK], p, { fs: rec2.fs }))
-            assert.strict.deepStrictEqual({ p, s: r2.s, open: rec2.calls.some((c) => c[0] === 'createWriteStream' && c[1] === p) }, { p, s: 'resolve', open: true })
+            let fpOut = NOT_PROTECTED_WRITE[i] //輸出屬寫入, 不含以點結尾者
+            let r2 = await settleOf(fsMergeFilesCore([OK], fpOut, { fs: rec2.fs }))
+            assert.strict.deepStrictEqual({ p: fpOut, s: r2.s, open: rec2.calls.some((c) => c[0] === 'createWriteStream' && c[1] === fpOut) }, { p: fpOut, s: 'resolve', open: true })
         }
     })
 
@@ -692,8 +692,11 @@ describe(`fsMergeFilesCore 受保護路徑與以分隔字元結尾之切片與�
 
 describe(`fsMergeFiles 核對各切片能否讀取(R-FS-MERGE-CHK-01)`, function() {
 
-    let MSG = (i, code) => `invalid fpsIn[${i}]: must be an existing file${code ? ` (code ${code})` : ''}`
-    let settleOf = (p) => p.then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v }))
+    //MSG, 第i片不能讀取之拒絕值: 有錯誤碼者為帶code之Error, 訊息後附該碼(R-FS-STATEERR-01); 沒有錯誤碼者(注入之相依所拋)為固定訊息之字串
+    let MSG = (i, code) => (code ? stateShape(`invalid fpsIn[${i}]: must be an existing file (code ${code})`, code) : ['string', `invalid fpsIn[${i}]: must be an existing file`])
+    //NONE, 第i片不存在之拒絕值
+    let NONE = (i) => stateShape(`invalid fpsIn[${i}]: must be an existing file`, 'ENOENT')
+    let settleOf = (p) => p.then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v: errShape(v) }))
     let mkErr = (code) => Object.assign(new Error(`${code}: resource busy or locked, open '/w/p1'`), { code })
 
     //mk, 記憶體fs(三片與既有輸出); openSync、closeSync改為記錄並可注入失敗, 輸出、上層資料夾與刪除之操作由m.ops得知
@@ -760,11 +763,13 @@ describe(`fsMergeFiles 核對各切片能否讀取(R-FS-MERGE-CHK-01)`, function
         assert.strict.deepStrictEqual(m.ops, [])
     })
 
-    it(`should check the slices one by one: existing, not repeated, then readable; only the first bad one is reported`, async function() {
+    it(`should check that every slice is an existing file first, then one by one not repeated and readable; only the first bad one is reported`, async function() {
         for (let [fps, want, opened] of [
-            [['/w/none', '/w/p1'], MSG(0), []],
-            [['/w/p1', '/w/none'], MSG(0, 'EBUSY'), ['/w/p1']],
-            [['/w/p0', '/w/p0', '/w/p1'], 'invalid fpsIn[1]: must not repeat another item', ['/w/p0']],
+            [['/w/none', '/w/p1'], NONE(0), []],
+            [['/w/p1', '/w/none'], NONE(1), []],
+            [['/w/p0', '/w/p0', '/w/none'], NONE(2), []],
+            [['/w/p1', '/w/p0', '/w/p0'], MSG(0, 'EBUSY'), ['/w/p1']],
+            [['/w/p0', '/w/p0', '/w/p1'], stateShape('invalid fpsIn[1]: must not repeat another item', 'EINVAL'), ['/w/p0']],
             [['/w/p0', '/w/p1', '/w/p0'], MSG(1, 'EBUSY'), ['/w/p0', '/w/p1']],
         ]) {
             let { m } = mk()
@@ -843,7 +848,7 @@ describe(`fsMergeFiles 核對各切片能否讀取(R-FS-MERGE-CHK-01)`, function
             let fsx = { ...fs, createWriteStream }
             try {
                 let r = await settleOf(fsMergeFilesCore([J('p0'), J('p1'), J('p2')], J('out'), { fs: fsx }))
-                assert.strict.deepStrictEqual(r, { s: 'reject', v: 'operation failed (code EBUSY)' })
+                assert.strict.deepStrictEqual(r, { s: 'reject', v: sysShape('EBUSY') })
                 assert.strict.deepStrictEqual([fs.existsSync(J('p0')), fs.existsSync(J('p1')), fs.existsSync(J('p2'))], [false, true, true])
                 assert.strict.deepStrictEqual(fs.readFileSync(J('out'), 'utf8'), 'A')
             }

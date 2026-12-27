@@ -15,9 +15,9 @@ let MSG_FP = 'invalid fp: must be a non-empty string without NUL'
  *
  * 以單一lstatSync判定(R-FS-ENTRYKIND-01)，不跟進連結，不提供跟進連結之選項；種類分為'none'(不存在)、'file'(一般檔案，含硬連結)、'folder'(實體資料夾)、'link'(符號連結含懸空者、junction，與lstat回報為資料夾而實際位於他處之掛載點型目錄連結：判定同fsIsFolderCore之第二道核對，R-FS-REALDIR-01)、'other'(具名管道FIFO、socket、裝置檔)；判定與fsIsFolder、fsIsFile、fsExists一致(同一項目依此函數之種類為'folder'者，fsIsFolder為true)，另把各函數以布林回傳而分不出之情形分開：不存在與判不出為不同結果('none'與{ error })
  *
- * 路徑不存在(ENOENT)或其上層不是資料夾(ENOTDIR)為'none'；Windows具名管道路徑(本機與遠端之寫法，判定同fsIsFolderCore)不取其狀態而為'other'(取其狀態會連上管道並耗用一個連線)；lstatSync之其他錯誤(EPERM、EACCES、EBUSY、ELOOP等)與第二道核對(realpathSync、readdirSync)之錯誤皆不歸入任何種類而回傳{ error }(核對出錯者於刪除類流程維持視為連結而不刪除，此處不然：判不出不歸為他種)
+ * 路徑不存在(ENOENT)或其上層不是資料夾(ENOTDIR)為'none'；Windows具名管道路徑(本機與遠端之寫法，判定同fsIsFolderCore)不取其狀態而為'other'(取其狀態會連上管道並耗用一個連線)；lstatSync之其他錯誤(EPERM、EACCES、EBUSY、ELOOP等)與第二道核對(realpathSync、readdirSync)之錯誤皆不歸入任何種類而回傳{ error }(判不出不歸為他種；刪除、改名、複製等函數亦依同一判定而不進行)
  *
- * 判定之界線(皆為與既有函數相同之既有行為，非本函數另訂)：①Windows具名管道路徑為'other'，而fsExists、fsIsFile、fsIsFolder對其皆為false(不取狀態)，故「非'none'即fsExists為true」之對照不含此類；②延伸前綴之根(\\?\C:\、\\?\UNC\伺服器\分享)其上層無從以realpathSync解析，第二道核對出錯，回傳{ error }(fsIsFolder為false)，不歸為'folder'；③POSIX路徑之尾端分隔字元(如'lnk/')由作業系統之lstat解讀為跟進該連結，故指向資料夾之連結寫成'lnk/'時為'folder'(與fsIsFolder一致；Windows之junction不受影響)，要判連結本身請勿帶尾端分隔字元
+ * 判定之界線(皆為與既有函數相同之既有行為，非本函數另訂)：①Windows具名管道路徑為'other'，而fsExists、fsIsFile、fsIsFolder對其皆為false(不取狀態)，故「非'none'即fsExists為true」之對照不含此類；②延伸前綴之根(\\?\C:\、\\?\UNC\伺服器\分享)取不到狀態，回傳{ error }(code為系統錯誤碼，Node 26為'EISDIR')；其直屬之資料夾(如\\?\C:\Windows)之上層無從以realpathSync解析，第二道核對出錯，回傳{ error }(code為'EINVAL'：核對得'ENOENT'、'ENOTDIR'、'EISDIR'而該項目仍存在者一律以'EINVAL'回報，不使呼叫端誤認為不存在)；兩者皆不歸為'folder'(fsIsFolder亦為false)；③POSIX路徑之尾端分隔字元(如'lnk/')由作業系統之lstat解讀為跟進該連結，故指向資料夾之連結寫成'lnk/'時為'folder'(與fsIsFolder一致；Windows之junction不受影響)，要判連結本身請勿帶尾端分隔字元
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetEntryKind.test.mjs Github}
  * @memberOf wsemi
@@ -64,12 +64,8 @@ function kindWith(fp, opt, fsFixed) {
 
     try {
 
-        //kindOne, 第二道核對(realpath、readdir)出錯者st.failed為true(kindOne於此仍回'link', 刪除類流程之fail-closed), 對外判不出不歸為他種而回{ error }
-        let st = { failed: false, err: null }
-        let kind = kindOne(fp, fs, st)
-        if (st.failed) {
-            return { error: toResultErrorDiag(st.err, dctx) }
-        }
+        //kindOne, 狀態與第二道核對(realpath、readdir)之錯誤皆拋出, 判不出不歸為他種而回{ error }(R-FS-STATE-01)
+        let kind = kindOne(fp, fs)
         return { success: kind === 'dir' ? 'folder' : kind }
     }
     catch (err) {

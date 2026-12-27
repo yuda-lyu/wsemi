@@ -66,6 +66,7 @@ import fsEnsureBins from '../src/fsEnsureBins.mjs'
 import fsGetBinManifestEntry from '../src/fsGetBinManifestEntry.mjs'
 import fsTask from '../src/fsTask.mjs'
 import { traceRec } from './tools/timeKit.mjs'
+import { errShape, stateShape } from './tools/fsErrExpect.mjs'
 
 
 //R-FS-DEPS-01(排程第492項第2批 ws492c; W-02、W-10、W-18與N-A之fs函數; 輸入規格 K2、K3、P4、V17、V19、V20、C12、S4、R-FS-INVALID-PATH-01):
@@ -813,8 +814,9 @@ describe(`fs deps fail-closed (R-FS-DEPS-01)`, function() {
             let m = await call('http://127.0.0.1:1/x', R('dl/a.bin'))
             assert.strictEqual(fetchCalls, 1)
             //第492項第3批(V20): 下載失敗之訊息為'failed to download: <原因>', 不帶網址與路徑
-            assert.strictEqual(m, 'failed to download: status[404] nf')
-            assert.ok(!String(m).startsWith('invalid '))
+            //R-FS-STATEERR-01: 拒絕值為帶code之Error
+            assert.deepStrictEqual(errShape(m), stateShape('failed to download: status[404] nf', 'E_HTTP'))
+            assert.ok(!m.message.startsWith('invalid '))
             assert.ok(!String(m).includes('127.0.0.1') && !String(m).includes('a.bin'), String(m))
         })
 

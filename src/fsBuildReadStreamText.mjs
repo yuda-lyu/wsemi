@@ -1,9 +1,10 @@
 import fs from 'fs'
 import readline from 'readline' //已是nodejs內建函數, rollup為舊版無法偵測故會提示
-import fsIsFile from './fsIsFile.mjs'
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import chkFsPath from './_chkFsPath.mjs'
+import { entryOf, wantErr } from './_fsSafe.mjs'
+import toResultError from './_toResultError.mjs'
 
 
 /**
@@ -12,7 +13,7 @@ import chkFsPath from './_chkFsPath.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsBuildReadStreamText.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入讀取檔案路徑字串
- * @returns {EventEmitter} 回傳EventEmitter，可監聽create、line、close、error事件，line事件接收讀入各列字串，create於回傳後延後派發故可被監聽。底層stream出錯(如開檔時檔案已消失、無讀取權限)以error事件回報{ fun: 'stream', msg }且隨後仍派發close。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發(通知型)：監聽器同步拋錯不使行程崩潰，其後之監聽器照呼叫；監聽器回傳之原生Promise被reject(如async監聽器)亦由本模組攔截，不成unhandledRejection。每個拋出值改以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要，監聽error時請先以fun欄位分流。fp非檔案(不存在、為資料夾)時同步拋出Error物件(fp is not a file)而不回傳EventEmitter，呼叫端須自行try，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
+ * @returns {EventEmitter} 回傳EventEmitter，可監聽create、line、close、error事件，line事件接收讀入各列字串，create於回傳後延後派發故可被監聽。底層stream出錯(如開檔時檔案已消失、無讀取權限)以error事件回報{ fun: 'stream', msg }且隨後仍派發close，msg為帶code之Error，訊息為'operation failed (code ENOENT)'(不帶路徑)。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發(通知型)：監聽器同步拋錯不使行程崩潰，其後之監聽器照呼叫；監聽器回傳之原生Promise被reject(如async監聽器)亦由本模組攔截，不成unhandledRejection。每個拋出值改以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要，監聽error時請先以fun欄位分流。fp非檔案(連結不算檔案)時同步拋出訊息為'invalid fp: must be an existing file'之Error而不回傳EventEmitter，不存在者code為'ENOENT'、資料夾為'EISDIR'、連結與特殊項目(裝置、具名管道等)為'EINVAL'(R-FS-STATEERR-01)；讀不到路徑之狀態(如無權限、開啟之檔案過多)者不當成不存在，不開啟檔案，拋出訊息為'operation failed (code EPERM)'而code為該系統錯誤碼之Error(R-FS-STATE-01)；呼叫端須自行try，路徑參數須為非空字串且不含NUL字元，無效時同步拋出沒有code之Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @example
  * need test in nodejs.
  *
@@ -79,9 +80,10 @@ function fsBuildReadStreamText(fp) {
         throw new Error(msgFp)
     }
 
-    //check
-    if (!fsIsFile(fp)) {
-        throw new Error('invalid fp: must be an existing file')
+    //check, 一次取得種類(連結不算檔案), 讀不到狀態者不當成不存在(R-FS-STATE-01); 拋出者為帶code之Error(R-FS-STATEERR-01)
+    let ent = entryOf(fp, { fs })
+    if (ent.kind !== 'file') {
+        throw toResultError(wantErr(ent, 'file', 'invalid fp: must be an existing file'))
     }
 
     //ev
@@ -90,9 +92,9 @@ function fsBuildReadStreamText(fp) {
     //stream
     let stream = fs.createReadStream(fp, { encoding: 'utf8' })
 
-    //stream error, 底層stream之error(如open時檔案已消失ENOENT、無權限EACCES)無人監聽會殺行程, readline亦不轉發, 故轉為ev之error事件; stream出錯後會自行destroy並派發close
+    //stream error, 底層stream之error(如open時檔案已消失ENOENT、無權限EACCES)無人監聽會殺行程, readline亦不轉發, 故轉為ev之error事件(msg為帶code之Error, 訊息改固定詞彙加錯誤碼, 不帶路徑); stream出錯後會自行destroy並派發close
     stream.on('error', (err) => {
-        evEmit(ev, 'error', [{ fun: 'stream', msg: err }], { tag: 'fsBuildReadStreamText' })
+        evEmit(ev, 'error', [{ fun: 'stream', msg: toResultError(err) }], { tag: 'fsBuildReadStreamText' })
     })
 
     //create, 須延後至呼叫端取得ev並註冊監聽器後才派發(同步emit時呼叫端尚未取得ev, 永遠監聽不到); nextTick早於任何I/O回呼, 而stream之open與read皆為非同步I/O, 故create必先於error、line與close

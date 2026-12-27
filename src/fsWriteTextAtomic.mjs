@@ -6,11 +6,13 @@ import fsWriteAtomic, { KIND_TEXT } from './_fsWriteAtomic.mjs'
 /**
  * 後端nodejs原子寫入utf-8文字至檔案(先以排他方式寫入同資料夾之暫存檔，再以rename取代目標檔)
  *
- * 寫入中途中止(行程被終止、當機)時，目標檔不會是寫到一半的半份，仍為原內容或完整新內容；適用於狀態檔、真理檔(fsWriteText為直接覆寫，中止時會留下半份)。不呼叫fsync，故不保證斷電後之耐久性。目標須不存在或為一般檔案，為資料夾、連結(不經之寫入其指向，亦不取代連結本身)或特殊項目者回傳error說明字串'invalid fp: must be a file or not exist'；fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑(含Windows具名管道)或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否)，不建立資料夾亦不寫入
+ * 寫入中途中止(行程被終止、當機)時，目標檔不會是寫到一半的半份，仍為原內容或完整新內容；適用於狀態檔、真理檔(fsWriteText為直接覆寫，中止時會留下半份)。不呼叫fsync，故不保證斷電後之耐久性。目標須不存在或為一般檔案，為資料夾、連結(不經之寫入其指向，亦不取代連結本身)或特殊項目者回傳error，其訊息為'invalid fp: must be a file or not exist'(code：資料夾為'EISDIR'，連結與特殊項目為'EINVAL')；fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑(含Windows具名管道)或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否)，不建立資料夾亦不寫入
  *
  * Windows下目標檔被任何行程開著(即使只讀)時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；重試用盡即回傳error，目標維持原內容，不退回就地覆寫(原opt.fallbackOverwrite已移除)
  *
  * 同fs系列函數以結果物件回報，不同步拋錯；任何失敗路徑皆清除本次建立之暫存檔(仍無法清除者附leftovers)。固定使用Node內建之fs與path(不讀呼叫端之opt.fs、opt.path)，opt只讀一般物件之自有屬性(非一般物件時各鍵取預設)，細節見fsWriteTextAtomicCore
+ *
+ * Windows上，fp之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsWriteTextAtomic.test.mjs Github}
  * @memberOf wsemi
@@ -18,12 +20,12 @@ import fsWriteAtomic, { KIND_TEXT } from './_fsWriteAtomic.mjs'
  * @param {String} c 輸入檔案內容utf-8字串，必須給定(空字串為有效內容)
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件，只讀其自有屬性，非一般物件或不可讀時各鍵取預設，預設{}
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
- * @param {Boolean} [opt.createParent=true] 輸入上層資料夾不存在時是否自動建立布林值，只有原始布林false才不建立：上層須為既存之資料夾(或指向資料夾之連結)，否則回傳error為'invalid fp: must be in an existing folder'，不建立任何項目；非預期之輸入視為未給(取預設true)，預設true(自動建立)
+ * @param {Boolean} [opt.createParent=true] 輸入上層資料夾不存在時是否自動建立布林值，只有原始布林false才不建立：上層須為既存之資料夾(或指向資料夾之連結)，否則回傳error，其訊息為'invalid fp: must be in an existing folder'(code：上層不存在為'ENOENT'，更上層之某一段為檔案者亦同；上層為檔案或特殊項目者為'ENOTDIR')，不建立任何項目；非預期之輸入視為未給(取預設true)，預設true(自動建立)
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.createParent為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsWriteTextAtomic] can not write file'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定、上層資料夾之建立)、'write'(寫入暫存檔)、'commit'(就位))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；結果物件之leftovers每一項(其error為Node原生錯誤被改為固定詞彙者)另各呼叫一次，detail為{ step, err }(step為'cleanup'，不含殘留之路徑；順序同leftovers)；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之診斷細節布林值(經getDiag之出口，label與detail同opt.funLog之診斷)，須為true才生效(給了opt.funLog者只交給opt.funLog)，入口取快照，預設false(未給opt.funLog時靜默)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsWriteTextAtomicCore，預設null
- * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串(同fsWriteText)；提供鍵error代表錯誤訊息(說明字串或Error物件，不帶輸入值；上層資料夾建立失敗者為Error物件，直接上層為檔案者code為EEXIST，更上層之路徑含檔案者code為ENOTDIR)；暫存檔無法清除時另帶leftovers為[{ fp, error }]
+ * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串(同fsWriteText)；提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表)，不帶輸入值；上層資料夾建立失敗者為Error物件，上層路徑之某一段為檔案者code為'ENOTDIR')；暫存檔無法清除時另帶leftovers為[{ fp, error }]；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
  * @example
  * need test in nodejs.
  *
@@ -45,8 +47,8 @@ import fsWriteAtomic, { KIND_TEXT } from './_fsWriteAtomic.mjs'
  *     ms.push({ 'readFileSync': fs.readFileSync(fp, 'utf8') })
  *     ms.push({ 'tmp left': fs.readdirSync(`${fdt}/abc`) })
  *
- *     let b3 = fsWriteTextAtomic(fdt, 'x') //目標為資料夾, 回傳error說明字串
- *     ms.push({ 'folder target': b3 })
+ *     let b3 = fsWriteTextAtomic(fdt, 'x') //目標為資料夾, 回傳error為帶code之Error物件
+ *     ms.push({ 'folder target': [b3.error.message, b3.error.code] })
  *
  *     let b4 = fsWriteTextAtomic('', 'x') //必須參數無效, 回傳error說明字串
  *     ms.push({ 'invalid fp': b4 })
@@ -63,7 +65,9 @@ import fsWriteAtomic, { KIND_TEXT } from './_fsWriteAtomic.mjs'
  * //   { overwrite: { success: './_test_fsWriteTextAtomic/abc/t1.json' } },
  * //   { readFileSync: '{"a":2}' },
  * //   { 'tmp left': [ 't1.json' ] },
- * //   { 'folder target': { error: 'invalid fp: must be a file or not exist' } },
+ * //   {
+ * //     'folder target': [ 'invalid fp: must be a file or not exist', 'EISDIR' ]
+ * //   },
  * //   { 'invalid fp': { error: 'invalid fp: must be a non-empty string' } }
  * // ]
  *

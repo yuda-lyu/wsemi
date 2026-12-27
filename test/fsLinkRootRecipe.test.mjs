@@ -12,6 +12,7 @@ import fsCopyFileCore from '../src/fsCopyFileCore.mjs'
 import fsDownloadFile from '../src/fsDownloadFile.mjs'
 import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, mkErr } from './tools/fsSafeKit.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規格: 各函數JSDoc所寫之用法與限制(只有文件, 不加選項)——列舉類之fd、fsCopyFile之來源本身為連結者不跟進, 先以fsRealPath取真實路徑再傳入; fsDownloadFile沒有整體時限亦不收時限選項
@@ -114,7 +115,7 @@ describe(`根或來源本身為連結者之用法(先以fsRealPath取真實路�
             },
         }
         let dep = { fs: mfs, path: path.posix }
-        assert.deepEqual(fsCopyFileCore(link, '/w/t.txt', dep), { error: M_SRC })
+        assert.deepEqual(fsCopyFileCore(link, '/w/t.txt', dep), { error: stateErr(M_SRC, 'EINVAL') })
         assert.equal(files['/w/t.txt'], undefined)
         let real = fsRealPathCore(link, dep)
         assert.equal(real, '/w/real.txt')

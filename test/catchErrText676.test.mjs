@@ -18,7 +18,6 @@ let SRC = process.env.WSEMI_ERR676_SRC ? path.resolve(process.env.WSEMI_ERR676_S
 let ALLOWED = {
     '_diagCases.mjs': 1, //診斷案例表之內部檢查訊息(`check threw: ...`), 非對外回傳值
     'cacheSt.mjs': 1, //事件訊息帶使用端fn所拋出之文字(fn之錯誤隨後原樣外拋, 非本套件原生錯誤; 讀取err包try)
-    'fsMergeFiles.mjs': 1, //Node原生錯誤(帶code)先改固定詞彙加錯誤碼(fsErrMsg, R-FS-ERRMSG-01), 其餘為本套件自建之固定訊息Error或注入物自拋之message字串(契約)
     'stru8arr2obj.mjs': 1, //僅於own.has(err)(本函數自己拋出, 訊息已為固定詞彙)時取message; 其餘分支為固定詞彙
 }
 

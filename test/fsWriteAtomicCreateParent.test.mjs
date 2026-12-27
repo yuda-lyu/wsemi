@@ -13,6 +13,7 @@ import fsDeleteFileSafeCore from '../src/fsDeleteFileSafeCore.mjs'
 import fsDeleteFolderSafeCore from '../src/fsDeleteFolderSafeCore.mjs'
 import parseNumOpt from '../src/_numOpt.mjs'
 import { makeLink, removeSandbox } from './tools/linkSandbox.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規則: R-FS-ATOMIC-01/02之上層資料夾(sgud/rule/rulebook_fs.md; 排程第917項第9項, gm916b裁5)
@@ -58,8 +59,8 @@ describe(`原子寫入之opt.createParent(排程第917項第9項)`, function() {
         })
 
         it(`${name}: 規則2 createParent: false而上層不存在、為檔案、為懸空連結者回錯誤, 不建立任何項目`, function() {
-            for (let fp of [R('n3', 'x.bin'), R('n3', 'deep', 'x.bin'), R('f.txt', 'x.bin'), R('dangling', 'x.bin')]) {
-                assert.strict.deepStrictEqual(write(fp, { createParent: false }), { error: MSG }, fp)
+            for (let [fp, code] of [[R('n3', 'x.bin'), 'ENOENT'], [R('n3', 'deep', 'x.bin'), 'ENOENT'], [R('f.txt', 'x.bin'), 'ENOTDIR'], [R('dangling', 'x.bin'), 'ENOENT']]) { //上層不存在或為懸空連結為ENOENT, 為檔案為ENOTDIR(R-FS-STATEERR-01)
+                assert.strict.deepStrictEqual(write(fp, { createParent: false }), { error: stateErr(MSG, code) }, fp)
             }
             assert.strict.strictEqual(fs.existsSync(R('n3')), false)
             assert.strict.deepStrictEqual(fs.readdirSync(root).sort(), ['dangling', 'f.txt', 'j', 'real'])
@@ -114,7 +115,7 @@ describe(`原子寫入之opt.createParent(排程第917項第9項)`, function() {
             }
         }
         assert.ok(fsWriteTextAtomicCore(R('real', 'x.txt'), 'T', { fs: f, path, createParent: false }).success)
-        assert.strict.deepStrictEqual(fsWriteTextAtomicCore(R('n8', 'x.txt'), 'T', { fs: f, path, createParent: false }), { error: MSG })
+        assert.strict.deepStrictEqual(fsWriteTextAtomicCore(R('n8', 'x.txt'), 'T', { fs: f, path, createParent: false }), { error: stateErr(MSG, 'ENOENT') })
         assert.strict.deepStrictEqual(calls, [])
     })
 
@@ -158,7 +159,7 @@ describe(`原子寫入之opt.createParent(排程第917項第9項)`, function() {
                 opt.fs = fs
                 opt.path = path
             }
-            assert.strict.deepStrictEqual(write(R(`s-${name}`, 'x.bin'), opt), { error: MSG }, name)
+            assert.strict.deepStrictEqual(write(R(`s-${name}`, 'x.bin'), opt), { error: stateErr(MSG, 'ENOENT') }, name)
             assert.strict.strictEqual(n, 1, name)
             assert.strict.strictEqual(fs.existsSync(R(`s-${name}`)), false, name)
         }

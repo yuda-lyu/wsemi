@@ -8,6 +8,7 @@ import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
 import makeCapFs from './tools/capFs.mjs'
 import { trimSep } from '../src/_fsSafe.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkErr, mkRig, evOf } from './tools/fsSafeKit.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規格: src/fsCopyFolderSafeCore.mjs、src/fsCopyFolderSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-OVERLAP-01、R-FS-COPY-LINK-01、R-FS-REALDIR-01、R-FS-ATOMIC-01規則1、2、R-FS-ERRMSG-01
@@ -120,7 +121,7 @@ describe(`fsCopyFolderSafe`, function() {
             let before = tree(d)
             for (let ow of [undefined, false, 'true', 1, new Boolean(true)]) { // eslint-disable-line no-new-wrappers
                 let r = fsCopyFolderSafe(path.join(d, 'src'), path.join(d, 'tar'), { overwrite: ow })
-                assert.deepStrictEqual(r, { error: 'invalid fpTar: must not already exist' })
+                assert.deepStrictEqual(r, { error: stateErr('invalid fpTar: must not already exist', 'EEXIST') })
             }
             assert.deepStrictEqual(tree(d), before)
         })
@@ -147,7 +148,7 @@ describe(`fsCopyFolderSafe`, function() {
             }
             for (let t of ts) {
                 let r = fsCopyFolderSafe(path.join(d, 'src'), path.join(d, t), { overwrite: true })
-                assert.deepStrictEqual(r, { error: 'invalid fpTar: must be a folder or not exist' }, t)
+                assert.deepStrictEqual(r, { error: stateErr('invalid fpTar: must be a folder or not exist', 'ENOTDIR') }, t)
             }
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
             assert.deepStrictEqual(tmpsIn(d), [])
@@ -223,7 +224,7 @@ describe(`fsCopyFolderSafe`, function() {
             let before = tree(d)
             for (let [s, t, ow] of pairs) {
                 let r = core(path.join(d, s), path.join(d, t), { overwrite: ow })
-                assert.deepStrictEqual(r, { error: 'invalid fpTar: must not be the same as, inside, or contain fpSrc' }, `${s} -> ${t}`)
+                assert.deepStrictEqual(r, { error: stateErr('invalid fpTar: must not be the same as, inside, or contain fpSrc', 'EINVAL') }, `${s} -> ${t}`)
             }
             assert.deepStrictEqual(tree(d), before)
         })
@@ -233,7 +234,7 @@ describe(`fsCopyFolderSafe`, function() {
             put(d, { ...SRC, 'outside/keep.txt': 'k' })
             makeLink(path.join(d, 'outside'), path.join(d, 'src', 'sub', 'j'))
             let r = fsCopyFolderSafe(path.join(d, 'src'), path.join(d, 'p', 'tar'))
-            assert.deepStrictEqual(r, { error: 'invalid fpSrc: must not contain a link' })
+            assert.deepStrictEqual(r, { error: stateErr('invalid fpSrc: must not contain a link', 'EINVAL') })
             assert.ok(!fs.existsSync(path.join(d, 'p'))) //不先建上層
             assert.deepStrictEqual(tmpsIn(d), [])
         })
@@ -242,8 +243,8 @@ describe(`fsCopyFolderSafe`, function() {
             let d = dir()
             put(d, { ...SRC, 'f.txt': 'F' })
             makeLink(path.join(d, 'src'), path.join(d, 'js'))
-            for (let s of ['js', 'f.txt', 'nope']) {
-                assert.deepStrictEqual(fsCopyFolderSafe(path.join(d, s), path.join(d, 'tar')), { error: 'invalid fpSrc: must be an existing folder' })
+            for (let [s, code] of [['js', 'ENOTDIR'], ['f.txt', 'ENOTDIR'], ['nope', 'ENOENT']]) { //連結與檔案、不存在之代碼(R-FS-STATEERR-01)
+                assert.deepStrictEqual(fsCopyFolderSafe(path.join(d, s), path.join(d, 'tar')), { error: stateErr('invalid fpSrc: must be an existing folder', code) })
             }
             assert.ok(!fs.existsSync(path.join(d, 'tar')))
         })
@@ -363,7 +364,7 @@ describe(`fsCopyFolderSafe`, function() {
             let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace, retries: 0 })
             assert.strictEqual(r.error.code, 'EIO')
             assert.deepStrictEqual(r.leftovers.map((v) => v.fp), [swapped]) //不刪除而回報
-            assert.strictEqual(r.leftovers[0].error, 'not removed: the folder was replaced by another entry') //JSDoc: 已被他方換成另一項目(…已非實體資料夾〔被換成連結(含junction)、檔案等〕)者不刪除而記入leftovers; 原為'invalid fd: must be a folder or not exist'(第805項③)
+            assert.deepStrictEqual(r.leftovers[0].error, stateErr('not removed: the folder was replaced by another entry', 'E_REPLACED')) //JSDoc: 已被他方換成另一項目(…已非實體資料夾〔被換成連結(含junction)、檔案等〕)者不刪除而記入leftovers; 原為'invalid fd: must be a folder or not exist'(第805項③)
             assert.ok(fs.lstatSync(swapped).isSymbolicLink())
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k']) //連結之指向不變
             fs.rmdirSync(swapped)
@@ -395,8 +396,8 @@ describe(`fsCopyFolderSafe`, function() {
     describe(`清除前比對資料夾之識別(第793項: 暫存資料夾與移開之舊目標)`, function() {
 
         //規格: fsCopyFolderSafeCore之JSDoc「暫存資料夾於建立後、舊目標於移開後即以lstatSync({ bigint: true })記其dev與ino; 清除前(每次嘗試)重取比對: 已被他方換成另一項目者不刪除而記入leftovers…; 取不到識別者亦不刪除(fail-closed)」; R-FS-SAFE-01規則11
-        let MSG_FOREIGN = 'not removed: the folder was replaced by another entry'
-        let MSG_NOID = 'not removed: the folder identity is unavailable'
+        let MSG_FOREIGN = stateErr('not removed: the folder was replaced by another entry', 'E_REPLACED')
+        let MSG_NOID = stateErr('not removed: the folder identity is unavailable', 'E_NO_ID')
         let reTmpName = /\.\d+-[0-9a-z]+-[0-9a-z]*\.tmp$/
         let FOREIGN = ['d inner', 'f inner/keep.txt=他方', 'f keep.txt=F']
 
@@ -444,7 +445,7 @@ describe(`fsCopyFolderSafe`, function() {
             assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[sw.info.fp, MSG_FOREIGN]]) //不刪除而回報(訊息不帶路徑)
             assert.deepStrictEqual(tree(sw.info.fp), FOREIGN) //他方之資料夾完整
             assert.deepStrictEqual(tree(sw.info.moved), SRC_TREE) //被移走之原暫存資料夾不受影響
-            assert.ok(rig.events.map(evOf).includes('leftover:cleanup:'))
+            assert.ok(rig.events.map(evOf).includes('leftover:cleanup:E_REPLACED')) //事件之code即error之代碼(R-FS-STATEERR-01)
             assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:rename')
             assert.ok(!fs.existsSync(path.join(d, 'tar')))
             fs.rmSync(sw.info.fp, { recursive: true })
@@ -555,8 +556,8 @@ describe(`fsCopyFolderSafe`, function() {
         describe(`就位與移回前亦比對識別(第802項②)`, function() {
 
             //規格: fsCopyFolderSafeCore之JSDoc「就位(commit)與移回(restore)亦於每次嘗試之rename前(該次attempt事件之後)重取比對: 暫存資料夾已被他方換掉者不就位而回傳error說明字串'not committed: the folder was replaced by another entry'(他方之項目不搬到目標, 其後之清除依上述比對不刪而記入leftovers); 移開之舊目標已被他方換掉者不移回而記入leftovers, 訊息'not restored: the folder was replaced by another entry'(目標維持不存在, error仍為commit之錯誤); 識別取不到者就位與移回時不比對」; R-FS-SAFE-01規則10
-            let MSG_NOT_COMMITTED = 'not committed: the folder was replaced by another entry'
-            let MSG_NOT_RESTORED = 'not restored: the folder was replaced by another entry'
+            let MSG_NOT_COMMITTED = stateErr('not committed: the folder was replaced by another entry', 'E_REPLACED')
+            let MSG_NOT_RESTORED = stateErr('not restored: the folder was replaced by another entry', 'E_REPLACED')
             let renames = (rig, step) => rig.calls.filter((c) => c.method === 'renameSync' && c.step === step).length
 
             //swapOf, 同swapAt, 但依內容挑選暫存名: want為'stage'(暫存資料夾, 內有a.txt)或'bak'(移開之舊目標, 內有old.txt); 取代時兩者並存, 不能只取第一個暫存名
@@ -582,7 +583,7 @@ describe(`fsCopyFolderSafe`, function() {
                 let sw = swapOf(d, rig.onTrace, (e) => e.type === 'attempt' && e.step === 'commit', 'stage')
                 let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace })
                 assert.ok(sw.info.fp !== '', 'the swap happened at the commit attempt') //前提: 注入確實發生
-                assert.strictEqual(r.error, MSG_NOT_COMMITTED)
+                assert.deepStrictEqual(r.error, MSG_NOT_COMMITTED)
                 assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[sw.info.fp, MSG_FOREIGN]]) //他方之資料夾亦不被清除
                 assert.ok(!fs.existsSync(path.join(d, 'tar')), 'the foreign folder is not moved to the target')
                 assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
@@ -601,7 +602,7 @@ describe(`fsCopyFolderSafe`, function() {
                 let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace, retries: 2 })
                 assert.ok(sw.info.fp !== '', 'the swap happened at the commit retry')
                 assert.ok(rig.events.map(evOf).includes('retry:commit:2:50:EBUSY')) //前提: 第1次就位以占用失敗
-                assert.strictEqual(r.error, MSG_NOT_COMMITTED)
+                assert.deepStrictEqual(r.error, MSG_NOT_COMMITTED)
                 assert.ok(!fs.existsSync(path.join(d, 'tar')))
                 assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
                 assert.strictEqual(renames(rig, 'commit'), 1) //第2次嘗試比對不符而不呼叫rename
@@ -616,7 +617,7 @@ describe(`fsCopyFolderSafe`, function() {
                 let sw = swapOf(d, rig.onTrace, (e) => e.type === 'attempt' && e.step === 'commit', 'stage')
                 let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true })
                 assert.ok(sw.info.fp !== '', 'the swap happened at the commit attempt')
-                assert.strictEqual(r.error, MSG_NOT_COMMITTED)
+                assert.deepStrictEqual(r.error, MSG_NOT_COMMITTED)
                 assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[sw.info.fp, MSG_FOREIGN]])
                 assert.deepStrictEqual(tree(path.join(d, 'tar')), ['f old.txt=O']) //舊目標之識別相符而移回
                 assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
@@ -639,7 +640,7 @@ describe(`fsCopyFolderSafe`, function() {
                 assert.deepStrictEqual(tree(sw.info.moved), ['f old.txt=O'])
                 assert.deepStrictEqual(tmpsIn(d), [path.basename(sw.info.fp)]) //本次之暫存資料夾已清除, 只留他方之資料夾
                 assert.strictEqual(renames(rig, 'restore'), 0)
-                assert.ok(rig.events.map(evOf).includes('leftover:restore:'))
+                assert.ok(rig.events.map(evOf).includes('leftover:restore:E_REPLACED'))
                 assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:restore')
                 fs.rmSync(sw.info.fp, { recursive: true })
                 fs.rmSync(sw.info.moved, { recursive: true })
@@ -692,7 +693,7 @@ describe(`fsCopyFolderSafe`, function() {
                 let sw = swapOf(d, () => {}, (e) => e.type === 'attempt' && e.step === 'commit', 'stage')
                 let r = fsCopyFolderSafe(path.join(d, 'src'), path.join(d, 'tar'), { onTrace: sw.onTrace })
                 assert.ok(sw.info.fp !== '', 'the swap happened at the commit attempt')
-                assert.strictEqual(r.error, MSG_NOT_COMMITTED)
+                assert.deepStrictEqual(r.error, MSG_NOT_COMMITTED)
                 assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[sw.info.fp, MSG_FOREIGN]])
                 assert.ok(!fs.existsSync(path.join(d, 'tar')))
                 assert.deepStrictEqual(tree(sw.info.fp), FOREIGN)
@@ -708,11 +709,11 @@ describe(`fsCopyFolderSafe`, function() {
 
         //規格: fsCopyFolderSafeCore之JSDoc「就位與移回亦於每次嘗試之rename前以lstatSync重判目標之種類(就位時先於識別之比對, 移回時後於之): 目標於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位, error為入口檢查同一組說明字串(opt.overwrite非true或放入者為實體資料夾: 'invalid fpTar: must not already exist'…; opt.overwrite為true而放入者為檔案、連結或特殊項目: 'invalid fpTar: must be a folder or not exist'), 不重試…; 移回時目標已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers, 訊息'not restored: the target already exists'」
         //  「清除前(每次嘗試)重取比對: 已被他方換成另一項目(dev或ino不同, 或已非實體資料夾〔被換成連結(含junction)、檔案等〕…)者不刪除而記入leftovers, 訊息'not removed: the folder was replaced by another entry'」; R-FS-SAFE-01規則8、10、11
-        let MSG_NOT_COMMITTED = 'not committed: the folder was replaced by another entry'
-        let MSG_TAKEN = 'not restored: the target already exists'
-        let MSG_FOREIGN = 'not removed: the folder was replaced by another entry'
-        let MSG_EXISTS = 'invalid fpTar: must not already exist'
-        let MSG_KIND = 'invalid fpTar: must be a folder or not exist'
+        let MSG_NOT_COMMITTED = stateErr('not committed: the folder was replaced by another entry', 'E_REPLACED')
+        let MSG_TAKEN = stateErr('not restored: the target already exists', 'EEXIST')
+        let MSG_FOREIGN = stateErr('not removed: the folder was replaced by another entry', 'E_REPLACED')
+        let MSG_EXISTS = stateErr('invalid fpTar: must not already exist', 'EEXIST')
+        let MSG_KIND = stateErr('invalid fpTar: must be a folder or not exist', 'ENOTDIR')
         let FOREIGN = ['d inner', 'f inner/keep.txt=他方', 'f keep.txt=F']
         let renames = (rig, step) => rig.calls.filter((c) => c.method === 'renameSync' && c.step === step).length
         let gone = (fp) => {
@@ -776,7 +777,7 @@ describe(`fsCopyFolderSafe`, function() {
             let sw = at(rig.onTrace, isCommit, () => mkForeignFile(path.join(d, 'tar'))) //backup之後
             let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true })
             assert.ok(sw.info.done, 'the file was put at the commit attempt')
-            assert.strictEqual(r.error, MSG_KIND)
+            assert.deepStrictEqual(r.error, MSG_KIND)
             let lo = r.leftovers || []
             assert.deepStrictEqual(lo.map((v) => v.error), [MSG_TAKEN])
             assert.deepStrictEqual(tree(lo[0].fp), ['f old.txt=O']) //舊目標留在其暫存名, 不刪除
@@ -784,7 +785,7 @@ describe(`fsCopyFolderSafe`, function() {
             assert.deepStrictEqual(tmpsIn(d), [path.basename(lo[0].fp)]) //暫存資料夾已清除, 只留移開之舊目標
             assert.strictEqual(renames(rig, 'commit'), 0)
             assert.strictEqual(renames(rig, 'restore'), 0)
-            assert.ok(rig.events.map(evOf).includes('leftover:restore:'))
+            assert.ok(rig.events.map(evOf).includes('leftover:restore:EEXIST'))
             assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:restore')
             fs.rmSync(lo[0].fp, { recursive: true })
         })
@@ -850,7 +851,7 @@ describe(`fsCopyFolderSafe`, function() {
             })
             let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace })
             assert.ok(sw.info.done, 'both changes happened at the commit attempt')
-            assert.strictEqual(r.error, MSG_EXISTS) //JSDoc: 就位時先於識別之比對
+            assert.deepStrictEqual(r.error, MSG_EXISTS) //JSDoc: 就位時先於識別之比對
             assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.fp, MSG_FOREIGN]])
             assert.strictEqual(fs.readFileSync(path.join(d, 'tar'), 'utf8'), '他方之檔')
             assert.deepStrictEqual(tree(info.fp), FOREIGN)
@@ -872,7 +873,7 @@ describe(`fsCopyFolderSafe`, function() {
             let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true, retries: 0 })
             assert.ok(sw.info.done, 'both changes happened at the restore attempt')
             assert.strictEqual(r.error.code, 'EIO')
-            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.fp, 'not restored: the folder was replaced by another entry']]) //JSDoc: 移回時後於識別之比對
+            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.fp, stateErr('not restored: the folder was replaced by another entry', 'E_REPLACED')]]) //JSDoc: 移回時後於識別之比對
             assert.strictEqual(fs.readFileSync(path.join(d, 'tar'), 'utf8'), '他方之檔')
             assert.deepStrictEqual(tree(info.fp), FOREIGN)
             fs.rmSync(info.fp, { recursive: true })
@@ -891,7 +892,7 @@ describe(`fsCopyFolderSafe`, function() {
             })
             let r = core(path.join(d, 'src'), path.join(d, 'tar'), { fs: rig.fs, onTrace: sw.onTrace })
             assert.ok(sw.info.done, 'the swap happened at the commit attempt')
-            assert.strictEqual(r.error, MSG_NOT_COMMITTED)
+            assert.deepStrictEqual(r.error, MSG_NOT_COMMITTED)
             assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.fp, MSG_FOREIGN]]) //原為'invalid fd: must be a folder or not exist'(vws802注記N1)
             assert.ok(gone(path.join(d, 'tar')), 'the junction is not moved to the target')
             assert.ok(fs.lstatSync(info.fp).isSymbolicLink())

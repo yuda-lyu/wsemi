@@ -53,6 +53,7 @@ import getOptReader from '../src/getOptReader.mjs'
 import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 import fsDepsOpt from '../src/_fsDepsOpt.mjs'
 import * as acorn from 'acorn'
+import { errShape, stateShape, stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規則: R-FS-DIAG-01、R-FS-MKDIR-CHK-01(sgud/rule/rulebook_fsdiag.md)
@@ -457,6 +458,7 @@ let rows = [
     },
     {
         id: 'W-fsCopyFile',
+        origCode: 'EEXIST', //上層為檔案: 系統之碼為EEXIST, 結果改ENOTDIR(R-FS-MKDIR-CHK-01規則2)
         label: lb('fsCopyFile', 'copy file'),
         run: (o) => {
             let root = mk('W-cpf')
@@ -490,6 +492,7 @@ let rows = [
     },
     {
         id: 'W-fsCreateFile',
+        origCode: 'EEXIST', //上層為檔案: 系統之碼為EEXIST, 結果改ENOTDIR(R-FS-MKDIR-CHK-01規則2)
         label: lb('fsCreateFile', 'create file'),
         run: (o) => {
             let root = mk('W-mkf')
@@ -565,6 +568,7 @@ let rows = [
     },
     {
         id: 'W-fsRenameFile',
+        origCode: 'EEXIST', //上層為檔案: 系統之碼為EEXIST, 結果改ENOTDIR(R-FS-MKDIR-CHK-01規則2)
         label: lb('fsRenameFile', 'rename file'),
         run: (o) => {
             let root = mk('W-renf')
@@ -574,6 +578,7 @@ let rows = [
     },
     {
         id: 'W-fsRenameFolder',
+        origCode: 'EEXIST', //上層為檔案: 系統之碼為EEXIST, 結果改ENOTDIR(R-FS-MKDIR-CHK-01規則2)
         label: lb('fsRenameFolder', 'rename folder'),
         run: (o) => {
             let root = mk('W-rend')
@@ -618,6 +623,7 @@ let rows = [
     },
     {
         id: 'W-fsAppendLine',
+        origCode: 'EEXIST', //上層為檔案: 系統之碼為EEXIST, 結果改ENOTDIR(R-FS-MKDIR-CHK-01規則2)
         label: lb('fsAppendLine', 'append line'),
         run: (o) => {
             let root = mk('W-apl')
@@ -751,7 +757,8 @@ let rows2 = [
     },
     {
         id: 'W-fsCopyFileSafe',
-        codes: ['EEXIST', 'ENOTDIR'], //上層為檔案而建立上層資料夾(Windows實測EEXIST)
+        codes: ['ENOTDIR'], //上層為檔案而建立上層資料夾: 系統之碼為EEXIST, 結果改ENOTDIR(R-FS-MKDIR-CHK-01規則2)
+        origCode: 'EEXIST',
         label: lb('fsCopyFileSafe', 'copy file'),
         step: 'prepare',
         run: (o) => {
@@ -798,7 +805,8 @@ let rows2 = [
     },
     {
         id: 'W-fsRenameFolderSafe',
-        codes: ['EEXIST', 'ENOTDIR'],
+        codes: ['ENOTDIR'],
+        origCode: 'EEXIST',
         label: lb('fsRenameFolderSafe', 'rename folder'),
         step: 'prepare',
         run: (o) => {
@@ -821,7 +829,8 @@ let rows2 = [
     },
     {
         id: 'W-fsWriteBufferAtomic',
-        codes: ['EEXIST', 'ENOTDIR'],
+        codes: ['ENOTDIR'],
+        origCode: 'EEXIST',
         label: lb('fsWriteBufferAtomic', 'write file'),
         step: 'prepare',
         run: (o) => {
@@ -893,7 +902,11 @@ describe(`fs結果物件之診斷出口(R-FS-DIAG-01)`, function() {
                         assert.strict.deepStrictEqual(r1.error.code, thrown.code)
                         assert.strict.deepStrictEqual(r1.error.message, `operation failed (code ${thrown.code})`)
                     }
+                    if (row.origCode) {
+                        assert.strict.deepStrictEqual(r1.error.code, 'ENOTDIR')
+                    }
                 }
+                let origCode = row.origCode || (row.parse ? undefined : r1.error.code) //診斷之錯誤碼: 改碼之列為系統之原碼, 其餘與回傳相同
 
                 //R-FS-DIAG-01規則1、6: funLog恰1次, 以(label, safe, detail)呼叫
                 assert.strict.deepStrictEqual(lg.calls.length, 1, 'funLog once')
@@ -903,12 +916,12 @@ describe(`fs結果物件之診斷出口(R-FS-DIAG-01)`, function() {
                 //規則3: label逐字
                 assert.strict.deepStrictEqual(label, row.label)
 
-                //規則4: safe只有{ errType, errCode }, errCode與回傳之code相同
+                //規則4: safe只有{ errType, errCode }, errCode為原錯誤之code(與回傳之code相同, 改碼之列除外)
                 if (row.parse) {
                     assert.strict.deepStrictEqual(safe, { errType: 'SyntaxError' }) //diag.brief: 無code者不帶errCode
                 }
                 else {
-                    assert.strict.deepStrictEqual(safe, { errType: 'Error', errCode: r1.error.code })
+                    assert.strict.deepStrictEqual(safe, { errType: 'Error', errCode: origCode })
                 }
 
                 //規則5: detail為原錯誤(遮罩副本), 走訪樹者為{ rel, err }; 不含夾具之絕對路徑
@@ -916,12 +929,12 @@ describe(`fs結果物件之診斷出口(R-FS-DIAG-01)`, function() {
                     assert.strict.deepStrictEqual(Object.keys(detail).sort(), ['err', 'rel'])
                     assert.strict.deepStrictEqual(detail.rel, row.rel)
                     assert.ok(detail.err instanceof Error, 'detail.err must be an Error')
-                    assert.strict.deepStrictEqual(detail.err.code, r1.error.code)
+                    assert.strict.deepStrictEqual(detail.err.code, origCode)
                 }
                 else {
                     assert.ok(detail instanceof Error, 'detail must be an Error')
                     if (!row.parse) {
-                        assert.strict.deepStrictEqual(detail.code, r1.error.code)
+                        assert.strict.deepStrictEqual(detail.code, origCode)
                     }
                 }
                 //規則5: detail之錯誤為原錯誤(保有syscall; 淨化後之Error只有code), 替身拋出者之syscall逐字相同(外審B第2、12條)
@@ -1525,7 +1538,7 @@ describe(`R-FS-DIAG-01 corrections after the external reviews (ws1043b)`, functi
         }
     })
 
-    //B6(外審B第10條): fsCleanFolderCore建立目標之失敗同修前(經fsCreateFolderCore之說明字串, 不改為mkdir之碼)
+    //B6(外審B第10條): fsCleanFolderCore建立目標之失敗即fsCreateFolderCore之結果(狀態不合: 固定訊息、代碼ENOTDIR, 不改為mkdir之碼; R-FS-STATEERR-01)
     it(`B6 fsCleanFolderCore: fd judged missing then found to be a file gives 'invalid fd: must be a folder or not exist' and no diag`, function() {
         let root = mk('B6')
         put(root, { 'f.txt': 'f' })
@@ -1542,7 +1555,7 @@ describe(`R-FS-DIAG-01 corrections after the external reviews (ws1043b)`, functi
         })
         let lg = mkLog()
         let r = fsCleanFolderCore(fd, { fs: fsx, path, funLog: lg.funLog })
-        assert.strict.deepStrictEqual(r, { error: 'invalid fd: must be a folder or not exist' })
+        assert.strict.deepStrictEqual([Object.keys(r), errShape(r.error)], [['error'], stateShape('invalid fd: must be a folder or not exist', 'ENOTDIR')])
         assert.strict.deepStrictEqual(lg.calls.length, 0)
         assert.strict.deepStrictEqual(fs.readFileSync(fd, 'utf8'), 'f')
     })
@@ -1574,7 +1587,7 @@ describe(`R-FS-DIAG-01 corrections after the external reviews (ws1043b)`, functi
         catch (e) {
             err = e
         }
-        assert.strict.deepStrictEqual(err, 'invalid fpsIn[0]: must be an existing file')
+        assert.strict.deepStrictEqual(errShape(err), stateShape('invalid fpsIn[0]: must be an existing file', 'ENOENT'))
         assert.strict.deepStrictEqual(fs.readFileSync(path.join(root, 'blk'), 'utf8'), 'f')
     })
 
@@ -1599,7 +1612,7 @@ describe(`R-FS-DIAG-01 corrections after the external reviews (ws1043b)`, functi
         let lg = mkLog()
         let r = fsCopyFolderCore(path.join(root, 'src'), path.join(root, 'tar'), { fs: fsx, path, useSync: true, funLog: lg.funLog })
         assert.strict.deepStrictEqual(raced, 1, 'the race must happen')
-        assert.strict.deepStrictEqual(r, { error: 'invalid fpSrc: must be an existing folder' })
+        assert.strict.deepStrictEqual(r, { error: stateErr('invalid fpSrc: must be an existing folder', 'ENOTDIR') })
         assert.strict.deepStrictEqual(lg.calls.length, 0)
     })
 
@@ -1625,7 +1638,7 @@ describe(`R-FS-DIAG-01 corrections after the external reviews (ws1043b)`, functi
         let lg = mkLog()
         let r = fsCopyFolderCore(path.join(root, 'src'), path.join(root, 'tar'), { fs: fsx, path, useSync: true, funLog: lg.funLog })
         assert.strict.deepStrictEqual(raced, 1, 'the race must happen')
-        assert.strict.deepStrictEqual(r, { error: 'invalid fpSrc: must be an existing folder' })
+        assert.strict.deepStrictEqual(r, { error: stateErr('invalid fpSrc: must be an existing folder', 'ENOTDIR') })
         assert.strict.deepStrictEqual(lg.calls.length, 0)
         assert.strict.deepStrictEqual(fs.existsSync(path.join(tarSub, 'b.txt')), false)
     })
@@ -1708,12 +1721,14 @@ describe(`R-FS-DIAG-01 批2(ws1043c): Safe系與原子寫入之診斷出口`, fu
                     assert.ok(row.codes.includes(r1.error.code), `code must be one of ${row.codes.join(', ')}`)
                 }
 
+                let origCode = row.origCode || r1.error.code //診斷之錯誤碼: 改碼之列為系統之原碼, 其餘與回傳相同
+
                 //主控裁示3、4: 每次失敗只出一次, 以(label, safe, detail)呼叫, label依對外函數名
                 assert.strict.deepStrictEqual(lg.calls.length, 1, 'funLog once')
                 let [label, safe, detail] = lg.calls[0]
                 assert.strict.deepStrictEqual(lg.calls[0].length, 3)
                 assert.strict.deepStrictEqual(label, row.label)
-                assert.strict.deepStrictEqual(safe, { errType: 'Error', errCode: r1.error.code })
+                assert.strict.deepStrictEqual(safe, { errType: 'Error', errCode: origCode })
 
                 //規則5(批2): detail為{ step, err }, copy步之走訪為{ step, rel, err }; err為原錯誤(保有syscall), 不含夾具之絕對路徑
                 assert.strict.deepStrictEqual(Object.keys(detail).sort(), row.rel !== undefined ? ['err', 'rel', 'step'] : ['err', 'step'])
@@ -1722,13 +1737,13 @@ describe(`R-FS-DIAG-01 批2(ws1043c): Safe系與原子寫入之診斷出口`, fu
                     assert.strict.deepStrictEqual(detail.rel, row.rel)
                 }
                 assert.ok(detail.err instanceof Error, 'detail.err must be an Error')
-                assert.strict.deepStrictEqual(detail.err.code, r1.error.code)
+                assert.strict.deepStrictEqual(detail.err.code, origCode)
                 assert.ok(typeof detail.err.syscall === 'string' && detail.err.syscall !== '', 'detail.err must be the original error with syscall')
                 if (thrown !== null) {
                     assert.strict.deepStrictEqual([detail.err.code, detail.err.syscall], [thrown.code, thrown.syscall])
                 }
-                //回傳之訊息由原錯誤之碼組成(R-FS-ERRMSG-01; 原錯誤為fs實際拋出者, 不經淨化)
-                assert.strict.deepStrictEqual(r1.error.message, `operation failed (code ${detail.err.code})`)
+                //回傳之訊息由原錯誤之碼組成(R-FS-ERRMSG-01; 原錯誤為fs實際拋出者, 不經淨化), 改碼之列為改後之碼
+                assert.strict.deepStrictEqual(r1.error.message, `operation failed (code ${row.origCode ? 'ENOTDIR' : detail.err.code})`)
                 assert.ok(noAbs(detail), 'detail must not contain the absolute path')
             })
         }
@@ -1835,9 +1850,9 @@ describe(`R-FS-DIAG-01 批2(ws1043c): Safe系與原子寫入之診斷出口`, fu
                 fsRenameFileSafeCore(path.join(root, 'a.txt'), path.join(root, 'b.txt'), { fs: fsx, path, logDetail: true }),
                 fsWriteTextAtomic(path.join(root, 'fileP.txt', 'c.txt'), 'x', { logDetail: true }),
             ])
-            //外審B F10: 獨立之預期(上層為檔案而建立上層資料夾: Windows實測EEXIST)
+            //外審B F10: 獨立之預期(上層為檔案而建立上層資料夾: ENOTDIR, R-FS-MKDIR-CHK-01規則2)
             assert.strict.deepStrictEqual(r[0].error.message, 'operation failed (code EXDEV)')
-            assert.ok(['EEXIST', 'ENOTDIR'].includes(r[1].error.code), 'code of creating a folder over a file')
+            assert.strict.deepStrictEqual(r[1].error.code, 'ENOTDIR', 'code of creating a folder over a file')
             assert.strict.deepStrictEqual(r[1].error.message, `operation failed (code ${r[1].error.code})`)
             assert.strict.deepStrictEqual(out.map((v) => [v[0], v[1].length, v[1][0], v[1][1].step]), [
                 ['log', 2, lb('fsRenameFileSafe', 'rename file'), 'commit'],
@@ -1860,8 +1875,8 @@ describe(`R-FS-DIAG-01 批2(ws1043c): Safe系與原子寫入之診斷出口`, fu
                 fsDeleteFileSafeCore(path.join(root, 'a.txt'), { fs: fsx, retries: 0, funLog: lg.funLog }),
                 fsWriteTextAtomicCore(path.join(root, 'd'), 'x', { fs, path, funLog: lg.funLog }),
             ]
-            //外審B F10: 逐字之預期(資料夾目標為種類之固定訊息)
-            assert.strict.deepStrictEqual(rs.map((v) => v.error), ['invalid fpSrc: must be an existing file', 'plain string', 'invalid fp: must be a file or not exist'])
+            //外審B F10: 逐字之預期(資料夾目標為種類之固定訊息); 狀態不合為帶代碼之Error而不出診斷(R-FS-STATEERR-01)
+            assert.strict.deepStrictEqual(rs.map((v) => v.error), [stateErr('invalid fpSrc: must be an existing file', 'ENOENT'), 'plain string', stateErr('invalid fp: must be a file or not exist', 'EISDIR')])
             assert.strict.deepStrictEqual(lg.calls, [])
         })
 

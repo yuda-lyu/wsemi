@@ -41,6 +41,7 @@ import fsEnsureBins from '../src/fsEnsureBins.mjs'
 import fsGetBinManifestEntry from '../src/fsGetBinManifestEntry.mjs'
 import toResultError from '../src/_toResultError.mjs'
 import fsErrMsg, { fsErrCode, fsErrSan, fsErrMsgNet, fsErrCause } from '../src/_fsErrMsg.mjs'
+import { errShape, stateShape, sysShape } from './tools/fsErrExpect.mjs'
 
 
 //第492項第3批 N-C、W-23: 錯誤訊息、console輸出、{ error }／reject之內容不得回顯路徑、網址、輸入值(V20), 依參數位置與期望寫(V19); 原生錯誤改固定詞彙加錯誤碼(R-FS-ERRMSG-01)
@@ -95,28 +96,28 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
     describe(`「不是檔案/資料夾/已存在」之訊息(結果物件)`, function() {
 
         let cases = [
-            ['fsCopyFile(來源不存在)', () => fsCopyFile(fpNope, path.join(fdT, 'o1.txt')), 'invalid fpSrc: must be an existing file'],
-            ['fsCopyFile(來源為資料夾)', () => fsCopyFile(fdSub, path.join(fdT, 'o2.txt')), 'invalid fpSrc: must be an existing file'],
-            ['fsCopyFile(useSync:false)', () => fsCopyFile(fpNope, path.join(fdT, 'o3.txt'), { useSync: false }), 'invalid fpSrc: must be an existing file'],
-            ['fsCopyFolder(來源不存在)', () => fsCopyFolder(fdNope, path.join(fdT, 'o4')), 'invalid fpSrc: must be an existing folder'],
-            ['fsCopyFolder(useSync:false)', () => fsCopyFolder(fpFile, path.join(fdT, 'o5'), { useSync: false }), 'invalid fpSrc: must be an existing folder'],
-            ['fsCreateFile(已存在之檔)', () => fsCreateFile(fpFile, 'x'), 'invalid fp: must not already exist'],
-            ['fsCreateFile(已存在之資料夾)', () => fsCreateFile(fdSub, 'x'), 'invalid fp: must not already exist'],
-            ['fsCreateFolder(已存在之檔)', () => fsCreateFolder(fpFile), 'invalid fd: must be a folder or not exist'],
-            ['fsDeleteFile(為資料夾)', () => fsDeleteFile(fdSub), 'invalid fp: must be a file or not exist'],
-            ['fsDeleteFolder(為檔案)', () => fsDeleteFolder(fpFile), 'invalid fd: must be a folder or not exist'],
-            ['fsRenameFile(原路徑不存在)', () => fsRenameFile(fpNope, path.join(fdT, 'r1.txt')), 'invalid fpOld: must be an existing file'],
-            ['fsRenameFile(新路徑已存在)', () => fsRenameFile(fpFile, fdSub), 'invalid fpNew: must not already exist'],
-            ['fsRenameFolder(原路徑不存在)', () => fsRenameFolder(fdNope, path.join(fdT, 'r2')), 'invalid fdOld: must be an existing folder'],
-            ['fsRenameFolder(新路徑已存在)', () => fsRenameFolder(fdSub, fpFile), 'invalid fdNew: must not already exist'],
+            ['fsCopyFile(來源不存在)', () => fsCopyFile(fpNope, path.join(fdT, 'o1.txt')), 'invalid fpSrc: must be an existing file', 'ENOENT'],
+            ['fsCopyFile(來源為資料夾)', () => fsCopyFile(fdSub, path.join(fdT, 'o2.txt')), 'invalid fpSrc: must be an existing file', 'EISDIR'],
+            ['fsCopyFile(useSync:false)', () => fsCopyFile(fpNope, path.join(fdT, 'o3.txt'), { useSync: false }), 'invalid fpSrc: must be an existing file', 'ENOENT'],
+            ['fsCopyFolder(來源不存在)', () => fsCopyFolder(fdNope, path.join(fdT, 'o4')), 'invalid fpSrc: must be an existing folder', 'ENOENT'],
+            ['fsCopyFolder(useSync:false)', () => fsCopyFolder(fpFile, path.join(fdT, 'o5'), { useSync: false }), 'invalid fpSrc: must be an existing folder', 'ENOTDIR'],
+            ['fsCreateFile(已存在之檔)', () => fsCreateFile(fpFile, 'x'), 'invalid fp: must not already exist', 'EEXIST'],
+            ['fsCreateFile(已存在之資料夾)', () => fsCreateFile(fdSub, 'x'), 'invalid fp: must not already exist', 'EEXIST'],
+            ['fsCreateFolder(已存在之檔)', () => fsCreateFolder(fpFile), 'invalid fd: must be a folder or not exist', 'ENOTDIR'],
+            ['fsDeleteFile(為資料夾)', () => fsDeleteFile(fdSub), 'invalid fp: must be a file or not exist', 'EISDIR'],
+            ['fsDeleteFolder(為檔案)', () => fsDeleteFolder(fpFile), 'invalid fd: must be a folder or not exist', 'ENOTDIR'],
+            ['fsRenameFile(原路徑不存在)', () => fsRenameFile(fpNope, path.join(fdT, 'r1.txt')), 'invalid fpOld: must be an existing file', 'ENOENT'],
+            ['fsRenameFile(新路徑已存在)', () => fsRenameFile(fpFile, fdSub), 'invalid fpNew: must not already exist', 'EEXIST'],
+            ['fsRenameFolder(原路徑不存在)', () => fsRenameFolder(fdNope, path.join(fdT, 'r2')), 'invalid fdOld: must be an existing folder', 'ENOENT'],
+            ['fsRenameFolder(新路徑已存在)', () => fsRenameFolder(fdSub, fpFile), 'invalid fdNew: must not already exist', 'EEXIST'],
             ['fsWriteJson(inp非物件)', () => fsWriteJson(path.join(fdT, 'j.json'), 5), 'invalid inp: must be an object or array'],
         ]
 
-        for (let [n, f, msg] of cases) {
+        for (let [n, f, msg, code] of cases) {
             it(`${n} should return error '${msg}' without the path`, async function() {
-                //規格: V19(invalid <名稱>: must be <種類>)、V20(不帶值)
+                //規格: V19(invalid <名稱>: must be <種類>)、V20(不帶值); 給code者為狀態不合之Error(R-FS-STATEERR-01), 未給者為說明字串
                 let r = await f()
-                assert.strict.deepStrictEqual(r.error, msg)
+                assert.strict.deepStrictEqual(errShape(r.error), code ? stateShape(msg, code) : ['string', msg])
                 assert.strict.deepStrictEqual(Object.keys(r), ['error'])
                 noLeak(r.error, n)
             })
@@ -128,42 +129,43 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
 
         let fp = fpNope
         let rejCases = [
-            ['fsGetFileHash(不存在)', () => fsGetFileHash(fp), 'invalid fp: must be an existing file'],
-            ['fsGetFileBasicHash(不存在)', () => fsGetFileBasicHash(fp), 'invalid fp: must be an existing file'],
-            ['fsGetFileXxHash(不存在)', () => fsGetFileXxHash(fp), 'invalid fp: must be an existing file'],
-            ['fsGetFolderBasicHash(不存在)', () => fsGetFolderBasicHash(fdNope), 'invalid fd: must be an existing folder'],
-            ['fsGetFilesWithHashInFolder(不存在)', () => fsGetFilesWithHashInFolder(fdNope), 'invalid fd: must be an existing folder'],
-            ['fsTreeFolderWithHash(為檔案)', () => fsTreeFolderWithHash(fpFile), 'invalid fd: must be an existing folder'],
-            ['fsSyncFolder(來源不存在)', () => fsSyncFolder(fdNope, path.join(fdT, 's1')), 'invalid fdSrc: must be an existing folder'],
-            ['fsMergeFiles(切片不存在)', () => fsMergeFiles([fpNope], path.join(fdT, 'm1.txt')), 'invalid fpsIn[0]: must be an existing file'],
+            ['fsGetFileHash(不存在)', () => fsGetFileHash(fp), 'invalid fp: must be an existing file', 'ENOENT'],
+            ['fsGetFileBasicHash(不存在)', () => fsGetFileBasicHash(fp), 'invalid fp: must be an existing file', 'ENOENT'],
+            ['fsGetFileXxHash(不存在)', () => fsGetFileXxHash(fp), 'invalid fp: must be an existing file', 'ENOENT'],
+            ['fsGetFolderBasicHash(不存在)', () => fsGetFolderBasicHash(fdNope), 'invalid fd: must be an existing folder', 'ENOENT'],
+            ['fsGetFilesWithHashInFolder(不存在)', () => fsGetFilesWithHashInFolder(fdNope), 'invalid fd: must be an existing folder', 'ENOENT'],
+            ['fsTreeFolderWithHash(為檔案)', () => fsTreeFolderWithHash(fpFile), 'invalid fd: must be an existing folder', 'ENOTDIR'],
+            ['fsSyncFolder(來源不存在)', () => fsSyncFolder(fdNope, path.join(fdT, 's1')), 'invalid fdSrc: must be an existing folder', 'ENOENT'],
+            ['fsMergeFiles(切片不存在)', () => fsMergeFiles([fpNope], path.join(fdT, 'm1.txt')), 'invalid fpsIn[0]: must be an existing file', 'ENOENT'],
             ['fsMergeFiles(空陣列)', () => fsMergeFiles([], path.join(fdT, 'm2.txt')), 'invalid fpsIn: must be a non-empty array'],
             ['fsMergeFiles(第二片不存在)', () => {
                 //合併成功之切片會被刪除, 故用專屬切片檔, 不動共用之夾具檔
                 let piece = path.join(fdT, 'm3-piece.txt')
                 fs.writeFileSync(piece, 'p')
                 return fsMergeFiles([piece, fpNope], path.join(fdT, 'm3.txt'))
-            }, 'invalid fpsIn[1]: must be an existing file'],
-            ['fsGetBinManifestEntry(為資料夾)', () => fsGetBinManifestEntry(fdSub), 'Error: invalid fp: must be an existing file'],
-            ['fsGetBinManifestEntry(不存在, 原生錯誤)', () => fsGetBinManifestEntry(fpNope), 'operation failed (code ENOENT)'],
+            }, 'invalid fpsIn[1]: must be an existing file', 'ENOENT'],
+            ['fsGetBinManifestEntry(為資料夾)', () => fsGetBinManifestEntry(fdSub), 'invalid fp: must be an existing file', 'EISDIR'],
+            ['fsGetBinManifestEntry(不存在, 原生錯誤)', () => fsGetBinManifestEntry(fpNope), 'operation failed (code ENOENT)', 'ENOENT'],
         ]
 
-        for (let [n, f, msg] of rejCases) {
-            it(`${n} should reject the string '${msg}' without the path`, async function() {
+        //有第4項(code)者為帶code之Error(R-FS-STATEERR-01), 其餘為說明字串
+        for (let [n, f, msg, code] of rejCases) {
+            it(`${n} should reject ${code ? `an Error with the code ${code}` : 'the string'} '${msg}' without the path`, async function() {
                 let r = await rej(f())
-                assert.strict.deepStrictEqual(r.err, msg)
+                assert.strict.deepStrictEqual(errShape(r.err), code ? stateShape(msg, code) : ['string', msg])
                 noLeak(r.err, n)
             })
         }
 
-        //fsDeleteFileSafe、fsDeleteFolderSafe(ws765b起為同步結果物件, Safe系): 種類不合之error為固定說明字串, 不帶路徑
+        //fsDeleteFileSafe、fsDeleteFolderSafe(ws765b起為同步結果物件, Safe系): 種類不合之error為固定訊息且帶代碼之Error(R-FS-STATEERR-01), 不帶路徑
         let resCases = [
-            ['fsDeleteFileSafe(為資料夾)', () => fsDeleteFileSafe(fdSub), 'invalid fp: must be a file or not exist'],
-            ['fsDeleteFolderSafe(為檔案)', () => fsDeleteFolderSafe(fpFile), 'invalid fd: must be a folder or not exist'],
+            ['fsDeleteFileSafe(為資料夾)', () => fsDeleteFileSafe(fdSub), 'invalid fp: must be a file or not exist', 'EISDIR'],
+            ['fsDeleteFolderSafe(為檔案)', () => fsDeleteFolderSafe(fpFile), 'invalid fd: must be a folder or not exist', 'ENOTDIR'],
         ]
-        for (let [n, f, msg] of resCases) {
-            it(`${n} should return { error: '${msg}' } without the path`, function() {
+        for (let [n, f, msg, code] of resCases) {
+            it(`${n} should return an Error with the code ${code} and '${msg}' without the path`, function() {
                 let r = f()
-                assert.strict.deepStrictEqual(r, { error: msg })
+                assert.strict.deepStrictEqual([Object.keys(r), errShape(r.error)], [['error'], stateShape(msg, code)])
                 noLeak(r.error, n)
             })
         }
@@ -261,11 +263,11 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
 
         it(`fsReadJson, fsWriteText, fsCleanFolder should also return the sanitized Error for a native error`, function() {
             let r1 = fsReadJson(fpNope)
-            let r2 = fsWriteText(path.join(fpFile, 'child.txt'), 'x') //父為檔案: 建立上層資料夾即失敗而回其原生錯誤EEXIST(R-FS-MKDIR-CHK-01, 破壞性變更第124項; 原: 建立失敗被吞, 由寫檔報ENOTDIR或平台之ENOENT)
-            let r3 = fsCleanFolder(fpFile) //一般檔案: 走「不是資料夾」之固定字串分支(未經原生錯誤), 僅確認不帶路徑
+            let r2 = fsWriteText(path.join(fpFile, 'child.txt'), 'x') //父為檔案: 建立上層資料夾即失敗, 系統之EEXIST改ENOTDIR(R-FS-MKDIR-CHK-01規則2)
+            let r3 = fsCleanFolder(fpFile) //一般檔案: 走「不是資料夾」之狀態不合分支(未經原生錯誤), 僅確認不帶路徑
             assert.strict.deepStrictEqual(r1.error.message, 'operation failed (code ENOENT)')
-            assert.strict.deepStrictEqual(r2.error.message, 'operation failed (code EEXIST)')
-            assert.strict.deepStrictEqual(r3.error, 'invalid fd: must be a folder or not exist')
+            assert.strict.deepStrictEqual(r2.error.message, 'operation failed (code ENOTDIR)')
+            assert.strict.deepStrictEqual(errShape(r3.error), stateShape('invalid fd: must be a folder or not exist', 'ENOTDIR'))
             for (let r of [r1, r2, r3]) {
                 noLeak(r.error, 'result')
             }
@@ -301,7 +303,7 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
             assert.strict.deepStrictEqual(fs.existsSync(fpFile), true)
         })
 
-        it(`the public wrappers should reject the fixed string when expanding opt throws a native error (an option getter), not the message of the native error`, async function() {
+        it(`the public wrappers should reject the fixed message when expanding opt throws a native error (an option getter), not the message of the native error`, async function() {
             //外審(terra)指出: 展開opt之getter拋出原生錯誤(ENOENT帶path)時, 對外包裝以errToStr或原message reject, 繞過固定詞彙
             let nat = nativeErr('ENOENT', fpNope)
             let opt = {
@@ -310,6 +312,7 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
                 }
             }
             let fpOut = path.join(fdT, 'merge-out.txt')
+            //皆以帶code之Error拒絕(R-FS-STATEERR-01)
             let fns = [
                 ['fsGetFileHash', () => fsGetFileHash(fpFile, opt)],
                 ['fsGetFileBasicHash', () => fsGetFileBasicHash(fpFile, opt)],
@@ -322,7 +325,8 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
             ]
             for (let [n, f] of fns) {
                 let r = await rej(f())
-                assert.strict.deepStrictEqual([n, r.err], [n, 'operation failed (code ENOENT)'])
+                assert.strict.deepStrictEqual([n, ...errShape(r.err)], [n, ...sysShape('ENOENT')])
+                noLeak(r.err, n)
             }
             //fsDeleteFileSafe、fsDeleteFolderSafe(774b起不展開opt, V4丙): 對外函數不讀opt.fs(其getter不被呼叫)而以內建fs執行, 故以本案專用之拋棄式夾具呼叫; Core經getOptReader讀opt.fs, getter拋出之原生錯誤為讀取拋錯 → 相依無效之說明字串(不含原生訊息與路徑), 不刪除
             let nGet = 0
@@ -343,16 +347,18 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
                 assert.ok(!r.error.includes(fpNope) && !r.error.includes('ENOENT'), n) //不含原生訊息
             }
             assert.ok(fs.existsSync(fpFile) && fs.existsSync(fdSub)) //未刪除
-            //無code之錯誤(使用端自拋)維持原form: 以其message(fsMergeFiles)或'Error: 訊息'(其餘)reject
+            //無code之錯誤(使用端自拋)原樣拒絕(R-FS-STATEERR-01)
             let own = {
                 get fs() {
                     throw new Error('caller getter failed')
                 }
             }
-            assert.strict.deepStrictEqual([(await rej(fsMergeFiles([fpFile], fpOut, own))).err, (await rej(fsGetFileHash(fpFile, own))).err], ['caller getter failed', 'Error: caller getter failed'])
+            for (let f of [() => fsMergeFiles([fpFile], fpOut, own), () => fsGetFileHash(fpFile, own)]) {
+                assert.strict.deepStrictEqual(errShape((await rej(f())).err), ['Error', 'caller getter failed', null])
+            }
         })
 
-        it(`fsMergeFilesCore should reject a string (not an Error object) when reading an element of fpsIn throws a native error`, async function() {
+        it(`fsMergeFilesCore should reject an Error with the fixed message and the code when reading an element of fpsIn throws a native error`, async function() {
             let nat = nativeErr('ENOENT', fpNope)
             //第2個元素之讀取拋原生錯誤(isearr只於長度為1時讀取第1個元素, 長度為2時不讀, 故錯誤於合併處理讀取元素時才拋出, 走固定詞彙之失敗通道)
             let arr = [fpFile, fpFile]
@@ -362,7 +368,8 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
                 }
             })
             let r = await rej(fsMergeFiles(arr, path.join(fdT, 'merge-out2.txt')))
-            assert.strict.deepStrictEqual([typeof r.err, r.err], ['string', 'operation failed (code ENOENT)'])
+            assert.strict.deepStrictEqual(errShape(r.err), sysShape('ENOENT'))
+            noLeak(r.err, 'fsMergeFiles')
             assert.strict.deepStrictEqual(fs.existsSync(path.join(fdT, 'merge-out2.txt')), false)
         })
 
@@ -452,13 +459,13 @@ describe(`fs 訊息不帶值(V20)與原生錯誤固定詞彙(R-FS-ERRMSG-01)`, f
             await new Promise((resolve) => server.close(resolve))
         })
 
-        it(`fsDownloadFile should reject 'failed to download: status[404] Not Found' without the url and the path`, async function() {
+        it(`fsDownloadFile should reject an Error with the code E_HTTP and the message 'failed to download: status[404] Not Found' without the url and the path`, async function() {
             let url = `http://127.0.0.1:${port}/${tok}/a.bin`
             let fpOut = path.join(fdT, 'dl1', 'a.bin')
             let r = await rej(fsDownloadFile(url, fpOut))
-            assert.strict.deepStrictEqual(r.err, 'failed to download: status[404] Not Found')
+            assert.strict.deepStrictEqual(errShape(r.err), stateShape('failed to download: status[404] Not Found', 'E_HTTP'))
             let temps = fs.existsSync(path.dirname(fpOut)) ? fs.readdirSync(path.dirname(fpOut)).filter((n) => n.startsWith('a.bin.')) : [] //暫存檔名每次唯一(c774起, 原為'<fpOut>.download'): 以「檔名加'.'起首」判定
-            assert.strict.deepStrictEqual([r.err.includes(String(port)), fs.existsSync(fpOut), temps], [false, false, []])
+            assert.strict.deepStrictEqual([r.err.message.includes(String(port)), fs.existsSync(fpOut), temps], [false, false, []])
             noLeak(r.err, 'fsDownloadFile')
         })
 

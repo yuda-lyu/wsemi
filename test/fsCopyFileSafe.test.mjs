@@ -10,6 +10,7 @@ import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkErr, thrower, counted, mkRig, evOf } from './tools/fsSafeKit.mjs'
 import { recFs, PROTECTED } from './tools/fsDelSafeKit.mjs'
 import crypto from 'crypto'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規格: src/fsCopyFileSafeCore.mjs、src/fsCopyFileSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-ATOMIC-01規則1、2(上層建立、占用類重試)、R-FS-SAMEFILE-01規則6、R-FS-HARDLINK-01(改名只取代目錄項)、R-FS-ERRMSG-01
@@ -120,7 +121,7 @@ describe(`fsCopyFileSafe`, function() {
             let before = tree(d)
             let ev = []
             let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'tar'), { onTrace: (e) => ev.push(evOf(e)) })
-            assert.deepStrictEqual(r, { error: 'invalid fpTar: must be a file or not exist' })
+            assert.deepStrictEqual(r, { error: stateErr('invalid fpTar: must be a file or not exist', 'EISDIR') })
             assert.deepStrictEqual(tree(d), before)
             assert.deepStrictEqual(ev, ['done:false:prepare']) //未嘗試rename(Windows之資料夾目標回EPERM, 不得被當占用類重試)
         })
@@ -130,7 +131,7 @@ describe(`fsCopyFileSafe`, function() {
             put(d, { 's.txt': 'n', 'outside/keep.txt': 'k' })
             makeLink(path.join(d, 'outside'), path.join(d, 'j'))
             let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'j'))
-            assert.deepStrictEqual(r, { error: 'invalid fpTar: must be a file or not exist' })
+            assert.deepStrictEqual(r, { error: stateErr('invalid fpTar: must be a file or not exist', 'EINVAL') })
             assert.ok(fs.lstatSync(path.join(d, 'j')).isSymbolicLink()) //連結仍在
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
             assert.deepStrictEqual(tmpsIn(d), [])
@@ -144,7 +145,7 @@ describe(`fsCopyFileSafe`, function() {
             put(d, { 's.txt': 'n', 'outside/keep.txt': 'k' })
             assert.ok(makeMountLink(path.join(d, 'outside'), path.join(d, 'm')), 'mount-point junction must be created')
             let r = fsCopyFileSafe(path.join(d, 's.txt'), path.join(d, 'm'))
-            assert.deepStrictEqual(r, { error: 'invalid fpTar: must be a file or not exist' })
+            assert.deepStrictEqual(r, { error: stateErr('invalid fpTar: must be a file or not exist', 'EINVAL') })
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
         })
 
@@ -155,7 +156,7 @@ describe(`fsCopyFileSafe`, function() {
             fs.copyFileSync(path.join(d, 'victim.txt'), fpLink)
             let lfs = { ...fs, lstatSync: (p, ...a) => (p === fpLink ? Object.assign(fs.lstatSync(p, ...a), { isSymbolicLink: () => true, isFile: () => false }) : fs.lstatSync(p, ...a)) }
             let r = core(path.join(d, 's.txt'), fpLink, { fs: lfs })
-            assert.deepStrictEqual(r, { error: 'invalid fpTar: must be a file or not exist' })
+            assert.deepStrictEqual(r, { error: stateErr('invalid fpTar: must be a file or not exist', 'EINVAL') })
             assert.strictEqual(rd(path.join(d, 'victim.txt')), 'v')
         })
 
@@ -190,9 +191,9 @@ describe(`fsCopyFileSafe`, function() {
             let d = dir()
             put(d, { 'sd/a.txt': 'a' })
             makeLink(path.join(d, 'sd'), path.join(d, 'j'))
-            for (let s of ['nope.txt', 'sd', 'j']) {
+            for (let [s, code] of [['nope.txt', 'ENOENT'], ['sd', 'EISDIR'], ['j', 'EINVAL']]) { //不存在、資料夾、連結之代碼(R-FS-STATEERR-01)
                 let r = fsCopyFileSafe(path.join(d, s), path.join(d, 't.txt'))
-                assert.deepStrictEqual(r, { error: 'invalid fpSrc: must be an existing file' })
+                assert.deepStrictEqual(r, { error: stateErr('invalid fpSrc: must be an existing file', code) })
             }
             assert.ok(!fs.existsSync(path.join(d, 't.txt')))
         })
@@ -343,10 +344,10 @@ describe(`fsCopyFileSafe`, function() {
                     assert.ok(nId >= 1, 'the identity was requested') //前提: 注入之fs有作用
                     assert.strictEqual(r.error.code, 'EIO')
                     let left = tmpsIn(d)
-                    assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[path.join(d, left[0] || ''), 'not removed: the temporary file identity is unavailable']])
+                    assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[path.join(d, left[0] || ''), stateErr('not removed: the temporary file identity is unavailable', 'E_NO_ID')]])
                     assert.strictEqual(left.length, 1) //暫存檔未刪除
                     assert.ok(!rig.calls.some((c) => c.method === 'unlinkSync'))
-                    assert.ok(rig.events.map(evOf).includes('leftover:cleanup:'))
+                    assert.ok(rig.events.map(evOf).includes('leftover:cleanup:E_NO_ID')) //事件之code即error之代碼(R-FS-STATEERR-01)
                     assert.strictEqual(rd(path.join(d, 't.txt')), 'old')
                     fs.unlinkSync(path.join(d, left[0]))
                 })
@@ -393,7 +394,7 @@ describe(`fsCopyFileSafe`, function() {
             }
             let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: fsx })
             assert.strictEqual(r.error.code, 'EIO')
-            assert.deepStrictEqual(r.leftovers.map((v) => v.error), ['not removed: the temporary file was replaced by another entry'])
+            assert.deepStrictEqual(r.leftovers.map((v) => v.error), [stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')])
             assert.strictEqual(nUnlink, 0)
             let left = tmpsIn(d)
             assert.ok(left.length === 1 && rd(path.join(d, left[0])) === 'OTHER', 'the foreign entry is kept')
@@ -415,7 +416,7 @@ describe(`fsCopyFileSafe`, function() {
                     }
                 },
             })
-            assert.deepStrictEqual([r, n], [{ error: 'invalid fpTar: must be a file or not exist' }, 1])
+            assert.deepStrictEqual([r, n], [{ error: stateErr('invalid fpTar: must be a file or not exist', 'EISDIR') }, 1])
             assert.ok(fs.statSync(tar).isDirectory())
             assert.deepStrictEqual(tmpsIn(d), [])
             let d2 = dir()
@@ -427,8 +428,8 @@ describe(`fsCopyFileSafe`, function() {
                     }
                 },
             })
-            assert.strictEqual(r2.error, 'not committed: the temporary file was replaced by another entry')
-            assert.deepStrictEqual(r2.leftovers.map((v) => v.error), ['not removed: the temporary file was replaced by another entry'])
+            assert.deepStrictEqual(r2.error, stateErr('not committed: the temporary file was replaced by another entry', 'E_REPLACED'))
+            assert.deepStrictEqual(r2.leftovers.map((v) => v.error), [stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')])
             assert.strictEqual(rd(path.join(d2, 't.txt')), 'o')
         })
 
@@ -447,8 +448,8 @@ describe(`fsCopyFileSafe`, function() {
                 },
             })
             assert.ok(info.tmp !== '', 'the swap happened at the commit attempt') //前提: 注入確實發生
-            assert.strictEqual(r.error, 'not committed: the temporary file was replaced by another entry')
-            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.tmp, 'not removed: the temporary file was replaced by another entry']])
+            assert.deepStrictEqual(r.error, stateErr('not committed: the temporary file was replaced by another entry', 'E_REPLACED'))
+            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.tmp, stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')]])
             assert.deepStrictEqual(tree(info.tmp), ['f keep.txt=他方']) //他方之資料夾不刪
             assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
             fs.rmSync(info.tmp, { recursive: true })
@@ -470,7 +471,7 @@ describe(`fsCopyFileSafe`, function() {
             let r = core(path.join(d, 's.txt'), path.join(d, 't.txt'), { fs: fsx })
             assert.ok(info.tmp !== '', 'the swap happened at the rename')
             assert.strictEqual(r.error.code, 'EIO') //主操作之錯誤不被遮蔽
-            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.tmp, 'not removed: the temporary file was replaced by another entry']])
+            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.tmp, stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')]])
             assert.ok(fs.lstatSync(info.tmp).isSymbolicLink())
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k']) //連結之指向不變
             assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
@@ -491,8 +492,8 @@ describe(`fsCopyFileSafe`, function() {
                 },
             })
             assert.ok(info.tmp !== '', 'the swap happened at the commit attempt')
-            assert.strictEqual(r.error, 'not committed: the temporary file was replaced by another entry')
-            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.tmp, 'not removed: the temporary file was replaced by another entry']])
+            assert.deepStrictEqual(r.error, stateErr('not committed: the temporary file was replaced by another entry', 'E_REPLACED'))
+            assert.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[info.tmp, stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')]])
             assert.deepStrictEqual(tree(info.tmp), ['f keep.txt=他方'])
             assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
             fs.rmSync(info.tmp, { recursive: true })
@@ -600,10 +601,10 @@ describe(`fsCopyFileSafe opt.expected (排程第895項B10)`, function() {
     it(`should not rename and remove the temporary file when verification fails`, function() {
         let other = crypto.createHash('sha256').update('x').digest('hex')
         let cases = [
-            [{ sha256: other }, 'verification failed: sha256 differs from opt.expected.sha256'],
-            [{ size: size + 1 }, 'verification failed: size differs from opt.expected.size'],
-            [{ sha256: sha, size: 0 }, 'verification failed: size differs from opt.expected.size'],
-            [{ sha256: other, size }, 'verification failed: sha256 differs from opt.expected.sha256'],
+            [{ sha256: other }, stateErr('verification failed: sha256 differs from opt.expected.sha256', 'E_HASH_MISMATCH')],
+            [{ size: size + 1 }, stateErr('verification failed: size differs from opt.expected.size', 'E_SIZE_MISMATCH')],
+            [{ sha256: sha, size: 0 }, stateErr('verification failed: size differs from opt.expected.size', 'E_SIZE_MISMATCH')],
+            [{ sha256: other, size }, stateErr('verification failed: sha256 differs from opt.expected.sha256', 'E_HASH_MISMATCH')],
         ]
         for (let [expected, msg] of cases) {
             let events = []
@@ -627,14 +628,14 @@ describe(`fsCopyFileSafe opt.expected (排程第895項B10)`, function() {
             lstatSync: fs.lstatSync
         }
         let r = fsCopyFileSafeCore(src, tar, { fs: cfs, crypto, expected: { sha256: sha } })
-        assert.strict.deepStrictEqual(r, { error: 'verification failed: sha256 differs from opt.expected.sha256' })
+        assert.strict.deepStrictEqual(r, { error: stateErr('verification failed: sha256 differs from opt.expected.sha256', 'E_HASH_MISMATCH') })
         assert.strict.deepStrictEqual(fs.readFileSync(tar, 'utf8'), 'old')
         assert.strict.deepStrictEqual(files(), ['s.bin', 't.bin'])
     })
 
     it(`should verify the file itself when the target is the source`, function() {
         assert.strict.deepStrictEqual(fsCopyFileSafe(src, src, { expected: { size } }), { success: `done: ${src}` })
-        assert.strict.deepStrictEqual(fsCopyFileSafe(src, src, { expected: { size: size + 1 } }), { error: 'verification failed: size differs from opt.expected.size' })
+        assert.strict.deepStrictEqual(fsCopyFileSafe(src, src, { expected: { size: size + 1 } }), { error: stateErr('verification failed: size differs from opt.expected.size', 'E_SIZE_MISMATCH') })
     })
 
     it(`should reject an invalid expected without touching any file`, function() {
@@ -688,7 +689,7 @@ describe(`fsCopyFileSafe opt.expected緊接改名比對 (排程第895項外審)`
                 }
             },
         })
-        assert.strict.deepStrictEqual([n, r], [1, { error: 'verification failed: sha256 differs from opt.expected.sha256' }])
+        assert.strict.deepStrictEqual([n, r], [1, { error: stateErr('verification failed: sha256 differs from opt.expected.sha256', 'E_HASH_MISMATCH') }])
         assert.strict.deepStrictEqual(fs.readFileSync(tar, 'utf8'), 'old')
         assert.strict.deepStrictEqual(fs.readdirSync(fd).sort(), ['s.bin', 't.bin'])
     })

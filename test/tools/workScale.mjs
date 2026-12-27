@@ -47,6 +47,30 @@ function minCpuUs(fn, rounds = 3) {
 
 
 /**
+ * 重複執行同步函數至累計之行程CPU時間達totalUs, 取每次之平均(微秒); 首次另執行一次暖機(不計)
+ *
+ * 供單次耗時短於一格(約15600微秒)之工作: 其單次讀值為0或整格之倍數, 取最小值仍無法比較; 累計約8格以上時平均值之誤差約一成
+ *
+ * @param {Function} fn 輸入同步函數
+ * @param {Number} [totalUs=120000] 輸入累計之微秒數
+ * @returns {Number} 回傳每次平均之微秒數
+ */
+function avgCpuUs(fn, totalUs = 120000) {
+    fn()
+    let t = process.cpuUsage()
+    let n = 0
+    let us = 0
+    while (us < totalUs) {
+        fn()
+        n++
+        let d = process.cpuUsage(t)
+        us = d.user + d.system
+    }
+    return us / n
+}
+
+
+/**
  * 執行非同步函數rounds次, 取最小之行程CPU時間(微秒); 首次另執行一次暖機(不計)
  *
  * @param {Function} fn 輸入回傳Promise之函數
@@ -82,4 +106,4 @@ function scaleOk(small, big, factor, floorUs) {
 }
 
 
-export { ARGV_SCALE, cpuUs, minCpuUs, minCpuUsAsync, scaleOk }
+export { ARGV_SCALE, cpuUs, minCpuUs, avgCpuUs, minCpuUsAsync, scaleOk }

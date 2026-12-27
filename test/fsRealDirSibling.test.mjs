@@ -19,6 +19,7 @@ import fsRenameFolderSafe from '../src/fsRenameFolderSafe.mjs'
 import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import { makeLink, makeMountLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
+import { errShape, stateShape } from './tools/fsErrExpect.mjs'
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -108,9 +109,9 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
             assert.strict.strictEqual(fsIsFolder(m + '\\'), false)
             assert.strict.strictEqual(fsIsFolder(other), true) //對照
             assert.strict.strictEqual(fsIsFolder(p), true) //對照
-            assert.strict.strictEqual(fsCreateFolder(m).error, MSG_FD)
-            assert.strict.strictEqual(fsDeleteFolder(m).error, MSG_FD)
-            assert.strict.strictEqual(fsCleanFolder(m).error, MSG_FD) //修前: 清空其指向之other
+            assert.strict.deepStrictEqual(errShape(fsCreateFolder(m).error), stateShape(MSG_FD, 'ENOTDIR')) //狀態不合(R-FS-STATEERR-01)
+            assert.strict.deepStrictEqual(errShape(fsDeleteFolder(m).error), stateShape(MSG_FD, 'ENOTDIR'))
+            assert.strict.deepStrictEqual(errShape(fsCleanFolder(m).error), stateShape(MSG_FD, 'ENOTDIR')) //修前: 清空其指向之other
             assert.ok(fs.existsSync(m))
             assert.strict.deepStrictEqual(otherSnap(), other0)
         })
@@ -128,7 +129,7 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
                 assert.strict.deepStrictEqual(fs.readdirSync(d).sort(), [ln, tg].sort(), 'precondition: the link and the sibling are two entries')
                 assert.strict.strictEqual(fsIsFolder(path.join(d, ln)), false) //修前(去尾端點與空白): true
                 assert.strict.strictEqual(fsIsFolder(path.join(d, tg)), true) //對照
-                assert.strict.strictEqual(fsCleanFolder(path.join(d, ln)).error, MSG_FD) //修前: 清空其指向之他項
+                assert.strict.deepStrictEqual(errShape(fsCleanFolder(path.join(d, ln)).error), stateShape(MSG_FD, 'ENOTDIR')) //修前: 清空其指向之他項
                 assert.ok(fs.existsSync(path.join(d, ln)))
                 assert.strict.deepStrictEqual(snapshot(path.join(d, tg)), other0)
             })
@@ -156,10 +157,10 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
             let { d, m, otherSnap } = mk()
             for (let useSync of [true, false]) {
                 let r = await fsCopyFolder(m, path.join(d, 'to'), { useSync })
-                assert.strict.strictEqual(r.error, MSG_COPY_SRC_FOLDER)
+                assert.strict.deepStrictEqual(errShape(r.error), stateShape(MSG_COPY_SRC_FOLDER, 'ENOTDIR'))
             }
             let err = await fsSyncFolder(m, path.join(d, 'to2')).then(() => null, (e) => e)
-            assert.strict.strictEqual(err, MSG_SYNC_SRC_FOLDER)
+            assert.strict.deepStrictEqual(errShape(err), stateShape(MSG_SYNC_SRC_FOLDER, 'ENOTDIR'))
             assert.ok(!fs.existsSync(path.join(d, 'to')) && !fs.existsSync(path.join(d, 'to2')))
             assert.strict.deepStrictEqual(otherSnap(), other0)
         })
@@ -177,7 +178,7 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
             let { d, p, otherSnap } = mk()
             for (let useSync of [true, false]) {
                 let r1 = await fsCopyFolder(p, path.join(d, `to${useSync}`), { useSync })
-                assert.strict.strictEqual(r1.error, MSG_COPY_SRC, `copy from, useSync=${useSync}`)
+                assert.strict.deepStrictEqual(errShape(r1.error), stateShape(MSG_COPY_SRC, 'EINVAL'), `copy from, useSync=${useSync}`)
                 assert.ok(!fs.existsSync(path.join(d, `to${useSync}`, 'm')))
             }
             fs.mkdirSync(path.join(d, 'from', 'm'), { recursive: true })
@@ -185,13 +186,13 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
             fs.writeFileSync(path.join(d, 'from', 'm', 'new.txt'), 'NEW')
             for (let useSync of [true, false]) {
                 let r2 = await fsCopyFolder(path.join(d, 'from'), p, { useSync })
-                assert.strict.strictEqual(r2.error, MSG_COPY_TAR, `copy into, useSync=${useSync}`)
+                assert.strict.deepStrictEqual(errShape(r2.error), stateShape(MSG_COPY_TAR, 'EINVAL'), `copy into, useSync=${useSync}`)
             }
             let e1 = await fsSyncFolder(path.join(d, 'from'), p).then(() => null, (e) => e)
-            assert.strict.strictEqual(e1, MSG_SYNC_TAR)
+            assert.strict.deepStrictEqual(errShape(e1), stateShape(MSG_SYNC_TAR, 'EINVAL'))
             fs.mkdirSync(path.join(d, 'to3'))
             let e2 = await fsSyncFolder(p, path.join(d, 'to3')).then(() => null, (e) => e)
-            assert.strict.strictEqual(e2, MSG_SYNC_SRC)
+            assert.strict.deepStrictEqual(errShape(e2), stateShape(MSG_SYNC_SRC, 'EINVAL'))
             assert.strict.deepStrictEqual(fs.readdirSync(path.join(d, 'to3')), [])
             assert.strict.deepStrictEqual(otherSnap(), other0)
         })
@@ -220,8 +221,8 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
             let { d, m, otherSnap } = mk()
             fs.mkdirSync(path.join(d, 'from'))
             fs.writeFileSync(path.join(d, 'from', 'a.txt'), 'A')
-            assert.strict.strictEqual(fsCopyFolderSafe(path.join(d, 'from'), m, { overwrite: true }).error, MSG_SAFE_COPY_TAR)
-            assert.strict.strictEqual(fsRenameFolderSafe(path.join(d, 'from'), m, { overwrite: true }).error, MSG_SAFE_RENAME_TAR)
+            assert.strict.deepStrictEqual(errShape(fsCopyFolderSafe(path.join(d, 'from'), m, { overwrite: true }).error), stateShape(MSG_SAFE_COPY_TAR, 'ENOTDIR'))
+            assert.strict.deepStrictEqual(errShape(fsRenameFolderSafe(path.join(d, 'from'), m, { overwrite: true }).error), stateShape(MSG_SAFE_RENAME_TAR, 'ENOTDIR'))
             assert.ok(fs.existsSync(path.join(d, 'from', 'a.txt')))
             assert.strict.deepStrictEqual(otherSnap(), other0)
         })
@@ -357,7 +358,7 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
                 assert.strict.strictEqual(fsIsFolderCore(`C:\\w\\q\\${ln}`, { fs: f }), false)
                 assert.strict.strictEqual(n.wft, 1)
                 assert.strict.strictEqual(fsIsFolderCore(`C:\\w\\q\\${tg}`, { fs: f }), true) //他項本身為實體資料夾
-                assert.strict.strictEqual(fsCleanFolderCore(`C:\\w\\q\\${ln}`, { fs: m.fs, path: p }).error, MSG_FD)
+                assert.strict.deepStrictEqual(errShape(fsCleanFolderCore(`C:\\w\\q\\${ln}`, { fs: m.fs, path: p }).error), stateShape(MSG_FD, 'ENOTDIR'))
                 assert.strict.strictEqual(m.read(`C:\\w\\q\\${tg}\\keep.txt`), 'K')
             })
         }
@@ -384,7 +385,7 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
 
         it(`fsCleanFolderCore: the mount as the target returns '${MSG_FD}'; inside the cleaned folder it is removed with rmdirSync`, function() {
             let m = init()
-            assert.strict.strictEqual(fsCleanFolderCore('C:\\w\\p\\m', { fs: m.fs, path: p }).error, MSG_FD)
+            assert.strict.deepStrictEqual(errShape(fsCleanFolderCore('C:\\w\\p\\m', { fs: m.fs, path: p }).error), stateShape(MSG_FD, 'ENOTDIR'))
             assert.strict.deepStrictEqual(otherOf(m), other0)
             let r = fsCleanFolderCore('C:\\w\\p', { fs: m.fs, path: p })
             assert.ok(r.success, String(r.error))
@@ -395,9 +396,9 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
         for (let useSync of [true, false]) {
             it(`fsCopyFolderCore(useSync=${useSync}): from a folder containing the mount '${MSG_COPY_SRC}', into it '${MSG_COPY_TAR}', the mount as the source '${MSG_COPY_SRC_FOLDER}'`, async function() {
                 let m = init()
-                assert.strict.strictEqual((await fsCopyFolderCore('C:\\w\\p', 'C:\\w\\cp', { fs: m.fs, path: p, useSync })).error, MSG_COPY_SRC)
-                assert.strict.strictEqual((await fsCopyFolderCore('C:\\w\\from', 'C:\\w\\p', { fs: m.fs, path: p, useSync })).error, MSG_COPY_TAR)
-                assert.strict.strictEqual((await fsCopyFolderCore('C:\\w\\p\\m', 'C:\\w\\cp', { fs: m.fs, path: p, useSync })).error, MSG_COPY_SRC_FOLDER)
+                assert.strict.deepStrictEqual(errShape((await fsCopyFolderCore('C:\\w\\p', 'C:\\w\\cp', { fs: m.fs, path: p, useSync })).error), stateShape(MSG_COPY_SRC, 'EINVAL'))
+                assert.strict.deepStrictEqual(errShape((await fsCopyFolderCore('C:\\w\\from', 'C:\\w\\p', { fs: m.fs, path: p, useSync })).error), stateShape(MSG_COPY_TAR, 'EINVAL'))
+                assert.strict.deepStrictEqual(errShape((await fsCopyFolderCore('C:\\w\\p\\m', 'C:\\w\\cp', { fs: m.fs, path: p, useSync })).error), stateShape(MSG_COPY_SRC_FOLDER, 'ENOTDIR'))
                 assert.strict.deepStrictEqual(m.ops, [])
             })
         }
@@ -405,9 +406,9 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
         it(`fsSyncFolderCore: into a folder containing the mount '${MSG_SYNC_TAR}', from it '${MSG_SYNC_SRC}', nothing deleted or written`, async function() {
             let m = init()
             let e1 = await fsSyncFolderCore('C:\\w\\from', 'C:\\w\\p', { fs: m.fs, path: p, crypto }).then(() => null, (e) => e)
-            assert.strict.strictEqual(e1, MSG_SYNC_TAR)
+            assert.strict.deepStrictEqual(errShape(e1), stateShape(MSG_SYNC_TAR, 'EINVAL'))
             let e2 = await fsSyncFolderCore('C:\\w\\p', 'C:\\w\\to', { fs: m.fs, path: p, crypto }).then(() => null, (e) => e)
-            assert.strict.strictEqual(e2, MSG_SYNC_SRC)
+            assert.strict.deepStrictEqual(errShape(e2), stateShape(MSG_SYNC_SRC, 'EINVAL'))
             assert.strict.deepStrictEqual(m.ops, [])
         })
 

@@ -22,7 +22,7 @@ import { rePipe, lstatOrFalse, statOrFalse, isRedirectDir } from './_fsLink.mjs'
  * @param {Boolean} [opt.followLink=false] 輸入是否跟進連結判定布林值，true時以statSync判定(連結所指為資料夾者為true)，須為原始布林，非預期之輸入(含'true'、1、包裝物件)視為未給(取預設false)，預設false
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.followLink為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，出口為opt.funLog或console.warn，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @returns {Boolean} 回傳是否布林值
+ * @returns {Boolean} 回傳是否布林值；讀不到狀態(如無權限)者亦為false，故不得只因回傳false而刪除或重建任何項目，須分辨者用fsGetEntryKind(讀不到狀態者回報為錯誤)
  * @example
  * need test in nodejs.
  *

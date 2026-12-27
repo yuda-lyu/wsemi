@@ -1,13 +1,15 @@
-import fsParentDir from './_fsParentDir.mjs'
+import fsParentDir, { getRule } from './_fsParentDir.mjs'
 import { createFolderRaw } from './fsCreateFolderCore.mjs'
 import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
-import { opFailedErr } from './_opFailed.mjs'
+import { opFailedMsg } from './_opFailed.mjs'
+import { fsStateErr } from './_fsErrMsg.mjs'
 import genErr from './genErr.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { readLength } from './_arrayLength.mjs'
-import { statFollowOrNull, isProtectedFilePath } from './_fsLink.mjs'
+import { statFollowOrNull, isBrokenLink, isProtectedFilePath } from './_fsLink.mjs'
 
 
 //LF, 換行字元'\n'之位元組值; UTF-8之多位元組字元不含此值, 故檔尾只看最後一個位元組
@@ -61,13 +63,24 @@ function readLines(text) {
 }
 
 
-//chkRegular, 附寫之對象須為一般檔案(s為跟進連結之狀態): 資料夾拋EISDIR(同fsWriteText之結果; Windows以'a+'可開啟資料夾, 故自行判定而不靠開檔失敗), 其他(具名管道、裝置等, 檔尾無從判定)拋說明字串
+//chkRegular, 附寫之對象須為一般檔案(s為跟進連結之狀態), 否則拋狀態不合(R-FS-STATEERR-01): 資料夾為EISDIR(訊息與代碼同fsWriteText之結果; Windows以'a+'可開啟資料夾, 故自行判定而不靠開檔失敗), 其他(具名管道、裝置等, 檔尾無從判定)為EINVAL
 function chkRegular(s) {
     if (s.isDirectory()) {
-        throw opFailedErr('EISDIR')
+        throw fsStateErr(opFailedMsg('EISDIR'), 'EISDIR')
     }
     if (!s.isFile()) {
-        throw MSG_KIND
+        throw fsStateErr(MSG_KIND, 'EINVAL')
+    }
+}
+
+
+//targetOf, 取附寫對象之狀態(跟進連結)而不拋錯, 回傳{ s, bErr, err }: s為狀態, 不存在為null; 讀不到者bErr為true、err為該錯誤(原值, 注入之fs可拋出null故另以布林旗標判定)
+function targetOf(fp, { fs }) {
+    try {
+        return { s: statFollowOrNull(fp, { fs }), bErr: false, err: null }
+    }
+    catch (err) {
+        return { s: null, bErr: true, err }
     }
 }
 
@@ -132,7 +145,9 @@ function appendBytes(fp, buf, { fs }) {
  *
  * 只寫入一部分(磁碟已滿等)時回傳error而不截斷檔案(截斷可能刪到他方剛附寫之內容)，檔案可能留下不完整之最末列；下一次呼叫會先補換行，故其後附寫之各列不受影響，讀取端須能略過不完整之列
  *
- * 已知限制：Windows上fp為目標已不存在之目錄連結(junction)時，回傳code為'EISDIR'之Error物件而不寫入，惟系統會於該連結所指之處建出空資料夾(以附寫方式開檔所致；fsWriteText以覆寫方式開檔，為ENOENT且不建出)
+ * Windows上fp為指向已不存在處之連結時，於建立上層資料夾與開檔之前回傳code為'ENOENT'之Error物件(否則以附寫方式開檔會於連結所指之處建出空資料夾而後失敗)，不寫入亦不建立任何項目；其他平台經連結建立其指向之檔案(平台依opt.path，未給者依執行平台)
+ *
+ * Windows上，fp之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsAppendLineCore.test.mjs Github}
  * @memberOf wsemi
@@ -143,7 +158,7 @@ function appendBytes(fp, buf, { fs }) {
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsAppendLine] can not append line'，detail為原錯誤，其path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
- * @returns {Object} 回傳結果物件，不拋錯，提供鍵success代表附寫之檔案路徑字串，提供鍵error代表錯誤訊息：路徑參數須為非空字串且不含NUL字元，無效時為說明字串(如'invalid fp: must be a non-empty string'，不帶輸入值)；fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含本機與遠端之Windows具名管道，其檔尾無從判定)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面)不查狀態即為說明字串'invalid fp: must be a file path'；其他路徑實際為具名管道、裝置等非一般檔案者為說明字串'invalid fp: must be a file or not exist'，不開啟之；fp為資料夾者為code為EISDIR之Error物件(同fsWriteText)；被占用、無權限、檔尾讀不到或寫入失敗者為Error物件，Node原生錯誤之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code EBUSY)'(保留其code)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得，檔尾讀不到而無原生錯誤者(如取得大小後檔案被截短，或注入之fs未給有效之size)code為'E_READ_TAIL'(不寫入)，只寫入一部分者code為'E_WRITE_PARTIAL'；上層資料夾建立失敗即回傳該錯誤(直接上層為檔案者code為EEXIST，更上層之路徑含檔案者code為ENOTDIR)；注入之fs拋出非Error之值時為其字串
+ * @returns {Object} 回傳結果物件，不拋錯，提供鍵success代表附寫之檔案路徑字串，提供鍵error代表錯誤訊息：路徑參數須為非空字串且不含NUL字元，無效時為說明字串(如'invalid fp: must be a non-empty string'，不帶輸入值)；fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含本機與遠端之Windows具名管道，其檔尾無從判定)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面)不查狀態即為說明字串'invalid fp: must be a file path'；其他路徑實際為具名管道、裝置等非一般檔案者為訊息'invalid fp: must be a file or not exist'、code為'EINVAL'之Error物件，不開啟之；fp為資料夾者為code為EISDIR之Error物件(同fsWriteText)；被占用、無權限、檔尾讀不到或寫入失敗者為Error物件，Node原生錯誤之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code EBUSY)'(保留其code)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得，檔尾讀不到而無原生錯誤者(如取得大小後檔案被截短，或注入之fs未給有效之size)code為'E_READ_TAIL'(不寫入)，只寫入一部分者code為'E_WRITE_PARTIAL'；上層資料夾建立失敗即回傳該錯誤(上層路徑之某一段為檔案者code為'ENOTDIR')；注入之fs拋出非Error之值時為其字串；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
  * @example
  * need test in nodejs.
  *
@@ -197,17 +212,39 @@ function fsAppendLineCore(fp, text, opt = {}) {
             }
         }
 
-        //buf, 首位元組為換行(檔尾缺換行時才寫出), 其後為各列; 先於建立資料夾與開檔: 編碼失敗(內容過大)時不留下空檔; 不用Buffer(R-FS-BROWSER-01)
-        let buf = new TextEncoder().encode(`\n${t.lines.join('\n')}\n`)
+        //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
+        let msgName = chkFsWinName(fp, 'fp', dep)
+        if (msgName) {
+            return {
+                error: msgName,
+            }
+        }
+
+        //buf, 首位元組為換行(檔尾缺換行時才寫出), 其後為各列; 先於建立資料夾與開檔: 編碼失敗(內容過大)時不留下空檔; 不用Buffer(R-FS-BROWSER-01); 以迴圈串接而不經陣列之方法, 寫入之內容即檢測之各列
+        let s = '\n'
+        for (let i = 0; i < t.lines.length; i++) {
+            s += `${t.lines[i]}\n`
+        }
+        let buf = new TextEncoder().encode(s)
+
+        //tar, 附寫對象之狀態, 先於建立資料夾取得
+        let tar = targetOf(fp, { fs })
+
+        //check, 讀不到狀態者拋原錯誤(R-FS-STATE-01); 已存在者須為一般檔案, 先於建立資料夾與開檔(開啟具名管道、裝置本身即有作用)
+        if (tar.bErr) {
+            throw tar.err
+        }
+        if (tar.s !== null) {
+            chkRegular(tar.s)
+        }
+
+        //check, Windows之懸空連結於建立資料夾與開檔之前拒收: 以附寫方式開檔會於連結所指之處建出空資料夾而後失敗; 其他平台依系統經連結建立該檔
+        if (tar.s === null && getRule(dep).win32 && isBrokenLink(fp, { fs })) {
+            throw fsStateErr(opFailedMsg('ENOENT'), 'ENOENT')
+        }
 
         //createFolderRaw, 依平台推導上層資料夾(R-FS-PARENT-01)並建立, 建立失敗即拋原錯誤(R-FS-MKDIR-CHK-01)
         createFolderRaw(fsParentDir(fp, dep), fs)
-
-        //check, 已存在者須為一般檔案, 先於開檔(開啟具名管道、裝置本身即有作用)
-        let s = statFollowOrNull(fp, { fs })
-        if (s !== null) {
-            chkRegular(s)
-        }
 
         //appendBytes, 不經detachTarget: 附寫須保留原內容, 硬連結就地附寫(R-FS-HARDLINK-01只適用於覆寫)
         appendBytes(fp, buf, { fs })

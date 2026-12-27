@@ -170,9 +170,10 @@ describe(`hash of a Blob or File whose content can not be read completely`, func
     }
 
     for (let [name, [f]] of Object.entries(funs1)) {
-        it(`${name}: a Blob of size 0 that can not be read: rejects with a string after reading exactly once`, async function() {
-            let { b, st } = zero(() => Promise.reject(new Error('The file could not be found')))
-            assert.strict.strictEqual(await reasonOf(f(b)), 'Error: The file could not be found')
+        it(`${name}: a Blob of size 0 that can not be read: rejects with the same Error (it has no code) after reading exactly once`, async function() {
+            let e = new Error('The file could not be found')
+            let { b, st } = zero(() => Promise.reject(e))
+            assert.strict.ok((await reasonOf(f(b))) === e)
             assert.strict.strictEqual(st.n, 1)
         })
     }

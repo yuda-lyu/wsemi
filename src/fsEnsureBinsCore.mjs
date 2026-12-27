@@ -9,6 +9,7 @@ import { isBinName, isBinRel, binUrlProblem } from './_binRules.mjs'
 import { maskUrlCred } from './_diagKit.mjs'
 import { fsErrCode, fsErrCause, fsErrSan } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 import fsDownloadFileVerifyCore from './fsDownloadFileVerifyCore.mjs'
 import envLookup from './_envLookup.mjs'
 import isPidAlive from './isPidAlive.mjs'
@@ -769,7 +770,7 @@ function buildCtx(opt, col) {
         //安全相關opt(影響是否連網、下載來源、取哪些檔: mirror、offline、fetch、names、floatingManifestUrl)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(W-09, 規則帳本R-BIN-ENSURE-01); 非安全opt(onProgress)非預期時視為未給而改用預設(K3), 不報錯
         //cacheDir, 決定寫入目標(下載快取之寫入與解壓位置)之鍵, 為dspec K3之例外(主控裁定, 第802項①; 規則帳本R-OPT-WRITE-TARGET-01): 未給(undefined、null)改走W_BIN_CACHE或<pkgRoot>/bin-cache, 給了而無效(非原始字串〔含包裝String〕、空字串、含NUL)即E_ARG(V19, 不帶輸入值, 先於讀清單、連網與建立資料夾), 不靜默改走環境變數或預設夾
         if (given(o.cacheDir)) {
-            let msgCache = chkFsPath(o.cacheDir, 'opt.cacheDir')
+            let msgCache = chkFsPath(o.cacheDir, 'opt.cacheDir') || chkFsWinName(o.cacheDir, 'opt.cacheDir', { path: pathRaw }) //含Windows上其他程式無法開啟或刪除之名稱者亦無效(R-FS-WINNAME-01)
             if (msgCache !== null) {
                 throw bad(msgCache)
             }
@@ -3342,6 +3343,8 @@ function setRejectText(e) {
  * 錯誤: reject帶code之Error: 'E_ARG'(參數)、'E_MANIFEST'(清單, 帶field; 主幹清單與此版套件不符亦屬之: opt.names有名稱不在本次採用之清單, 本次採用者為主幹清單或其鏡像副本[非基準清單], 且該些名稱皆在基準清單內者, 為step 'manifest'、field 'names', 訊息'fsEnsureBins[<pkg>]: the trunk manifest does not match this version of the package: update the package or try again later', 不帶名稱、網址與路徑; 有名稱連基準清單亦無者仍為E_ARG, 兩類並存者取E_ARG, opt.names未給者不受影響)、'E_OFFLINE_MISSING'(離線缺檔, 帶missing)、'E_EXTRACT'(解壓)、'E_RENAME'(移入快取)、'E_LOCK_TIMEOUT'(等候他程序之取得逾上限, step為'lock', 另帶holderPid為持有者之PID或null; 訊息為固定詞彙, 不帶路徑與值), 以及fsDownloadFileVerify之code('E_HTTP'、'E_NETWORK'、'E_TIMEOUT'、'E_TIMEOUT_TOTAL'、'E_SIZE_MISMATCH'、'E_HASH_MISMATCH'、'E_FS'等, 訊息前綴fsEnsureBins[<pkg>] file[<name>] from <github|url>); 皆帶step, 屬某檔者另帶pkg與bin(檔名; 檔案組為組名, 另帶file[組內直接來源檔之錯誤與解出成員之不符為組內路徑; 組之壓縮檔與分割檔之取得錯誤為該壓縮檔或分割檔之檔名; 解壓失敗只在該批只有一個成員時帶其組內路徑], 訊息前綴fsEnsureBins[<pkg>] bundle[<組名>] file[<同file之值>])。訊息與欄位內之網址帳密一律遮蔽(鏡像網址帶帳密者須傳入opt.fetch處理認證, 否則E_ARG)。訊息一律不帶路徑、網址與輸入值(V20): 清單之來源、欄位之值、鏡像與清單網址之值、快取與暫存之路徑、sha256與大小皆不在訊息內(清單欄位以位置如files[0].sha256標示, 實際值與期望值見錯誤物件之expected、actual欄位); Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'), cause亦為只含固定詞彙與錯誤碼之Error。安全相關之選項(opt.mirror、opt.offline、opt.fetch、opt.names、opt.floatingManifestUrl與注入之fs、crypto、Readable、pipeline、spawn、path)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(包裝布林new Boolean亦無效); 非安全選項opt.onProgress非預期時視為未給而改用預設；決定寫入目標之opt.cacheDir給了(非undefined與null)而無效(非原始字串、空字串、含NUL字元)即E_ARG(不改走W_BIN_CACHE或預設位置)。錯誤物件另有rejectText(字串, 排程第917項): 格式'[錯誤碼] 訊息', 不含路徑、網址與sha256, 供使用端直接以字串reject; E_OFFLINE_MISSING者只列缺檔之名稱(檔案組為組名)與固定說明('[E_OFFLINE_MISSING] <名稱, …>: missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it'), 其餘為'[錯誤碼] '加message(多行者換行連同其前後空白換成一個空白而成一行); 既有欄位與message不變。
  *
  * 破壞性變更(wsemi-run10, 規則帳本sgud/rule/rulebook_breaking_39to44.md第42項): 網址之釘選判定收緊(只收版本標籤之資產網址與40碼提交之原始檔網址); 名稱leftovers、manifest、entries、bundles拒收; 主幹模式於主幹清單取不到時先用鏡像之manifest-last.json, 取得之檔不符時另連api.github.com重取; E_OFFLINE_MISSING之missing各項另有bundle; 結果另有不可列舉之manifest、entries、bundles。
+ *
+ * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs Github}(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs)
  * @memberOf wsemi

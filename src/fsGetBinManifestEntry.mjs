@@ -2,9 +2,16 @@ import fs from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import get from 'lodash-es/get.js'
-import fsErrMsg from './_fsErrMsg.mjs'
+import { fsPlainErr, fsStateErr } from './_fsErrMsg.mjs'
+import { fsErrRej } from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
+import { rePipe } from './_fsLink.mjs'
+import { wantErr } from './_fsSafe.mjs'
 import { isBinName, isBinRel, binUrlProblem } from './_binRules.mjs'
+
+
+//MSG_FP, 不是檔案之固定訊息
+let MSG_FP = 'invalid fp: must be an existing file'
 
 
 /**
@@ -19,7 +26,7 @@ import { isBinName, isBinRel, binUrlProblem } from './_binRules.mjs'
  * @param {String|null} [opt.name] 輸入清單項之name，預設為fp之檔名; 給null時清單項不含name(檔案組之組內檔與壓縮檔之成員只需path, 其檔名可含空白, 如chrome之'First Run')
  * @param {String} [opt.path] 輸入清單項之path(repo內之相對路徑, 以/分隔)，給了才放入
  * @param {String} [opt.url] 輸入清單項之url(廠商檔之下載網址)，給了才放入
- * @returns {Promise} 回傳Promise，resolve回傳清單項物件{ name, path, url, sha256, size }(path、url給了才有, opt.name為null時無name)，reject回傳錯誤訊息字串
+ * @returns {Promise} 回傳Promise，resolve回傳清單項物件{ name, path, url, sha256, size }(path、url給了才有, opt.name為null時無name)，引數無效時reject字串，其餘reject帶code之Error，由code得知原因(R-FS-STATEERR-01)：fp跟進連結，為資料夾(含指向資料夾之連結)或特殊項目(裝置、具名管道等，具名管道不取狀態亦不連線)者訊息為'invalid fp: must be an existing file'，code為'EISDIR'、'EINVAL'；不存在、懸空連結、讀不到狀態或讀檔失敗者訊息為'operation failed (code ENOENT)'，code為該系統錯誤碼(不帶路徑)
  * @example
  * //need test in nodejs
  *
@@ -43,7 +50,7 @@ import { isBinName, isBinRel, binUrlProblem } from './_binRules.mjs'
  *
  *     await fsGetBinManifestEntry(`${fdt}/none.exe`)
  *         .catch((err) => {
- *             ms.push({ err: typeof err })
+ *             ms.push({ err: err.code })
  *         })
  *
  *     fsDeleteFolder(fdt) //最終階段清除任務資料夾
@@ -78,7 +85,7 @@ import { isBinName, isBinRel, binUrlProblem } from './_binRules.mjs'
  * //     sha256: '40f576db36632cf550d7d99bd6599c88a131ba725f46b29a95ae2d5359bb9913',
  * //     size: 7
  * //   },
- * //   { err: 'string' }
+ * //   { err: 'ENOENT' }
  * // ]
  *
  */
@@ -93,30 +100,34 @@ async function fsGetBinManifestEntry(fp, opt = {}) {
         let p = get(opt, 'path')
         let u = get(opt, 'url')
         if (name !== undefined && name !== null && (typeof name !== 'string' || name === '')) {
-            throw new Error(`invalid opt.name: must be a non-empty string or null`)
+            throw fsPlainErr(`invalid opt.name: must be a non-empty string or null`)
         }
         for (let [k, v] of [['path', p], ['url', u]]) {
             if (v !== undefined && (typeof v !== 'string' || v === '')) {
-                throw new Error(`invalid opt.${k}: must be a non-empty string`)
+                throw fsPlainErr(`invalid opt.${k}: must be a non-empty string`)
             }
         }
         if (p !== undefined && u !== undefined) {
-            throw new Error(`invalid opt.url: must not be given together with opt.path (an entry has exactly one source)`)
+            throw fsPlainErr(`invalid opt.url: must not be given together with opt.path (an entry has exactly one source)`)
         }
         if (u !== undefined && binUrlProblem(u) !== '') {
-            throw new Error(`invalid opt.url: ${binUrlProblem(u)} (the url that fsEnsureBins accepts)`) //問題描述為固定詞彙, 不帶網址(V20)
+            throw fsPlainErr(`invalid opt.url: ${binUrlProblem(u)} (the url that fsEnsureBins accepts)`) //問題描述為固定詞彙, 不帶網址(V20)
         }
         if (p !== undefined && !isBinRel(p)) {
-            throw new Error(`invalid opt.path: must be a relative path that fsEnsureBins accepts (/ separators, letters, digits, spaces and ._+-)`)
+            throw fsPlainErr(`invalid opt.path: must be a relative path that fsEnsureBins accepts (/ separators, letters, digits, spaces and ._+-)`)
         }
-        if (!fs.statSync(fp).isFile()) {
-            throw new Error(`invalid fp: must be an existing file`)
+        if (rePipe.test(fp)) { //Windows具名管道為特殊項目, 不取狀態(取狀態會連上管道, R-FS-STATE-01)
+            throw fsStateErr(MSG_FP, 'EINVAL')
+        }
+        let s = fs.statSync(fp) //跟進連結; 失敗(不存在、懸空、讀不到狀態)為系統錯誤
+        if (!s.isFile()) {
+            throw wantErr({ kind: s.isDirectory() ? 'dir' : 'other' }, 'file', MSG_FP)
         }
         r = {}
         if (name !== null) {
             r.name = name !== undefined ? name : path.basename(fp)
             if (!isBinName(r.name)) {
-                throw new Error(`invalid opt.name: must be a file name that fsEnsureBins accepts (letters, digits and ._+-, not a reserved device name), give opt.name`)
+                throw fsPlainErr(`invalid opt.name: must be a file name that fsEnsureBins accepts (letters, digits and ._+-, not a reserved device name), give opt.name`)
             }
         }
         if (p !== undefined) {
@@ -127,7 +138,7 @@ async function fsGetBinManifestEntry(fp, opt = {}) {
         }
     }
     catch (err) {
-        return Promise.reject(fsErrMsg(err)) //原生錯誤(如ENOENT)之訊息帶出路徑, 改固定詞彙加錯誤碼(V20)
+        return Promise.reject(fsErrRej(err)) //引數無效(fsPlainErr)為說明字串, 其餘為帶code之Error(R-FS-STATEERR-01); 原生錯誤(如ENOENT)之訊息帶出路徑, 改固定詞彙加錯誤碼(V20)
     }
     let h = crypto.createHash('sha256')
     let size = 0
@@ -140,7 +151,7 @@ async function fsGetBinManifestEntry(fp, opt = {}) {
         }
     }
     catch (err) {
-        return Promise.reject(fsErrMsg(err))
+        return Promise.reject(fsErrRej(err))
     }
     finally {
         if (rs !== null) {

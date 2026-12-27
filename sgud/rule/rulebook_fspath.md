@@ -14,7 +14,7 @@
   - `fsWatchFolder`、`fsWatchFile`、`fsTask`、`fsTaskCp` 對無效路徑不報錯而回傳監看物件(永遠輪詢一個不存在之路徑);`fsTask` 仍建立 `./_tkfs`、`fsTaskCp` 以 `String(null)` 組出 `null/fpHash.json`.
   - `fsMergeFiles` 之 `fpsIn` 含無效項時,逐片處理到該項才發現,前面之切片已被合併並**刪除**.
 - **規則**:
-  1. **「無效」之定義(單一擁有者 `src/_chkFsPath.mjs`)**: 非字串(null、undefined、數字〔含 0〕、布林、物件、陣列、函數、symbol、`Buffer`、`URL`、`String` 包裝物件)、空字串、含 NUL(`\0`)字元之字串.**純空白字串、`.`、`..`、非 ASCII、超長字串不是無效**(POSIX 之合法檔名,屬「有效但可能不存在」,走原有之存在判定).
+  1. **「無效」之定義(單一擁有者 `src/_chkFsPath.mjs`)**: 非字串(null、undefined、數字〔含 0〕、布林、物件、陣列、函數、symbol、`Buffer`、`URL`、`String` 包裝物件)、空字串、含 NUL(`\0`)字元之字串.**純空白字串、`.`、`..`、非 ASCII、超長字串不是無效**(POSIX 之合法檔名,屬「有效但可能不存在」,走原有之存在判定).Windows 上其他程式無法開啟或刪除之名稱(以點或空白結尾、不帶副檔名之保留裝置名)只由建立類函數於相依檢查之後另行拒收,見 `rulebook_fsstate.md` R-FS-WINNAME-01.
   2. **訊息(不帶輸入值,V19)**: `invalid <參數名>: must be a non-empty string`;含 NUL 者 `invalid <參數名>: must not contain a NUL character`;`fsMergeFiles` 之 `fpsIn` 元素帶索引 `invalid fpsIn[<i>]: …`.參數名為該函數之 JSDoc 參數名(`pah`、`fp`、`fd`、`fpSrc`、`fpTar`、`pahOld`、`pahNew`、`fdSrc`、`fdTar`、`fpOut`).
   3. **依失敗通道回報**(站點全集見下;單一出處 `test/tools/fsPathSites.mjs`):
      - `bool`(判斷類 `fsIsFile`、`fsIsFolder`、`fsExists` 及其 Core): 回 `false`,不拋錯(C2 判斷類回布林;「不是檔案」之判斷對無效路徑為真,不在本規則改動內,只以測試釘住).**2026-11-17(ws492c,W-18)起判斷類 Core 實際呼叫 `chkFsPath`**(原僅靠 `statSync` 拋錯偶然回 `false`,`Buffer`、`Uint8Array`、`URL` 路徑為 Node 所收而回 `true`),非字串一律 `false`;注入相依缺漏之處置見 `rulebook_fsdeps.md` R-FS-DEPS-01(同步拋錯,不回 `false`).

@@ -249,11 +249,54 @@ describe(`fsWatchFile`, function() {
                 assert.strict.deepStrictEqual(rec.types(iClear), ['clear', 'unwatch', 'closed'])
                 assert.strict.deepStrictEqual([w.unwatched, w.closeCount], [[fp], 1])
                 let n = rec.mark()
+                let nOrder = order.length
                 w.emit('ready')
                 w.emit('all', 'add', fp, undefined)
                 w.emit('error', new Error('late'))
                 assert.strict.deepStrictEqual(rec.mark(), n)
+                assert.strict.deepStrictEqual(order.length, nOrder) //監聽器亦不再收到
             })
+        }
+        finally {
+            fsDeleteFile(fp)
+        }
+    })
+
+    it(`should create no watcher and dispatch no event when clear is called within the onTrace callback of tick, emit or error (fake chokidar)`, async function() {
+        //JSDoc: clear為停止全部監聽, 呼叫後不再派發監看之事件; 觀察回調為同步呼叫, 於其內clear者自該次起即停止
+        let fp = './_test_fsWatchFile_f2.txt'
+        fsDeleteFile(fp)
+        fs.writeFileSync(fp, 'abc', 'utf8')
+        try {
+            for (let at of ['tick', 'emit', 'error', 'none']) { //none為對照: 不呼叫clear
+                await withFakeChokidar(async (ws) => {
+                    let rec = traceRec({ guard })
+                    let got = []
+                    let ev = fsWatchFile(fp, {
+                        onTrace: (e) => {
+                            rec.on(e)
+                            if (e.type === at) {
+                                ev.clear()
+                            }
+                        },
+                        timeInterval: 20,
+                    })
+                    ev.on('change', (m) => got.push(m.type))
+                    ev.on('error', (m) => got.push('error'))
+                    try {
+                        await rec.wait((e) => e.type === (at === 'tick' ? 'clear' : 'watch'))
+                        if (at !== 'tick') {
+                            ws[0].emit(at === 'error' ? 'error' : 'all', at === 'error' ? new Error('boom') : 'change', fp, undefined)
+                        }
+                        await sleep(60) //否定斷言之觀察窗: 其後之輪詢不得建立監看
+                        assert.strict.deepStrictEqual([ws.length, got, rec.types().filter((t) => t === 'watch').length], { tick: [0, [], 0], emit: [1, [], 1], error: [1, [], 1], none: [1, ['change'], 1] }[at], at)
+                        assert.strict.deepStrictEqual(ws.every((w) => w.closed), at !== 'none', at)
+                    }
+                    finally {
+                        ev.clear()
+                    }
+                })
+            }
         }
         finally {
             fsDeleteFile(fp)

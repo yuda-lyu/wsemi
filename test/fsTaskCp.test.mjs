@@ -434,7 +434,7 @@ describe(`fsTaskCp`, function() {
         })
 
         //runTrace, 於夾具內建立fsTaskCp(帶觀察回調)與偵測端, 先寫偵測端紀錄檔(o.tar原文, 可省)與來源端紀錄檔(o.src原文, 偵測端建立後才寫以觸發偵測), 再執行o.run(ctx); 結束必clear並移除夾具
-        //  o.onChange為change監聽器(省略則立即resolve其pm), o.meta為收集(this, 事件是否凍結)之陣列(省略則不收集); 回傳{ tr, tarRecord }, tarRecord為結束時偵測端紀錄檔之內容(不存在為null)
+        //  o.onChange為change監聽器(省略則立即resolve其pm), o.onError為error監聽器(可省), o.onTrace另收各觀察事件(可省), o.meta為收集(this, 事件是否凍結)之陣列(省略則不收集); 回傳{ tr, tarRecord }, tarRecord為結束時偵測端紀錄檔之內容(不存在為null)
         let runTrace = async (name, o) => {
             let dir = join(root, name)
             let fdSrc = join(dir, 'src')
@@ -450,10 +450,13 @@ describe(`fsTaskCp`, function() {
                     o.meta.push([this, Object.isFrozen(e)])
                 }
                 tr.on(e)
+                if (o.onTrace) {
+                    o.onTrace(e)
+                }
             }
             let otk = fsTaskCp(fdSrc, fdTar, { onTrace })
             let ev = otk.buildTar()
-            ev.on('error', () => {})
+            ev.on('error', o.onError || (() => {}))
             ev.on('change', (msg) => {
                 if (o.onChange) {
                     o.onChange(msg)
@@ -630,28 +633,76 @@ describe(`fsTaskCp`, function() {
             assert.strict.deepStrictEqual(r.tr.events.map(fmt), ['recv add', 'run', 'emit +1 -1 ~0 =0', 'settle ok', 'record', 'clear'])
         })
 
-        it(`should notify clear once and nothing after clear, while a detection already queued in the debounce still runs and dispatches change`, async function() {
+        it(`should notify clear once and nothing after clear: a detection already queued in the debounce neither dispatches change nor writes the record`, async function() {
             this.timeout(120000)
-            //clear不取消已排入debounce(300ms)之偵測(現行行為, 見JSDoc opt.onTrace): 收到變更後立即clear, 偵測仍執行並派發change(任務成功後仍更新紀錄檔), 但clear後不再通知
-            let gotChange = null
-            let pChange = new Promise((resolve) => {
-                gotChange = resolve
-            })
+            //JSDoc clear: 呼叫後不再派發事件與更新紀錄檔, 含已排入去除抖動(300毫秒)者; 對照(未clear者會派發)見上列各案
+            let n = 0
             let r = await runTrace('clear-pending', {
                 src: '{"a.txt":"h1"}',
                 onChange: (msg) => {
+                    n++
                     msg.pm.resolve()
-                    setImmediate(gotChange) //pm.resolve之後續(更新紀錄檔)為microtask, 讓出一輪後即已完成
                 },
                 run: async ({ tr, ev }) => {
                     await tr.wait(isEv('recv'))
                     ev.clear()
                     ev.clear() //重複呼叫不重複通知
-                    await guard(pChange)
+                    await new Promise((resolve) => setTimeout(resolve, 600)) //否定斷言之觀察窗, 大於去除抖動之時間
                 },
             })
             assert.strict.deepStrictEqual(r.tr.events.map(fmt), ['recv add', 'clear'])
-            assert.strict.deepStrictEqual(r.tarRecord, { 'a.txt': 'h1' })
+            assert.strict.deepStrictEqual([n, r.tarRecord], [0, null])
+        })
+
+        for (let [at, src, types] of [
+            ['run', '{"a.txt":"h1"}', ['recv add', 'run', 'clear']],
+            ['emit', '{"a.txt":"h1"}', ['recv add', 'run', 'emit +1 -0 ~0 =0', 'clear']],
+            ['fail', '[1]', ['recv add', 'run', 'fail', 'clear']],
+        ]) {
+            it(`should dispatch neither change nor error when clear is called within the onTrace callback of ${at}`, async function() {
+                this.timeout(120000)
+                //JSDoc clear: 觀察回調為同步呼叫, 於其內clear者自該次起即停止
+                let got = []
+                let ev = null
+                let r = await runTrace(`clear-at-${at}`, {
+                    src,
+                    onChange: () => got.push('change'),
+                    onError: () => got.push('error'),
+                    onTrace: (e) => {
+                        if (e.type === at) {
+                            ev.clear()
+                        }
+                    },
+                    run: async (ctx) => {
+                        ev = ctx.ev
+                        await ctx.tr.wait(isEv('clear'))
+                        await new Promise((resolve) => setTimeout(resolve, 50)) //否定斷言之觀察窗
+                    },
+                })
+                assert.strict.deepStrictEqual([r.tr.events.map((e) => (e.type === 'fail' ? 'fail' : fmt(e))), got, r.tarRecord], [types, [], null])
+            })
+        }
+
+        it(`should not write the record when a dispatched change succeeds after clear, so a removed record folder is not created again`, async function() {
+            this.timeout(120000)
+            //JSDoc clear: 已派發之變更於其後才執行成功者亦不更新紀錄檔, 下次啟動再派發
+            let held = null
+            let made = null
+            await runTrace('clear-held', {
+                src: '{"a.txt":"h1"}',
+                onChange: (msg) => {
+                    held = msg
+                },
+                run: async ({ tr, ev, fdTar }) => {
+                    await tr.wait(isEv('emit'))
+                    ev.clear()
+                    fs.rmSync(fdTar, { recursive: true })
+                    held.pm.resolve()
+                    await new Promise((resolve) => setImmediate(resolve))
+                    made = fs.existsSync(fdTar)
+                },
+            })
+            assert.strict.deepStrictEqual(made, false)
         })
 
     })

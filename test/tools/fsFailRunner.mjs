@@ -59,7 +59,7 @@ function kind(v) {
 }
 
 //dv, 值轉為可JSON化之描述: 字串為{ k: 'string', v }; Error為{ k: 'Error', v: String(err) }; 一般物件(結果物件)為{ k: 'result', keys, error?, success? }; 其餘為{ k, v: showValue }
-//  斷言時可分辨「以字串reject」與「以Error物件reject」, 及結果物件之error為null/undefined(falsy)
+//  斷言時可分辨「以字串reject」與「以Error物件reject」, 及結果物件之error為null/undefined(falsy); 結果物件之error為帶錯誤碼之Error者另附code(R-FS-STATEERR-01、R-FS-STATE-01), 無自有code者不附
 function dv(v) {
     let k = kind(v)
     if (k === 'string') {
@@ -87,7 +87,8 @@ function dv(v) {
         if (proto === Object.prototype) {
             let o = { k: 'result', keys: Object.keys(v).sort() }
             if (Object.prototype.hasOwnProperty.call(v, 'error')) {
-                o.error = dv(v.error)
+                let code = codeOf(v.error).code
+                o.error = { ...dv(v.error), ...(code === null || code === undefined ? {} : { code }) }
             }
             if (Object.prototype.hasOwnProperty.call(v, 'success')) {
                 o.success = dv(v.success)
@@ -114,7 +115,15 @@ function run(fn, ms = 3000) {
     return settle(p, ms)
 }
 
-//settle, 等待p之結果, 逾時回{ s: 'pending' }(R-FS-REJECT-01之5不得懸置), resolve/reject之值經dv
+//codeOf, 拒絕值為Error者附其code({ code }, 無自有code者為null; R-FS-STATEERR-01), 其餘為{}
+function codeOf(v) {
+    if (kind(v) !== 'Error') {
+        return {}
+    }
+    return { code: Object.prototype.hasOwnProperty.call(v, 'code') ? v.code : null }
+}
+
+//settle, 等待p之結果, 逾時回{ s: 'pending' }(R-FS-REJECT-01之5不得懸置), resolve/reject之值經dv, 以Error拒絕者另附code
 function settle(p, ms = 3000) {
     return new Promise((resolve) => {
         let t = setTimeout(() => resolve({ s: 'pending' }), ms)
@@ -123,7 +132,7 @@ function settle(p, ms = 3000) {
             resolve({ s: 'resolve', ...dv(v) })
         }, (e) => {
             clearTimeout(t)
-            resolve({ s: 'reject', ...dv(e) })
+            resolve({ s: 'reject', ...dv(e), ...codeOf(e) })
         })
     })
 }
@@ -163,7 +172,8 @@ function denyRD(p) {
 }
 
 //captureFs, 以fs代理攔截createReadStream、createWriteStream取得串流實例, 供斷言失敗後是否destroy(fd是否釋放, R-FS-REJECT-01之6); 清理時一律銷毀
-function captureFs(ext = {}) {
+//  fpWrite非null時寫入流一律改開該路徑: 給既有資料夾即得真實之開檔失敗(EISDIR); 目標本身為資料夾者於開串流前即拒收(R-FS-STATEERR-01), 無從使寫入流失敗
+function captureFs(ext = {}, fpWrite = null) {
     let streams = []
     let fsP = {
         ...fs,
@@ -172,8 +182,8 @@ function captureFs(ext = {}) {
             streams.push({ t: 'read', s })
             return s
         },
-        createWriteStream: (...a) => {
-            let s = fs.createWriteStream(...a)
+        createWriteStream: (fp, ...a) => {
+            let s = fs.createWriteStream(fpWrite === null ? fp : fpWrite, ...a)
             streams.push({ t: 'write', s })
             return s
         },
@@ -365,12 +375,19 @@ let cases = {
         let { Readable } = await import('stream') //第492項第2批: 相依須齊全才走到輸出夾之檢查(缺Readable於其前即以相依無效reject)
         let p = fxp('x.bin')
         //排程第917項第3項: 輸出夾之判定不再因lstatSync拋錯而中止, 其後即fetch, 故以替身記錄並回應(不連網路; 原未替換fetch, 改版後會對保留網域發出查詢)
-        let urls = []
-        let res = await withFetch(async (u) => {
-            urls.push(String(u))
-            return new Response('abc', { status: 200 })
-        }, () => run(() => f('http://fake.invalid/x', p, { fs: lstatBoom(), Readable, pipeline })))
-        return { p, res, urls, content: fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null, names: fs.readdirSync(fx).sort() }
+        //  parent: 只對上層資料夾拋錯; target: 只對下載目標拋錯(讀不到目標之狀態, R-FS-STATE-01)
+        let out = {}
+        for (let [k, hit] of [['target', (q) => q === p], ['parent', (q) => q !== p]]) {
+            let urls = []
+            let boom = lstatBoom()
+            let fsx = { ...boom, statSync: fs.statSync, lstatSync: (q, o) => (hit(q) ? boom.lstatSync(q) : fs.lstatSync(q, o)) }
+            let res = await withFetch(async (u) => {
+                urls.push(String(u))
+                return new Response('abc', { status: 200 })
+            }, () => run(() => f('http://fake.invalid/x', p, { fs: fsx, Readable, pipeline })))
+            out[k] = { res, urls, content: fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null, names: fs.readdirSync(fx).sort() }
+        }
+        return { p, ...out }
     },
 
     //======== fsBuildWriteStreamText ========
@@ -446,6 +463,18 @@ let cases = {
         return { p, res: await run(() => f(p, fxp('x.txt'), { useSync: false })) }
     },
     CF02: async () => {
+        //寫入流開啟失敗(EISDIR, 於讀取流與寫入流皆已建立之後): 寫入流改開既有資料夾(見captureFs); 目標本身為資料夾者不開串流, 見CF02P
+        mkFx()
+        fs.writeFileSync(fxp('a.txt'), 'abc'.repeat(1000))
+        fs.mkdirSync(fxp('dir'))
+        let { fsP, streams } = captureFs({}, fxp('dir'))
+        let f = await imp('fsCopyFileCore')
+        let res = await run(() => f(fxp('a.txt'), fxp('x.txt'), { path, fs: fsP, useSync: false }))
+        let sts = await closedState(streams)
+        return { res, streams: sts, active: activeFs() }
+    },
+    CF02P: async () => {
+        //目標為既有資料夾: 事前核對即回報, 不開任何串流(R-FS-STATEERR-01)
         mkFx()
         fs.writeFileSync(fxp('a.txt'), 'abc'.repeat(1000))
         fs.mkdirSync(fxp('tarDir'))
@@ -537,12 +566,12 @@ let cases = {
         return { p, res: await run(() => f(p, fxp('tar'), { useSync: false })) }
     },
     CD02: async () => {
-        //寫入流開啟失敗: 目標檔名已是資料夾(EISDIR, 於讀取流與寫入流皆已建立之後); 原以「目標之上層為檔案」觸發, 該情境改於建立目標資料夾即失敗而不開串流(R-FS-MKDIR-CHK-01, 見CD02P)
+        //寫入流開啟失敗(EISDIR, 於讀取流與寫入流皆已建立之後): 寫入流改開既有資料夾(見captureFs); 目標之上層為檔案、目標檔名已是資料夾者皆不開串流, 見CD02P、CD02Q
         mkFx()
         fs.mkdirSync(fxp('src'))
         fs.writeFileSync(fxp('src', 'a.txt'), 'abc'.repeat(1000))
-        fs.mkdirSync(fxp('tar', 'a.txt'), { recursive: true })
-        let { fsP, streams } = captureFs()
+        fs.mkdirSync(fxp('dir'))
+        let { fsP, streams } = captureFs({}, fxp('dir'))
         let f = await imp('fsCopyFolderCore')
         let res = await run(() => f(fxp('src'), fxp('tar'), { path, fs: fsP, useSync: false }))
         let sts = await closedState(streams)
@@ -557,6 +586,18 @@ let cases = {
         let { fsP, streams } = captureFs()
         let f = await imp('fsCopyFolderCore')
         let res = await run(() => f(fxp('src'), fxp('fileP.txt', 'sub'), { path, fs: fsP, useSync: false }))
+        let sts = await closedState(streams)
+        return { res, streams: sts, active: activeFs() }
+    },
+    CD02Q: async () => {
+        //目標檔名已是資料夾: 開啟寫入流之前即回報, 不開任何串流(R-FS-STATEERR-01)
+        mkFx()
+        fs.mkdirSync(fxp('src'))
+        fs.writeFileSync(fxp('src', 'a.txt'), 'abc'.repeat(1000))
+        fs.mkdirSync(fxp('tar', 'a.txt'), { recursive: true })
+        let { fsP, streams } = captureFs()
+        let f = await imp('fsCopyFolderCore')
+        let res = await run(() => f(fxp('src'), fxp('tar'), { path, fs: fsP, useSync: false }))
         let sts = await closedState(streams)
         return { res, streams: sts, active: activeFs() }
     },
@@ -778,7 +819,7 @@ function mkDir(name) {
 }
 
 //docFlowCase, fsBuildWriteStreamText依JSDoc範例之流程(create→write→write→end→await pm)整段包try呼叫(呼叫端之寫法: 任一步同步拋出即跳至catch而不再await pm)
-//  stage為拋出(或完成)時之步驟, end為end()之結果(1.5秒未settle為pending), caught為所捕捉之值(經dv); writeAfter為true時於end之後(串流已出錯)再write一次
+//  stage為拋出(或完成)時之步驟, end為end()之結果(1.5秒未settle為pending), caught為所捕捉之值(經dv, 為Error者另附code); writeAfter為true時於end之後(串流已出錯)再write一次
 async function docFlowCase(fp, writeAfter) {
     let b = (await imp('fsBuildWriteStreamText'))()
     let stage = 'create'
@@ -800,7 +841,7 @@ async function docFlowCase(fp, writeAfter) {
         stage = 'done'
     }
     catch (e) {
-        caught = dv(e)
+        caught = { ...dv(e), ...codeOf(e) }
     }
     return { stage, end, caught }
 }

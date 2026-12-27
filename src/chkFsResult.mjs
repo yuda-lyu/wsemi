@@ -4,7 +4,7 @@ import getDiagBriefErr from './getDiagBriefErr.mjs'
 /**
  * 檢查wsemi檔案函數之結果物件，失敗時以呼叫端給定之固定訊息拋出Error
  *
- * wsemi之檔案函數(fsCopyFile、fsCleanFolder、fsDeleteFolder、fsWriteTextAtomic等)失敗時回傳{ error }而不拋錯，本函數供呼叫端於「失敗即中止」之流程一行檢查：結果物件之error為真值時拋出new Error(msg)，訊息只為msg(不帶路徑與原錯誤之訊息)；原錯誤為系統錯誤(如EPERM、EBUSY、ENOSPC、ENOENT)時，其代碼設於拋出之Error之code(依getDiagBriefErr之errCode，只取允許集合內之代碼)
+ * wsemi之檔案函數(fsCopyFile、fsCleanFolder、fsDeleteFolder、fsWriteTextAtomic等)失敗時回傳{ error }而不拋錯，本函數供呼叫端於「失敗即中止」之流程一行檢查：結果物件之error為真值時拋出new Error(msg)，訊息只為msg(不帶路徑與原錯誤之訊息)；結果之代碼為已知之系統錯誤碼(如ENOENT、EBUSY)或本套件之固定代碼(如E_READ_TAIL)時，拋出之Error之code即該代碼(依getDiagBriefErr之errCode)，其他文字不抄錄(無code)
  *
  * 結果物件不是物件(含null、undefined)或讀取其error即拋錯(已撤銷之Proxy等)者，無法證明成功，同樣拋出new Error(msg)(無code)；error為假值者視為成功，回傳其success(未提供者為undefined)
  *
@@ -27,7 +27,15 @@ import getDiagBriefErr from './getDiagBriefErr.mjs'
  * }
  *
  * try {
- *     chkFsResult({ error: 'invalid fd: must be a folder or not exist' }, 'failed to delete result folder')
+ *     chkFsResult({ error: Object.assign(new Error('can not read the last byte of the file'), { code: 'E_READ_TAIL' }) }, 'failed to append')
+ * }
+ * catch (err) {
+ *     console.log(err.message, err.code)
+ *     // => failed to append E_READ_TAIL
+ * }
+ *
+ * try {
+ *     chkFsResult({ error: 'invalid fd: must be a non-empty string' }, 'failed to delete result folder')
  * }
  * catch (err) {
  *     console.log(err.message, err.code)
@@ -63,7 +71,7 @@ function chkFsResult(r, msg) {
         return success
     }
 
-    //err, 固定訊息; 原錯誤之系統錯誤碼設於code
+    //err, 固定訊息; 原錯誤之代碼(系統錯誤碼或本套件之固定代碼)設於code
     let err = new Error(msg)
     if (error) {
         let code = getDiagBriefErr(error).errCode

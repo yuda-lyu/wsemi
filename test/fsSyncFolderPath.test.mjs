@@ -5,13 +5,14 @@ import crypto from 'crypto'
 import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
 import fsSyncFolder from '../src/fsSyncFolder.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規則: R-FS-SYNC-PATH-01(sgud/rule/rulebook_fs.md)
 //  1. 比對用之相對路徑僅於path.sep為反斜線時把反斜線換成'/'; 其他平台之反斜線為合法之檔名字元, 原樣保留
 //  2. 將刪除或寫入之目標路徑須嚴格位於目標資料夾內(path.relative結果不為空、非'..'、不以'..'加分隔字元起首、非絕對路徑), 任一不合即reject固定訊息(不帶路徑), 先於任何刪除與寫入
 //  3. 注入之path須另提供relative、isAbsolute(R-FS-DEPS-01)
-let MSG = 'invalid sync target: must be strictly inside fdTar'
+let MSG = stateErr('invalid sync target: must be strictly inside fdTar', 'EINVAL')
 
 //run, 呼叫並回報結果(resolve值或reject值), 不讓reject外拋
 let run = (pm) => pm.then((r) => ({ state: 'resolved', value: r }), (e) => ({ state: 'rejected', value: e }))

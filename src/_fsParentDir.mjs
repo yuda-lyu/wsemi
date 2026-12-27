@@ -229,5 +229,5 @@ function isStreamPath(fp, opt = {}) {
 }
 
 
-export { dirnamePosix, dirnameWin32, rootWin32, fsPathKey, fsLastName, isStreamPath }
+export { getRule, dirnamePosix, dirnameWin32, rootWin32, fsPathKey, fsLastName, isStreamPath }
 export default fsParentDir

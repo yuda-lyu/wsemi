@@ -10,14 +10,15 @@ import { chkTargetWith } from './fsChkFileTargetCore.mjs'
  *
  * 判定依序為：
  * ① 字面：同chkPath(fp, name, { nonBlank: true, file: true })，即非空白字串、不含純空白之段、不含NUL、不以'/'或反斜線結尾、最末段為合法之單一檔名(各平台皆套Windows之嚴格規則)、非根與裝置命名空間等；不合回chkPath之訊息
- * ② 最末段檔名超過平台上限(Windows為255個UTF-16碼元，其他平台為255個UTF-8位元組)：'invalid <name>: file name too long'；opt.nameMax為false時不檢查
- * ③ 既存之一般檔，或跟進連結後為一般檔之連結：''
- * ④ 既存之資料夾、指向資料夾之連結(含junction)、FIFO、裝置檔、socket，以及跟進不到之連結(懸空、循環、權限不足等，不論錯誤碼)：'invalid <name>: must be a file or not exist'
- * ⑤ 不存在，且最近之既存上層(跟進連結)為資料夾：''(上層資料夾不存在者由寫入函數建立)
- * ⑥ 不存在，且上層為檔案(含間接)、跟進不到之連結(不論錯誤碼)或取不到狀態，或往上到根皆無既存項目：'invalid <name>: must be under a folder'
- * ⑦ 判不出者不放行：本身取不到狀態(ENOENT、ENOTDIR以外之錯誤，如權限不足、被占用；上層為連結循環者依⑥)：'invalid <name>: must be a file or not exist'
+ * ② Windows上任一段以點或半形空白結尾，或為不含副檔名之保留裝置名(NUL、CON等)：'invalid <name>: must not contain a name that is reserved on Windows or ends with a dot or space'(寫入類函數亦拒收此類路徑，不論該項目是否已存在)
+ * ③ 最末段檔名超過平台上限(Windows為255個UTF-16碼元，其他平台為255個UTF-8位元組)：'invalid <name>: file name too long'；opt.nameMax為false時不檢查
+ * ④ 既存之一般檔，或跟進連結後為一般檔之連結：''
+ * ⑤ 既存之資料夾、指向資料夾之連結(含junction)、FIFO、裝置檔、socket，以及跟進不到之連結(懸空、循環、權限不足等，不論錯誤碼)：'invalid <name>: must be a file or not exist'
+ * ⑥ 不存在，且最近之既存上層(跟進連結)為資料夾：''(上層資料夾不存在者由寫入函數建立)
+ * ⑦ 不存在，且上層為檔案(含間接)、跟進不到之連結(不論錯誤碼)或取不到狀態，或往上到根皆無既存項目：'invalid <name>: must be under a folder'
+ * ⑧ 判不出者不放行：本身取不到狀態(ENOENT、ENOTDIR以外之錯誤，如權限不足、被占用；上層為連結循環者依⑦)：'invalid <name>: must be a file or not exist'
  *
- * 判定之界線：只反映呼叫當下之狀態，其後他方改變路徑者不在此限；不檢查寫入權限、唯讀屬性、是否被占用與磁碟空間(唯取不到狀態者依④⑥⑦拒收)，亦不檢查整段路徑之長度與上層各段之檔名是否合法；'..'依作業系統之解讀(POSIX先解開連結)
+ * 判定之界線：只反映呼叫當下之狀態，其後他方改變路徑者不在此限；不檢查寫入權限、唯讀屬性、是否被占用與磁碟空間(唯取不到狀態者依⑤⑦⑧拒收)，亦不檢查整段路徑之長度，上層各段之檔名只依②檢查；'..'依作業系統之解讀(POSIX先解開連結)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsChkFileTarget.test.mjs Github}
  * @memberOf wsemi

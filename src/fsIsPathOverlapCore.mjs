@@ -3,7 +3,8 @@ import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { readLength } from './_arrayLength.mjs'
 import { stripLongPrefix } from './_isPathInside.mjs'
-import { FS_FAIL, absOf, realOf, insideReal } from './_pathRealOf.mjs'
+import { isFsFail, absOf, realOf, insideReal } from './_pathRealOf.mjs'
+import { fsStateErr } from './_fsErrMsg.mjs'
 
 
 //固定訊息(R-FS-PATHOVERLAP-01): 不帶輸入值與原錯誤之訊息; MSG_PATH_THROW與isPathInside同字
@@ -18,7 +19,7 @@ let MSG_PATH_THROW = 'invalid opt.path: must be an object whose methods do not t
  * 判定(R-FS-PATHOVERLAP-01)，依序：
  * ①ps須為陣列(Array.isArray)且每個元素皆為非空、不含NUL字元之字串(只有一個元素時亦檢查)；length與每個元素各只讀一次，length不可信(陣列Proxy之少報等)、讀取拋錯(存取器、已撤銷之Proxy)者同；不合者同步拋出Error('invalid ps: must be an array of non-empty strings without NUL characters')
  * ②相依缺漏(見opt)同步拋出Error
- * ③每個路徑各取一次實際位置(isPathInside之opt.real同一實作)：Windows語意(opt.path.sep為反斜線)者先去除長路徑前綴\\?\，轉為絕對路徑後取最長之既存上層之實際路徑(realpathSync.native，跟進junction與符號連結、8.3短名轉長名)再接上其後不存在之各段；任一路徑之實際位置無從判定(無權限等ENOENT與ENOTDIR以外之錯誤，或某段為懸空連結)即同步拋出Error('invalid ps: must be paths whose real location can be read')，其他路徑已重疊亦拋(fail-closed)
+ * ③每個路徑各取一次實際位置(isPathInside之opt.real同一實作)：Windows語意(opt.path.sep為反斜線)者先去除長路徑前綴\\?\，轉為絕對路徑後取最長之既存上層之實際路徑(realpathSync.native，跟進junction與符號連結、8.3短名轉長名)再接上其後不存在之各段；任一路徑之實際位置無從判定(無權限等ENOENT與ENOTDIR以外之錯誤，或某段為懸空連結)即同步拋出Error('invalid ps: must be paths whose real location can be read')，其code為原錯誤之系統錯誤碼(懸空連結為'EINVAL'；注入之fs所拋之錯誤沒有錯誤碼者不設code)，其他路徑已重疊亦拋(fail-closed)
  * ④兩兩判定，任一對之一方位於另一方之內或兩者相同即回傳true：判定口徑與isPathInside(a, b, { includeSelf: true, real: true })逐案相同(字串規則；不在內者再以dev與ino之身分判定，涵蓋UNC管理分享\\localhost\C$\…與磁碟路徑等實際路徑字串仍不同之寫法、硬連結之兩檔名；Windows語意不分大小寫；Windows具名管道不取實際路徑與狀態)；身分判定所用之statSync拋出ENOENT與ENOTDIR以外之錯誤者同③之訊息；每一對之兩個方向皆判定完才回傳，任一身分判定失敗即拋錯(即使其他對已重疊)，故結果與陣列順序無關
  * 沒有任兩個(空陣列、只有一個元素)回傳false
  * 任何情況不以false表示「判不出」；判定依呼叫當下之檔案系統，之後連結被改指向者不在其內
@@ -131,7 +132,10 @@ function pathOverlapWith(ps, opt, fixed) {
         return hit
     }
     catch (err) {
-        throw new Error(err === FS_FAIL ? MSG_REAL_FAIL : MSG_PATH_THROW)
+        if (!isFsFail(err)) {
+            throw new Error(MSG_PATH_THROW)
+        }
+        throw err.code !== null ? fsStateErr(MSG_REAL_FAIL, err.code) : new Error(MSG_REAL_FAIL) //原錯誤有錯誤碼者帶之(R-FS-STATE-01)
     }
 }
 

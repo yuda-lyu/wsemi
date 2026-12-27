@@ -16,6 +16,7 @@ import fsSyncFolder from '../src/fsSyncFolder.mjs'
 import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import { makeMountLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
+import { errShape, stateShape } from './tools/fsErrExpect.mjs'
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -69,8 +70,8 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
             assert.strict.strictEqual(fsIsFolder(path.join(d, 'base')), true) //對照
             assert.strict.strictEqual(fsIsFolder(path.join(d, 'tgt')), true) //對照
             assert.strict.strictEqual(fsExists(m), true)
-            assert.strict.strictEqual(fsCreateFolder(m).error, 'invalid fd: must be a folder or not exist')
-            assert.strict.strictEqual(fsDeleteFolder(m).error, 'invalid fd: must be a folder or not exist')
+            assert.strict.deepStrictEqual(errShape(fsCreateFolder(m).error), stateShape('invalid fd: must be a folder or not exist', 'ENOTDIR')) //狀態不合(R-FS-STATEERR-01)
+            assert.strict.deepStrictEqual(errShape(fsDeleteFolder(m).error), stateShape('invalid fd: must be a folder or not exist', 'ENOTDIR'))
             assert.ok(fs.existsSync(m))
             assert.strict.deepStrictEqual(tgtSnap(), tgt0)
         })
@@ -91,14 +92,14 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
                 fs.writeFileSync(path.join(d, 'from', 'm', 'sentinel.txt'), 'COPIED')
                 fs.writeFileSync(path.join(d, 'from', 'm', 'new.txt'), 'NEW')
                 let r = await fsCopyFolder(path.join(d, 'from'), path.join(d, 'base'), { useSync })
-                assert.strict.strictEqual(r.error, MSG_COPY_TAR)
+                assert.strict.deepStrictEqual(errShape(r.error), stateShape(MSG_COPY_TAR, 'EINVAL'))
                 assert.strict.deepStrictEqual(tgtSnap(), tgt0)
             })
 
             it(`fsCopyFolder(useSync=${useSync}) from a source containing the link returns '${MSG_COPY_SRC}' and writes nothing`, async function() {
                 let { d, tgtSnap } = mk()
                 let r = await fsCopyFolder(path.join(d, 'base'), path.join(d, 'to'), { useSync })
-                assert.strict.strictEqual(r.error, MSG_COPY_SRC)
+                assert.strict.deepStrictEqual(errShape(r.error), stateShape(MSG_COPY_SRC, 'EINVAL'))
                 assert.ok(!fs.existsSync(path.join(d, 'to', 'm')))
                 assert.strict.deepStrictEqual(tgtSnap(), tgt0)
             })
@@ -111,7 +112,7 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
             fs.writeFileSync(path.join(d, 'from', 'own.txt'), 'O')
             fs.writeFileSync(path.join(d, 'from', 'm', 'new.txt'), 'NEW')
             let err = await fsSyncFolder(path.join(d, 'from'), path.join(d, 'base')).then(() => null, (e) => e)
-            assert.strict.strictEqual(err, MSG_SYNC_TAR)
+            assert.strict.deepStrictEqual(errShape(err), stateShape(MSG_SYNC_TAR, 'EINVAL'))
             assert.strict.deepStrictEqual(tgtSnap(), tgt0)
         })
 
@@ -119,7 +120,7 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
             let { d, tgtSnap } = mk()
             fs.mkdirSync(path.join(d, 'to'))
             let err = await fsSyncFolder(path.join(d, 'base'), path.join(d, 'to')).then(() => null, (e) => e)
-            assert.strict.strictEqual(err, MSG_SYNC_SRC)
+            assert.strict.deepStrictEqual(errShape(err), stateShape(MSG_SYNC_SRC, 'EINVAL'))
             assert.strict.deepStrictEqual(fs.readdirSync(path.join(d, 'to')), [])
             assert.strict.deepStrictEqual(tgtSnap(), tgt0)
         })
@@ -201,7 +202,7 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
             it(`fsCopyFolderCore(useSync=${useSync}) into a target containing the mount returns '${MSG_COPY_TAR}'`, async function() {
                 let m = init()
                 let r = await fsCopyFolderCore('C:\\w\\from', 'C:\\w\\base', { fs: m.fs, path: p, useSync })
-                assert.strict.strictEqual(r.error, MSG_COPY_TAR)
+                assert.strict.deepStrictEqual(errShape(r.error), stateShape(MSG_COPY_TAR, 'EINVAL'))
                 assert.strict.deepStrictEqual(tgtOf(m), ['d C:\\w\\tgt', 'f C:\\w\\tgt\\sentinel.txt=S'])
                 assert.ok(!m.ops.some((o) => o.startsWith('write') || o.startsWith('mkdir')))
             })
@@ -209,7 +210,7 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
             it(`fsCopyFolderCore(useSync=${useSync}) from a source containing the mount returns '${MSG_COPY_SRC}'`, async function() {
                 let m = init()
                 let r = await fsCopyFolderCore('C:\\w\\base', 'C:\\w\\to', { fs: m.fs, path: p, useSync })
-                assert.strict.strictEqual(r.error, MSG_COPY_SRC)
+                assert.strict.deepStrictEqual(errShape(r.error), stateShape(MSG_COPY_SRC, 'EINVAL'))
                 assert.ok(!m.ops.some((o) => o.startsWith('write') || o.startsWith('mkdir')))
             })
 
@@ -232,7 +233,7 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
                 }
                 let r = await fsCopyFolderCore('C:\\w\\from', 'C:\\w\\to', { fs: fsHook, path: p, useSync })
                 assert.ok(count >= 2, 'precondition: replaced during the copy')
-                assert.strict.strictEqual(r.error, MSG_COPY_TAR)
+                assert.strict.deepStrictEqual(errShape(r.error), stateShape(MSG_COPY_TAR, 'EINVAL'))
                 assert.strict.deepStrictEqual(tgtOf(m), ['d C:\\w\\tgt', 'f C:\\w\\tgt\\s.txt=S'])
             })
 
@@ -255,7 +256,7 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
                 }
                 let r = await fsCopyFolderCore('C:\\w\\from', 'C:\\w\\to', { fs: fsHook, path: p, useSync })
                 assert.ok(count >= 2, 'precondition: replaced during the copy')
-                assert.strict.strictEqual(r.error, MSG_COPY_SRC)
+                assert.strict.deepStrictEqual(errShape(r.error), stateShape(MSG_COPY_SRC, 'EINVAL'))
                 assert.ok(!m.has('C:\\w\\to\\a\\s.txt'))
             })
 
@@ -264,7 +265,7 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
         it(`fsSyncFolderCore into a target containing the mount rejects '${MSG_SYNC_TAR}' before any delete or write`, async function() {
             let m = init()
             let err = await fsSyncFolderCore('C:\\w\\from', 'C:\\w\\base', { fs: m.fs, path: p, crypto }).then(() => null, (e) => e)
-            assert.strict.strictEqual(err, MSG_SYNC_TAR)
+            assert.strict.deepStrictEqual(errShape(err), stateShape(MSG_SYNC_TAR, 'EINVAL'))
             assert.strict.deepStrictEqual(tgtOf(m), ['d C:\\w\\tgt', 'f C:\\w\\tgt\\sentinel.txt=S'])
             assert.ok(!m.ops.some((o) => /^(write|unlink|rm|rmdir|mkdir) /.test(o)))
         })
@@ -272,7 +273,7 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
         it(`fsSyncFolderCore from a source containing the mount rejects '${MSG_SYNC_SRC}'`, async function() {
             let m = init()
             let err = await fsSyncFolderCore('C:\\w\\base', 'C:\\w\\to', { fs: m.fs, path: p, crypto }).then(() => null, (e) => e)
-            assert.strict.strictEqual(err, MSG_SYNC_SRC)
+            assert.strict.deepStrictEqual(errShape(err), stateShape(MSG_SYNC_SRC, 'EINVAL'))
             assert.ok(!m.ops.some((o) => /^(write|unlink|rm|rmdir|mkdir) /.test(o)))
         })
 
@@ -283,7 +284,7 @@ describe(`fs lstat為資料夾而實際位於他處者(掛載點型目錄連結,
                 mounts: { 'C:\\w\\base\\m': 'C:\\w\\tgt' },
             })
             let err = await fsSyncFolderCore('C:\\w\\from', 'C:\\w\\base', { fs: m.fs, path: p, crypto }).then(() => null, (e) => e)
-            assert.strict.strictEqual(err, MSG_SYNC_TAR)
+            assert.strict.deepStrictEqual(errShape(err), stateShape(MSG_SYNC_TAR, 'EINVAL'))
             assert.strict.strictEqual(m.read('C:\\w\\tgt\\deep\\old.txt'), 'OLD')
         })
 

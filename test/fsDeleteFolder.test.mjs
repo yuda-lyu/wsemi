@@ -100,10 +100,10 @@ describe(`fsDeleteFolderCore 結果物件(R-FS-RESULT-01)`, function() {
     it(`RO32 should return { error } instead of throwing synchronously when the injected fs.lstatSync of the pre-check throws`, function() {
         let { r } = runFsFail('RO32')
         //R-FS-RESULT-01 規則7: 前置檢查在try內, 不同步拋出
-        //R-FS-ENTRY-01(排程第917項第3項): 判定函數(fsIsFolderCore)於lstatSync拋出不存在以外之錯誤時回false而不拋錯, 前置檢查依「已存在而非資料夾」回固定訊息, 不刪除(修前為lstatSync之錯誤原樣'Error: lstat boom'、'null')
+        //R-FS-STATE-01: 讀不到狀態者回該錯誤, 不當成不存在或類型不符; 無code之Error原樣, 非Error之值轉字串(R-FS-RESULT-01 規則5)
         assert.strict.deepStrictEqual({ Error: r.out.Error, null: r.out.null, ...ev(r) }, {
-            Error: rErr('invalid fd: must be a folder or not exist'),
-            null: rErr('invalid fd: must be a folder or not exist'),
+            Error: rErr('Error: lstat boom', true),
+            null: rErr('null'),
             ...ev0,
         })
     })

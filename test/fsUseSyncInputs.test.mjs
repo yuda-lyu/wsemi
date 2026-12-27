@@ -185,6 +185,7 @@ describe(`opt.useSync of the functions whose default is the sync mode`, function
 
     //剔除useSync後之其他鍵: 存取器之this與Proxy之陷阱同直接讀取原opt, 注入之fs不得靜默換成內建者
     it(`with useSync given, a getter that uses this and a Proxy still give their injected fs`, async function() {
+        fs.rmSync(fp('no'), { recursive: true, force: true }) //前面各案可能留下名為no之資料夾: 目標為資料夾者於複製之前即回報(R-FS-STATEERR-01), 注入之fs不會用到
         for (let [name, f, src] of [['fsCopyFile', fsCopyFile, ['s', 'a.json']], ['fsCopyFolder', fsCopyFolder, ['s']], ['fsGetFileHash', fsGetFileHash, ['s', 'a.json']]]) {
             for (let useSync of [true, false]) {
                 let nUsed = 0

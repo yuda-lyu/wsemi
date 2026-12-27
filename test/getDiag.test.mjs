@@ -69,17 +69,17 @@ describe(`getDiag`, function() {
         assert.strict.deepStrictEqual(['getDiag.mjs', 'maskDiagErr.mjs', 'maskDiagText.mjs', 'getDiagShape.mjs'].filter((n) => seen.has(n)), [])
     })
 
-    it(`should contain 210 corpus cases with unique ids in 13 groups`, function() {
-        //R-DIAG-01 規則6(dspec D5): 共用語料210案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape; 排程第1030項新增3案: R25、R26、O26; 其續新增1案: R27; 第1043項第2批新增1案: O27; 排程第1271項新增3案: U23、U24、R28; 任意層跳脫之JSON與cookie鍵新增5案: T25~T28、K11; cookie鍵之後另有憑證鍵新增2案: T29、T30)
+    it(`should contain 213 corpus cases with unique ids in 13 groups`, function() {
+        //R-DIAG-01 規則12(dspec D5): 共用語料213案(設計§5.2之99案、§6.9之35案, 與diag-run03外審新增之25案、diag-run04自審與外審新增之12案、wsemi小輪run01新增之8案: C14、U22、R23、R24、O25、A11、A12、A13; 診斷通報輪新增H01~H16共16案: 形狀摘要getDiagShape; 排程第1030項新增3案: R25、R26、O26; 其續新增1案: R27; 第1043項第2批新增1案: O27; 排程第1271項新增3案: U23、U24、R28; 任意層跳脫之JSON與cookie鍵新增5案: T25~T28、K11; cookie鍵之後另有憑證鍵新增2案: T29、T30; 陣列元素之保型、toString與toJSON、表單編碼新增3案: R29、R30、U25)
         let ids = corpus.cases.map((c) => c.id)
-        assert.strict.deepStrictEqual(ids.length, 210)
-        assert.strict.deepStrictEqual(new Set(ids).size, 210)
+        assert.strict.deepStrictEqual(ids.length, 213)
+        assert.strict.deepStrictEqual(new Set(ids).size, 213)
         let g = {}
         for (let c of corpus.cases) {
             g[c.group] = (g[c.group] || 0) + 1
         }
-        assert.strict.deepStrictEqual(['T25', 'T26', 'T27', 'T28', 'T29', 'T30', 'K11'].filter((id) => corpus.cases.find((c) => c.id === id).wire === true), []) //新增之案不設wire, 各套件之接線處置表不受影響
-        assert.strict.deepStrictEqual(g, { T: 30, K: 11, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 24, R: 28, O: 27, A: 13, H: 16 })
+        assert.strict.deepStrictEqual(['T25', 'T26', 'T27', 'T28', 'T29', 'T30', 'K11', 'U25', 'R29', 'R30'].filter((id) => corpus.cases.find((c) => c.id === id).wire === true), []) //新增之案不設wire, 各套件之接線處置表不受影響
+        assert.strict.deepStrictEqual(g, { T: 30, K: 11, V: 10, B: 3, E: 14, P: 9, S: 11, C: 14, U: 25, R: 30, O: 27, A: 13, H: 16 })
     })
 
     it(`should flag 5-character fragments of case-registered secrets and read cross-realm Maps in the corpus checker (diag-run03 terra #30, #31)`, async function() {

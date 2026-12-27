@@ -2,6 +2,9 @@ import fs from 'fs'
 import get from 'lodash-es/get.js'
 import getDiagBriefErr from './getDiagBriefErr.mjs'
 import fsWriteTextAtomic from './fsWriteTextAtomic.mjs'
+import fsCreateFolder from './fsCreateFolder.mjs'
+import { statFollowOrNull } from './_fsLink.mjs'
+import { wantErr } from './_fsSafe.mjs'
 
 
 //本檔為內部使用, 不由index匯出: 任務紀錄檔(JSON物件, 鍵為檔案路徑等外部字串)之讀寫, 讀寫失敗即拋出固定訊息之Error(不帶路徑與原文, 系統錯誤碼設於code), 鍵表為無原型物件(鍵__proto__、constructor等為一般鍵; R-FS-RECORD-01)
@@ -15,6 +18,27 @@ function mkErr(msg, err) {
         e.code = code
     }
     return e
+}
+
+
+//chkRecordFolder, 備妥紀錄資料夾(供fsTask、fsTaskCp於啟動計時器前同步檢查): 不存在則建立(指向資料夾之連結視為已存在); 建立失敗, 或fns所列任一紀錄檔讀不到狀態、已存在而不是檔案(跟進連結; 不存在與懸空連結不計)者, 以mkErr拋出固定訊息msg之Error, code取自原因(建立之錯誤碼、狀態之錯誤碼, 紀錄檔為資料夾EISDIR、為特殊項目EINVAL)
+function chkRecordFolder(fd, fns, msg) {
+    let r = fsCreateFolder(fd, { followLink: true })
+    if (r.error) {
+        throw mkErr(msg, r.error)
+    }
+    for (let fn of fns) {
+        let s = null
+        try {
+            s = statFollowOrNull(`${fd}/${fn}`, { fs })
+        }
+        catch (err) {
+            throw mkErr(msg, err)
+        }
+        if (s !== null && !s.isFile()) {
+            throw mkErr(msg, wantErr({ kind: s.isDirectory() ? 'dir' : 'other' }, 'file', msg))
+        }
+    }
 }
 
 
@@ -80,6 +104,7 @@ function writeRecord(fp, kp, label) {
 
 export {
     mkErr,
+    chkRecordFolder,
     toKp,
     readRecord,
     writeRecord

@@ -3,7 +3,8 @@ import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsWriteText from '../src/fsWriteText.mjs'
 import fsGetFileHash from '../src/fsGetFileHash.mjs'
-import { itFsHashFail, itOptUnreadable, rejected, resolved, RULE } from './tools/fsHashFailRunner.mjs'
+import { itFsHashFail, itOptUnreadable, rejectedAs, resolved, RULE } from './tools/fsHashFailRunner.mjs'
+import { stateShape, rejectShape } from './tools/fsErrExpect.mjs'
 
 
 describe(`fsGetFileHash`, async function() {
@@ -82,18 +83,18 @@ describe(`fsGetFileHash 失敗回報(R-FS-REJECT-01)`, function() {
     this.timeout(60000)
 
     itFsHashFail([
-        //FH01、FH02: 不存在之訊息固定且不帶路徑(V19: 以'invalid '起頭, V20: 不帶輸入值), 故期望為固定字串(不含o.fp)
-        { id: 'FH01', when: '真實fs: 路徑不存在', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r1pre },
-        { id: 'FH02', when: '真實fs: 路徑不存在, type=xxhash64', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r1pre },
-        //FH03、FH04: 原生錯誤(EPERM)之拒絕值為固定詞彙加錯誤碼(o.errStr為子行程對同一真實錯誤依fsErrStr算出之'operation failed (code EPERM)', 不含路徑與系統訊息)
-        { id: 'FH03', when: '真實fs: ACL拒讀, type=xxhash64', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
-        { id: 'FH04', when: '真實fs: ACL拒讀, type預設sha512', want: (o) => rejected(o.errStr), rule: RULE.r1native, win: true },
-        { id: 'FH05', when: 'Core注入fs: lstatSync拋Error(非async函數)', want: () => rejected('invalid fp: must be an existing file'), rule: RULE.r2entry },
+        //FH01、FH02: 不存在之訊息固定且不帶路徑(V19: 以'invalid '起頭, V20: 不帶輸入值), 故期望為固定訊息(不含o.fp)加代碼
+        { id: 'FH01', when: '真實fs: 路徑不存在', want: () => rejectedAs(stateShape('invalid fp: must be an existing file', 'ENOENT')), rule: RULE.e1state },
+        { id: 'FH02', when: '真實fs: 路徑不存在, type=xxhash64', want: () => rejectedAs(stateShape('invalid fp: must be an existing file', 'ENOENT')), rule: RULE.e1state },
+        //FH03、FH04: 原生錯誤(EPERM)之拒絕值為帶code之Error, 訊息為固定詞彙加錯誤碼(o.err為子行程對同一真實錯誤依rejectShape算出之形狀, 不含路徑與系統訊息)
+        { id: 'FH03', when: '真實fs: ACL拒讀, type=xxhash64', want: (o) => rejectedAs(o.err), rule: RULE.e1sys, win: true },
+        { id: 'FH04', when: '真實fs: ACL拒讀, type預設sha512', want: (o) => rejectedAs(o.err), rule: RULE.e1sys, win: true },
+        { id: 'FH05', when: 'Core注入fs: lstatSync拋Error(非async函數)', want: () => rejectedAs(rejectShape(new Error('lstat boom'))), rule: RULE.e2lstat },
         //FH06(外審 opus F21): type=xxhash64分支之chunkSize=2^31(原懸置)與預設chunkSize之雜湊相同, 且createReadStream所收之highWaterMark為預設值64*1024*1024(否則期望值即不成立)
         { id: 'FH06', when: '輸入: type=xxhash64, chunkSize=2^31', want: (o) => resolved(o.hwm.length === 1 && o.hwm[0] === 64 * 1024 * 1024 ? o.hashDefault : `<highWaterMark應為預設值67108864, 實為${JSON.stringify(o.hwm)}>`), rule: RULE.r4aMax },
     ])
 
-    //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.r2opt)
+    //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy), 對外與Core各一案(外審 opus F02; 斷言與規則句見itOptUnreadable: RULE.e2opt)
     itOptUnreadable(['fsGetFileHash', 'fsGetFileHashCore'])
 
 })

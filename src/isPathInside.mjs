@@ -2,7 +2,7 @@ import get from 'lodash-es/get.js'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import isPathInsideCore, { stripLongPrefix } from './_isPathInside.mjs'
-import { FS_FAIL, absOf, realOf, insideReal } from './_pathRealOf.mjs'
+import { isFsFail, absOf, realOf, insideReal } from './_pathRealOf.mjs'
 import readNewKey from './_optNewKey.mjs'
 
 
@@ -208,7 +208,7 @@ function isPathInside(fdBase, fp, opt = {}) {
         return insideReal(ra, rb, includeSelf, fs, pm)
     }
     catch (err) {
-        throw new Error(err === FS_FAIL ? MSG_REAL_FAIL : MSG_PATH_THROW)
+        throw new Error(isFsFail(err) ? MSG_REAL_FAIL : MSG_PATH_THROW)
     }
 }
 

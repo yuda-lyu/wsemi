@@ -8,6 +8,7 @@ import getOptReader from '../src/getOptReader.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import { makeLink } from './tools/linkSandbox.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
@@ -869,7 +870,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
             let { fs: f, calls } = mkFs()
             let { evs, onTrace } = mkTrace()
             let r = fsWriteBufferAtomicCore(target, NEW12, { fs: f, onTrace })
-            assert.strict.deepStrictEqual(r, { error: MSG_KIND })
+            assert.strict.deepStrictEqual(r, { error: stateErr(MSG_KIND, 'EISDIR') })
             assert.strict.deepStrictEqual(calls, []) //mkdirSync、writeFileSync、renameSync、unlinkSync皆0次
             assert.strict.deepStrictEqual(evs.map((e) => ({ ...e })), [{ type: 'done', ok: false, reason: 'prepare' }])
             eq(rd(join(target, 'in.bin')), OLD, 'folder content kept')
@@ -889,7 +890,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
                     },
                 }
                 let r = fsWriteBufferAtomicCore(fp, NEW12, { fs: fsx, path: path.posix, onTrace: (e) => evs.push({ ...e }) })
-                assert.strict.deepStrictEqual(r, { error: MSG_KIND }, fp)
+                assert.strict.deepStrictEqual(r, { error: stateErr(MSG_KIND, 'EINVAL') }, fp)
                 assert.ok(m.isLink(fp), `${fp} is still a link`)
                 //入口即拒(建暫存檔之前): 不寫暫存檔、不嘗試就位(與就位前之重判互為備援, 此處只有入口之判定抓得到)
                 assert.strict.deepStrictEqual([nWrite, evs], [0, [{ type: 'done', ok: false, reason: 'prepare' }]], fp)
@@ -911,7 +912,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
             try {
                 let evs = []
                 let r = fsWriteBufferAtomicCore(j, NEW12, { fs, onTrace: (e) => evs.push({ ...e }) })
-                assert.strict.deepStrictEqual(r, { error: MSG_KIND })
+                assert.strict.deepStrictEqual(r, { error: stateErr(MSG_KIND, 'EINVAL') })
                 assert.strict.deepStrictEqual(evs, [{ type: 'done', ok: false, reason: 'prepare' }]) //入口即拒, 不建暫存檔
                 assert.ok(fs.lstatSync(j).isSymbolicLink())
                 assert.strict.deepStrictEqual(fs.readdirSync(real), ['x.bin'])
@@ -982,7 +983,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
             let { evs, onTrace } = mkTrace()
             let r = fsWriteBufferAtomicCore(fp, NEW12, { fs: f, onTrace })
             assert.strict.deepStrictEqual(r.error.code, 'EIO')
-            assert.strict.deepStrictEqual(r.leftovers.map((v) => v.error), ['not removed: the temporary file was replaced by another entry'])
+            assert.strict.deepStrictEqual(r.leftovers.map((v) => v.error), [stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')])
             assert.strict.deepStrictEqual(count('unlinkSync'), 0)
             let left = tmps(d)
             assert.ok(left.length === 1 && fs.readFileSync(join(d, left[0]), 'utf8') === 'OTHER', 'the foreign entry is kept')
@@ -1014,7 +1015,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
             let tmp = calls.find((x) => x[0] === 'writeFileSync')[1]
             assert.ok(nId >= 1, 'the identity was requested')
             assert.strict.deepStrictEqual(r.error.code, 'EIO')
-            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmp, 'not removed: the temporary file identity is unavailable']])
+            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmp, stateErr('not removed: the temporary file identity is unavailable', 'E_NO_ID')]])
             assert.strict.deepStrictEqual(count('unlinkSync'), 0)
             assert.ok(fs.existsSync(tmp), 'the temp file is kept')
             eq(rd(fp), OLD, 'target kept')
@@ -1053,8 +1054,8 @@ describe(`fsWriteBufferAtomicCore`, function() {
                     }
                 },
             })
-            assert.strict.deepStrictEqual(r.error, 'not committed: the temporary file was replaced by another entry')
-            assert.strict.deepStrictEqual(r.leftovers.map((v) => [v.fp, v.error]), [[tmp, 'not removed: the temporary file was replaced by another entry']])
+            assert.strict.deepStrictEqual(r.error, stateErr('not committed: the temporary file was replaced by another entry', 'E_REPLACED'))
+            assert.strict.deepStrictEqual(r.leftovers.map((v) => [v.fp, v.error]), [[tmp, stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')]])
             assert.strict.deepStrictEqual([count('renameSync'), count('unlinkSync')], [0, 0])
             eq(rd(fp), OLD, 'target kept, foreign content not committed')
             assert.strict.deepStrictEqual(fs.readFileSync(tmp, 'utf8'), 'OTHER')
@@ -1078,7 +1079,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
             let r = fsWriteBufferAtomicCore(fp, NEW12, { fs: f, retries: 0 })
             let tmp = (r.leftovers || [{ fp: '' }])[0].fp
             assert.strict.deepStrictEqual(r.error.code, 'EIO') //主操作之錯誤不被遮蔽
-            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => v.error), ['not removed: the temporary file was replaced by another entry'])
+            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => v.error), [stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')])
             assert.ok(basename(tmp).endsWith('.tmp') && fs.lstatSync(tmp).isSymbolicLink(), 'the junction is kept at the temp name')
             assert.strict.deepStrictEqual(fs.readFileSync(join(outside, 'keep.txt'), 'utf8'), 'k') //連結之指向不變
             assert.strict.deepStrictEqual(count('unlinkSync'), 0)
@@ -1102,7 +1103,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
                     onTrace(e)
                 },
             })
-            assert.strict.deepStrictEqual(r, { error: 'invalid fp: must be a file or not exist' })
+            assert.strict.deepStrictEqual(r, { error: stateErr('invalid fp: must be a file or not exist', 'EISDIR') })
             assert.strict.deepStrictEqual(count('renameSync'), 0)
             assert.strict.deepStrictEqual(evs.filter((e) => e.step === 'commit').map((e) => e.type), ['attempt']) //不重試
             assert.ok(fs.statSync(fp).isDirectory())
@@ -1121,7 +1122,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
                     }
                 },
             })
-            assert.strict.deepStrictEqual(r, { error: 'invalid fp: must be a file or not exist' })
+            assert.strict.deepStrictEqual(r, { error: stateErr('invalid fp: must be a file or not exist', 'EINVAL') })
             assert.ok(m.isLink('/w/tar.bin'), 'the link itself is not replaced')
             assert.strict.strictEqual(m.read('/w/victim.bin'), 'VICTIM')
         })
@@ -1205,7 +1206,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
                     }
                 },
             })
-            assert.strict.deepStrictEqual(r.leftovers.map((v) => v.error), ['not removed: the temporary file was replaced by another entry'])
+            assert.strict.deepStrictEqual(r.leftovers.map((v) => v.error), [stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')])
             assert.strict.deepStrictEqual(count('unlinkSync'), 1)
             assert.strict.deepStrictEqual(fs.readFileSync(tmp, 'utf8'), 'OTHER')
         })
@@ -1235,7 +1236,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
                 },
             }
             let r = fsWriteBufferAtomicCore(fp, NEW12, { fs: fsx })
-            assert.strict.deepStrictEqual(r.leftovers.map((v) => v.error), ['not removed: the temporary file was replaced by another entry'])
+            assert.strict.deepStrictEqual(r.leftovers.map((v) => v.error), [stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')])
             assert.strict.deepStrictEqual(nUnlink, 0)
         })
 

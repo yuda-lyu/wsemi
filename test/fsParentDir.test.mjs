@@ -81,6 +81,7 @@ let cores = [
         pre: (root) => ({ [`${root}fromdir${root.endsWith('/') ? '/' : '\\'}f`]: 'c' }),
         call: (to, o, root) => fsRenameFolderCore(`${root}fromdir`, to, o),
         isFolder: true,
+        dirnames: ['/r/base/f', '/r/base/made', '/r/base/f'], //重疊判定先取新路徑既存之最近上層, 再取上層資料夾
     },
     {
         name: 'fsDownloadFileCore',
@@ -295,7 +296,7 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
                     }
                 }
                 let { m } = await run(px, '/r/', '/r/base/f', { opt: { path: p }, dirs: ['/r/base'] })
-                assert.deepStrictEqual(seen, ['/r/base/f'])
+                assert.deepStrictEqual(seen, c.dirnames || ['/r/base/f'])
                 assert.deepStrictEqual(mkdirs(m), ['mkdir /r/base/made'])
             })
 

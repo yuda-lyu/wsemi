@@ -8,6 +8,7 @@ import fsSyncFolder from '../src/fsSyncFolder.mjs'
 import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import { makeLink, removeSandbox } from './tools/linkSandbox.mjs'
+import { stateErr, sysErr } from './tools/fsErrExpect.mjs'
 
 
 //規則: R-FS-HARDLINK-01(sgud/rule/rulebook_fssync.md)
@@ -164,7 +165,7 @@ describe(`硬連結: 覆寫目標內連結數大於1之檔案(實體檔案系統
             w(J('src', 'f'), 'KEEP')
             link(J('src', 'f'), J('outside', 'f2'))
             let r = await fsCopyFolder(J('src'), J('src'), { useSync })
-            assert.deepStrictEqual(r, { error: 'invalid fpTar: must not be the same as, inside, or contain fpSrc' })
+            assert.deepStrictEqual(r, { error: stateErr('invalid fpTar: must not be the same as, inside, or contain fpSrc', 'EINVAL') })
             assert.strictEqual(r8(J('src', 'f')), 'KEEP')
             assert.strictEqual(r8(J('outside', 'f2')), 'KEEP')
         })
@@ -214,7 +215,7 @@ describe(`硬連結: 覆寫目標內連結數大於1之檔案(實體檔案系統
             },
         }
         let r = await run(fsSyncFolderCore(J('src'), tar, { fs: fs2, path, crypto }))
-        assert.deepStrictEqual(r, { state: 'rejected', value: 'operation failed (code EBUSY)' })
+        assert.deepStrictEqual(r, { state: 'rejected', value: sysErr('EBUSY') })
         assert.strictEqual(r8(J('outside', 'o')), 'OUT')
     })
 
@@ -314,12 +315,12 @@ describe(`硬連結: 記憶體fs(R-FS-HARDLINK-01)`, function() {
                 }
                 let tag = `${way} ${becomes}`
                 if (way === 'diff') {
-                    let want = becomes === 'link' ? 'invalid fdSrc: must not contain a link' : 'invalid fpSrc: must be an existing file'
+                    let want = becomes === 'link' ? stateErr('invalid fdSrc: must not contain a link', 'EINVAL') : stateErr('invalid fdSrc: must not change during the sync', 'EISDIR') //以本函數之參數名稱呼
                     let r = await run(fsSyncFolderCore('/r/src', '/r/tar', { path: px, fs: fs2, crypto }))
                     assert.deepStrictEqual(r, { state: 'rejected', value: want }, tag)
                 }
                 else {
-                    let want = becomes === 'link' ? 'invalid fpSrc: must not contain a link' : 'invalid fpSrc: must be an existing file'
+                    let want = becomes === 'link' ? stateErr('invalid fpSrc: must not contain a link', 'EINVAL') : stateErr('invalid fpSrc: must be an existing file', 'EISDIR')
                     let r = await fsCopyFolderCore('/r/src', '/r/tar', { path: px, fs: fs2, useSync: way === 'copy-sync' })
                     assert.deepStrictEqual(r, { error: want }, tag)
                 }

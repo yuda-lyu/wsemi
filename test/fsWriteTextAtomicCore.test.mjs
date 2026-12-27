@@ -5,6 +5,7 @@ import { dirname, join, basename, resolve } from 'path'
 import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
 import fsWriteTextCore from '../src/fsWriteTextCore.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
@@ -499,11 +500,11 @@ describe(`fsWriteTextAtomicCore`, function() {
                     let tmpW = calls.filter((c) => c[0] === 'writeFileSync')[0][1]
                     assert.ok(nId >= 1, 'the identity was requested') //前提: 注入之fs有作用
                     assert.strict.deepStrictEqual(r.error.code, 'EIO') //主操作之錯誤不被遮蔽
-                    assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmpW, 'not removed: the temporary file identity is unavailable']])
+                    assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmpW, stateErr('not removed: the temporary file identity is unavailable', 'E_NO_ID')]])
                     assert.strict.deepStrictEqual(count('unlinkSync'), 0) //未刪除
                     assert.strict.deepStrictEqual(tmps(d), [basename(tmpW)])
                     assert.strict.deepStrictEqual(rd(fp), 'old')
-                    assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'leftover'), [{ type: 'leftover', step: 'cleanup', code: '' }])
+                    assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'leftover'), [{ type: 'leftover', step: 'cleanup', code: 'E_NO_ID' }]) //事件之code即error之代碼(R-FS-STATEERR-01)
                     fs.rmSync(tmpW)
                 })
             }
@@ -530,12 +531,12 @@ describe(`fsWriteTextAtomicCore`, function() {
                 },
             })
             assert.ok(tmpW !== '', 'the swap happened at the commit attempt') //前提: 注入確實發生
-            assert.strict.deepStrictEqual(r.error, 'not committed: the temporary file was replaced by another entry')
-            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmpW, 'not removed: the temporary file was replaced by another entry']])
+            assert.strict.deepStrictEqual(r.error, stateErr('not committed: the temporary file was replaced by another entry', 'E_REPLACED'))
+            assert.strict.deepStrictEqual((r.leftovers || []).map((v) => [v.fp, v.error]), [[tmpW, stateErr('not removed: the temporary file was replaced by another entry', 'E_REPLACED')]])
             assert.strict.deepStrictEqual([count('renameSync'), count('unlinkSync')], [0, 0]) //未就位、未刪除
             assert.strict.deepStrictEqual(rd(join(tmpW, 'keep.txt')), '他方')
             assert.strict.deepStrictEqual(rd(fp), 'old')
-            assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'leftover'), [{ type: 'leftover', step: 'cleanup', code: '' }])
+            assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'leftover'), [{ type: 'leftover', step: 'cleanup', code: 'E_REPLACED' }])
             fs.rmSync(tmpW, { recursive: true })
         })
 

@@ -9,6 +9,7 @@ import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkRig, evOf } from './tools/fsSafeKit.mjs'
 import { recFs } from './tools/fsDelSafeKit.mjs'
 import { collectUnhandled } from './tools/callbackKit.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規格: src/fsRenameFolderSafeCore.mjs、src/fsRenameFolderSafe.mjs之JSDoc; 規則帳本R-FS-SAFE-01(sgud/rule/rulebook_fssafe.md), 並沿用R-FS-OVERLAP-01之判定、R-FS-REALDIR-01、R-FS-ATOMIC-01規則1、2、R-FS-ERRMSG-01
@@ -27,7 +28,7 @@ describe(`fsRenameFolderSafe`, function() {
     let core = (a, b, o = {}) => fsRenameFolderSafeCore(a, b, { fs, path, ...o })
     let OLDDIR = { 'a/x.txt': 'X', 'a/sub/y.txt': 'Y' }
     let A_TREE = ['d sub', 'f sub/y.txt=Y', 'f x.txt=X']
-    let MSG_OVERLAP = 'invalid fdNew: must not be the same as, inside, or contain fdOld'
+    let MSG_OVERLAP = stateErr('invalid fdNew: must not be the same as, inside, or contain fdOld', 'EINVAL')
 
     before(function() {
         root = mkRoot(NAME)
@@ -79,7 +80,7 @@ describe(`fsRenameFolderSafe`, function() {
             put(d, { ...OLDDIR, 'b/old.txt': 'O' })
             let before = tree(d)
             for (let ow of [undefined, false, 'true', 1]) {
-                assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { overwrite: ow }), { error: 'invalid fdNew: must not already exist' })
+                assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { overwrite: ow }), { error: stateErr('invalid fdNew: must not already exist', 'EEXIST') })
             }
             assert.deepStrictEqual(tree(d), before)
         })
@@ -104,7 +105,7 @@ describe(`fsRenameFolderSafe`, function() {
                 ts.push('m')
             }
             for (let t of ts) {
-                assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, t), { overwrite: true }), { error: 'invalid fdNew: must be a folder or not exist' }, t)
+                assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, t), { overwrite: true }), { error: stateErr('invalid fdNew: must be a folder or not exist', 'ENOTDIR') }, t)
             }
             assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE)
             assert.strictEqual(fs.readFileSync(path.join(d, 'f.txt'), 'utf8'), 'F')
@@ -124,8 +125,8 @@ describe(`fsRenameFolderSafe`, function() {
             let d = dir()
             put(d, { ...OLDDIR, 'f.txt': 'F' })
             makeLink(path.join(d, 'a'), path.join(d, 'ja'))
-            for (let s of ['ja', 'f.txt', 'nope']) {
-                assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, s), path.join(d, 'b')), { error: 'invalid fdOld: must be an existing folder' })
+            for (let [s, code] of [['ja', 'ENOTDIR'], ['f.txt', 'ENOTDIR'], ['nope', 'ENOENT']]) { //連結與檔案、不存在之代碼(R-FS-STATEERR-01)
+                assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, s), path.join(d, 'b')), { error: stateErr('invalid fdOld: must be an existing folder', code) })
             }
         })
 
@@ -345,14 +346,14 @@ describe(`fsRenameFolderSafe`, function() {
                 [1, 'invalid opt.backupName: must be a function'],
                 [() => 'x/y', 'invalid opt.backupName: must return a file name'],
                 [() => 'con', 'invalid opt.backupName: must return a file name'],
-                [() => 'a', 'invalid opt.backupName: must return the name of a non-existing entry'],
-                [() => 'b', 'invalid opt.backupName: must return the name of a non-existing entry'],
-                [() => 'other', 'invalid opt.backupName: must return the name of a non-existing entry'],
+                [() => 'a', stateErr('invalid opt.backupName: must return the name of a non-existing entry', 'EEXIST')],
+                [() => 'b', stateErr('invalid opt.backupName: must return the name of a non-existing entry', 'EEXIST')],
+                [() => 'other', stateErr('invalid opt.backupName: must return the name of a non-existing entry', 'EEXIST')],
             ]) {
                 assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { overwrite: true, backupName: bn }), { error: msg }, String(bn))
                 assert.deepStrictEqual(tree(d), before, String(bn))
             }
-            assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { backupName: 1 }), { error: 'invalid fdNew: must not already exist' })
+            assert.deepStrictEqual(fsRenameFolderSafe(path.join(d, 'a'), path.join(d, 'b'), { backupName: 1 }), { error: stateErr('invalid fdNew: must not already exist', 'EEXIST') })
         })
 
         it(`should reject a promise returned by opt.backupName and mark its rejection handled`, async function() {
@@ -415,8 +416,8 @@ describe(`fsRenameFolderSafe`, function() {
     describe(`清除前比對移開之舊目標之識別(第793項)`, function() {
 
         //規格: fsRenameFolderSafeCore之JSDoc「舊目標於移開後即以lstatSync({ bigint: true })記其dev與ino; cleanup前(每次嘗試)重取比對: 已被他方換成另一項目者不刪除而記入leftovers…; 取不到識別者亦不刪除(fail-closed)」; R-FS-SAFE-01規則10、11
-        let MSG_FOREIGN = 'not removed: the folder was replaced by another entry'
-        let MSG_NOID = 'not removed: the folder identity is unavailable'
+        let MSG_FOREIGN = stateErr('not removed: the folder was replaced by another entry', 'E_REPLACED')
+        let MSG_NOID = stateErr('not removed: the folder identity is unavailable', 'E_NO_ID')
         let reTmpName = /\.\d+-[0-9a-z]+-[0-9a-z]*\.tmp$/
         let FOREIGN = ['d inner', 'f inner/keep.txt=他方', 'f keep.txt=F']
         let setup = () => {
@@ -452,7 +453,7 @@ describe(`fsRenameFolderSafe`, function() {
             assert.deepStrictEqual(tree(sw.info.fp), FOREIGN) //他方之資料夾完整
             assert.deepStrictEqual(tree(sw.info.moved), ['f old.txt=O'])
             assert.deepStrictEqual(tree(path.join(d, 'b')), A_TREE)
-            assert.ok(rig.events.map(evOf).includes('leftover:cleanup:'))
+            assert.ok(rig.events.map(evOf).includes('leftover:cleanup:E_REPLACED')) //事件之code即error之代碼(R-FS-STATEERR-01)
             assert.strictEqual(evOf(rig.events.at(-1)), 'done:true:replaced')
             fs.rmSync(sw.info.fp, { recursive: true })
             fs.rmSync(sw.info.moved, { recursive: true })
@@ -540,7 +541,7 @@ describe(`fsRenameFolderSafe`, function() {
         describe(`移回前亦比對識別(第802項②)`, function() {
 
             //規格: fsRenameFolderSafeCore之JSDoc「restore亦於每次嘗試之rename前(該次attempt事件之後)重取比對: 移開之舊目標已被他方換掉者不移回(他方之項目不搬到目標)而記入leftovers, 訊息'not restored: the folder was replaced by another entry'(目標維持不存在, error仍為commit之錯誤); 識別取不到者移回時不比對」; R-FS-SAFE-01規則10
-            let MSG_NOT_RESTORED = 'not restored: the folder was replaced by another entry'
+            let MSG_NOT_RESTORED = stateErr('not restored: the folder was replaced by another entry', 'E_REPLACED')
             let restoreCalls = (rig) => rig.calls.filter((c) => c.method === 'renameSync' && c.step === 'restore').length
 
             it(`should not move back a moved-aside old target replaced by another real folder at the restore attempt; the target stays missing and the foreign folder is kept`, function() {
@@ -556,7 +557,7 @@ describe(`fsRenameFolderSafe`, function() {
                 assert.deepStrictEqual(tree(sw.info.moved), ['f old.txt=O']) //被移走之舊目標不受影響
                 assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE) //原資料夾不受影響
                 assert.strictEqual(restoreCalls(rig), 0) //未對他方之資料夾呼叫rename
-                assert.ok(rig.events.map(evOf).includes('leftover:restore:'))
+                assert.ok(rig.events.map(evOf).includes('leftover:restore:E_REPLACED'))
                 assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:restore')
                 fs.rmSync(sw.info.fp, { recursive: true })
                 fs.rmSync(sw.info.moved, { recursive: true })
@@ -632,11 +633,11 @@ describe(`fsRenameFolderSafe`, function() {
         //規格: fsRenameFolderSafeCore之JSDoc「原資料夾於入口判定為實體資料夾時(緊接其後)亦以lstatSync({ bigint: true })記其dev與ino, commit之每次嘗試之rename前(該次attempt事件之後)重取比對: 其間被他方換成連結(含junction)或他方之資料夾、檔案者不改名而回傳error說明字串'not committed: the folder was replaced by another entry'(…他方之項目留在原路徑, 取代時舊目標照常移回); 識別取不到者不比對(照常改名)」
         //  「commit與restore亦於每次嘗試之rename前以lstatSync重判目標之種類: 新路徑於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位, error為入口檢查同一組說明字串(opt.overwrite非true或放入者為實體資料夾: 'invalid fdNew: must not already exist'…; opt.overwrite為true而放入者為檔案、連結或特殊項目: 'invalid fdNew: must be a folder or not exist'), 不重試; restore時新路徑已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers, 訊息'not restored: the target already exists'」
         //  「cleanup前…已被他方換成另一項目(dev或ino不同, 或已非實體資料夾〔被換成連結(含junction)、檔案等〕)者不刪除而記入leftovers, 訊息'not removed: the folder was replaced by another entry'」; R-FS-SAFE-01規則9、10、11
-        let MSG_NOT_COMMITTED = 'not committed: the folder was replaced by another entry'
-        let MSG_TAKEN = 'not restored: the target already exists'
-        let MSG_FOREIGN = 'not removed: the folder was replaced by another entry'
-        let MSG_EXISTS = 'invalid fdNew: must not already exist'
-        let MSG_KIND = 'invalid fdNew: must be a folder or not exist'
+        let MSG_NOT_COMMITTED = stateErr('not committed: the folder was replaced by another entry', 'E_REPLACED')
+        let MSG_TAKEN = stateErr('not restored: the target already exists', 'EEXIST')
+        let MSG_FOREIGN = stateErr('not removed: the folder was replaced by another entry', 'E_REPLACED')
+        let MSG_EXISTS = stateErr('invalid fdNew: must not already exist', 'EEXIST')
+        let MSG_KIND = stateErr('invalid fdNew: must be a folder or not exist', 'ENOTDIR')
         let FOREIGN = ['d inner', 'f inner/keep.txt=他方', 'f keep.txt=F']
         let renames = (rig, step) => rig.calls.filter((c) => c.method === 'renameSync' && c.step === step).length
         let gone = (fp) => {
@@ -861,7 +862,7 @@ describe(`fsRenameFolderSafe`, function() {
             let sw = at(rig.onTrace, isCommit, () => mkForeignFile(path.join(d, 'b'))) //backup之後
             let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true })
             assert.ok(sw.info.done, 'the file was put at the commit attempt')
-            assert.strictEqual(r.error, MSG_KIND)
+            assert.deepStrictEqual(r.error, MSG_KIND)
             let lo = r.leftovers || []
             assert.deepStrictEqual(lo.map((v) => v.error), [MSG_TAKEN])
             assert.deepStrictEqual(tree(lo[0].fp), ['f old.txt=O']) //舊目標留在其暫存名, 不刪除
@@ -869,7 +870,7 @@ describe(`fsRenameFolderSafe`, function() {
             assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE)
             assert.strictEqual(renames(rig, 'commit'), 0)
             assert.strictEqual(renames(rig, 'restore'), 0)
-            assert.ok(rig.events.map(evOf).includes('leftover:restore:'))
+            assert.ok(rig.events.map(evOf).includes('leftover:restore:EEXIST'))
             assert.strictEqual(evOf(rig.events.at(-1)), 'done:false:restore')
             fs.rmSync(lo[0].fp, { recursive: true })
         })
@@ -881,7 +882,7 @@ describe(`fsRenameFolderSafe`, function() {
             let sw = at(rig.onTrace, isCommit, () => makeLink(path.join(d, 'outside'), path.join(d, 'b')))
             let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace, overwrite: true })
             assert.ok(sw.info.done, 'the junction was put at the commit attempt')
-            assert.strictEqual(r.error, MSG_KIND)
+            assert.deepStrictEqual(r.error, MSG_KIND)
             assert.deepStrictEqual((r.leftovers || []).map((v) => v.error), [MSG_TAKEN])
             assert.ok(fs.lstatSync(path.join(d, 'b')).isSymbolicLink())
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
@@ -1033,17 +1034,26 @@ describe(`fsRenameFolderSafe`, function() {
             }
         }
 
-        it(`should replace the folder target prn with a backup name derived from it, prefixed with '_', keeping it in leftovers when it cannot be removed`, function() {
+        it(`should replace the folder target prn.d with a backup name derived from it, prefixed with '_', keeping it in leftovers when it cannot be removed`, function() {
             let d = dir()
-            put(d, { 'a/x.txt': 'X', [`${toPhys('prn')}/old.txt`]: 'O' })
+            put(d, { 'a/x.txt': 'X', [`${toPhys('prn.d')}/old.txt`]: 'O' })
             let rmFail = () => {
                 throw Object.assign(new Error('EIO'), { code: 'EIO' })
             }
-            let r = fsRenameFolderSafeCore(path.join(d, 'a'), path.join(d, 'prn'), { fs: devFs({ rmSync: rmFail }), path, overwrite: true, retries: 0, backupName: (fp) => path.basename(fp) + '.bak' })
-            assert.strictEqual(r.success, 'done: ' + path.join(d, 'prn'), String(r.error))
-            assert.strictEqual(r.leftovers[0].fp, path.join(d, '_prn.bak'))
-            assert.deepStrictEqual(tree(path.join(d, '_prn.bak')), ['f old.txt=O'])
-            assert.deepStrictEqual(tree(path.join(d, toPhys('prn'))), ['f x.txt=X'])
+            let r = fsRenameFolderSafeCore(path.join(d, 'a'), path.join(d, 'prn.d'), { fs: devFs({ rmSync: rmFail }), path, overwrite: true, retries: 0, backupName: (fp) => path.basename(fp) + '.bak' })
+            assert.strictEqual(r.success, 'done: ' + path.join(d, 'prn.d'), String(r.error))
+            assert.strictEqual(r.leftovers[0].fp, path.join(d, '_prn.d.bak'))
+            assert.deepStrictEqual(tree(path.join(d, '_prn.d.bak')), ['f old.txt=O'])
+            assert.deepStrictEqual(tree(path.join(d, toPhys('prn.d'))), ['f x.txt=X'])
+        })
+
+        it(`should refuse the folder target prn (a reserved name without an extension), without calling opt.backupName or changing anything (R-FS-WINNAME-01)`, function() {
+            let d = dir()
+            put(d, { 'a/x.txt': 'X', [`${toPhys('prn')}/old.txt`]: 'O' })
+            let old = tree(d)
+            let n = 0
+            let r = fsRenameFolderSafeCore(path.join(d, 'a'), path.join(d, 'prn'), { fs: devFs(), path: path.win32, overwrite: true, retries: 0, backupName: () => `n${n++}` })
+            assert.deepStrictEqual([r, n, tree(d)], [{ error: 'invalid fdNew: must not contain a name that is reserved on Windows or ends with a dot or space' }, 0, old])
         })
 
         it(`should keep rejecting a reserved backup name for a non-reserved folder target`, function() {

@@ -2,6 +2,7 @@ import isErr from './isErr.mjs'
 import getErrorMessage from './getErrorMessage.mjs'
 import maskDiagErr from './maskDiagErr.mjs'
 import { NO_CAUSE } from './_errMsgKey.mjs'
+import { SELF_TEXT_KEY } from './_diagKit.mjs'
 
 
 //UNKNOWN, 得不到任何文字時之固定詞彙
@@ -108,7 +109,7 @@ function cvErr(err) {
         if (typeof err === 'function') {
             return { err: FUNC } //不經遮罩與取值: 不讀函數之任何屬性
         }
-        let v = maskDiagErr(err)
+        let v = maskDiagErr(err, [], { [SELF_TEXT_KEY]: true }) //toJSON、toString產出之文字由下方取得後再遮罩
         let r = isErr(v) ? cvOfErr(v) : { err: textOf(v) }
         for (let k of Object.keys(r)) {
             if (typeof r[k] === 'string') {

@@ -28,6 +28,7 @@ import fsCreateFile from '../src/fsCreateFile.mjs'
 import fsCopyFile from '../src/fsCopyFile.mjs'
 import fsCopyFolder from '../src/fsCopyFolder.mjs'
 import fsMergeFiles from '../src/fsMergeFiles.mjs'
+import { errShape, stateShape } from './tools/fsErrExpect.mjs'
 
 
 //第492項第3批 W-08、W-09: 安全相關opt(影響演算法、校驗、是否連網、下載來源、取哪些檔)為K3之例外, 給了而無效即拒絕(fail-closed), 不改用預設
@@ -253,7 +254,7 @@ describe(`fs 安全相關opt與注入鍵(R-HASH-TYPE-01、R-SEC-OPT-01)`, functi
             let n2 = calls.length
             let r3 = await rej(fsGetFileHashCore(fpNope, { fs: spyFs, crypto: null, type: 'xxhash64' }))
             assert.strict.deepStrictEqual([r1, n1, r2, n2], ['invalid opt.crypto: must be an object providing createHash', 0, 'invalid opt.crypto: must be an object providing createHash', 0])
-            assert.strict.deepStrictEqual([r3, calls.length > n2], ['invalid fp: must be an existing file', true])
+            assert.strict.deepStrictEqual([errShape(r3), calls.length > n2], [stateShape('invalid fp: must be an existing file', 'ENOENT'), true])
         })
 
     })

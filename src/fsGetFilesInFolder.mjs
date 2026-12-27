@@ -17,7 +17,7 @@ import readExcludeNames from './_fsExcludeNames.mjs'
  * @param {Array} [opt.excludeNames=null] 輸入排除之資料夾名稱字串陣列(如['node_modules', '.git'])：名稱完全相同(區分大小寫)之資料夾不走入(含指向資料夾之連結)，同名之檔案照列；決定列舉範圍，給了而非非空字串之陣列同步拋出Error('invalid opt.excludeNames: must be an array of non-empty strings')，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @returns {Array} 回傳列舉檔案陣列，以「非資料夾即檔」列舉：各項經statSync(跟進連結)判定，不是資料夾者皆列為檔案，故檔案符號連結與懸空連結(statSync失敗者)亦在結果內，指向資料夾之連結(符號連結、junction)不列入亦不走入；若fd不是資料夾(含fd本身為目錄連結)則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值)，列舉時讀取資料夾失敗(如無讀取權限之EPERM)亦同步拋出其Error，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
+ * @returns {Array} 回傳列舉檔案陣列，以「非資料夾即檔」列舉：各項經statSync(跟進連結)判定，不是資料夾者皆列為檔案，故檔案符號連結與懸空連結(statSync失敗者)亦在結果內，指向資料夾之連結(符號連結、junction)不列入亦不走入；若fd不是資料夾(含fd本身為目錄連結)則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值；不存在者code為'ENOENT'，檔案、連結與特殊項目為'ENOTDIR')；讀不到fd或須進入之子資料夾之狀態或內容(如無權限、同時開啟之檔案過多)者，同步拋出訊息為'operation failed (code EPERM)'而code為該系統錯誤碼之Error(不帶路徑)，不當成不存在，亦不回傳不完整之清單；列舉途中消失之項目：種類尚未得知者不列，已得知為子資料夾者只不列其內容，皆不拋錯；有此情形者於回傳前核對清單仍完整：略去之項目其後又出現(如他程式移開後放回)者，同步拋出訊息為'operation failed (code ENOENT)'、code為'ENOENT'之Error，fd本身已不存在或已不是資料夾者拋出上述fd不是資料夾之Error(code為'ENOENT'或'ENOTDIR')，不回傳不完整之清單；名稱無法以字串還原之項目(Windows為含單獨之surrogate者，其他平台為不是有效UTF-8者；Node以U+FFFD代替，以該字串取不到狀態)不是消失而照列，種類依上層之列舉，其為須進入之子資料夾者讀不到內容，每次皆同步拋出訊息為'operation failed (code ENOENT)'之Error；路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @example
  * //need test in nodejs
  *

@@ -8,6 +8,7 @@ import { mkRoot, rmRoot, holdLocked, mkErr, thrower } from './tools/fsSafeKit.mj
 import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { revoked } from './tools/caseKit.mjs'
 import { seqFs, recFs, traceOf, errOf, PROTECTED, NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規格: fsDeleteFolderSafeCore與fsDeleteFolderSafe之JSDoc(ws765b, 第765項, Gitea #253、#255; 規則R-FS-SAFE-01、R-FS-PROTECTED-01、R-FS-REALDIR-01、R-FS-ERRMSG-01、R-TRACE-01)
@@ -63,7 +64,7 @@ describe(`fsDeleteFolderSafe`, function() {
             let fp = path.join(d, 'f.txt')
             fs.writeFileSync(fp, 'f')
             let r = fsDeleteFolderSafe(fp)
-            assert.deepStrictEqual([typeof r.then, r, fs.existsSync(fp)], ['undefined', { error: MSG_KIND }, true])
+            assert.deepStrictEqual([typeof r.then, r, fs.existsSync(fp)], ['undefined', { error: stateErr(MSG_KIND, 'ENOTDIR') }, true])
         })
 
     })
@@ -171,8 +172,8 @@ describe(`fsDeleteFolderSafe`, function() {
                 let s = seqFs('rmSync', [])
                 let tr = traceOf()
                 let r = fsDeleteFolderSafeCore(p, { fs: s.fs, path, onTrace: tr.onTrace })
-                assert.deepStrictEqual({ p, r, calls: s.st.n, rmdir: s.st.log.filter((c) => c[0] === 'rmdirSync').length, done: tr.sum().done, still: fs.existsSync(p) }, { p, r: { error: MSG_KIND }, calls: 0, rmdir: 0, done: ['false:kind'], still: true })
-                assert.deepStrictEqual(fsDeleteFolderSafe(p), { error: MSG_KIND })
+                assert.deepStrictEqual({ p, r, calls: s.st.n, rmdir: s.st.log.filter((c) => c[0] === 'rmdirSync').length, done: tr.sum().done, still: fs.existsSync(p) }, { p, r: { error: stateErr(MSG_KIND, 'ENOTDIR') }, calls: 0, rmdir: 0, done: ['false:kind'], still: true })
+                assert.deepStrictEqual(fsDeleteFolderSafe(p), { error: stateErr(MSG_KIND, 'ENOTDIR') })
             }
             assert.deepStrictEqual(fs.readFileSync(path.join(tgt, 's', 'x.txt'), 'utf8'), 'x')
             if (process.platform === 'win32') {

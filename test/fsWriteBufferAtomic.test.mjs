@@ -6,6 +6,7 @@ import fsWriteBufferAtomic from '../src/fsWriteBufferAtomic.mjs'
 import fsWriteTextAtomic from '../src/fsWriteTextAtomic.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
 import { holdOpen } from './tools/fsSafeKit.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
@@ -219,7 +220,7 @@ describe(`fsWriteBufferAtomic`, function() {
             fs.writeFileSync(join(target, 'inner.bin'), OLD)
             let evs = []
             let r = fsWriteBufferAtomic(target, NEW, { onTrace: (e) => evs.push(e) })
-            assert.strict.deepStrictEqual(r, { error: 'invalid fp: must be a file or not exist' })
+            assert.strict.deepStrictEqual(r, { error: stateErr('invalid fp: must be a file or not exist', 'EISDIR') })
             assert.strict.deepStrictEqual(evs, [{ type: 'done', ok: false, reason: 'prepare' }]) //不嘗試rename(不重試)
             assert.ok(fs.statSync(target).isDirectory())
             eq(rd(join(target, 'inner.bin')), OLD, 'inner')
@@ -232,7 +233,7 @@ describe(`fsWriteBufferAtomic`, function() {
             let target = join(d, 'adir')
             fs.mkdirSync(target)
             let r = fsWriteBufferAtomic(target, NEW, { fallbackOverwrite: true })
-            assert.strict.deepStrictEqual(r, { error: 'invalid fp: must be a file or not exist' })
+            assert.strict.deepStrictEqual(r, { error: stateErr('invalid fp: must be a file or not exist', 'EISDIR') })
             assert.ok(fs.statSync(target).isDirectory())
             assert.strict.deepStrictEqual(tmps(d), [])
         })

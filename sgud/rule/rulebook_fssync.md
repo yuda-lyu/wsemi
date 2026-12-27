@@ -7,7 +7,7 @@
 - **規則**:
   1. 由列舉得到之名稱組成相對路徑時,**只在 `path.sep` 為反斜線(Windows)時把反斜線換成 `/`**;其他平台之反斜線是合法之檔名字元,原樣比對、刪除與寫入.用於決定刪除、寫入目標之路徑,不得做不分平台之分隔字元替換.
   2. **落點核對**: 差異同步之刪除與寫入目標,以注入之 `path.relative` 自目標資料夾之絕對路徑起算;結果為空字串(目標資料夾本身)、`'..'`、以 `'..'` 加 `path.sep` 起首,或為絕對路徑(另一磁碟機、UNC)者一律拒收;只有名稱以 `..` 起首者(`..a`、`...`)仍在其內,不得以「字串以 `..` 起首」判定.`relative` 回傳非字串、`isAbsolute` 回傳非 `false` 者拒收(預設拒絕).不得以字串前綴比對代替.單一擁有者 `src/_isPathInside.mjs`(內部,不進 index).
-  3. **順序與訊息**: 全部刪除與寫入之目標先算出並核對,任一不合即 reject 固定訊息 `invalid sync target: must be strictly inside fdTar`(不帶路徑),此次不做任何刪除與寫入;其後以核對過之同一字串操作.
+  3. **順序與訊息**: 全部刪除與寫入之目標先算出並核對,任一不合即 reject 固定訊息 `invalid sync target: must be strictly inside fdTar`(不帶路徑;`code` 為 `'EINVAL'` 之 `Error`,R-FS-STATEERR-01),此次不做任何刪除與寫入;其後以核對過之同一字串操作.
   4. 注入之 `path` 須另提供 `relative`、`isAbsolute`(併入 R-FS-DEPS-01,缺漏於任何刪除與寫入之前 reject).
   5. 本條所核對者為由 `path.resolve` 組出之路徑字串;實際落點另依 R-FS-SYNC-LINK-01 以檔案系統判定.
 - **適用範圍(判準)**: 以另一側之列舉決定刪除或寫入目標、且在其間對路徑做轉換之函數.同一資料夾內以 `path.join(<夾>, <列舉名>)` 直接組目標而不做字元替換者(複製、清空)刻意不套: 名稱未經轉換,內建 fs 之列舉名不含該平台之分隔字元,亦不含 `.`、`..`.
@@ -35,11 +35,11 @@
 
 - **規則**:
   1. **判定方式**: 以注入之 `fs.lstatSync`(不跟進連結)之 `isSymbolicLink()` 判定(Windows 之 junction 亦回 `true`).自目標資料夾之下一段起逐段判定至目標本身;遇不存在(`ENOENT`)或上層非資料夾(`ENOTDIR`)即止(其下沒有項目);其他錯誤 reject(預設拒絕).目標資料夾本身是呼叫端給定之路徑,不在判定範圍.
-  2. **差異同步**: 本次要刪除與寫入之全部目標路徑,先於任何刪除與寫入判定;任一段為連結即整批 reject `invalid sync target: must not be or cross a link inside fdTar`(不帶路徑).
+  2. **差異同步**: 本次要刪除與寫入之全部目標路徑,先於任何刪除與寫入判定;任一段為連結即整批 reject `invalid sync target: must not be or cross a link inside fdTar`(不帶路徑;本條各拒收皆為 `code` 是 `'EINVAL'` 之 `Error`,R-FS-STATEERR-01).
   3. **整份複製**(目標不是資料夾: 不存在、為檔案或本身為連結): 寫入前走訪全部來源(組路徑與遞迴之判定與實際複製相同);來源任一層為連結即 reject `invalid fdSrc: must not contain a link`;寫入目標之對應路徑為連結依第 2 點之訊息 reject;皆先於任何寫入.複製期間於每次建資料夾與寫檔前以同一判定再核對該目標路徑(檢查之值即使用之值: 事前走訪之後目標內才出現之連結),且不建立任何連結——同步不把來源之連結建到目標.
   4. 判定所需之 `lstatSync`、`readdirSync` 與 `path.join`、`relative`、`sep` 列入必要相依(R-FS-DEPS-01),缺漏於任何刪除與寫入之前 reject.
-  5. **差異同步之來源側**: 來源任一層含連結即 reject `invalid fdSrc: must not contain a link`(同整份複製),於雜湊、刪除與寫入之前;判定對象是據以決定刪寫之列舉清單本身(`fsTreeFolderCore` 列舉後逐項 `lstatSync`,通過才計算雜湊),不另走訪第二次(目錄連結不被進入而在清單呈現為空資料夾,據此刪寫會誤刪目標同名資料夾內之檔).目標端之檔案連結沿列舉雜湊之既有行為 reject;目標內未被任何刪除或寫入經過之連結不使呼叫失敗.
-- **適用範圍(判準)**: 以列舉某一側決定刪除或寫入目標之函數(同步、整份複製).單一擁有者: 判定 `src/_fsLink.mjs`(內部,不進 index: 訊息常數、`statOrNull`、`kindByLstat`、`fileId`、`chkCopyTree`、`detachHardLink`);整份複製(R-FS-COPY-LINK-01)之事前走訪與複製期間核對在 `src/fsCopyFolderCore.mjs`(`chkBeforeCopy`、`guardTar`),同步之整份複製分支經它並改用同步之訊息(`copyMsgToSync`);差異同步之目標核對在 `src/fsSyncFolderCore.mjs` 之 `crossesLink`.
+  5. **差異同步之來源側**: 來源任一層含連結即 reject `invalid fdSrc: must not contain a link`(同整份複製),於雜湊、刪除與寫入之前;判定對象是據以決定刪寫之列舉清單本身(`fsTreeFolderCore` 列舉後逐項 `lstatSync`,通過才計算雜湊),不為此另走訪(目錄連結不被進入而在清單呈現為空資料夾,據此刪寫會誤刪目標同名資料夾內之檔);來源途中變動之判定與刪除前之重新列舉見 R-FS-LIST-01 規則 8.目標端之檔案連結沿列舉雜湊之既有行為 reject;目標內未被任何刪除或寫入經過之連結不使呼叫失敗.
+- **適用範圍(判準)**: 以列舉某一側決定刪除或寫入目標之函數(同步、整份複製).單一擁有者: 判定 `src/_fsLink.mjs`(內部,不進 index: 訊息常數、`statOrNull`、`kindByLstat`、`fileId`、`chkCopyTree`、`detachHardLink`);整份複製(R-FS-COPY-LINK-01)之事前走訪與複製期間核對在 `src/fsCopyFolderCore.mjs`(`chkBeforeCopy`、`guardTar`),同步之整份複製分支經它並改用同步之訊息而保留代碼(`copyErrToSync`,以 `isStateErr` 加訊息對照表 `COPY_TO_SYNC` 判定;差異同步之單檔複製亦經之);差異同步之目標核對在 `src/fsSyncFolderCore.mjs` 之 `crossesLink`.
 - **站點全集與判準**(2026-11-29):
 
 | 站點 | 判定 |
@@ -58,8 +58,8 @@
 ## R-FS-COPY-LINK-01 複製資料夾之來源不得含連結,寫入不經過目標資料夾內之連結
 
 - **規則**(`fsCopyFolderCore`、`fsCopyFolder`,同步與非同步兩模式;判定方式同 R-FS-SYNC-LINK-01 規則 1):
-  1. 寫入任何項目之前走訪全部來源(組路徑同實際複製);來源任一層含連結回 `{ error: 'invalid fpSrc: must not contain a link' }`.
-  2. 同一走訪核對寫入目標之對應路徑(`fpTar` 本身除外),任一段為連結回 `{ error: 'invalid copy target: must not be or cross a link inside fpTar' }`.兩者皆不寫入任何項目.`fpTar` 本身為使用者給定之路徑,為連結者允許;`fpSrc` 本身為連結者沿既有行為視為非資料夾.
+  1. 寫入任何項目之前走訪全部來源(組路徑同實際複製);來源任一層含連結,`error` 為訊息 `invalid fpSrc: must not contain a link`、`code` 為 `'EINVAL'` 之 `Error`(以下各拒收同,R-FS-STATEERR-01).
+  2. 同一走訪核對寫入目標之對應路徑(`fpTar` 本身除外),任一段為連結者訊息為 `invalid copy target: must not be or cross a link inside fpTar`.兩者皆不寫入任何項目.`fpTar` 本身為使用者給定之路徑,為連結者允許;`fpSrc` 本身為連結者沿既有行為視為非資料夾.
   3. 複製期間,每次建資料夾與寫檔之前再核對 `fpTar` 以下至該項目之各段(事前走訪之後目標內才出現連結者);事前走訪後才出現之來源連結回規則 1 之訊息;**任何情形都不建立連結**.
   4. 連結判定只用 `lstatSync`、`readdirSync`、`path.dirname` 與 `resolve`／`join`;`lstatSync` 對不存在之路徑須回 `ENOENT`／`ENOTDIR`,其他錯誤即失敗.(重疊判定另需 `realpathSync`,見 R-FS-OVERLAP-01.)
 - **站點**: `fsCopyFolderCore`(同步、非同步)、`fsCopyFolder`(經 Core)已套;`fsSyncFolderCore` 之整份複製分支經 Core 並換用同步之訊息.
@@ -69,16 +69,16 @@
 ## R-FS-OVERLAP-01 資料夾複製與同步之來源與目標不得相同或互相包含
 
 - **規則**:
-  1. 任何寫入與刪除之前判定;來源與目標相同、目標在來源內、來源在目標內(經任何寫法與連結)即以固定訊息拒收(複製回 `{ error: 'invalid fpTar: must not be the same as, inside, or contain fpSrc' }`,同步 reject `invalid fdTar: must not be the same as, inside, or contain fdSrc`),不寫不刪.
+  1. 任何寫入與刪除之前判定;來源與目標相同、目標在來源內、來源在目標內(經任何寫法與連結)即以固定訊息拒收(`code` 為 `'EINVAL'` 之 `Error`;複製之 `error` 訊息 `invalid fpTar: must not be the same as, inside, or contain fpSrc`,同步 reject `invalid fdTar: must not be the same as, inside, or contain fdSrc`),不寫不刪.次序: 來源須為既存資料夾、目標須為資料夾(含指向資料夾之連結)或不存在,皆先於本判定;同步之目標種類另先於列舉來源(來源為空資料夾者亦拒收).
   2. **判定**: 路徑依實際操作所用之組法正規化(`path.resolve`;非同步複製之 `path` 未提供者 `path.join`)後取實際路徑(`fs.realpathSync.native`,無 `native` 者 `fs.realpathSync`);尚不存在者取最近之既存上層.以實際路徑字串相同,或以 `statSync({ bigint: true })` 之 `dev`、`ino` 相同(同一資料夾之他處掛載、大小寫寫法)逐層比對;上層屬性不可讀(`EPERM`、`EACCES`)者只比字串;其他錯誤(不存在除外)即失敗.
   3. `realpathSync` 為 `fsCopyFolderCore`(兩模式)與 `fsSyncFolderCore` 之必要方法(R-FS-DEPS-01),缺漏於任何寫入前回相依訊息.
   4. 同步之整份複製分支於複製端再判定一次,其拒收改用同步之訊息;同一檔保護(R-FS-SAMEFILE-01)保留為第二道.
   5. **唯一例外(2026-12-04 ws895,排程第 895 項 B8)**: `fsCopyFolderCore`(含 `fsCopyFolder`)給了 `opt.funSkip` 時,**目標嚴格位於來源之內**(非相同、非目標包含來源)且目標之某一段前綴資料夾被 `funSkip` 回 `true` 者允許(走訪不進入該子樹);複製前先建立目標並取其 `dev`、`ino`,走訪中遇同一資料夾一律不進入(防呼叫端寫法與實際名稱不同,如大小寫、無 `realpathSync.native` 之注入 fs);取不到檔案識別碼或 `path` 無 `basename` 者仍拒收.前綴判定時之 `isFolder` 依該段實際種類(尚不存在者為 `true`),建立目標用與重疊判定相同之正規化路徑(含 `..` 之寫法於 POSIX 直接交給 `mkdir` 會建到判定以外之處),建不成資料夾即拒收;複製期間每次建立或寫入前另核對目標根目錄仍為同一 `dev`、`ino`(他行程換成指向來源內他處之連結即停,否則遞迴複製進自己).單一擁有者 `_fsOverlap.relNamesInside` 與 `fsCopyFolderCore.chkInside`.用途: 把專案樹複製到其內之工作夾(排除該夾).
-- **適用範圍(判準)**: 以資料夾為來源與目標、遞迴寫入或以列舉決定刪寫之函數.`fsRenameFolder` 系刻意不套(新路徑須不存在;移入自身由作業系統拒絕).
+- **適用範圍(判準)**: 以資料夾為來源與目標、遞迴寫入或以列舉決定刪寫之函數,及 `fsRenameFolder`(2026-12-25 納入: 新路徑位於舊資料夾之內者,原先建立上層而於舊資料夾內留下空夾才由作業系統拒絕).`fsRenameFolderCore` 之判定於建立上層之前,訊息 `invalid fdNew: must not be the same as, inside, or contain fdOld`(`'EINVAL'`,單一擁有者 `_fsOverlap.MSG_RENAME_OVERLAP`,與 `fsRenameFolderSafeCore` 共用);`path.resolve`、`path.dirname`、`fs.realpathSync` 為選配,任一未注入或實際位置讀不到者略過本判定,由建立上層與改名之結果決定.
 - **單一擁有者**: `src/_fsOverlap.mjs`(`isOverlap`);複製端於 `chkBeforeCopy` 呼叫,同步端於 `fsSyncFolderCore` 判定來源之後呼叫.實際位置(含尚不存在者取最近之既存上層)之計算 `realLocation` 於 2026-12-08(ws920b,排程第 920 項 b 輪)自本檔抽至 `src/_fsRealLocation.mjs`,與 `fsRealPathCore` 共用(R-FS-REALPATH-01);`_fsOverlap` 之行為不變(對拍 576 組路徑 × `isOverlap`／`relNamesInside` × 兩種 `path` 注入皆逐位相同).
 - **盤點指令**(Grep,範圍 `src/`): `isOverlap`.
-- **站點全集**(2026-11-29): `fsCopyFolderCore`(同步、非同步)、`fsSyncFolderCore`(兩分支)、`fsCopyFolder`、`fsSyncFolder`(經 Core)已套;第 741 項之 `fsCopyFolderSafeCore`(同訊息)與 `fsRenameFolderSafeCore`(新舊路徑互相包含即拒收,訊息 `invalid fdNew: must not be the same as, inside, or contain fdOld`;取代既存目標時移開與刪除會牽動原資料夾,故與 `fsRenameFolder` 系不同而套用)已套,見 `rulebook_fssafe.md` R-FS-SAFE-01.
-- **測試**: `test/fsOverlap.test.mjs`(實體檔案系統帶寫入上限之 fs `test/tools/capFs.mjs` 與記憶體 fs)、`test/fsDepsFailClosed.test.mjs`.指令: `npx mocha --no-parallel test/fsOverlap.test.mjs test/fsDepsFailClosed.test.mjs --timeout 180000`.改此邏輯時,新舊版皆可能寫入自身之情境只用記憶體 fs 或帶上限之 fs 實跑.目標位於來源之內(`opt.funSkip` 排除目標)之防線另見 `test/fsCopyFolder.test.mjs`〈opt.funSkip目標在來源之內之防線〉:複製期間目標根被換成連結者,於建資料夾之步驟、寫檔之步驟各一案(後者 2026-12-10 ws1043b 補:`guardTar` 之檔案步驟亦核對目標根,mutcheck M060).
+- **站點全集**(2026-11-29): `fsCopyFolderCore`(同步、非同步)、`fsSyncFolderCore`(兩分支)、`fsCopyFolder`、`fsSyncFolder`(經 Core)已套;`fsRenameFolderCore`、`fsRenameFolder` 於 2026-12-25 已套(選配相依,見適用範圍);第 741 項之 `fsCopyFolderSafeCore`(同訊息)與 `fsRenameFolderSafeCore`(新舊路徑互相包含即拒收,訊息 `invalid fdNew: must not be the same as, inside, or contain fdOld`;取代既存目標時移開與刪除會牽動原資料夾,相依為必要)已套,見 `rulebook_fssafe.md` R-FS-SAFE-01.
+- **測試**: `test/fsOverlap.test.mjs`(實體檔案系統帶寫入上限之 fs `test/tools/capFs.mjs` 與記憶體 fs)、`test/fsDepsFailClosed.test.mjs`;`fsRenameFolder` 者 `test/fsStateErrShape.test.mjs`〈新路徑位於或包含原路徑〉與 `test/fsStateUnreadable.test.mjs`(實際位置讀不到者略過判定).指令: `npx mocha --no-parallel test/fsOverlap.test.mjs test/fsDepsFailClosed.test.mjs --timeout 180000`.改此邏輯時,新舊版皆可能寫入自身之情境只用記憶體 fs 或帶上限之 fs 實跑.目標位於來源之內(`opt.funSkip` 排除目標)之防線另見 `test/fsCopyFolder.test.mjs`〈opt.funSkip目標在來源之內之防線〉:複製期間目標根被換成連結者,於建資料夾之步驟、寫檔之步驟各一案(後者 2026-12-10 ws1043b 補:`guardTar` 之檔案步驟亦核對目標根,mutcheck M060).
 - **行為改變**: 見破壞性變更紀錄第 89 項.
 
 ## R-FS-SAMEFILE-01 不覆寫、不刪除與來源為同一檔之寫入目標
@@ -90,7 +90,7 @@
   4. **回傳**: 差異同步之「是否同步」不計入保留之項目與不寫入之檔(只有它們時回 `false`);新增之資料夾項目照原判定計入.整份複製分支成功即回 `true`.
   5. 取不到 `ino`(未回傳或為 0,如記憶體 fs 或平台不支援)者無法判定,照常寫入與刪除;忽略 `{ bigint: true }` 而回 Number 者照樣比對(超過 2^53 之識別碼可能使不同檔被視為同一檔,結果為不寫入、不刪除,不毀檔);JSDoc 註明.判定時 `ENOENT`／`ENOTDIR` 以外之錯誤即失敗.
   6. **單一檔複製**(`fsCopyFile` 系): 寫入前以「兩路徑字串相同,或跟進連結(`statSync`)後同一檔」判定,同一檔回成功而不寫;取不到 `ino` 者只認字串相同.
-  7. **合併**(`fsMergeFiles` 系): 建立資料夾、開啟輸出與刪除任何切片之前,輸出與任一切片依規則 6 同一者,reject `invalid fpOut: must not be the same file as any of fpsIn`;切片皆須既存且彼此不為同一檔由 R-FS-MERGE-CHK-01 於其後、建立資料夾之前核對(尚不存在之切片因而一律先得該規則之訊息,原「尚不存在而與輸出為同一目錄項」之另行判定於 2026-12-24 移除);逐片讀取前再判定一次,此處判定出錯視為無法判定.切片或輸出為受保護路徑或以分隔字元結尾者先於本規則以 R-FS-PROTECTED-01(`rulebook_fssafe.md`)拒收(ws765d;輸出帶尾端分隔字元而又與切片同一目錄項者得該規則之訊息),本機具名管道之輸出不在其列(規則 8).
+  7. **合併**(`fsMergeFiles` 系): 建立資料夾、開啟輸出與刪除任何切片之前,輸出與任一切片依規則 6 同一者,reject `invalid fpOut: must not be the same file as any of fpsIn`(`code` 為 `'EINVAL'` 之 `Error`);全部切片皆為既存檔案先於本判定、彼此不為同一檔於其後,皆由 R-FS-MERGE-CHK-01 於建立資料夾之前核對(尚不存在之切片因而一律先得該規則之訊息,原「尚不存在而與輸出為同一目錄項」之另行判定於 2026-12-24 移除);逐片讀取前再判定一次,此處判定出錯視為無法判定.切片或輸出為受保護路徑或以分隔字元結尾者先於本規則以 R-FS-PROTECTED-01(`rulebook_fssafe.md`)拒收(ws765d;輸出帶尾端分隔字元而又與切片同一目錄項者得該規則之訊息),本機具名管道之輸出不在其列(規則 8).
   8. Windows 具名管道不是檔案,不取其狀態(取狀態即耗用連線).
   9. **對外 `fsIsSameFile(fpA, fpB, opt)`／`fsIsSameFileCore`**(排程第 917 項,ws917a;規格為主控任務夾之 fsIsSameFile 規格): 同一實作(`sameOfStats`、`sameFileOf`)之三態結果('same'、'diff'、'unknown')對外為布林:①無效路徑(非字串、空字串、含 NUL)`false`,先於相依檢查;②經 `path.resolve` 後字串相同 `true`(不取狀態);③任一為 Windows 具名管道 `false`(不取狀態);④以 `{ bigint: true }` 取狀態(`opt.followLink` 預設 `true` 以 `statSync`,`false` 以 `lstatSync`),任一不存在(`ENOENT`、`ENOTDIR`)`false`——**不存在優先於無法判定**(另一側出錯亦 `false`);⑤無法判定(`ino` 為 0 或缺、取狀態拋出其他錯誤、`opt.path.resolve` 拋錯或回非字串〔外審 sol #9: 原兩側同為 `undefined` 等非字串時以「字串相同」判 `true`〕)回 `opt.whenUnknown`(預設 `false`),不拋錯、不回顯路徑.`followLink`、`whenUnknown` 依 K3 寬鬆(非原始布林視為未給).Core 需 `opt.fs` 之 `statSync`、`lstatSync` 與 `opt.path.resolve`,缺者同步拋出固定訊息(R-FS-DEPS-01);對外固定內建 `fs`、`path`.內部 `isSameFileFollow`(字串相同先判、`strict` 照拋)、`isSameFilePath`(不跟進、`strict`)之語意不變(修前修後對拍 2394 組 0 差異,見 state);`followLink` 預設 `true` 與 `fsIsFile`／`fsIsFolder` 之 `followLink`(預設 `false`)不同,依用途(寫入會跟進連結)而定,JSDoc 註明.
 - **適用範圍(判準)**: 讀 A 寫 B 之 fs 函數(資料夾複製與同步之各寫檔站點與依列舉之刪除、單一檔複製、合併).刻意不套: `fsRenameFile`／`fsRenameFolder` 系(新路徑須不存在)、`fsDownloadFile`／`fsDownloadFileVerify` 系(來源為網路)、`fsEnsureBinsCore` 之分割檔串接(輸出以排他建立)、`fsWriteText` 系(寫給定內容);來源與目標巢狀重疊由 R-FS-OVERLAP-01 事前拒收.
@@ -104,23 +104,23 @@
 
 - **原缺陷**(2026-12-24 實測): `fsMergeFiles` 併入一片即刪除該片,而逐片於輪到時才判定是否存在;中間一片不存在即 reject,此時前面之切片已刪除、輸出只有前段,以同一批路徑重試則因第一片已不在而失敗,且輸出再被清空,內容完全遺失.
 - **規則**:
-  1. **先核對全部切片**: 路徑有效性、受保護路徑、相依、輸出與切片同一檔(R-FS-SAMEFILE-01 規則 7)之後,建立上層資料夾、開啟(截空)輸出與刪除任何切片之前,依序核對全部切片;不合者只報第一個,此時不建立資料夾、不開啟輸出(既有輸出之內容不變)、不刪除任何切片,補齊(或放開)後可以同一批路徑重試.
-  2. **須為既存檔案**(`fsIsFileCore`: 一般檔案,連結與資料夾不算): 不符或取狀態拋錯者 reject `invalid fpsIn[i]: must be an existing file`.
-  3. **彼此不為同一檔**: 路徑字串相同,或跟進連結後 `dev` 與非 0 之 `ino` 相同(只差大小寫之寫法、經目錄連結、硬連結)者 reject `invalid fpsIn[i]: must not repeat another item`(`i` 為後出現者): 併入一片即刪除該片,重複者輪到時已不存在.任一者取不到 `ino` 時,Windows 語意下只差大小寫者亦視為同一檔(無從分辨,不放行).
+  1. **先核對全部切片**: 路徑有效性、受保護路徑、相依、輸出之名稱(R-FS-WINNAME-01)與資料流(規則 7)之後,建立上層資料夾、開啟(截空)輸出與刪除任何切片之前,依下列次序核對,每一道皆走完全部切片才進下一道:①全部切片之種類(規則 2);②任一切片與輸出為同一檔(R-FS-SAMEFILE-01 規則 7);③切片彼此重複(規則 3)與能否開啟(規則 6).不合者只報第一個,此時不建立資料夾、不開啟輸出(既有輸出之內容不變)、不刪除任何切片,補齊(或放開)後可以同一批路徑重試.
+  2. **須為既存檔案**(`fsIsFileCore`: 一般檔案,連結與資料夾不算): 不符者 reject 訊息 `invalid fpsIn[i]: must be an existing file` 之 `Error`,代碼依種類(不存在 `'ENOENT'`、資料夾 `'EISDIR'`、連結與特殊項目 `'EINVAL'`);讀不到狀態者不當成不存在,於同一句後附 ` (code X)` 並帶該代碼(沒有錯誤碼者為不帶代碼之固定句).
+  3. **彼此不為同一檔**: 路徑字串相同,或跟進連結後 `dev` 與非 0 之 `ino` 相同(只差大小寫之寫法、經目錄連結、硬連結)者 reject `invalid fpsIn[i]: must not repeat another item`(`'EINVAL'`;`i` 為後出現者): 併入一片即刪除該片,重複者輪到時已不存在.任一者取不到 `ino` 時,Windows 語意下只差大小寫者亦視為同一檔(無從分辨,不放行).
   4. **每片只取一次識別**,以 `Set`、`Map` 比對,不兩兩比對(切片可達數萬).
   5. **核對後仍可能失敗**: 切片於核對後才被他方刪除、占用,能開啟而內容讀不到(他程式以範圍鎖鎖住其中一段,規則 6 只核對能否開啟),或寫入出錯者中止,已併入之切片不還原;JSDoc 載明.
-  6. **能開啟讀取**(2026-12-24): 存在而不能開啟者(被他程式獨占、無讀取權限)原於輪到時才失敗,同樣留下半途之結果.每片於規則 2、3 之後以 `openSync(fp, 'r')` 開啟、隨即 `closeSync`(不讀內容),任一步拋錯即 reject,訊息沿規則 2 之句型而後附系統錯誤碼: `invalid fpsIn[i]: must be an existing file (code EBUSY)`;無系統錯誤碼(`fsErrCode` 回 `null`,如自製 `opt.fs` 拋出者)則不附.
+  6. **能開啟讀取**(2026-12-24): 存在而不能開啟者(被他程式獨占、無讀取權限)原於輪到時才失敗,同樣留下半途之結果.每片於規則 2、3 之後以 `openSync(fp, 'r')` 開啟、隨即 `closeSync`(不讀內容),任一步拋錯即 reject,訊息沿規則 2 之句型而後附系統錯誤碼: `invalid fpsIn[i]: must be an existing file (code EBUSY)`,且為帶該 `code` 之 `Error`;無系統錯誤碼(`fsErrCode` 回 `null`,如自製 `opt.fs` 拋出者)則不附,為說明字串.
   7. **輸出不得為某檔之資料流**(2026-12-24): Windows 語意之路徑最末段(磁碟代號不計)含冒號者(如 `a.txt:s`、`C:\w\a::$DATA`)指某檔之資料流,隨該檔一併刪除;輸出為切片之資料流時,併入後刪除該片即連同輸出一併消失而仍回成功.於相依檢查之後、任何狀態查詢之前 reject `invalid fpOut: must be a file or not exist`,不分該檔是否為切片.不受影響者: 本機具名管道(名稱可含冒號)、以裝置寫法表示之磁碟檔案(`\\.\C:\…`、`\\?\C:\…`)、磁碟相對路徑(`C:x`)、其他平台(冒號為合法之檔名字元).
-- **單一擁有者**: `src/fsMergeFilesCore.mjs` 之 `chkParts`;比較鍵 `src/_fsParentDir.mjs` 之 `fsPathKey`;資料流之判定同檔之 `isStreamPath`(平台依 `opt.path` 之 `sep`,未給者依執行平台,同 R-FS-PARENT-01).
-- **盤點指令**: Grep `src/` 之 `chkParts\(|fsPathKey\(|isStreamPath\(`: `chkParts` 宣告與呼叫各 1(`fsMergeFilesCore`),`fsPathKey`、`isStreamPath` 各為宣告 1(`_fsParentDir`)、呼叫 1(`fsMergeFilesCore`).讀 A 寫 B 而隨即刪除 A 之函數只有本族(`fsSyncFolder` 刪的是目標之多出項目,適用 R-FS-SAMEFILE-01 規則 3).
+- **單一擁有者**: `src/fsMergeFilesCore.mjs` 之 `chkPartKind`(種類;輪到該片時再核對一次)與 `chkParts`(重複與能否開啟);比較鍵 `src/_fsParentDir.mjs` 之 `fsPathKey`;資料流之判定同檔之 `isStreamPath`(平台依 `opt.path` 之 `sep`,未給者依執行平台,同 R-FS-PARENT-01).
+- **盤點指令**: Grep `src/` 之 `chkPartKind\(|chkParts\(|fsPathKey\(|isStreamPath\(`: `chkPartKind` 宣告 1、呼叫 2,`chkParts` 宣告與呼叫各 1(皆 `fsMergeFilesCore`),`fsPathKey`、`isStreamPath` 各為宣告 1(`_fsParentDir`)、呼叫 1(`fsMergeFilesCore`).讀 A 寫 B 而隨即刪除 A 之函數只有本族(`fsSyncFolder` 刪的是目標之多出項目,適用 R-FS-SAMEFILE-01 規則 3).
 - **測試**: `test/fsSameFileSingle.test.mjs`〈先核對全部切片〉(`fsMergeFiles` 與其 Core: 中間切片不存在、為資料夾、為目錄連結、為懸空連結;既有輸出不變、上層未建立、切片俱在、補齊後重試成功;重複切片之同一字串、相對路徑、`.` 段、目錄連結、硬連結、只差大小寫,與取不到或每次不同之 `ino`)、`test/fsMergeFiles.test.mjs`(取狀態拋錯、核對後才被刪除者;規則 6: 各索引 × 各錯誤碼、無錯誤碼、關閉失敗、Windows 之真實占用與放開後重試、核對後才占用者中途失敗;規則 7: 各種資料流寫法零 fs 呼叫拒收,磁碟相對、裝置寫法、具名管道、其他平台照常)、`test/fsDepsFailClosed.test.mjs`、`test/fsDiagOut.test.mjs`.指令: `npx mocha --no-parallel test/fsMergeFiles.test.mjs test/fsMergeFilesStream.test.mjs test/fsSameFileSingle.test.mjs --timeout 180000`.
-- **行為改變**: 見破壞性變更紀錄(2026-12-24 之 `fsMergeFiles` 項).
+- **行為改變**: 見破壞性變更紀錄(2026-12-24 之 `fsMergeFiles` 項;核對次序與拒絕值之形狀見〈第 171 項起〉).
 
 ## R-FS-HARDLINK-01 覆寫目標內之硬連結檔先移除再寫
 
 - **規則**: 資料夾複製與同步覆寫目標檔之前,目標為非資料夾、非連結、`nlink > 1` 且與來源非同一檔者(同一檔依 R-FS-SAMEFILE-01 不寫入: 移除可能即移除來源本身):
   1. 先 `unlinkSync` 該目標路徑再寫入,其他硬連結之內容與屬性不變;目標檔成為新檔(識別碼、建立時間、權限、擁有者、ACL 為新檔者;唯讀者亦取代).
-  2. 硬連結目標只有「移除後寫入」與「不寫入」兩種結局: 此時來源已非檔案(事前走訪後被換成連結或資料夾)、缺 `unlinkSync`、移除失敗者皆回報錯誤而不寫入(交由其後之寫入回報會先改到其他硬連結);來源為連結者用來源含連結之訊息.
+  2. 硬連結目標只有「移除後寫入」與「不寫入」兩種結局: 此時來源已非檔案(事前走訪後被換成連結或資料夾)、缺 `unlinkSync`、移除失敗者皆回報錯誤而不寫入(交由其後之寫入回報會先改到其他硬連結);來源為連結者用來源含連結之訊息(`'EINVAL'`),為資料夾者 `'EISDIR'`.目標為資料夾或指向資料夾之連結者,寫入必失敗,於寫入前以 `'EISDIR'` 之 `Error` 回報(不分模式,沒有切換之選項).
   3. `unlinkSync` 在 `fsSyncFolderCore` 本為必要方法;`fsCopyFolderCore` 只在須覆寫硬連結檔時需要,事前走訪發現而缺少者於任何寫入前回相依訊息(R-FS-DEPS-01),複製期間才出現者於該次寫入前回報.
   4. `nlink` 為 1 且與來源非同一檔者照舊就地覆寫.
 - **單一擁有者**: `src/_fsLink.mjs` 之 `detachHardLink`(事前偵測在 `chkCopyTree`).

@@ -149,6 +149,9 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
                         }
                         if (p.ctlMsg !== undefined) {
                             assert.strict.deepStrictEqual(m, p.ctlMsg, info)
+                            if (s.kind === 'env') {
+                                assert.strict.deepStrictEqual(rc.val.error.code, 'ENOENT', info) //有ctlMsg之結果物件函數, 其對照皆為來源不存在(R-FS-STATEERR-01)
+                            }
                         }
                         else {
                             assert.strict.deepStrictEqual(/^invalid /.test(m), false, info)

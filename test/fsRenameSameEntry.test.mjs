@@ -11,15 +11,16 @@ import fsRenameFolderSafe from '../src/fsRenameFolderSafe.mjs'
 import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import { makeLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, mkErr, evOf } from './tools/fsSafeKit.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 //規格: 四個改名函數之JSDoc「fpNew(fdNew)為fpOld(fdOld)同一目錄項之另一寫法者(如Windows之只差大小寫)直接改名」; 規則帳本R-FS-SAFE-01規則18(sgud/rule/rulebook_fssafe.md)
 //  判定四項皆成立: 最末段字面不同、種類相同(連結不算)、lstatSync({ bigint: true })之dev與非0之ino相同、檔案之nlink為1
 let NAME = 'renameSameEntry'
-let M_FILE_EXISTS = 'invalid fpNew: must not already exist'
-let M_FILE_SAME = 'invalid fpNew: must not be the same file as fpOld'
-let M_DIR_EXISTS = 'invalid fdNew: must not already exist'
-let M_DIR_OVERLAP = 'invalid fdNew: must not be the same as, inside, or contain fdOld'
+let M_FILE_EXISTS = stateErr('invalid fpNew: must not already exist', 'EEXIST')
+let M_FILE_SAME = stateErr('invalid fpNew: must not be the same file as fpOld', 'EINVAL')
+let M_DIR_EXISTS = stateErr('invalid fdNew: must not already exist', 'EEXIST')
+let M_DIR_OVERLAP = stateErr('invalid fdNew: must not be the same as, inside, or contain fdOld', 'EINVAL')
 
 //fns, 四函數之對外版與Core; rej為「不屬同一目錄項之另一寫法」時既有之拒收訊息(依overwrite)
 let fns = [
@@ -222,7 +223,7 @@ describe(`改名類之同一目錄項之另一寫法(只差大小寫等, R-FS-SA
                 let a = putOne(d, true, 'Abc')
                 assert.deepEqual(fn(a, a + path.sep), { error: safe ? M_DIR_OVERLAP : M_DIR_EXISTS })
                 assert.deepEqual(fn(a + path.sep, a), { error: safe ? M_DIR_OVERLAP : M_DIR_EXISTS })
-                assert.deepEqual(fn(a, a + '/.'), { error: safe ? M_DIR_OVERLAP : M_DIR_EXISTS }) //最末段為'.'者不是名稱
+                assert.deepEqual(fn(a, a + '/.'), { error: safe ? M_DIR_OVERLAP : 'invalid fdNew: must not already exist' }) //最末段為'.'者不是名稱; fsRenameFolder以受保護路徑拒收, 為說明字串(R-FS-STATEERR-01)
                 assert.deepEqual(fs.readdirSync(d), ['Abc'])
                 let t = path.join(d, 'abc') + path.sep
                 assert.deepEqual(fn(a, t), { success: 'done: ' + t })
@@ -342,7 +343,7 @@ describe(`改名類之同一目錄項之另一寫法(只差大小寫等, R-FS-SA
                         es[0].ino = 77
                     },
                 })
-                assert.deepEqual(core('/w/Abc', '/w/aBC', { fs: m.fs, path: path.posix, retries: 2 }), { error: `not committed: the ${dir ? 'folder' : 'file'} was replaced by another entry` })
+                assert.deepEqual(core('/w/Abc', '/w/aBC', { fs: m.fs, path: path.posix, retries: 2 }), { error: stateErr(`not committed: the ${dir ? 'folder' : 'file'} was replaced by another entry`, 'E_REPLACED') })
                 assert.deepEqual(m.calls.length, 1)
                 assert.deepEqual(names(m), ['Abc'])
             })
@@ -359,7 +360,7 @@ describe(`改名類之同一目錄項之另一寫法(只差大小寫等, R-FS-SA
                         },
                     })
                     let fsx = { ...m.fs, realpathSync: () => '/w/Abc' } //資料夾Safe版以實際路徑判重疊
-                    assert.deepEqual(core('/w/Abc', '/w/aBC', { fs: fsx, path: path.posix, retries: 2 }), { error: `not committed: the ${dir ? 'folder' : 'file'} was replaced by another entry` })
+                    assert.deepEqual(core('/w/Abc', '/w/aBC', { fs: fsx, path: path.posix, retries: 2 }), { error: stateErr(`not committed: the ${dir ? 'folder' : 'file'} was replaced by another entry`, 'E_REPLACED') })
                     assert.deepEqual(m.calls.length, 1)
                     assert.deepEqual(names(m), ['Abc', 'aBC'])
                 })

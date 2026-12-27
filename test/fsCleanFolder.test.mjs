@@ -12,6 +12,7 @@ import fsCleanFolderCore from '../src/fsCleanFolderCore.mjs'
 import { runFsFail, ev, ev0, rErr, itOptUnreadable } from './tools/fsFailRun.mjs'
 import { makeMountLink } from './tools/linkSandbox.mjs'
 import { recFs, PROTECTED, NOT_PROTECTED } from './tools/fsDelSafeKit.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 describe(`fsCleanFolder`, function() {
@@ -151,7 +152,7 @@ describe(`fsCleanFolder 結果物件(R-FS-RESULT-01)`, function() {
         let fp = path.join(mkd('target-is-file'), 'afile')
         fs.writeFileSync(fp, 'x')
         let r = fsCleanFolder(fp)
-        assert.strict.deepStrictEqual(r, { error: 'invalid fd: must be a folder or not exist' })
+        assert.strict.deepStrictEqual(r, { error: stateErr('invalid fd: must be a folder or not exist', 'ENOTDIR') })
         assert.strict.deepStrictEqual(fs.readFileSync(fp, 'utf8'), 'x')
     })
 
@@ -230,7 +231,7 @@ describe(`fsCleanFolder 結果物件(R-FS-RESULT-01)`, function() {
         fs.writeFileSync(path.join(fdReal, 'x.txt'), 'x')
         fs.symlinkSync(fdReal, fdLnk, 'junction')
         let r = fsCleanFolder(fdLnk)
-        assert.strict.deepStrictEqual(r, { error: 'invalid fd: must be a folder or not exist' })
+        assert.strict.deepStrictEqual(r, { error: stateErr('invalid fd: must be a folder or not exist', 'ENOTDIR') })
         assert.strict.deepStrictEqual(fs.readdirSync(fdReal), ['x.txt'])
         assert.strict.deepStrictEqual(fs.lstatSync(fdLnk).isSymbolicLink(), true)
     })
@@ -311,10 +312,10 @@ describe(`fsCleanFolderCore 結果物件(R-FS-RESULT-01)`, function() {
     it(`RO36 should return { error } instead of throwing synchronously when the injected fs.lstatSync of the pre-check throws`, function() {
         let { r } = runFsFail('RO36')
         //R-FS-RESULT-01 規則7: 前置檢查在try內, 不同步拋出
-        //R-FS-ENTRY-01(排程第917項第3項): 判定函數(fsIsFolderCore)於lstatSync拋出不存在以外之錯誤時回false而不拋錯, 前置檢查依「非資料夾」回固定訊息(修前為lstatSync之錯誤原樣'Error: lstat boom'、'null')
+        //R-FS-STATE-01: 讀不到狀態者回該錯誤, 不當成不存在或類型不符; 無code之Error原樣, 非Error之值轉字串(R-FS-RESULT-01 規則5)
         assert.strict.deepStrictEqual({ Error: r.out.Error, null: r.out.null, ...ev(r) }, {
-            Error: rErr('invalid fd: must be a folder or not exist'),
-            null: rErr('invalid fd: must be a folder or not exist'),
+            Error: rErr('Error: lstat boom', true),
+            null: rErr('null'),
             ...ev0,
         })
     })

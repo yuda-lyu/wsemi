@@ -17,6 +17,7 @@ import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
 import fsMergeFiles from '../src/fsMergeFiles.mjs'
 import fsMergeFilesCore from '../src/fsMergeFilesCore.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
+import { errShape, stateShape } from './tools/fsErrExpect.mjs'
 import { detachHardLink } from '../src/_fsLink.mjs'
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -397,7 +398,7 @@ describe(`單一路徑寫入不經連結改到他檔(R-FS-HARDLINK-01)`, functio
                 },
             }
             let err = await fsDownloadFileCore(url, fpOut, { fs: fsx, Readable, pipeline }).then(() => null, (e) => e)
-            assert.strict.strictEqual(err, 'failed to download: operation failed (code EEXIST)')
+            assert.deepStrictEqual(errShape(err), stateShape('failed to download: operation failed (code EEXIST)', 'EEXIST'))
             assert.strict.strictEqual(temps.length, 1)
             assert.ok(reTemp(fpOut).test(temps[0]), temps[0])
             assert.strict.strictEqual(fs.readFileSync(victim, 'utf8'), 'VICTIM')

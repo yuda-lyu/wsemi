@@ -3,21 +3,53 @@ import genPm from './genPm.mjs'
 import isestr from './isestr.mjs'
 import fsParentDir from './_fsParentDir.mjs'
 import { createFolderRaw } from './fsCreateFolderCore.mjs'
-import { fsErrMsgNet } from './_fsErrMsg.mjs'
+import { fsErrCode, fsErrMsgNet, fsStateErr, isStateErr } from './_fsErrMsg.mjs'
+import { fsErrRej } from './_toResultError.mjs'
+import { opFailedMsg } from './_opFailed.mjs'
+import { CODES } from './_diagCodes.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
-import { tmpPathOf } from './_fsSafe.mjs'
+import { entryOf, tmpPathOf } from './_fsSafe.mjs'
 import { watchClose, waitClose, destroyStream } from './_fsStreamDone.mjs'
+
+
+//chkTarget, 核對下載目標(跟進連結), 不合者拋錯: 資料夾與指向資料夾之連結為EISDIR, 特殊項目為EINVAL, 讀不到狀態者拋原錯誤(R-FS-STATE-01); 不存在、檔案、懸空或互相指向之連結者續行(改名取代連結本身, 其結果由系統決定)
+function chkTarget(fpOut, { fs }) {
+    let ent = entryOf(fpOut, { fs, followLink: true })
+    if (ent.kind === 'unknown') {
+        throw ent.err
+    }
+    if (ent.kind === 'dir' || ent.kind === 'other') {
+        let code = ent.kind === 'dir' ? 'EISDIR' : 'EINVAL'
+        throw fsStateErr(opFailedMsg(code), code)
+    }
+}
+
+
+//rejBeforeFetch, 送出請求之前失敗之拒絕值(R-FS-STATEERR-01): 相依無效與非Error之值為說明字串, 其餘為Error, 帶其系統錯誤碼; 沒有系統錯誤碼者(注入之相依所拋)不設code
+function rejBeforeFetch(err) {
+    let msg = `failed to download: ${fsErrMsgNet(err)}`
+    if (typeof fsErrRej(err) === 'string') {
+        return msg
+    }
+    let code = isStateErr(err) ? err.code : fsErrCode(err)
+    return code === null ? new Error(msg) : fsStateErr(msg, code)
+}
 
 
 /**
  * 後端nodejs下載網址成為檔案
  *
- * 下載內容先寫入與fpOut同資料夾之暫存檔，傳輸完成且暫存檔關閉後才改名為fpOut(失敗者亦於暫存檔關閉後才清除並reject；R-FS-STREAM-DONE-01)，故中途失敗時fpOut不會殘留截斷檔。暫存檔名每次唯一(`<fpOut>.<pid>-<時間>-<亂數>.tmp`，同fsCopyFileSafe)，以排他方式(flags 'wx')建立：同名項目已存在(連結、他檔之硬連結、資料夾)即失敗而reject，不經之寫到他檔(R-FS-HARDLINK-01)，亦不刪除之。回應帶content-length且未經內容編碼與分塊傳輸時，改名前核對暫存檔大小。任何失敗(非2xx回應、連線被拒、下載中途斷線、大小不符、寫檔錯誤)皆reject字串`failed to download: 原因`，只清除本次建立之暫存檔(非2xx回應、開檔失敗等尚未建立者不刪除任何檔；訊息不帶網址與檔案路徑，原因為回應狀態、大小核對結果，或Node原生錯誤之固定詞彙加錯誤碼如'operation failed (code ENOENT)'、網路錯誤之'TypeError: fetch failed (code ECONNREFUSED)')；輸入檢查不通過(urlIn、fpOut非有效字串、未給opt.pipeline)時reject說明字串。同一fpOut之並行下載各用各的暫存檔，一方失敗不刪除他方之暫存檔，最後完成改名者為fpOut之內容。已知限制：行程中途被終止時暫存檔留下(唯一名，其後之下載不會取代或清除之；原固定名'<fpOut>.download'之殘留亦不再被移除)；暫存名之最末段超過255位元組者截短fpOut之檔名部分(R-FS-SAFE-01，尾段完整保留)，上層資料夾之路徑長度仍受系統限制；opt.pipeline須為stream/promises之pipeline(全部串流結束後才settle)，自訂之pipeline提早settle者，亦待寫入流關閉後才核對大小或清除暫存檔；注入之createWriteStream所回之寫入流不提供on(或不發open事件)者，以pipeline完成判定已建立，pipeline失敗時其暫存檔留下；「本次已建立」以開檔事件判定、不比對檔案識別，開檔後暫存名被他方換掉者失敗時仍會被刪除(路徑式操作之競態)
+ * 下載內容先寫入與fpOut同資料夾之暫存檔，傳輸完成且暫存檔關閉後才改名為fpOut(失敗者亦於暫存檔關閉後才清除並reject；R-FS-STREAM-DONE-01)，故中途失敗時fpOut不會殘留截斷檔。暫存檔名每次唯一(`<fpOut>.<pid>-<時間>-<亂數>.tmp`，同fsCopyFileSafe)，以排他方式(flags 'wx')建立：同名項目已存在(連結、他檔之硬連結、資料夾)即失敗而reject，不經之寫到他檔(R-FS-HARDLINK-01)，亦不刪除之。回應帶content-length且未經內容編碼與分塊傳輸時，改名前核對暫存檔大小。任何失敗(非2xx回應、連線被拒、下載中途斷線、大小不符、寫檔錯誤)皆reject訊息為`failed to download: 原因`之Error，由code得知原因(見〈回傳〉)，只清除本次建立之暫存檔(非2xx回應、開檔失敗等尚未建立者不刪除任何檔；訊息不帶網址與檔案路徑，原因為回應狀態、大小核對結果，或Node原生錯誤之固定詞彙加錯誤碼如'operation failed (code ENOENT)'、網路錯誤之'TypeError: fetch failed (code ECONNREFUSED)')；輸入檢查不通過(urlIn、fpOut非有效字串、未給opt.pipeline)時reject說明字串。同一fpOut之並行下載各用各的暫存檔，一方失敗不刪除他方之暫存檔，最後完成改名者為fpOut之內容。已知限制：行程中途被終止時暫存檔留下(唯一名，其後之下載不會取代或清除之；原固定名'<fpOut>.download'之殘留亦不再被移除)；暫存名之最末段超過255位元組者截短fpOut之檔名部分(R-FS-SAFE-01，尾段完整保留)，上層資料夾之路徑長度仍受系統限制；opt.pipeline須為stream/promises之pipeline(全部串流結束後才settle)，自訂之pipeline提早settle者，亦待寫入流關閉後才核對大小或清除暫存檔；注入之createWriteStream所回之寫入流不提供on(或不發open事件)者，以pipeline完成判定已建立，pipeline失敗時其暫存檔留下；「本次已建立」以開檔事件判定、不比對檔案識別，開檔後暫存名被他方換掉者失敗時仍會被刪除(路徑式操作之競態)
+ *
+ * fpOut為資料夾或指向資料夾之連結時，於建立上層資料夾與送出請求之前即失敗，code為'EISDIR'；為特殊項目(裝置等)者為'EINVAL'。讀不到fpOut之狀態(如無權限、開啟之檔案過多)者不當成不存在，亦於送出請求之前失敗，code為該系統錯誤碼(R-FS-STATE-01)，不寫入、不改名、不刪除任何檔。須建立上層資料夾而上層路徑中有一段是檔案者code為'ENOTDIR'
  *
  * 沒有整體時限亦不收時限選項(同fsDownloadFile)：伺服器不回應或持續緩慢傳送時，只受fetch自身之逾時限制。需要時限者改用fsDownloadFileVerifyCore(opt.stallMs、opt.totalMs；須給期望之sha256)
+ *
+ * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDownloadFile.test.mjs Github}
  * @memberOf wsemi
@@ -28,7 +60,7 @@ import { watchClose, waitClose, destroyStream } from './_fsStreamDone.mjs'
  * @param {Function} opt.Readable 輸入stream之Readable，須提供fromWeb；缺漏同opt.fs，reject說明字串'invalid opt.Readable: must be an object providing fromWeb'
  * @param {Function} opt.pipeline 輸入stream/promises之pipeline，須為函數；缺漏同opt.fs，reject說明字串'invalid opt.pipeline: must be a function'
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導fpOut之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
- * @returns {Promise} 回傳Promise，resolve回傳下載後檔案路徑，reject回傳錯誤訊息字串
+ * @returns {Promise} 回傳Promise，resolve回傳下載後檔案路徑，引數無效與相依無效時reject字串，其餘reject帶code之Error(R-FS-STATEERR-01)：錯誤本身帶系統錯誤碼者code為該碼(如磁碟已滿為'ENOSPC')，非2xx回應與沒有回應本體之2xx回應(如204、205；不寫入空檔，既有之fpOut不變)為'E_HTTP'，收到之大小與content-length不符為'E_SIZE_MISMATCH'，其餘連線或傳輸失敗為'E_NETWORK'(如'TypeError: fetch failed (code ECONNREFUSED)'，原因之錯誤碼只在訊息內；含只帶'ERR_'起首等非系統錯誤碼者)；送出請求之前由注入之相依拋出而沒有系統錯誤碼之Error，其拒絕值不設code
  * @example
  * //need test in nodejs
  *
@@ -78,17 +110,29 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
         return Promise.reject(msgDeps)
     }
 
-    //check, 注入之fs之lstatSync可拋出任意值, 於此轉字串reject(原以原值reject); 注入之path.dirname拋出者同
+    //optPath, 選配之path, 供平台語意與推導上層資料夾
+    let optPath = fsDepsOpt(opt, ['path'])
+
+    //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態、建立與送出請求之前依字面拒收(R-FS-WINNAME-01)
+    let msgName = chkFsWinName(fpOut, 'fpOut', optPath)
+    if (msgName) {
+        return Promise.reject(msgName)
+    }
+
+    //check, 送出請求之前之失敗(目標不合、讀不到狀態、上層建立失敗, 注入之fs與path.dirname所拋之任意值)皆於此回報
     try {
 
+        //chkTarget, 先於建立上層資料夾與送出請求(原下載完成後才於改名失敗)
+        chkTarget(fpOut, { fs })
+
         //fdOut, 依平台推導上層資料夾(R-FS-PARENT-01)
-        let fdOut = fsParentDir(fpOut, fsDepsOpt(opt, ['path']))
+        let fdOut = fsParentDir(fpOut, optPath)
 
         //createFolderRaw, 上層資料夾建立失敗即拋原錯誤, 經下方之catch回報其碼(R-FS-MKDIR-CHK-01; 原丟棄建立之結果, 誤報為其後開檔之ENOENT)
         createFolderRaw(fdOut, fs)
     }
     catch (err) {
-        return Promise.reject(`failed to download: ${fsErrMsgNet(err)}`)
+        return Promise.reject(rejBeforeFetch(err))
     }
 
     //fpTemp, 先寫暫存檔, 成功才改名為正式檔名, 中斷時正式檔名不存在, 下次自然重新下載
@@ -109,15 +153,15 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
     //pm
     let pm = genPm()
 
-    //fail, 清除本次建立之暫存檔並以帶脈絡之訊息reject
-    let fail = (reason) => {
+    //fail, 清除本次建立之暫存檔並以帶脈絡之訊息與code之Error reject
+    let fail = (reason, code) => {
         if (created) {
             try {
                 fs.unlinkSync(fpTemp)
             }
             catch (err) {}
         }
-        pm.reject(`failed to download: ${reason}`)
+        pm.reject(fsStateErr(`failed to download: ${reason}`, code))
     }
 
     //攔截錯誤, 串流錯誤由pipeline轉為reject, 故與fetch、寫檔、改名之錯誤走同一個catch
@@ -125,13 +169,15 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
 
         //fetch
         let res = await fetch(urlIn)
-        if (!res.ok) {
-            //取消body以釋放連線, 失敗不影響結果
+
+        //check, 狀態碼非2xx, 或沒有回應本體(204、205; 沒有內容可寫, 不以空檔取代既有之fpOut)
+        if (!res.ok || res.body === null) {
+            //取消body以釋放連線, 失敗(含沒有本體者)不影響結果
             try {
                 await res.body.cancel()
             }
             catch (err) {}
-            fail(`status[${res.status}] ${res.statusText}`)
+            fail(`status[${res.status}] ${res.statusText}`, 'E_HTTP')
             return pm
         }
 
@@ -176,7 +222,7 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
         if (sizeExpected !== null) {
             let size = fs.statSync(fpTemp).size
             if (size !== sizeExpected) {
-                fail(`size mismatch, content-length[${sizeExpected}] received[${size}]`)
+                fail(`size mismatch, content-length[${sizeExpected}] received[${size}]`, 'E_SIZE_MISMATCH')
                 return pm
             }
         }
@@ -193,7 +239,9 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
         destroyStream(ws)
         await waitClose(ws)
 
-        fail(fsErrMsgNet(err))
+        //code, 錯誤本身之系統錯誤碼(CODES.SYS); 其餘皆為E_NETWORK: 只在其cause者(fetch failed)、沒有者, 與Node之ERR_*(如連線中斷之ERR_STREAM_PREMATURE_CLOSE)
+        let code = fsErrCode(err)
+        fail(fsErrMsgNet(err), CODES.SYS.includes(code) ? code : 'E_NETWORK')
     }
 
     return pm

@@ -4,12 +4,15 @@ import { createFolderRaw } from './fsCreateFolderCore.mjs'
 import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
-import { detachTarget, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
+import { detachTarget, statOrNull, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 
 
 /**
  * 後端nodejs寫入utf-8文字至檔案
+ *
+ * Windows上，fp之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsWriteTextCore.test.mjs Github}
  * @memberOf wsemi
@@ -20,7 +23,7 @@ import { detachTarget, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsWriteText] can not write file'，detail為原錯誤，其path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
- * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(寫檔或建立上層資料夾之錯誤：Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；上層資料夾建立失敗即回傳該錯誤(直接上層為檔案者EEXIST，更上層之路徑含檔案者ENOTDIR)；注入之fs拋出非Error之值時為其字串)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fp須為檔案路徑：以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含遠端具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否)，於路徑之有效性檢查之後、讀取opt與建立上層資料夾之前判定；本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')照常寫入
+ * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(寫檔或建立上層資料夾之錯誤：Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；上層資料夾建立失敗即回傳該錯誤(上層路徑之某一段為檔案者code為'ENOTDIR')；注入之fs拋出非Error之值時為其字串)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fp須為檔案路徑：以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含遠端具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集，posix名稱以反斜線結尾者亦拒收)不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否)，於路徑之有效性檢查之後、讀取opt與建立上層資料夾之前判定；本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')照常寫入；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
  * @example
  * need test in nodejs.
  *
@@ -79,8 +82,24 @@ function writeTextWith(fp, c, opt, dctx) {
             }
         }
 
+        //optPath, 選配之path, 供平台語意與推導上層資料夾
+        let optPath = fsDepsOpt(opt, ['path'])
+
+        //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
+        let msgName = chkFsWinName(fp, 'fp', optPath)
+        if (msgName) {
+            return {
+                error: msgName,
+            }
+        }
+
         //fd, 依平台推導上層資料夾(R-FS-PARENT-01)
-        let fd = fsParentDir(fp, fsDepsOpt(opt, ['path']))
+        let fd = fsParentDir(fp, optPath)
+
+        //check, 目標之狀態讀不到者拋原錯誤(R-FS-STATE-01), 先於建立上層資料夾; Windows具名管道不取狀態(取狀態會連上管道並耗用一個連線)
+        if (!isLocalPipeOut(fp)) {
+            statOrNull(fp, { fs })
+        }
 
         //createFolderRaw, 上層資料夾建立失敗即拋原錯誤(R-FS-MKDIR-CHK-01); 置於try內: 注入之fs之lstatSync可拋錯, 於try外即成同步拋錯
         createFolderRaw(fd, fs)

@@ -25,12 +25,12 @@
 |---|---|---|---|
 | `fsExistsCore` | bool(拋) | `statSync`、`lstatSync` | — |
 | `fsIsFileCore`、`fsIsFolderCore` | bool(拋) | `statSync`、`lstatSync` | — |
-| `fsCreateFolderCore` | env | `statSync`、`lstatSync`、`mkdirSync` | — |
+| `fsCreateFolderCore` | env | `statSync`、`lstatSync`、`mkdirSync` | —(`opt.path` 選配,只供平台語意之名稱判定,R-FS-WINNAME-01) |
 | `fsCreateFileCore`、`fsWriteTextCore`、`fsWriteJsonCore`(ws1526;缺漏先於序列化回報) | env | `statSync`、`lstatSync`、`writeFileSync` | — |
 | `fsAppendLineCore`(2026-12-24;R-FS-APPEND-LINE-01;`text` 之檢查先於相依檢查) | env | `statSync`、`lstatSync`、`openSync`、`fstatSync`、`readSync`、`writeSync`、`closeSync`(`mkdirSync` 用到時才檢查) | — |
 | `fsDeleteFileCore` | env | `statSync`、`lstatSync`、`unlinkSync` | — |
 | `fsDeleteFolderCore` | env | `statSync`、`lstatSync`、`readdirSync`、`rmSync`(ws765c 起經 `rmTree`;`realpathSync` 選配、`rmdirSync` 用到時才檢查) | `path.join`(ws765c) |
-| `fsRenameFileCore`、`fsRenameFolderCore` | env | `statSync`、`lstatSync`、`renameSync` | — |
+| `fsRenameFileCore`、`fsRenameFolderCore` | env | `statSync`、`lstatSync`、`renameSync` | —(`fsRenameFolderCore` 之 `path.resolve`、`path.dirname` 與 `fs.realpathSync` 為選配,任一未注入即略過新路徑位於舊資料夾之內之判定,R-FS-OVERLAP-01) |
 | `fsReadTextCore`、`fsReadJsonCore`(ws1526) | env／envP | 同步 `readFileSync`,非同步 `promises.readFile`(皆須回字串) | — |
 | `fsWriteTextAtomicCore` | env | `lstatSync`、`mkdirSync`、`writeFileSync`、`renameSync`、`unlinkSync`;`createParent` 為 `false` 者另 `statSync` | — |
 | `fsCleanFolderCore` | env | `statSync`、`lstatSync`、`readdirSync`、`rmSync`、`unlinkSync` | `path.join` |
@@ -93,7 +93,7 @@
 ## R-FS-OPT-PATH-01 路徑型 opt 鍵(`fsSrlog.opt.fdLog`、`fsTask.opt.fdStorage`、`fsEvem.opt.fd`)非字串、空字串、含 NUL 視為非預期而改用預設
 
 - **規則**: 判定為 `typeof v === 'string' && isestr(v) && chkFsPath(v, …) === null`(`typeof` 先排除非原始字串,免得 `isestr` 讀取物件之 `Symbol.toStringTag` getter 拋錯;`isestr` 只檢長度非 0,**純空白字串維持有效、照用**〔與 R-FS-INVALID-PATH-01 一致,本批不改;初稿誤記為「純空白視為未給」,外審更正〕;`chkFsPath` 補 NUL 與包裝 String),否則改用預設(`./syslog`、`./_tkfs`、`./_evps`),不報錯、不拋錯(K3).原含 NUL 者: `fsSrlog` 之建立資料夾回 `{ error }` 被忽略而每次寫 log 靜默失敗、`fsTask` 之紀錄寫不出而每輪重複派發、`fsEvem` 同步拋錯(R-FS-INVALID-PATH-01 已知限制⑤之取捨改為取預設).
-- **`fsTask` 靜默重複派發(盤點 W-12 所列,實測屬實)**: `fdStorage` 為「有效字串但無法當資料夾」(如該路徑已是檔案、無寫入權限)時,`fsCreateFolder` 回 `{ error }` 被忽略,紀錄檔讀寫皆靜默失敗,**每輪掃描都視為新增而重複派發同一檔**(實測 6 輪派發 6 次).修法: 建構時 `fsCreateFolder(fdStorage)` 後判定可用性——該路徑經 `statSync`(跟隨連結)須為資料夾(指向資料夾之符號連結、junction 雖使 `fsCreateFolder` 回 `{ error }`,仍可正常讀寫,**不拒**;外審發現首版以 `fsCreateFolder` 之 `{ error }` 判定而誤拒連結),且紀錄檔位置 `fpHash.json`、`fpResult.json` 若已存在須為一般檔案(已是資料夾者永遠寫不進)——不可用即同步拋 `Error('fsTask: opt.fdStorage can not be created or used as a folder')`(C20 建構子與工廠,不帶路徑,先於啟動計時器).已知限制: 建構後執行期之寫入失敗(磁碟滿、權限被改)仍靜默(`writeObHash` 吞錯),屬另案.
+- **`fsTask` 靜默重複派發(盤點 W-12 所列,實測屬實)**: `fdStorage` 為「有效字串但無法當資料夾」(如該路徑已是檔案、無寫入權限)時,`fsCreateFolder` 回 `{ error }` 被忽略,紀錄檔讀寫皆靜默失敗,**每輪掃描都視為新增而重複派發同一檔**(實測 6 輪派發 6 次).修法: 建構時 `chkRecordFolder`(`src/_fsRecord.mjs`,與 `fsTaskCp` 共用)以 `fsCreateFolder(fdStorage, { followLink: true })` 建立並以其結果判定(指向資料夾之符號連結、junction 視為已存在,**不拒**;讀不到狀態者為失敗,R-FS-STATE-01),且紀錄檔位置 `fpHash.json`、`fpResult.json` 若已存在須為一般檔案(已是資料夾者永遠寫不進)——不可用即同步拋 `Error('fsTask: opt.fdStorage can not be created or used as a folder')`(C20 建構子與工廠,不帶路徑,先於啟動計時器;原因之錯誤碼設於 `code`: 該路徑或其上層為檔案者 `'ENOTDIR'`、紀錄檔位置為資料夾者 `'EISDIR'`).建構後執行期之寫入失敗(磁碟滿、權限被改)以 `error` 事件回報而不靜默(R-FS-RECORD-01).
 - **測試**: `test/fsLevelLimitOptPath.test.mjs`〈路徑型 opt 鍵〉(子行程 `test/tools/fsOptPathRunner.mjs` 於夾具資料夾內對 12 種非預期值各建子資料夾執行,斷言預設資料夾已建立、無雜散資料夾、不拋錯)、〈fsTask 紀錄資料夾無法使用〉.
 
 ## R-FS-ENTRY-CHECK-01 N-A 之 fs 函數: 入口檢測先於副作用,訊息依 V19、V20

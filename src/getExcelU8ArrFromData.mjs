@@ -16,6 +16,8 @@ import writeXlsxSafe from './_writeXlsxSafe.mjs'
  * @param {Array} data 輸入數據陣列，可為二維陣列(mat)或物件陣列(ltdt)；非陣列或空陣列resolve { error: 'invalid data: must be a non-empty array' }；單一空元素之陣列([null]、['']、[{}])視為一個元素，照一般流程轉換(結果同多個空元素)，不被當成空陣列
  * @param {String} [sheetName='data'] 輸入輸出為Excel時所在分頁(sheet)名稱字串，預設為'data'
  * @param {Object} [opt={}] 輸入設定物件，預設{}
+ * @param {Array} [opt.columnFormats=[]] 輸入各欄之Excel數值格式陣列，依欄序對應，元素為格式代碼字串(例如'@'為文字、'0.00'為2位小數)，其餘值為不指定(通用格式)；非陣列視為未給，預設[]，見getExcelWorksheetFromData
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.columnFormats非預期時輸出警告布林值，須為true才生效，警告交給opt.funLog，未給者用console.warn，預設false
  * @param {Boolean} [opt.logDetail=false] 輸入轉換失敗時是否輸出遮罩後之細節布林值，須為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，給予時轉換失敗之診斷交給它，同getDiag，預設null
  * @returns {Promise} 回傳Promise，resolve回傳Excel檔案的Uint8Array數據，輸入無效或轉換失敗時resolve回傳{ error }物件；寫檔器拒絕(如分頁名含Excel禁用字元、超過31字元)時error為固定字串'can not convert data to Excel'(不含分頁名稱，V20；原回傳寫檔器之Error，其訊息帶出分頁名稱)，診斷細節經opt之出口(預設靜默)
@@ -61,7 +63,7 @@ async function getExcelU8ArrFromData(data, sheetName = 'data', opt = {}) {
     let u8a = null
 
     //getExcelWorkbookFromData
-    let wb = getExcelWorkbookFromData(data, sheetName)
+    let wb = getExcelWorkbookFromData(data, sheetName, opt)
 
     //check
     if (haskey(wb, 'error')) {

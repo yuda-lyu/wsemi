@@ -1492,6 +1492,14 @@ add('U24', 'getDiagSecrets', 'opt.queryValues為all: 名稱無從判斷之查詢
     },
     expect: { noSecret: 'reject', check: (o) => jeq(o, ['GET /d/a.bin?sig=***&k=***&page=2', false]) || JSON.stringify(o) },
 })
+add('U25', 'getDiagSecrets', '經URLSearchParams編碼(WHATWG表單編碼)之秘密可遮: 含~、!、(、)、*者, 及同時含空白與單引號者; 兩清單皆列', {
+    call: (api) => ['abc.def~123(x)', 'it\'s-a token', 'a!b c', 'k*9 (z)~q\''].map((s) => {
+        let ss = api.getDiagSecrets({ values: [s] })
+        let t = `GET /v?${new URLSearchParams({ q: s, n: '1' }).toString()} failed`
+        return [api.maskDiagText(t, ss.detail), api.maskDiagText(t, ss.reject)]
+    }),
+    expect: { check: (out) => out.flat().every((t) => t === 'GET /v?q=***&n=1 failed') || JSON.stringify(out) },
+})
 
 
 //R 對外值
@@ -2062,6 +2070,79 @@ add('R28', 'maskDiagErr', '錯誤值持有共用之連線資源(agent、socket�
         check: (r) => jeq([r.message, r.request.agent, r.request.socket, r.session, r.dispatcher], ['failed ***', '[Object]', '[Object]', '[Object]', '[Object]']) || JSON.stringify(r),
     },
     wire: true,
+})
+add('R29', 'maskDiagErr', '陣列之各元素為類別之實例(index、code只在原型之存取器)而需處理者, 副本沿用其原型而各筆同形: 各筆另可由較深之路徑到達、內容0至4層、含與不含秘密', {
+    call: (api, ctx) => {
+        class WriteError {
+            constructor(err) {
+                this.err = err
+            }
+
+            get index() {
+                return this.err.index
+            }
+
+            get code() {
+                return this.err.code
+            }
+        }
+        let doc = (n, v) => (n === 0 ? { v } : { n: doc(n - 1, v) })
+        let out = []
+        for (let n of [0, 1, 2, 3, 4]) {
+            for (let v of ['ok', ctx.sec.password]) {
+                let items = [0, 1, 2].map((i) => new WriteError({ index: i, code: 11000 + i, op: doc(n, v) }))
+                let r = rej(api, ctx, Object.assign(new Error('bulk write failed'), { result: { result: { writeErrors: items } }, writeErrors: items }))
+                out.push({ r, state: r.writeErrors.map((x) => [x instanceof WriteError, x.index, x.code]) })
+            }
+        }
+        return out
+    },
+    expect: {
+        noSecret: 'reject',
+        check: (out) => out.every((o) => jeq(o.state, [[true, 0, 11000], [true, 1, 11001], [true, 2, 11002]])) || JSON.stringify(out.map((o) => o.state)),
+    },
+})
+add('R30', 'maskDiagErr', '物件自有或繼承之toString、toJSON所得之文字含秘密或呼叫拋錯者回副本(不沿用原型與該函數), 不含秘密者與Date為原物件(頂層、錯誤之屬性內); 每個方法至多呼叫一次', {
+    call: (api, ctx) => {
+        let text = (x) => [() => String(x), () => JSON.stringify(x)].map((f) => {
+            try {
+                return f()
+            }
+            catch (err) {
+                return '(throws)'
+            }
+        })
+        let out = []
+        for (let own of [true, false]) {
+            for (let k of ['toString', 'toJSON']) {
+                for (let kind of ['secret', 'clean', 'throw']) {
+                    for (let nested of [false, true]) {
+                        let n = 0
+                        let f = () => {
+                            n++
+                            if (kind === 'throw') {
+                                throw new Error(ctx.sec.password)
+                            }
+                            return kind === 'secret' ? `x ${ctx.sec.password}` : 'x ok'
+                        }
+                        let x = own ? { [k]: f } : Object.create({ [k]: f })
+                        let v = nested ? Object.assign(new Error('m'), { detail: x }) : x
+                        let r = rej(api, ctx, v)
+                        let calls = n
+                        out.push({ id: [own, k, kind, nested].join(), same: r === v, want: kind === 'clean', calls, texts: text(nested ? r.detail : r) })
+                    }
+                }
+            }
+        }
+        let d = new Date(0)
+        let e = Object.assign(new Error('m'), { at: d })
+        out.push({ id: 'date', same: rej(api, ctx, d) === d && rej(api, ctx, e) === e, want: true, calls: 1, texts: [] })
+        return out
+    },
+    expect: {
+        noSecret: 'reject',
+        check: (out) => out.every((o) => o.same === o.want && o.calls === 1) || JSON.stringify(out.filter((o) => o.same !== o.want || o.calls !== 1)),
+    },
 })
 
 

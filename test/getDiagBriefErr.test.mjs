@@ -1,10 +1,16 @@
+import fs from 'fs'
+import path from 'path'
+import util from 'util'
 import assert from 'assert'
+import { fileURLToPath } from 'url'
 import getDiagBriefErr from '../src/getDiagBriefErr.mjs'
 import getDiag from '../src/getDiag.mjs'
 import { CODES } from '../src/_diagCodes.mjs'
 import strCompareForVersion from '../src/strCompareForVersion.mjs'
 import pmTimeout from '../src/pmTimeout.mjs'
 import diagSuite from './tools/diagSuite.mjs'
+import { genWsemiCodeTriggers } from './tools/wsemiCodeKit.mjs'
+import { scanCode, scanDir } from './tools/errCodeScan.mjs'
 
 
 //getDiagBriefErr為錯誤之安全摘要, 規則見sgud/rule/rulebook_diag.md之R-DIAG-01
@@ -342,7 +348,7 @@ describe(`getDiagBriefErr codes of wsemi itself (WSEMI)`, function() {
             assert.strict.deepStrictEqual([r.message, r.code], ['operation failed (code TIMEOUT)', 'TIMEOUT'], JSON.stringify(opt))
         }
         //對照: 外層無代碼或代碼不在允許集合者, 宣告nested時仍列內層之代碼
-        for (let code of [undefined, 'E_TIMEOUT', 'timeout']) {
+        for (let code of [undefined, 'E_MY_TIMEOUT', 'timeout']) {
             let w = Object.assign(new Error('query timeout'), { cause: inner }, code === undefined ? {} : { code })
             assert.strict.deepStrictEqual([getDiagBriefErr(w), getDiagBriefErr(w, { nested: ['cause'] })], [{ errType: 'Error' }, { errType: 'Error', errCode: 'ECONNREFUSED' }], String(code))
         }
@@ -359,20 +365,73 @@ describe(`getDiagBriefErr codes of wsemi itself (WSEMI)`, function() {
         assert.strict.deepStrictEqual(getDiag({}, { nested: ['cause'] }).brief(Object.assign(mk('x', 'TIMEOUT'), { cause: mk('y', 'ECONNREFUSED') })), { errType: 'Error', errCode: 'TIMEOUT' })
     })
 
-    it(`should have a real trigger for every listed code, and list no code of the other sets twice`, async function() {
-        //triggers, 每個代碼之真實觸發; 新增代碼而未附觸發者轉紅
-        let triggers = {
-            TIMEOUT: () => pmTimeout(new Promise(() => {}), 1),
+    describe(`fixed codes of this package (CODES.WSEMI)`, function() {
+        this.timeout(60000)
+
+        let fdt = path.resolve('./test/_tmp/getDiagBriefErrCodes')
+        before(function() {
+            fs.rmSync(fdt, { recursive: true, force: true })
+            fs.mkdirSync(fdt, { recursive: true })
+        })
+        after(function() {
+            fs.rmSync(fdt, { recursive: true, force: true })
+        })
+
+        it(`should have a real trigger for every listed code, and list no code of the other sets twice`, async function() {
+            //規則7: 每個代碼之真實觸發(錯誤由本套件之函數產生); 新增代碼而未附觸發者轉紅
+            let triggers = genWsemiCodeTriggers(fdt)
+            assert.strict.deepStrictEqual([...CODES.WSEMI].sort(), Object.keys(triggers).sort())
+            assert.strict.deepStrictEqual(CODES.WSEMI.length, 19) //TIMEOUT與18個E_*
+            for (let c of CODES.WSEMI) {
+                let e = await triggers[c]()
+                assert.strict.deepStrictEqual([c, e instanceof Error, e && e.code], [c, true, c])
+                //規則7: 摘要帶此代碼, 不帶原訊息
+                assert.strict.deepStrictEqual(getDiagBriefErr(e), { errType: 'Error', errCode: c })
+                assert.strict.deepStrictEqual(getDiagBriefErr(e, { format: 'text' }), `(Error ${c})`)
+                //getDiag之brief同一判定
+                assert.strict.deepStrictEqual(getDiag().brief(e), { errType: 'Error', errCode: c })
+                assert.strict.deepStrictEqual(Object.keys(CODES).filter((k) => CODES[k].includes(c)), ['WSEMI'], c)
+            }
+        })
+    })
+
+    it(`should list exactly the 'E_...' codes written in src (E_UNKNOWN is only a word of a message)`, function() {
+        //規則7: 逐一明列, 與src內之固定代碼字面相等(扣除只用於訊息文字之E_UNKNOWN): src新增代碼而未列、或列了而src已無者皆轉紅
+        let r = scanDir(fileURLToPath(new URL('../src', import.meta.url)))
+        assert.strict.deepStrictEqual(r.files > 600, true, `files: ${r.files}`)
+        assert.strict.deepStrictEqual(r.dynamic, [])
+        assert.strict.deepStrictEqual(r.sites.has('E_UNKNOWN'), true)
+        assert.strict.deepStrictEqual([...r.sites.keys()].filter((c) => c !== 'E_UNKNOWN').sort(), CODES.WSEMI.filter((c) => c.startsWith('E_')).sort())
+        assert.strict.deepStrictEqual(CODES.WSEMI.includes('E_UNKNOWN'), false)
+    })
+
+    it(`scanner self-test: fixed codes in every quoting form are found, comments and other texts are not, composed codes are reported`, function() {
+        let f = (s) => {
+            let r = scanCode(s)
+            return [r.codes.map((v) => v.code), r.dynamic.length]
         }
-        assert.strict.deepStrictEqual([...CODES.WSEMI].sort(), Object.keys(triggers).sort())
-        for (let c of CODES.WSEMI) {
-            assert.strict.deepStrictEqual((await grab(triggers[c]())).code, c)
-            assert.strict.deepStrictEqual(Object.keys(CODES).filter((k) => CODES[k].includes(c)), ['WSEMI'], c)
+        assert.strict.deepStrictEqual(f(`throw genErr('E_AA', 'm')`), [['E_AA'], 0])
+        assert.strict.deepStrictEqual(f('let o = { code: "E_BB", [`E_CC`]: 1, x: ok ? \'E_D1\' : null }'), [['E_BB', 'E_CC', 'E_D1'], 0])
+        assert.strict.deepStrictEqual(f(`//'E_AA'\n/* 'E_BB' */\nlet s = 'see E_CC' + "[E_DD]" + \`x \${s} E_EE\`; let t = 'e_ff'; let u = 'E_a'`), [[], 0])
+        assert.strict.deepStrictEqual(f(`let c = \`E_\${k}\``), [[], 1])
+        assert.strict.deepStrictEqual(f(`let c = 'E_' + k`), [[], 1])
+        assert.strict.deepStrictEqual(f(`let c = 'E_AA' + k`), [[], 1])
+    })
+
+    it(`should list every system error name of Node.js (util.getSystemErrorMap)`, function() {
+        //規則7: SYS為libuv之全部代碼(靜態清單); Node升版而新增代碼者轉紅
+        let names = [...util.getSystemErrorMap().values()].map((v) => v[0])
+        assert.strict.deepStrictEqual(names.length > 70, true, `names: ${names.length}`)
+        assert.strict.deepStrictEqual(names.filter((c) => !CODES.SYS.includes(c)), [])
+        assert.strict.deepStrictEqual(new Set(CODES.SYS).size, CODES.SYS.length)
+        for (let c of names) {
+            assert.strict.deepStrictEqual(getDiagBriefErr(mk('x', c)), { errType: 'Error', errCode: c })
         }
     })
 
     it(`should keep refusing codes that merely look like it (exact members only, no pattern)`, function() {
-        for (let c of ['timeout', 'Timeout', 'TIMEOUT ', ' TIMEOUT', 'TIMEOUT1', 'E_TIMEOUT', 'ETIMEOUT', 'ERR_TIMEOUT', 'TIMEDOUT', 'E_ARG', 'EFOO', 'WSEMI']) {
+        //規則7: 使用端自訂之E_*(如E_MY_NAME)與只在訊息出現之E_UNKNOWN不收; 大小寫、空白、多字者不收
+        for (let c of ['timeout', 'Timeout', 'TIMEOUT ', ' TIMEOUT', 'TIMEOUT1', 'ETIMEOUT', 'ERR_TIMEOUT', 'TIMEDOUT', 'EFOO', 'WSEMI', 'E_MY_NAME', 'E_ARG x', 'e_arg', 'E_ARG ', 'E_ARG_', 'E_ARGS', 'E_', 'E_UNKNOWN', 'unknown', 'eof']) {
             assert.strict.deepStrictEqual([c, getDiagBriefErr(mk('x', c))], [c, { errType: 'Error' }])
         }
         assert.strict.deepStrictEqual(getDiagBriefErr(mk('x', ['TIMEOUT'])), { errType: 'Error' }) //非字串(陣列)不轉字串比對

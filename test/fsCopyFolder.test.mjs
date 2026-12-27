@@ -8,6 +8,7 @@ import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import { runFsFail, ev, ev0, itOptUnreadable } from './tools/fsFailRun.mjs'
 import path from 'path'
 import fsCopyFolderCore from '../src/fsCopyFolderCore.mjs'
+import { stateErr } from './tools/fsErrExpect.mjs'
 
 
 describe(`fsCopyFolder`, function() {
@@ -223,13 +224,13 @@ describe(`fsCopyFolder 失敗回報(R-FS-REJECT-01)`, function() {
 
     let closed = { destroyed: true, fdClosed: true }
 
-    it(`CD02 should destroy the read stream too (release its fd) when writing a file fails (the target file name is an existing folder)`, function() {
+    it(`CD02 should destroy the read stream too (release its fd) when opening the write stream of a file fails (EISDIR)`, function() {
         let { r } = runFsFail('CD02')
         let res = r.out.res
         //R-FS-REJECT-01 規則6: 以pipe複製時讀取流或寫入流任一端出錯即destroy兩端(釋放檔案控制代碼)
         //R-FS-RESULT-01 規則1: 失敗回{ error }(Error物件)
         //R-PM-SETTLE-01 規則2: 不得產生unhandledRejection或uncaughtException(以下各案同)
-        //ws1043b: 原以「目標之上層為檔案」使寫入流失敗; R-FS-MKDIR-CHK-01 起該情境於建立目標資料夾即失敗而不開串流(CD02P), 改以目標檔名為既有資料夾(EISDIR)使寫入流於兩端皆建立後失敗
+        //目標之上層為檔案者於建立目標資料夾即失敗(CD02P, R-FS-MKDIR-CHK-01), 目標檔名為既有資料夾者於開串流前即回報(CD02Q, R-FS-STATEERR-01), 故以寫入流改開既有資料夾使其於兩端皆建立後失敗
         assert.strict.deepStrictEqual({ s: res.s, keys: res.keys, ek: res.error && res.error.k, ev: res.error && res.error.v, streams: r.out.streams, active: r.out.active, ...ev(r) },
             { s: 'resolve', keys: ['error'], ek: 'Error', ev: 'Error: operation failed (code EISDIR)', streams: [{ t: 'read', ...closed }, { t: 'write', ...closed }], active: [], ...ev0 })
     })
@@ -241,6 +242,14 @@ describe(`fsCopyFolder 失敗回報(R-FS-REJECT-01)`, function() {
         //R-FS-ERRMSG-01: 原生錯誤改固定詞彙加錯誤碼
         assert.strict.deepStrictEqual({ s: res.s, keys: res.keys, ek: res.error && res.error.k, ev: res.error && res.error.v, streams: r.out.streams, active: r.out.active, ...ev(r) },
             { s: 'resolve', keys: ['error'], ek: 'Error', ev: 'Error: operation failed (code ENOTDIR)', streams: [], active: [], ...ev0 })
+    })
+
+    it(`CD02Q should return { error } with the code EISDIR and open no stream when the target file name is an existing folder`, function() {
+        let { r } = runFsFail('CD02Q')
+        let res = r.out.res
+        //R-FS-STATEERR-01: 目標內同名者為資料夾時回帶EISDIR之Error, 開啟寫入流之前即回報
+        assert.strict.deepStrictEqual({ s: res.s, keys: res.keys, error: res.error, streams: r.out.streams, active: r.out.active, ...ev(r) },
+            { s: 'resolve', keys: ['error'], error: { k: 'Error', v: 'Error: operation failed (code EISDIR)', code: 'EISDIR' }, streams: [], active: [], ...ev0 })
     })
 
     it(`CD10 should destroy the read stream (release its fd) when creating the write stream throws synchronously (the injected createWriteStream throws)`, function() {
@@ -267,14 +276,14 @@ describe(`fsCopyFolder 失敗回報(R-FS-REJECT-01)`, function() {
     it(`CD04 should resolve { error } (not reject) with useSync:false when opt.fs.lstatSync throws in the pre-check`, function() {
         let { r } = runFsFail('CD04')
         //R-FS-REJECT-01 規則2: 前置檢查不得拋出, 回傳結果物件者為{ error }, 不觸發reject
-        //R-FS-ENTRY-01 規則2(排程第917項第3項, 破壞性變更第114項①): 判定函數之lstatSync拋錯回false而不拋出, 來源以不存在之固定說明字串回報(原為lstatSync之Error原樣)
-        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'string', v: 'invalid fpSrc: must be an existing folder' } }, ...ev0 })
+        //R-FS-STATE-01: 讀不到來源之狀態者回該錯誤(無code之Error原樣), 不當成不存在
+        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'Error', v: 'Error: lstat boom' } }, ...ev0 })
     })
 
     it(`CD06 should return { error } (not throw synchronously) with useSync:true when opt.fs.lstatSync throws in the pre-check`, function() {
         let { r } = runFsFail('CD06')
-        //R-FS-REJECT-01 規則2: 不得同步拋出, 回傳結果物件者為{ error }; 訊息同CD04(排程第917項第3項)
-        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'return', k: 'result', keys: ['error'], error: { k: 'string', v: 'invalid fpSrc: must be an existing folder' } }, ...ev0 })
+        //R-FS-REJECT-01 規則2: 不得同步拋出, 回傳結果物件者為{ error }; 錯誤同CD04(R-FS-STATE-01)
+        assert.strict.deepStrictEqual({ res: r.out.res, ...ev(r) }, { res: { s: 'return', k: 'result', keys: ['error'], error: { k: 'Error', v: 'Error: lstat boom' } }, ...ev0 })
     })
 
 })
@@ -284,11 +293,11 @@ describe(`fsCopyFolder 結果物件(R-FS-RESULT-01)`, function() {
 
     this.timeout(60000)
 
-    it(`CD01 (守門) should resolve { error: <description string> } with useSync:false when the source does not exist`, function() {
+    it(`CD01 (守門) should resolve { error: <Error with the code ENOENT> } with useSync:false when the source does not exist`, function() {
         let { r } = runFsFail('CD01')
         //R-FS-RESULT-01 規則1、6: 所有出口回{ success }或{ error }, error為說明字串或Error物件
-        //V19、V20(第492項第3批): 「來源不是資料夾」之說明字串為固定訊息'invalid fpSrc: must be an existing folder'(以invalid起頭, 不帶路徑與輸入值)
-        assert.strict.deepStrictEqual({ res: r.out.res, noPath: !r.out.res.error.v.includes(r.out.p), ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'string', v: 'invalid fpSrc: must be an existing folder' } }, noPath: true, ...ev0 })
+        //R-FS-STATEERR-01: 來源不存在為帶ENOENT之Error, 訊息為固定之'invalid fpSrc: must be an existing folder'(以invalid起頭, 不帶路徑與輸入值)
+        assert.strict.deepStrictEqual({ res: r.out.res, noPath: !r.out.res.error.v.includes(r.out.p), ...ev(r) }, { res: { s: 'resolve', k: 'result', keys: ['error'], error: { k: 'Error', v: 'Error: invalid fpSrc: must be an existing folder', code: 'ENOENT' } }, noPath: true, ...ev0 })
     })
 
     it(`CD03 (守門) should return { error: <Error> } with useSync:true when the parent of the target is a file`, function() {
@@ -398,7 +407,7 @@ describe(`fsCopyFolder opt.funSkip (排程第895項B8)`, function() {
             fs.writeFileSync(`${jt}/z.txt`, 'z')
             fs.symlinkSync(jt, path.resolve(`${src}/node_modules/lk`), 'junction')
             let r = await fsCopyFolder(src, `${fd}/tar`, { useSync })
-            assert.strict.deepStrictEqual(r, { error: 'invalid fpSrc: must not contain a link' })
+            assert.strict.deepStrictEqual(r, { error: stateErr('invalid fpSrc: must not contain a link', 'EINVAL') })
             assert.strict.deepStrictEqual(fs.existsSync(`${fd}/tar`), false)
             let r2 = await fsCopyFolder(src, `${fd}/tar`, { useSync, funSkip: skipNames })
             assert.strict.deepStrictEqual(r2, { success: `done: ${fd}/tar` })
@@ -408,7 +417,7 @@ describe(`fsCopyFolder opt.funSkip (排程第895項B8)`, function() {
         it(`should allow a target inside a skipped subtree of the source, without recursing into itself (useSync=${useSync})`, async function() {
             let tar = `${src}/tmp/inst/p0`
             let noSkip = await fsCopyFolder(src, tar, { useSync })
-            assert.strict.deepStrictEqual(noSkip, { error: 'invalid fpTar: must not be the same as, inside, or contain fpSrc' })
+            assert.strict.deepStrictEqual(noSkip, { error: stateErr('invalid fpTar: must not be the same as, inside, or contain fpSrc', 'EINVAL') })
             assert.strict.deepStrictEqual(fs.existsSync(`${src}/tmp`), false)
             let funSkip = (rel) => skipNames(rel) || rel === 'tmp/inst' || rel.startsWith('tmp/inst/')
             let r = await fsCopyFolder(src, tar, { useSync, funSkip })
@@ -421,7 +430,7 @@ describe(`fsCopyFolder opt.funSkip (排程第895項B8)`, function() {
         })
 
         it(`should keep rejecting overlap that funSkip does not cover (useSync=${useSync})`, async function() {
-            let MSG = { error: 'invalid fpTar: must not be the same as, inside, or contain fpSrc' }
+            let MSG = { error: stateErr('invalid fpTar: must not be the same as, inside, or contain fpSrc', 'EINVAL') }
             assert.strict.deepStrictEqual(await fsCopyFolder(src, `${src}/x/y`, { useSync, funSkip: skipNames }), MSG)
             assert.strict.deepStrictEqual(await fsCopyFolder(src, src, { useSync, funSkip: () => true }), MSG)
             assert.strict.deepStrictEqual(await fsCopyFolder(src, fd, { useSync, funSkip: () => true }), MSG)
@@ -488,7 +497,7 @@ describe(`fsCopyFolder opt.funSkip目標在來源之內之防線 (排程第895�
 
     let fd = './test/_tmp/fsCopyFolderSkipGuard'
     let src = `${fd}/src`
-    let MSG = { error: 'invalid fpTar: must not be the same as, inside, or contain fpSrc' }
+    let MSG = { error: stateErr('invalid fpTar: must not be the same as, inside, or contain fpSrc', 'EINVAL') }
     let unlink = () => {
         try {
             if (fs.lstatSync(`${src}/work`).isSymbolicLink()) {
@@ -514,7 +523,8 @@ describe(`fsCopyFolder opt.funSkip目標在來源之內之防線 (排程第895�
 
     for (let useSync of [true, false]) {
 
-        it(`should not treat an ordinary source file as the skipped target folder (useSync=${useSync})`, async function() {
+        it(`should reject a target that is an ordinary source file before walking the source, with or without opt.funSkip skipping it (useSync=${useSync})`, async function() {
+            let MSG_KIND = { error: stateErr('invalid fpTar: must be a folder or not exist', 'ENOTDIR') }
             let seen = []
             let r = await fsCopyFolder(src, `${src}/out`, {
                 useSync,
@@ -523,10 +533,10 @@ describe(`fsCopyFolder opt.funSkip目標在來源之內之防線 (排程第895�
                     return rel === 'out' && isFolder
                 }
             })
-            assert.strict.deepStrictEqual(r, MSG)
-            assert.strict.deepStrictEqual(seen, [['out', false]])
+            assert.strict.deepStrictEqual(r, MSG_KIND) //目標為既存之一般檔: 走訪來源之前即回報目標之種類(R-FS-STATEERR-01), 不呼叫opt.funSkip
+            assert.strict.deepStrictEqual(seen, [])
             let r2 = await fsCopyFolder(src, `${src}/out`, { useSync, funSkip: (rel) => rel === 'out' })
-            assert.strict.deepStrictEqual(r2, MSG) //目標為既存之一般檔: 建不成資料夾即不放行
+            assert.strict.deepStrictEqual(r2, MSG_KIND) //排除該檔者亦不放行
             assert.strict.deepStrictEqual(fs.readFileSync(`${src}/out`, 'utf8'), 'out')
         })
 

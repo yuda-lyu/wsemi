@@ -34,11 +34,13 @@ let chkCut = (md, opt) => {
 }
 
 //headsOf, markdown-it所見之標題(以#起首者)
+//  markdown-it 14.4.0起標題前後之全形空格等保留, 先前之版本去掉; 與其比對者兩邊都先經trims, 不依賴所裝之版本, 該等空白之處置由規則6之案驗
 let mi = markdownit()
 let headsOf = (md) => {
     let ts = mi.parse(md, {})
     return ts.map((t, i) => (t.type === 'heading_open' && t.markup[0] === '#' ? `${t.tag[1]} ${ts[i + 1].content}` : '')).filter(Boolean)
 }
+let trims = (ts) => ts.map((s) => `${s.slice(0, 2)}${s.slice(2).trim()}`)
 
 
 describe(`mdGetSections`, function() {
@@ -227,6 +229,13 @@ describe(`mdGetSections`, function() {
         }
     })
 
+    it(`規則6: 標題文字只去掉前後之半形空格與Tab, 其他空白保留`, function() {
+        assert.strict.deepStrictEqual(titles('# \t a \t \n'), ['1 a'])
+        assert.strict.deepStrictEqual(titles('# \u{3000}z\u{3000}\n## \u{a0}y \n## \u{2003}x #\n'), ['1 \u{3000}z\u{3000}', '2 \u{a0}y', '2 \u{2003}x'])
+        assert.strict.deepStrictEqual(titles('# \u{3000}\n'), ['1 \u{3000}'])
+        assert.strict.deepStrictEqual(titles('# a\u{3000}#\n'), ['1 a\u{3000}#']) //#之前不是半形空格或Tab, 為標題之文字
+    })
+
     it(`規則6: 沒有文字之標題為空字串, 仍算一節`, function() {
         assert.strict.deepStrictEqual(chkCut('##\nx\n## \ny').map((s) => [s.level, s.title, s.body]), [[2, '', 'x\n'], [2, '', 'y']])
     })
@@ -309,7 +318,7 @@ describe(`mdGetSections`, function() {
             chkCut(md, { level: 1 + rnd(6) })
             let ts = titles(md)
             stat.head += ts.length
-            assert.strict.deepStrictEqual(ts, headsOf(toText(arr).join(nl) + end), JSON.stringify(md))
+            assert.strict.deepStrictEqual(trims(ts), trims(headsOf(toText(arr).join(nl) + end)), JSON.stringify(md))
         }
         assert.strict.ok(stat.open > 2000 && stat.fence > 1000 && stat.head > 5000, JSON.stringify(stat)) //語料確有走到各分支
     })

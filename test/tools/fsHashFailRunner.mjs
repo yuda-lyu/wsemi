@@ -1,10 +1,10 @@
-//fsHashFailRunner.mjs: R-FS-REJECT-01(fs系回傳Promise者: 拒絕值一律為字串、不同步拋出、失敗不偽成功、不懸置)之雜湊與同步族(fsGetFileBasicHash、fsGetFileXxHash、fsGetFileHash、fsGetFolderBasicHash、fsTreeFolderWithHash、fsGetFilesWithHashInFolder、fsSyncFolder及其Core)之子行程執行器
+//fsHashFailRunner.mjs: R-FS-REJECT-01、R-FS-STATEERR-01(fs系回傳Promise者: 引數無效為說明字串, 狀態不合、讀不到狀態、系統錯誤為帶code之Error, 不同步拋出、失敗不偽成功、不懸置)之雜湊與同步族(fsGetFileBasicHash、fsGetFileXxHash、fsGetFileHash、fsGetFolderBasicHash、fsTreeFolderWithHash、fsGetFilesWithHashInFolder、fsSyncFolder及其Core)之子行程執行器
 //  每個案例於獨立子行程執行(不污染mocha之worker), 預設掛unhandledRejection與uncaughtException記錄器, 受測Promise逾時(看門狗)回{ s: 'pending' }
 //  被測實作固定為本檔往上兩層之src/(由本檔位置推得); 夾具建於本檔往上一層之_tmp/fsHashFail-<案名>/, 用到才建(mkFx), 結束(finally)先以icacls解除本案設定之拒讀ACL再刪除該案資料夾, 不動_tmp根目錄
-//  結果以一行'@@R@@'開頭之JSON({ out, unhandled, uncaught, cleanupError })輸出至stdout; out為案例回傳之物件, 其got為受測呼叫之結果{ s, t, v }(s: 'reject'|'resolve'|'pending'|'syncThrow'|'return', t: 值之typeof, v: 字串原樣、其餘經showValue), 其餘鍵為測試端組期望值所需之事實(路徑、同一錯誤以直接呼叫取得後依fsErrStr算出之字串等: 帶code之原生錯誤為'operation failed (code X)'即R-FS-ERRMSG-01, 其餘為String(err))
+//  結果以一行'@@R@@'開頭之JSON({ out, unhandled, uncaught, cleanupError })輸出至stdout; out為案例回傳之物件, 其got為受測呼叫之結果{ s, t, v }(s: 'reject'|'resolve'|'pending'|'syncThrow'|'return', t: 值之typeof, v: 字串原樣、其餘經showValue; 拒絕值為Error者t為'Error'、v為其message、另有code〔無自有code者為null〕), 其餘鍵為測試端組期望值所需之事實(路徑、同一錯誤以直接呼叫取得後依rejectShape算出之形狀err等: 帶code之原生錯誤為'operation failed (code X)'並帶同一code即R-FS-ERRMSG-01, 其餘Error原樣)
 //用法: node test/tools/fsHashFailRunner.mjs <caseName> [exitMode]
 //  exitMode=nohandler: 不掛記錄器, 案例完成後立即process.exit(0); 用於驗證監聽器內注入物拋錯時無處理器之行程仍以離開碼0結束(未成為未捕捉例外)
-//測試端: import { itFsHashFail, itNoHandler, rejected, resolved, fsErrStr, RULE } from './tools/fsHashFailRunner.mjs'(本檔被匯入時不執行案例, 只在作為主程式執行時執行)
+//測試端: import { itFsHashFail, itNoHandler, rejected, rejectedAs, resolved, RULE } from './tools/fsHashFailRunner.mjs'(本檔被匯入時不執行案例, 只在作為主程式執行時執行)
 /* eslint-disable no-throw-literal */ //本執行器刻意拋出非Error之值(null)作為注入物之受測輸入
 import assert from 'assert'
 import fs from 'fs'
@@ -16,7 +16,7 @@ import { pathToFileURL, fileURLToPath } from 'url'
 import xxhashWasm from 'xxhash-wasm'
 import { safeStr, showValue, revoked } from './caseKit.mjs'
 import { runChildCase } from './runChildCase.mjs'
-import { expectRejectStr } from './fsErrExpect.mjs'
+import { errShape, rejectShape } from './fsErrExpect.mjs'
 
 
 let fpSelf = fileURLToPath(import.meta.url)
@@ -79,6 +79,20 @@ function rejected(v) {
 
 
 /**
+ * 以fsErrExpect之形狀(stateShape、sysShape、rejectShape之結果)組reject之結果形(與案例回傳之got同形), 供測試端組期望值
+ *
+ * @param {Array} shape 輸入錯誤之形狀, ['Error', message, code]或['string', 字串]
+ * @returns {Object} 回傳{ s: 'reject', t: 'Error', v: message, code }或{ s: 'reject', t: 'string', v }
+ */
+function rejectedAs(shape) {
+    if (shape[0] === 'Error') {
+        return { s: 'reject', t: 'Error', v: shape[1], code: shape[2] }
+    }
+    return { s: 'reject', t: shape[0], v: shape[1] }
+}
+
+
+/**
  * 以字串resolve之結果形(與案例回傳之got同形), 供測試端組期望值
  *
  * @param {String} v 輸入解析值字串
@@ -89,38 +103,25 @@ function resolved(v) {
 }
 
 
-/**
- * 依契約(R-FS-ERRMSG-01, W-23)算出「真實捕捉到之錯誤e, 經字串reject家族應得之拒絕字串」, 供測試端與子行程組期望值
- *
- * 單一定義於test/tools/fsErrExpect.mjs之expectRejectStr(刻意不匯入src/_fsErrMsg.mjs: 期望值須獨立於受測實作算出, 否則斷言空轉)
- *
- * @param {*} e 輸入捕捉之錯誤值
- * @returns {String} 回傳應得之拒絕字串
- */
-function fsErrStr(e) {
-    return expectRejectStr(e)
-}
-
-
 //RULE, 各測試檔案例表之期望所對應之規則句(CLAUDE_rulebook.md), 同一規則句只寫於此
 let RULE = {
-    r1pre: 'R-FS-REJECT-01 規則1: 拒絕值一律為字串, 前置檢查為說明字串',
-    r1err: 'R-FS-REJECT-01 規則1: 捕捉之錯誤值經_errToStr, 無code之Error得String(err)即名稱: 訊息(R-CODEC-ERR-01 規則3)',
-    r1native: 'R-FS-REJECT-01 規則1、R-FS-ERRMSG-01: 帶code之原生錯誤(ENOENT、EPERM、EBUSY等)之拒絕值為固定詞彙\'operation failed (code <CODE>)\', 不帶路徑與系統訊息',
+    r1pre: 'R-FS-REJECT-01 規則1: 引數無效與相依無效之拒絕值為說明字串',
     rType: 'R-HASH-TYPE-01: opt.type給了而無效即拒絕(不改用預設、先於讀檔與列舉), 拒絕值為不帶輸入值之固定說明字串',
     r1any: 'R-FS-REJECT-01 規則1: 注入物拋出之任意值(null、undefined、字串)經_errToStr轉字串(R-CODEC-ERR-01 規則3: null得\'null\')',
-    r2: 'R-FS-REJECT-01 規則2: 前置檢查(含opt.fs經{ fs, ...opt }覆蓋後之lstatSync拋錯)在try內, 不得同步拋出、不得以非字串reject',
-    r2entry: 'R-FS-REJECT-01 規則2、R-FS-ENTRY-01 規則2(排程第917項第3項, 破壞性變更第114項①): 前置檢查之判定函數(fsIsFileCore、fsIsFolderCore)遇lstatSync拋錯(任何值)回false而不拋出, 以不存在之固定說明字串reject(不帶路徑), 不得同步拋出',
-    r2tree: 'R-FS-REJECT-01 規則2: fsTreeFolderCore、fsGetFilesInFolderCore之同步拋錯經雜湊族傳上者依規則1轉字串(原生錯誤得\'operation failed (code <CODE>)\', R-FS-ERRMSG-01)',
-    r2opt: 'R-FS-REJECT-01 規則2: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)同, 對外函數之{ fs, ...opt }展開在try內, 不得同步拋出、不得以非字串reject',
     core7: 'R-FS-DEPS-01 規則7: Core之opt非一般物件或相依讀取拋錯同相依缺漏, 以缺漏之固定說明字串經原失敗通道回報, 不外拋原錯誤',
-    r3: 'R-FS-REJECT-01 規則3: 串流事件監聽器本體包try, 呼叫注入物拋錯即以規則1之字串reject, 不得懸置、不得以出錯後之雜湊resolve',
     r4a: 'R-FS-REJECT-01 規則4a: fsGetFileXxHash之chunkSize非正整數(0、負數、非數字)時改用預設值',
     r4aMax: 'R-FS-REJECT-01 規則4a(增訂, 外審 opus F21): chunkSize超過上限2^30時改用預設值(64*1024*1024), 不得懸置、不得以空內容之雜湊resolve',
-    r4c: 'R-FS-REJECT-01 規則4c: fsSyncFolder之內部複製回傳error時即reject該錯誤之字串(原生錯誤得\'operation failed (code <CODE>)\', R-FS-ERRMSG-01), 不得resolve true',
-    r4cDel: 'R-FS-REJECT-01 規則4c(增訂, 外審 opus F13): 含刪除目標內多出之項目, 其結果物件帶error鍵即reject該錯誤之字串(帶code之Error得\'operation failed (code <CODE>)\', R-FS-ERRMSG-01), 不得resolve true',
+    r4c: 'R-FS-REJECT-01 規則4c、R-FS-STATEERR-01: fsSyncFolder之內部複製回傳error時即以該錯誤reject(原生錯誤之訊息為固定詞彙\'operation failed (code <CODE>)\'並帶code, 沒有code之Error原樣), 不得resolve true',
+    r4cDel: 'R-FS-REJECT-01 規則4c(增訂, 外審 opus F13)、R-FS-STATEERR-01: 含刪除目標內多出之項目, 其結果物件帶error鍵即以該錯誤reject(原生錯誤之訊息為固定詞彙\'operation failed (code <CODE>)\'並帶code), 不得resolve true',
+    e1state: 'R-FS-STATEERR-01: 狀態不合(不存在、種類不符)之拒絕值為帶code之Error, 訊息為固定說明, 不帶路徑',
+    e1sys: 'R-FS-STATEERR-01、R-FS-ERRMSG-01: 帶code之原生錯誤(ENOENT、EPERM、EBUSY等)之拒絕值為帶同一code之Error, 訊息為固定詞彙\'operation failed (code <CODE>)\', 不帶路徑與系統訊息',
+    e1err: 'R-FS-STATEERR-01: 沒有code之Error原樣為拒絕值',
+    e2lstat: 'R-FS-STATE-01、R-FS-REJECT-01 規則2: lstatSync拋錯者不當成不存在, 沒有code之Error原樣、非Error之值經_errToStr轉字串reject, 不得同步拋出',
+    e2tree: 'R-FS-LIST-01、R-FS-REJECT-01 規則2: 列舉函數(fsTreeFolderCore等)之同步拋錯經雜湊族傳上者reject(原生錯誤帶code、非Error之值轉字串), 不得回傳不完整之結果',
+    e2opt: 'R-FS-REJECT-01 規則2、R-FS-STATEERR-01: opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)同, 對外函數之{ fs, ...opt }展開在try內, 不得同步拋出, 沒有code之Error原樣為拒絕值',
+    e3: 'R-FS-REJECT-01 規則3、R-FS-STATEERR-01: 串流事件監聽器本體包try, 呼叫注入物拋錯即reject(沒有code之Error原樣、非Error之值轉字串), 不得懸置、不得以出錯後之雜湊resolve',
     stray: 'R-FS-REJECT-01 規則3、R-PM-SETTLE-01 規則2: 不得產生unhandledRejection或uncaughtException',
-    exit0: 'R-FS-REJECT-01 規則3、R-PM-SETTLE-01 規則2: 監聽器內拋錯不得成未捕捉例外(無處理器時行程以離開碼0結束且Promise以字串reject)',
+    exit0: 'R-FS-REJECT-01 規則3、R-PM-SETTLE-01 規則2: 監聽器內拋錯不得成未捕捉例外(無處理器時行程以離開碼0結束且Promise為reject)',
 }
 
 
@@ -145,34 +146,34 @@ function itFsHashFail(cases) {
 
 
 /**
- * 依案例id定義「無處理器」之mocha之it(於describe內呼叫): 子行程不掛未捕捉例外記錄器, 斷言離開碼0且Promise以字串reject(RULE.exit0)
+ * 依案例id定義「無處理器」之mocha之it(於describe內呼叫): 子行程不掛未捕捉例外記錄器, 斷言離開碼0且Promise以期望之值reject(RULE.exit0)
  *
- * @param {Array} ids 輸入案例id陣列(本檔cases之鍵)
+ * @param {Object} wants 輸入以案例id(本檔cases之鍵)為鍵之物件, 值為(out) => 期望之got(同itFsHashFail之want)
  */
-function itNoHandler(ids) {
-    for (let id of ids) {
+function itNoHandler(wants) {
+    for (let [id, want] of Object.entries(wants)) {
         it(`${id} 無處理器時 [${RULE.exit0}]`, function() {
             let r = runFsHashFail(id, { exitMode: 'nohandler', allowNoResult: true })
             //RULE.exit0: 監聽器內拋錯不得成未捕捉例外, 無處理器時行程以離開碼0結束(未捕捉例外時離開碼1且無結果行)
             assert.strict.deepStrictEqual({ status: r.status, hasResult: r.out !== null }, { status: 0, hasResult: true }, r.stderr.slice(0, 300))
-            //RULE.exit0: 且Promise以字串reject(非懸置、非resolve)
-            assert.strict.deepStrictEqual({ s: r.out.got.s, t: r.out.got.t }, { s: 'reject', t: 'string' })
+            //RULE.exit0: 且Promise以期望之值reject(非懸置、非resolve)
+            assert.strict.deepStrictEqual(r.out.got, want(r.out))
         })
     }
 }
 
 
 /**
- * 依函數名稱定義「opt不可讀」之mocha之it(於describe內呼叫): 每個函數一案(本檔cases之'OU-<函數>'), 子行程內以getter拋錯與已撤銷之Proxy兩形之opt呼叫, 斷言皆不同步拋出而以字串reject, 且無未捕捉例外與未處理rejection(RULE.r2opt)
+ * 依函數名稱定義「opt不可讀」之mocha之it(於describe內呼叫): 每個函數一案(本檔cases之'OU-<函數>'), 子行程內以getter拋錯與已撤銷之Proxy兩形之opt呼叫, 斷言皆不同步拋出而reject, 且無未捕捉例外與未處理rejection(RULE.e2opt)
  *
  * @param {Array} names 輸入函數名稱陣列(對外與Core, 如['fsGetFileBasicHash', 'fsGetFileBasicHashCore'])
- * @param {Object} [opt={}] 輸入設定物件，opt.revokedMsg為已撤銷之Proxy之期望reject字串(fs列舉家族之第2參數適用遷移期檢查: 已撤銷之Proxy非物件(isobj為false), 依R-LEVEL-LIMIT-02以'invalid opt: must be an object'reject)，未給則期望'TypeError: …'
+ * @param {Object} [opt={}] 輸入設定物件，opt.revokedMsg為已撤銷之Proxy之期望reject字串(fs列舉家族之第2參數適用遷移期檢查: 已撤銷之Proxy非物件(isobj為false), 依R-LEVEL-LIMIT-02以'invalid opt: must be an object'reject)，未給則期望該TypeError本身
  */
 function itOptUnreadable(names, opt = {}) {
     let revokedMsg = opt.revokedMsg
     for (let nm of names) {
         let isCore = nm.endsWith('Core')
-        it(`OU-${nm} opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy) [${isCore ? RULE.core7 : RULE.r2opt}]`, function() {
+        it(`OU-${nm} opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy) [${isCore ? RULE.core7 : RULE.e2opt}]`, function() {
             let r = runFsHashFail('OU-' + nm)
             let rv = r.out.got.revoked
             if (isCore) {
@@ -184,15 +185,15 @@ function itOptUnreadable(names, opt = {}) {
                 assert.strict.deepStrictEqual(rv, typeof revokedMsg === 'string' ? rejected(revokedMsg) : none)
             }
             else {
-                //RULE.r2opt、RULE.r1err: getter拋Error('getter boom')者不同步拋出而以字串reject, 其值為String(err)
-                assert.strict.deepStrictEqual(r.out.got.getter, rejected('Error: getter boom'))
+                //RULE.e2opt: getter拋Error('getter boom')者不同步拋出, 該Error原樣為拒絕值
+                assert.strict.deepStrictEqual(r.out.got.getter, rejectedAs(rejectShape(new Error('getter boom'))))
                 if (typeof revokedMsg === 'string') {
-                    //RULE.r2opt、R-LEVEL-LIMIT-02: 已撤銷之Proxy於遷移期檢查即判為非物件, 不同步拋出而以固定說明字串reject(不讀其鍵)
+                    //RULE.e2opt、R-LEVEL-LIMIT-02: 已撤銷之Proxy於遷移期檢查即判為非物件, 不同步拋出而以固定說明字串reject(不讀其鍵)
                     assert.strict.deepStrictEqual(rv, rejected(revokedMsg))
                 }
                 else {
-                    //RULE.r2opt、RULE.r1err: 已撤銷之Proxy(展開即拋TypeError)者不同步拋出而以字串reject, 其值為String(err)即'TypeError: 訊息'(訊息全文為引擎之陷阱描述, 不屬規格)
-                    assert.strict.deepStrictEqual({ s: rv.s, t: rv.t, typeErrorStr: /^TypeError: /.test(String(rv.v)) }, { s: 'reject', t: 'string', typeErrorStr: true })
+                    //RULE.e2opt: 已撤銷之Proxy(展開即拋TypeError)者同getter拋錯者(訊息全文為引擎之陷阱描述, 不屬規格)
+                    assert.strict.deepStrictEqual({ s: rv.s, t: rv.t, code: rv.code, revoked: /revoked/.test(String(rv.v)) }, { s: 'reject', t: 'Error', code: null, revoked: true })
                 }
             }
             //RULE.stray: 不得產生unhandledRejection或uncaughtException
@@ -237,6 +238,12 @@ async function main() {
         return typeof v === 'string' ? v : showValue(v)
     }
 
+    //descErr, 拒絕值之描述: Error為{ t: 'Error', v: message, code }(同rejectedAs), 其餘為{ t: typeof, v }
+    function descErr(e) {
+        let d = errShape(e)
+        return d[0] === 'Error' ? { t: d[0], v: d[1], code: d[2] } : { t: typeof e, v: shown(e) }
+    }
+
     //settle, 等待p之結果, 逾時(看門狗)回{ s: 'pending' }; p非thenable時回{ s: 'return' }
     //  與pmSettleRunner、execFailRunner之settle契約不同而分立: 本檔須分辨同步回傳值與Promise, 且結果須可JSON化並保留拒絕值之型別
     function settle(p, ms = 3000) {
@@ -251,7 +258,7 @@ async function main() {
                 resolve({ s: 'resolve', t: typeof v, v: shown(v) })
             }, (e) => {
                 clearTimeout(t)
-                resolve({ s: 'reject', t: typeof e, v: shown(e) })
+                resolve({ s: 'reject', ...descErr(e) })
             })
         })
     }
@@ -275,15 +282,15 @@ async function main() {
         }
     }
 
-    //errOf, 直接執行fn取得其拋出之錯誤, 依fsErrStr(帶code之原生錯誤為'operation failed (code X)', 其餘String(err))算出「同一錯誤經字串reject家族應得之字串」作為對照(未拋錯為'<no error>')
+    //errOf, 直接執行fn取得其拋出之錯誤, 依rejectShape算出「同一錯誤經受測函數應得之形狀」(未拋錯為['<no error>'])
     function errOf(fn) {
         try {
             fn()
         }
         catch (e) {
-            return fsErrStr(e)
+            return rejectShape(e)
         }
-        return '<no error>'
+        return ['<no error>']
     }
 
     //mkFx, 建立本案夾具資料夾(先清除殘留)並回傳其路徑
@@ -366,13 +373,6 @@ async function main() {
     //errReaddir, 真實fs列舉資料夾之錯誤(與fsTreeFolderCore之readdirSync同一呼叫)
     let errReaddir = (fd) => errOf(() => fs.readdirSync(fd))
 
-    //copyErr, 對外fsCopyFolder(async)對同一來源與目標回傳之結果物件之error依fsErrStr算出之字串(無error鍵為'<no error>'), 作為fsSyncFolder內部複製失敗應得之字串; 結果物件之error為去除路徑後新建之Error(帶code, R-FS-ERRMSG-01), 得'operation failed (code X)'
-    let copyErr = async (src, tar) => {
-        let fsCopyFolder = await imp('fsCopyFolder')
-        let rc = await fsCopyFolder(src, tar, { useSync: false })
-        return Object.prototype.hasOwnProperty.call(rc, 'error') ? fsErrStr(rc.error) : '<no error>'
-    }
-
     let cases = {
 
         //======== fsGetFileBasicHash(Core) ========
@@ -406,13 +406,13 @@ async function main() {
             let f = await imp('fsGetFileBasicHash')
             let fp = mkFile(path.join(mkFx(), 'deny.txt'))
             denyRead(fp)
-            return { errStr: errOpen(fp), got: await run(() => f(fp)) }
+            return { err: errOpen(fp), got: await run(() => f(fp)) }
         },
 
         BH06: async () => {
             let f = await imp('fsGetFileBasicHashCore')
             let fpNope = path.join(mkFx(), 'nope2.txt')
-            return { errStr: errOpen(fpNope), got: await run(() => f('x', { fs: stubFile({ createReadStream: () => fs.createReadStream(fpNope) }), crypto })) }
+            return { err: errOpen(fpNope), got: await run(() => f('x', { fs: stubFile({ createReadStream: () => fs.createReadStream(fpNope) }), crypto })) }
         },
 
         BH07: async () => {
@@ -487,13 +487,13 @@ async function main() {
             let f = await imp('fsGetFileXxHash')
             let fp = mkFile(path.join(mkFx(), 'deny.txt'))
             denyRead(fp)
-            return { errStr: errOpen(fp), got: await run(() => f(fp)) }
+            return { err: errOpen(fp), got: await run(() => f(fp)) }
         },
 
         XH04: async () => {
             let f = await imp('fsGetFileXxHashCore')
             let fpNope = path.join(mkFx(), 'nope2.txt')
-            return { errStr: errOpen(fpNope), got: await run(() => f('x', { fs: stubFile({ createReadStream: () => fs.createReadStream(fpNope) }) })) }
+            return { err: errOpen(fpNope), got: await run(() => f('x', { fs: stubFile({ createReadStream: () => fs.createReadStream(fpNope) }) })) }
         },
 
         //XH05~XH07、XH15: 注入之串流以null、undefined、字串、Error出錯
@@ -540,14 +540,14 @@ async function main() {
             return { got: await run(() => f('x', { fs: fsLstatThrows(null) })) }
         },
 
-        //XH11: 注入之串流之data為null, 'data'監聽器內hasher.update拋錯; errStr為同一呼叫直接執行之錯誤
+        //XH11: 注入之串流之data為null, 'data'監聽器內hasher.update拋錯; err為同一呼叫直接執行之錯誤之形狀
         XH11: async () => {
             let f = await imp('fsGetFileXxHashCore')
             let { create64 } = await xxhashWasm()
-            let errStr = errOf(() => create64().update(null))
+            let err = errOf(() => create64().update(null))
             let s = fakeStream()
             emitLater(s, 'data', null, 300)
-            return { errStr, got: await run(() => f('x', { fs: stubFile({ createReadStream: () => s }) })) }
+            return { err, got: await run(() => f('x', { fs: stubFile({ createReadStream: () => s }) })) }
         },
 
         //XH13、XH14、XH16、XH17: chunkSize為-1、0、0.5、'abc'(非正整數)時與預設chunkSize之雜湊比較; hashEmpty為空內容之雜湊(檔案內容非空, 預設之雜湊不應等於此)
@@ -600,14 +600,14 @@ async function main() {
             let f = await imp('fsGetFileHash')
             let fp = mkFile(path.join(mkFx(), 'deny.txt'))
             denyRead(fp)
-            return { errStr: errOpen(fp), got: await run(() => f(fp, { type: 'xxhash64' })) }
+            return { err: errOpen(fp), got: await run(() => f(fp, { type: 'xxhash64' })) }
         },
 
         FH04: async () => {
             let f = await imp('fsGetFileHash')
             let fp = mkFile(path.join(mkFx(), 'deny.txt'))
             denyRead(fp)
-            return { errStr: errOpen(fp), got: await run(() => f(fp)) }
+            return { err: errOpen(fp), got: await run(() => f(fp)) }
         },
 
         FH05: async () => {
@@ -654,7 +654,7 @@ async function main() {
             let sub = path.join(fd, 'sub')
             mkFile(path.join(sub, 'a.txt'))
             denyRead(sub)
-            return { errStr: errReaddir(sub), got: await run(() => f(fd)) }
+            return { err: errReaddir(sub), got: await run(() => f(fd)) }
         },
 
         GB06: async () => {
@@ -667,7 +667,7 @@ async function main() {
             let fd = mkFx()
             let fp = mkFile(path.join(fd, 'deny.txt'))
             denyRead(fp)
-            return { errStr: errOpen(fp), got: await run(() => f(fd)) }
+            return { err: errOpen(fp), got: await run(() => f(fd)) }
         },
 
         //GB08(補列): 對外函數+opt.fs之lstatSync拋null
@@ -715,7 +715,7 @@ async function main() {
             let sub = path.join(fd, 'sub')
             fs.mkdirSync(sub)
             denyRead(sub)
-            return { errStr: errReaddir(sub), got: await run(() => f(fd)) }
+            return { err: errReaddir(sub), got: await run(() => f(fd)) }
         },
 
         //TW06(補列): 對外函數+opt.fs之lstatSync拋null
@@ -753,7 +753,7 @@ async function main() {
             let fd = mkFx()
             let fp = mkFile(path.join(fd, 'deny.txt'))
             denyRead(fp)
-            return { errStr: errOpen(fp), got: await run(() => f(fd, { levelLimit: 1, type: 'xxhash64' })) }
+            return { err: errOpen(fp), got: await run(() => f(fd, { levelLimit: 1, type: 'xxhash64' })) }
         },
 
         FW05: async () => {
@@ -761,7 +761,7 @@ async function main() {
             let fd = mkFx()
             let fp = mkFile(path.join(fd, 'deny.txt'))
             denyRead(fp)
-            return { errStr: errOpen(fp), got: await run(() => f(fd, { levelLimit: 1 })) }
+            return { err: errOpen(fp), got: await run(() => f(fd, { levelLimit: 1 })) }
         },
 
         FW06: async () => {
@@ -770,7 +770,7 @@ async function main() {
             let sub = path.join(fd, 'sub')
             fs.mkdirSync(sub)
             denyRead(sub)
-            return { errStr: errReaddir(sub), got: await run(() => f(fd)) }
+            return { err: errReaddir(sub), got: await run(() => f(fd)) }
         },
 
         //FW07(補列): 對外函數+opt.fs之lstatSync拋null
@@ -788,15 +788,14 @@ async function main() {
             return { fdSrc, got: await run(() => f(fdSrc, path.join(fd, 'tar'))) }
         },
 
-        //SY02: 目標為既有檔案(來源含檔案), errStr為對外fsCopyFolder對同一來源與目標回傳之error之字串
+        //SY02: 目標為既有檔案(來源含檔案)
         SY02: async () => {
             let f = await imp('fsSyncFolder')
             let fd = mkFx()
             let src = path.join(fd, 'src')
             mkFile(path.join(src, 'a.txt'))
             let tar = mkFile(path.join(fd, 'tar.txt'), 'T')
-            let got = await run(() => f(src, tar))
-            return { errStr: await copyErr(src, tar), got }
+            return { got: await run(() => f(src, tar)) }
         },
 
         SY03: async () => {
@@ -810,15 +809,14 @@ async function main() {
             return { fpDangling, got: await run(() => f(src, tar)) }
         },
 
-        //SY04: 目標之上層為檔案(ENOTDIR), errStr同SY02
+        //SY04: 目標之上層為檔案(ENOTDIR)
         SY04: async () => {
             let f = await imp('fsSyncFolder')
             let fd = mkFx()
             let src = path.join(fd, 'src')
             mkFile(path.join(src, 'a.txt'))
             let tar = path.join(mkFile(path.join(fd, 'fileP.txt')), 'sub')
-            let got = await run(() => f(src, tar))
-            return { errStr: await copyErr(src, tar), got }
+            return { got: await run(() => f(src, tar)) }
         },
 
         //SY05: 目標存在, 來源新增之檔案複製時createWriteStream拋Error; 已開啟之讀取流於結束前銷毀(使夾具可刪除)
@@ -993,4 +991,4 @@ if (isMain) {
 }
 
 
-export { runFsHashFail, rejected, resolved, fsErrStr, RULE, itFsHashFail, itNoHandler, itOptUnreadable }
+export { runFsHashFail, rejected, rejectedAs, resolved, RULE, itFsHashFail, itNoHandler, itOptUnreadable }

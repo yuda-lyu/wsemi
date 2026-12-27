@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join, resolve, sep } from 'path'
 import fsTaskCp from '../src/fsTaskCp.mjs'
 import { traceRec } from './tools/timeKit.mjs'
+import { nativeErr, faultRealFs } from './tools/fsFaultKit.mjs'
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -56,6 +57,7 @@ describe(`fsTaskCp 紀錄檔讀寫失敗之回報與鍵表(R-FS-RECORD-01)`, fun
             let err = thrownBy(() => fsTaskCp(join(d, 'src'), join(d, 'tar')))
             assert.ok(err instanceof Error, 'must throw')
             assert.strict.strictEqual(err.message, 'fsTaskCp: fdSrc can not be created or used as a folder')
+            assert.strict.strictEqual(err.code, 'ENOTDIR')
             assert.ok(!err.message.includes(d))
             assert.strict.strictEqual(fs.readFileSync(join(d, 'src'), 'utf8'), 'occupied') //占用之檔不變
         })
@@ -66,23 +68,54 @@ describe(`fsTaskCp 紀錄檔讀寫失敗之回報與鍵表(R-FS-RECORD-01)`, fun
             let err = thrownBy(() => fsTaskCp(join(d, 'src'), join(d, 'tar')))
             assert.ok(err instanceof Error, 'must throw')
             assert.strict.strictEqual(err.message, 'fsTaskCp: fdTar can not be created or used as a folder')
+            assert.strict.strictEqual(err.code, 'ENOTDIR')
         })
 
-        it(`should throw with the system code when the parent of fdSrc is a file`, function() {
+        it(`should throw with code ENOTDIR when the parent of fdSrc is a file`, function() {
             let d = mkCase()
             fs.writeFileSync(join(d, 'f'), 'x')
             let err = thrownBy(() => fsTaskCp(join(d, 'f', 'src'), join(d, 'tar')))
             assert.ok(err instanceof Error, 'must throw')
             assert.strict.strictEqual(err.message, 'fsTaskCp: fdSrc can not be created or used as a folder')
-            assert.ok(['ENOENT', 'ENOTDIR'].includes(err.code), `code=${err.code}`)
+            assert.strict.strictEqual(err.code, 'ENOTDIR')
         })
 
-        it(`should throw when fpHash.json in fdSrc is a folder`, function() {
+        it(`should throw with code EISDIR when fpHash.json in fdSrc or fdTar is a folder`, function() {
+            for (let side of ['Src', 'Tar']) {
+                let d = mkCase()
+                fs.mkdirSync(join(d, side, 'fpHash.json'), { recursive: true })
+                let err = thrownBy(() => fsTaskCp(join(d, 'Src'), join(d, 'Tar')))
+                assert.ok(err instanceof Error, 'must throw')
+                assert.strict.deepStrictEqual([err.message, err.code], [`fsTaskCp: fd${side} can not be created or used as a folder`, 'EISDIR'])
+            }
+        })
+
+        it(`should throw with the system code when the state of fdSrc, fdTar or a fpHash.json in them can not be read`, function() {
             let d = mkCase()
-            fs.mkdirSync(join(d, 'src', 'fpHash.json'), { recursive: true })
-            let err = thrownBy(() => fsTaskCp(join(d, 'src'), join(d, 'tar')))
-            assert.ok(err instanceof Error, 'must throw')
-            assert.strict.strictEqual(err.message, 'fsTaskCp: fdSrc can not be created or used as a folder')
+            for (let side of ['Src', 'Tar']) {
+                fs.mkdirSync(join(d, side))
+                fs.writeFileSync(join(d, side, 'fpHash.json'), '{}')
+            }
+            for (let [side, bad] of [['Src', join(d, 'Src')], ['Tar', join(d, 'Tar')], ['Src', join(d, 'Src', 'fpHash.json')], ['Tar', join(d, 'Tar', 'fpHash.json')]]) {
+                let hits = 0
+                let restore = faultRealFs(['lstatSync', 'statSync'], (name, p) => {
+                    if (p !== bad) {
+                        return null
+                    }
+                    hits++
+                    return nativeErr('EPERM', p)
+                })
+                let err = null
+                try {
+                    err = thrownBy(() => fsTaskCp(join(d, 'Src'), join(d, 'Tar')))
+                }
+                finally {
+                    restore()
+                }
+                assert.ok(err instanceof Error, 'must throw')
+                assert.strict.deepStrictEqual([err.message, err.code, hits > 0], [`fsTaskCp: fd${side} can not be created or used as a folder`, 'EPERM', true])
+            }
+            assert.strict.strictEqual(thrownBy(() => fsTaskCp(join(d, 'Src'), join(d, 'Tar'))), null) //對照: 還原後不拋錯
         })
 
         it(`should use fdTar equal to fdSrc (only buildSrc used) as before`, function() {
@@ -118,7 +151,7 @@ describe(`fsTaskCp 紀錄檔讀寫失敗之回報與鍵表(R-FS-RECORD-01)`, fun
                     let errW = thrownBy(() => ev.writeKp({ a: 'h1' }))
                     assert.ok(errW instanceof Error, 'writeKp must throw')
                     assert.strict.strictEqual(errW.message, 'failed to write task record')
-                    assert.ok(errW.code === undefined, `code=${errW.code}`) //774b: 紀錄檔位置為資料夾時, 原子寫入於建暫存檔前即以種類拒收(說明字串, 無系統錯誤碼; R-FS-ATOMIC-01), 原為rename之EPERM／EISDIR
+                    assert.strict.strictEqual(errW.code, 'EISDIR') //紀錄檔位置為資料夾時, 原子寫入於建暫存檔前即以種類拒收, 代碼為EISDIR(R-FS-STATEERR-01)
                     assert.strict.deepStrictEqual(emitted, [])
                 }
                 finally {
@@ -296,7 +329,7 @@ describe(`fsTaskCp 紀錄檔讀寫失敗之回報與鍵表(R-FS-RECORD-01)`, fun
             assert.strict.strictEqual(errs.length, 1)
             assert.strict.strictEqual(errs[0].fun, 'writeKp')
             assert.strict.strictEqual(errs[0].msg.message, 'failed to write task record')
-            assert.ok(errs[0].msg.code === undefined, `code=${errs[0].msg.code}`) //774b: 原子寫入於建暫存檔前即以種類拒收資料夾目標(說明字串, 無系統錯誤碼; R-FS-ATOMIC-01), 原為rename之EPERM／EISDIR
+            assert.strict.strictEqual(errs[0].msg.code, 'EISDIR') //原子寫入於建暫存檔前即以種類拒收資料夾目標, 代碼為EISDIR(R-FS-STATEERR-01)
             assert.ok(tr.events.some((e) => e.type === 'fail' && e.fun === 'writeKp'))
             assert.ok(!tr.events.some((e) => e.type === 'record'))
         })

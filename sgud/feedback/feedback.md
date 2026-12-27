@@ -376,3 +376,16 @@
 | 2026-12-24 | 自有套件 | wsemi `sgud/rule/rulebook_execfile.md` R-EXEC-JSONFILE-01 | #370 已更正: 規則 3 之 reject 訊息、已知限制 ③ 之讀檔失敗訊息與測試案數皆改為現值. | 實跑取得 |
 | 2026-12-24 | 全域技能 | skill[role-coder-for-test] `references/mutation.md` | #371 建議補一條: 變異複本放在套件資料夾之外時,以 `NODE_OPTIONS=--import <hook>` 掛 `registerHooks`,改由套件之 `package.json` 起解析相依,不必建 `node_modules` 連結;但以 rollup 打包之測試自行解析相依,仍跑不起來,須另以匯入閉包核對. | 本輪變異檢查 |
 | 2026-12-25 | 自有套件 | wsemi `fsEnsureBinsCore` 之 `concatFiles`、`fsGetBinManifestEntry` | #372 於 `finally` 直接呼叫讀取流之 `destroy()` 而未包 `try`: 串流之 `destroy()` 會拋錯者,已讀畢之成功變為失敗.只影響注入之串流(內建者不拋錯),早已如此.可改經 `destroyStream`,同族之 `hashFile` 已包 `try`.本輪未改(不在裁定範圍). | R-FS-STREAM-DONE-01 規則 7;以會拋錯之串流實跑 |
+| 2026-12-25 | 自有套件 | wsemi `chkFsResult`(處置,承接 #360) | #373 已做: 轉拋之 Error 帶本套件之固定代碼. | R-DIAG-01 規則 7;`test/chkFsResult.test.mjs` |
+| 2026-12-25 | 自有套件 | wsemi 建立類函數(處置,承接 #362) | #374 已做: 27 個建立類函數於 Windows 拒收以點或空白結尾之名稱與不帶副檔名之保留裝置名;`con.txt` 等帶副檔名者照收. | R-FS-WINNAME-01;`test/fsWinName.test.mjs` |
+| 2026-12-25 | 自有套件 | wsemi `getDiagBriefErr` 之代碼集合(處置,承接 #369) | #375 已做: 收本套件實際產生之 18 個 `E_*`,以掃描守門. | R-DIAG-01 規則 7;`test/getDiagBriefErr.test.mjs` |
+| 2026-12-25 | 自有套件 | wsemi `fsEnsureBins` | #376 快取位置取自環境變數 `W_BIN_CACHE` 或 `opt.pkgRoot` 者,不判定其名稱於 Windows 是否可用;只判定 `opt.cacheDir`.要一致則三個來源皆判定.本輪未改(不在裁定範圍). | R-FS-WINNAME-01 已知限制 |
+| 2026-12-25 | 自有套件 | wsemi `test/fsDownloadFile.test.mjs` | #377 最末案由外部網站下載,無網路或該站異常時必紅;已改以本機伺服器提供. | `test/fsDownloadFile.test.mjs` |
+| 2026-12-25 | 自有套件 | wsemi `fsTask` | #378 被監看之資料夾內只要有一個懸空連結,每輪皆失敗,該資料夾之 `change` 全停;現只通報一次 `EINVAL`,不指出哪一項.可略過連結,或於訊息附上該項.本輪未改(待裁示). | R-FS-LIST-01 已知限制;實測 |
+| 2026-12-25 | 自有套件 | wsemi `fsGetFileHash` 系 | #379 Blob 內容讀不完整者仍以沒有 `code` 之字串 reject,與其他失敗不同;是否給代碼待裁示. | R-FS-STATEERR-01;`test/fsRejectState.test.mjs` |
+| 2026-12-25 | 自有套件 | wsemi `fsSyncFolder` | #380 差異同步寫入之前來源檔已被換成資料夾者,訊息為複製端之 `invalid fpSrc: must be an existing file`,參數名與本函數不合;已列入 `COPY_TO_SYNC` 對照表.雜湊階段遇此情形者訊息仍為 `invalid fp: must be an existing file`,未改. | `test/fsListUnreadable.test.mjs` |
+| 2026-12-25 | 自有套件 | wsemi `test/tools/fsErrExpect.mjs` | #381 `errShape` 分不出 `code` 為 `null` 與沒有 `code`,已移入該工具,`code` 不是字串者另列一項. | `test/fsRejectState.test.mjs` |
+| 2026-12-25 | 自有套件 | wsemi `maskDiagErr` | #382 `valueOf`、`Symbol.toPrimitive`,及錯誤、陣列、Map、Set 自帶之 `toJSON`、`toString` 仍可帶出秘密;其中陣列元素之副本已遮蔽類別所定者,自有之 `toString`、`Symbol.toPrimitive` 中會被換成字樣之函數與存取器已不帶入副本;其餘載明為已知限制. | R-DIAG-01 規則 6;實測 |
+| 2026-12-25 | 自有套件 | wsemi `maskDiagErr` | #383 一般物件自有之 `Symbol.toPrimitive` 函數於副本替換為字樣 `[Function]`,對該副本取 `String()` 拋 `TypeError`(1.9.127 亦同).已處理:存取器型與會被換成字樣之自有 `toString`、`Symbol.toPrimitive` 不帶入副本. | 以 110 種形狀實測 |
+| 2026-12-25 | 自有套件 | wsemi `fsSyncFolder`、`fsTask` | #384 列舉之當下不在者無從分辨是已刪除或暫時不在:來源之檔反覆以「刪除後重建」改寫時,`fsSyncFolder` 之兩次列舉可能皆逢其不在而刪去目標內之檔,`fsTask` 亦會發刪除.已處理:`fsSyncFolder` 改為共列舉三次、間隔 30 毫秒,`fsTask` 於發刪除之前同輪再列舉一次;每次列舉之當下皆不在者仍視為已刪除,載明於文件. | R-FS-LIST-01 已知限制;實測 |
+| 2026-12-26 | 自有套件 | wsemi 列舉、雜湊與同步類函數 | #385 名稱無法以字串還原之項目(Windows 為含單獨之 surrogate,其他平台為不是有效 UTF-8)使雜湊類與 `fsSyncFolder` 每次皆以 `ENOENT` 失敗,訊息不指出是哪一項,`fsTask` 亦不通報該檔;使用端須自行以列舉類之結果找名稱含 U+FFFD 者.可擴充: 以 `Buffer` 路徑列舉與開檔,使此類項目可雜湊、可同步. | `test/fsListUnreadable.test.mjs`;R-FS-LIST-01 規則 11、已知限制⑥ |

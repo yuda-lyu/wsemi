@@ -6,9 +6,10 @@ import { realLocation } from './_fsRealLocation.mjs'
 //資料夾複製與同步之來源與目標重疊判定, 內部共用不對外(R-FS-OVERLAP-01): 以實際路徑判定兩者相同或一方位於另一方之內
 
 
-//固定訊息(不帶路徑): 同步與複製各以自己之參數名稱呼
+//固定訊息(不帶路徑): 同步、複製與改名各以自己之參數名稱呼
 let MSG_SYNC_OVERLAP = 'invalid fdTar: must not be the same as, inside, or contain fdSrc'
 let MSG_COPY_OVERLAP = 'invalid fpTar: must not be the same as, inside, or contain fpSrc'
+let MSG_RENAME_OVERLAP = 'invalid fdNew: must not be the same as, inside, or contain fdOld'
 
 
 //realLocation, 路徑之實際位置({ real, whole, at }; 各層皆不存在回null), 單一實作見_fsRealLocation(與fsRealPathCore共用, 排程第920項b輪抽出, 行為不變; 本檔只用real與whole)
@@ -110,6 +111,7 @@ function relNamesInside(fdSrc, fdTar, { fs, path }) {
 export {
     MSG_SYNC_OVERLAP,
     MSG_COPY_OVERLAP,
+    MSG_RENAME_OVERLAP,
     isOverlap,
     relNamesInside
 }

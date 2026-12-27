@@ -15,6 +15,7 @@ import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsCleanFolder from '../src/fsCleanFolder.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import { makeLink, removeSandbox } from './tools/linkSandbox.mjs'
+import { errShape, stateShape } from './tools/fsErrExpect.mjs'
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -131,32 +132,32 @@ describe(`fs 判定函數之項目種類(R-FS-ENTRY-01)`, function() {
             }
         }
 
-        it(`fsDeleteFolder of a dangling link returns error 'invalid fd: must be a folder or not exist' and leaves it`, function() {
+        it(`fsDeleteFolder of a dangling link returns an Error 'invalid fd: must be a folder or not exist' with code ENOTDIR and leaves it`, function() {
             let fl = mkDangling('dd1')
             let r = fsDeleteFolder(fl)
-            assert.strict.strictEqual(r.error, 'invalid fd: must be a folder or not exist')
+            assert.strict.deepStrictEqual(errShape(r.error), stateShape('invalid fd: must be a folder or not exist', 'ENOTDIR')) //狀態不合(R-FS-STATEERR-01)
             assert.strict.strictEqual(r.success, undefined)
             assert.ok(exists(fl))
         })
 
-        it(`fsCreateFolder of a dangling link returns error 'invalid fd: must be a folder or not exist'`, function() {
+        it(`fsCreateFolder of a dangling link returns an Error 'invalid fd: must be a folder or not exist' with code ENOTDIR`, function() {
             let fl = mkDangling('dd2')
             let r = fsCreateFolder(fl)
-            assert.strict.strictEqual(r.error, 'invalid fd: must be a folder or not exist')
+            assert.strict.deepStrictEqual(errShape(r.error), stateShape('invalid fd: must be a folder or not exist', 'ENOTDIR')) //狀態不合(R-FS-STATEERR-01)
             assert.ok(exists(fl))
         })
 
-        it(`fsCleanFolder of a dangling link returns error 'invalid fd: must be a folder or not exist'`, function() {
+        it(`fsCleanFolder of a dangling link returns an Error 'invalid fd: must be a folder or not exist' with code ENOTDIR`, function() {
             let fl = mkDangling('dd3')
             let r = fsCleanFolder(fl)
-            assert.strict.strictEqual(r.error, 'invalid fd: must be a folder or not exist')
+            assert.strict.deepStrictEqual(errShape(r.error), stateShape('invalid fd: must be a folder or not exist', 'ENOTDIR')) //狀態不合(R-FS-STATEERR-01)
             assert.ok(exists(fl))
         })
 
-        it(`fsDeleteFile of a dangling link returns error 'invalid fp: must be a file or not exist'`, function() {
+        it(`fsDeleteFile of a dangling link returns an Error 'invalid fp: must be a file or not exist' with code EINVAL`, function() {
             let fl = mkDangling('dd4')
             let r = fsDeleteFile(fl)
-            assert.strict.strictEqual(r.error, 'invalid fp: must be a file or not exist')
+            assert.strict.deepStrictEqual(errShape(r.error), stateShape('invalid fp: must be a file or not exist', 'EINVAL')) //狀態不合(R-FS-STATEERR-01)
             assert.ok(exists(fl))
         })
 

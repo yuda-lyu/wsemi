@@ -30,6 +30,8 @@ import fsDownloadFileVerifyCore from './fsDownloadFileVerifyCore.mjs'
  *
  * 已知限制(Node 24.22.1內建之fetch，即undici): 伺服端回應帶'Connection: close'、本體較大且消費端有背壓(寫入較慢)時，undici內部會以未捕獲之斷言崩潰整個行程(以純fetch即可重現，與本函數無關)，本函數之錯誤處理與重試皆攔不到。下載來源可能如此回應時，請改傳opt.fetch(如以http或https模組自建之fetch函數，須回傳本體為WHATWG ReadableStream之Response)，或使伺服端不帶'Connection: close'。經本函數下載之fsEnsureBins亦受同一限制。
  *
+ * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDownloadFileVerify.test.mjs Github}
  * @memberOf wsemi
  * @param {String} urlIn 輸入下載網址字串

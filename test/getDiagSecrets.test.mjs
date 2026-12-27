@@ -473,6 +473,44 @@ describe(`getDiagSecrets`, function() {
 
     })
 
+    describe(`form encoding of URLSearchParams`, function() {
+        //規則3: 變體含WHATWG表單編碼(new URLSearchParams([['', 值]]).toString().slice(1)): ~、!、(、)、單引號皆編碼, *不編碼, 空白為+
+
+        let forms = {
+            'abc.def~123(x)': 'abc.def%7E123%28x%29',
+            'it\'s-a token': 'it%27s-a+token',
+            'a!b c': 'a%21b+c',
+            'k*9 ~z': 'k*9+%7Ez',
+        }
+
+        it(`a secret encoded by URLSearchParams is masked in a text, a url and an error value (values, password, query of a url)`, function() {
+            for (let s of Object.keys(forms)) {
+                let enc = new URLSearchParams([['q', s]]).toString().slice(2)
+                assert.strict.deepStrictEqual(enc, forms[s]) //編碼形寫定, 不取自被測函數
+                for (let src of [{ values: [s] }, { password: s }, { urls: [`https://h.example/a?token=${encodeURIComponent(s)}`] }]) {
+                    let r = getDiagSecrets(src)
+                    let lab = JSON.stringify([s, Object.keys(src)])
+                    assert.strict.deepStrictEqual([r.detail.includes(enc), r.reject.includes(enc)], [true, true], lab)
+                    for (let list of [r.detail, r.reject]) {
+                        assert.strict.deepStrictEqual(maskDiagText(`GET /v?q=${enc}&n=1 failed`, list), 'GET /v?q=***&n=1 failed', lab)
+                    }
+                    let e = maskDiagErr(Object.assign(new Error('failed'), { config: { data: `q=${enc}` } }), r)
+                    assert.strict.deepStrictEqual(e.config.data, 'q=***', lab)
+                }
+            }
+        })
+
+        it(`a secret without such characters gets no further item`, function() {
+            for (let s of ['abcd1234', 'eyJhbGci.abc-_1', 'a b+c/d=', 'pw@x:y#z', '密碼Zz9']) {
+                let r = getDiagSecrets({ values: [s] })
+                let enc = new URLSearchParams([['', s]]).toString().slice(1)
+                assert.strict.deepStrictEqual(enc, encodeURIComponent(s).replace(/%20/g, '+'), s)
+                assert.strict.deepStrictEqual(r.detail.filter((x) => x === enc).length, 1, s)
+            }
+        })
+
+    })
+
     diagSuite('getDiagSecrets')
 
 })

@@ -1,9 +1,10 @@
 import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
-import fsIsFileCore from './fsIsFileCore.mjs'
 import fsGetFileBasicHashCore from './fsGetFileBasicHashCore.mjs'
 import fsGetFileXxHashCore from './fsGetFileXxHashCore.mjs'
-import fsErrMsg, { fsErrSan } from './_fsErrMsg.mjs'
+import { fsErrSan } from './_fsErrMsg.mjs'
+import { fsErrRej } from './_toResultError.mjs'
+import { entryOf, wantErr } from './_fsSafe.mjs'
 import optVal from './_optVal.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
@@ -14,7 +15,7 @@ import readUseSync from './_readUseSync.mjs'
 
 
 //本檔為內部使用, 不由index匯出: fsGetFileHashCore兩種模式(opt.useSync)共用之單一實作(規格〈同步與非同步模式之統一〉S8)
-//  參數檢測(路徑、相依、opt.type、一般檔案)只有一份(prep), 兩種模式只差: 相依所需之fs方法(同步須另有openSync等)、同步不支援'xxhash64'、失敗之呈現(非同步reject字串, 同步拋Error)、讀取檔案之方式(串流或同步分塊)
+//  參數檢測(路徑、相依、opt.type、一般檔案)只有一份(prep), 兩種模式只差: 相依所需之fs方法(同步須另有openSync等)、同步不支援'xxhash64'、失敗之呈現(非同步: 引數無效與相依無效reject字串, 其餘reject帶code之Error; 同步: 一律拋Error, 訊息與code相同)、讀取檔案之方式(串流或同步分塊)
 
 
 //CHUNK, 同步模式每次讀取之位元組數: 分塊更新雜湊, 大檔不整份載入記憶體
@@ -30,7 +31,7 @@ let FS_METHODS_ASYNC = ['statSync', 'lstatSync']
 let FS_METHODS_SYNC = ['statSync', 'lstatSync', 'openSync', 'readSync', 'closeSync']
 
 
-//prep, 兩種模式共用之參數檢測, 不拋錯; 回傳{ ok: false, msg }(說明字串)、{ ok: false, caught: true, e }(捕捉之錯誤值, 呈現依模式)或{ ok: true, fs, crypto, type, chunkSize }
+//prep, 兩種模式共用之參數檢測, 不拋錯; 回傳{ ok: false, msg }(引數無效或相依無效之說明字串)、{ ok: false, caught: true, e }(捕捉之錯誤值與不是檔案、讀不到狀態之錯誤, 呈現依模式)或{ ok: true, fs, crypto, type, chunkSize }
 function prep(fp, opt, sync) {
 
     //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
@@ -44,7 +45,7 @@ function prep(fp, opt, sync) {
     let crypto = null
     let type = ''
     let chunkSize = 0
-    let isFile = false
+    let ent = null
     try {
 
         //fs, crypto
@@ -90,15 +91,15 @@ function prep(fp, opt, sync) {
             }
         }
 
-        //check, 只認一般檔案本身(連結不算檔案)
-        isFile = fsIsFileCore(fp, { fs })
+        //ent, 只認一般檔案本身(連結不算檔案); 一次取得種類, 讀不到狀態者不當成不存在(R-FS-STATE-01)
+        ent = entryOf(fp, { fs })
 
     }
     catch (err) {
         return { ok: false, caught: true, e: err }
     }
-    if (!isFile) {
-        return { ok: false, msg: 'invalid fp: must be an existing file' }
+    if (ent.kind !== 'file') {
+        return { ok: false, caught: true, e: wantErr(ent, 'file', 'invalid fp: must be an existing file') }
     }
 
     return { ok: true, fs, crypto, type, chunkSize }
@@ -145,13 +146,13 @@ function hashSync(fs, crypto, type, fp) {
  *
  * @param {String} fp 輸入檔案路徑字串
  * @param {Object} opt 輸入設定物件(注入fs與crypto等)，opt.useSync只讀自有屬性，須恰為true才同步
- * @returns {Promise|String} 同步模式回傳雜湊字串或拋Error；非同步模式回傳Promise，resolve雜湊字串，reject說明字串
+ * @returns {Promise|String} 同步模式回傳雜湊字串或拋Error；非同步模式回傳Promise，resolve雜湊字串，引數無效時reject說明字串，其餘reject帶code之Error
  */
 function run(fp, opt) {
     let sync = readUseSync(opt)
     let p = prep(fp, opt, sync)
 
-    //同步: 失敗拋Error(message同非同步reject之字串; 捕捉之Node原生錯誤保留code)
+    //同步: 失敗拋Error(message與code同非同步之拒絕值; 引數無效者沒有code, message即非同步之說明字串)
     if (sync) {
         if (!p.ok) {
             throw p.caught ? fsErrSan(p.e) : new Error(p.msg)
@@ -162,7 +163,7 @@ function run(fp, opt) {
     //非同步
     if (!p.ok) {
         let pm = genPm()
-        pm.reject(p.caught ? fsErrMsg(p.e) : p.msg)
+        pm.reject(p.caught ? fsErrRej(p.e) : p.msg)
         return pm
     }
     if (p.type === 'xxhash64') {

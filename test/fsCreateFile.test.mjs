@@ -1,11 +1,10 @@
 import fs from 'fs'
-import path from 'path'
 import assert from 'assert'
 import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsIsFile from '../src/fsIsFile.mjs'
 import fsCreateFile from '../src/fsCreateFile.mjs'
-import { runFsFail, ev, ev0, itOptUnreadable } from './tools/fsFailRun.mjs'
+import { runFsFail, ev, ev0, rErr, itOptUnreadable } from './tools/fsFailRun.mjs'
 
 
 describe(`fsCreateFile`, function() {
@@ -77,14 +76,13 @@ describe(`fsCreateFileCore 結果物件(R-FS-RESULT-01)`, function() {
         })
     })
 
-    it(`RO38 should not throw synchronously when the injected fs.lstatSync of the folder pre-check throws (the existing folder is then created recursively and the file written)`, function() {
+    it(`RO38 should return { error } instead of throwing synchronously when the injected fs.lstatSync of the pre-check throws`, function() {
         let { r } = runFsFail('RO38')
         //R-FS-RESULT-01 規則7: 前置檢查在try內, 不同步拋出
-        //R-FS-ENTRY-01(排程第917項第3項): 上層資料夾之判定(fsIsFolderCore)於lstatSync拋出不存在以外之錯誤時回false而不拋錯, 依「上層不存在」以遞迴建立(已存在者無作用)後照常寫入(修前為lstatSync之錯誤原樣'Error: lstat boom'、'null')
-        let done = (k) => ({ s: 'return', k: 'result', keys: ['success'], success: { k: 'string', v: `done: ${path.resolve('./test/_tmp/fsFail-RO38', k + '.txt')}` } })
+        //R-FS-STATE-01: 讀不到狀態者回該錯誤, 不當成不存在或類型不符; 無code之Error原樣, 非Error之值轉字串(R-FS-RESULT-01 規則5)
         assert.strict.deepStrictEqual({ Error: r.out.Error, null: r.out.null, ...ev(r) }, {
-            Error: done('Error'),
-            null: done('null'),
+            Error: rErr('Error: lstat boom', true),
+            null: rErr('null'),
             ...ev0,
         })
     })

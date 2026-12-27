@@ -6,6 +6,7 @@ import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
 import fsSyncFolder from '../src/fsSyncFolder.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import { makeLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
+import { stateErr, sysErr } from './tools/fsErrExpect.mjs'
 
 
 //規則: R-FS-SYNC-LINK-01(sgud/rule/rulebook_fssync.md)
@@ -14,9 +15,10 @@ import { makeLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
 //  3. lstat回ENOENT、ENOTDIR視為該段不存在, 其他錯誤reject
 //  4. 判定所需之lstatSync為必要方法(R-FS-DEPS-01), 缺者於任何刪寫前reject
 //  5. 差異同步亦拒收含連結之來源: 列舉來源後、雜湊與任何刪除寫入之前逐項判定, 任一層含連結即reject整份複製同一訊息; 目標端之檔案連結沿列舉雜湊之既有行為reject
-let MSG_TAR = 'invalid sync target: must not be or cross a link inside fdTar'
-let MSG_SRC = 'invalid fdSrc: must not contain a link'
-let MSG_OVERLAP = 'invalid fdTar: must not be the same as, inside, or contain fdSrc'
+//  上列之reject皆為帶code之Error(R-FS-STATEERR-01)
+let MSG_TAR = stateErr('invalid sync target: must not be or cross a link inside fdTar', 'EINVAL')
+let MSG_SRC = stateErr('invalid fdSrc: must not contain a link', 'EINVAL')
+let MSG_OVERLAP = stateErr('invalid fdTar: must not be the same as, inside, or contain fdSrc', 'EINVAL')
 
 //run, 呼叫並回報結果(resolve值或reject值), 不讓reject外拋
 let run = (pm) => pm.then((r) => ({ state: 'resolved', value: r }), (e) => ({ state: 'rejected', value: e }))
@@ -321,7 +323,7 @@ describe(`fsSyncFolder 實體檔案系統: 目標內之目錄連結與來源之�
         }
         let t = snapshot(J('tar'))
         let r = await run(fsSyncFolder(J('src'), J('tar'), { path: p2, fs: fs2 }))
-        assert.deepStrictEqual(r, rejected('operation failed (code EPERM)'))
+        assert.deepStrictEqual(r, rejected(sysErr('EPERM')))
         assert.deepStrictEqual(snapshot(J('tar')), t)
     })
 
@@ -389,7 +391,7 @@ describe(`fsSyncFolderCore posix(記憶體fs): 符號連結(R-FS-SYNC-LINK-01)`,
 
     it(`目標端之檔案符號連結: 沿既有行為於列舉雜湊時reject, 無任何寫入與刪除(行為保持)`, async function() {
         let m = makeMemFs(px, { files: { '/r/outfile': 'OUT', '/r/temp/f': 'src-f', '/r/storage/extra': 'e' }, links: { '/r/storage/f': '/r/outfile' } })
-        await checkRejected(m, 'invalid fp: must be an existing file')
+        await checkRejected(m, stateErr('invalid fp: must be an existing file', 'EINVAL'))
     })
 
     it(`差異同步而來源含檔案或目錄符號連結(任一層、含懸空): reject來源訊息, 無任何寫入與刪除(規則5)`, async function() {
@@ -531,7 +533,7 @@ describe(`fsSyncFolderCore posix(記憶體fs): 符號連結(R-FS-SYNC-LINK-01)`,
     })
 
     it(`整份複製之事前走訪發生錯誤: 固定詞彙加錯誤碼reject, 非Error之值同複製失敗之轉換, 無任何寫入(規則3)`, async function() {
-        for (let [thrown, want] of [[Object.assign(new Error('denied'), { code: 'EPERM' }), 'operation failed (code EPERM)'], ['', 'unknown error'], [null, 'null']]) {
+        for (let [thrown, want] of [[Object.assign(new Error('denied'), { code: 'EPERM' }), sysErr('EPERM')], ['', 'unknown error'], [null, 'null']]) {
             for (let fn of ['readdirSync', 'lstatSync']) {
                 let m = makeMemFs(px, { files: { '/r/temp/a': 'a', '/r/temp/d/e': 'e', '/r/real/old': 'o' }, links: { '/r/storage': '/r/real' } }) //a排在d之前: 走訪須於寫入a之前即失敗
                 let target = fn === 'readdirSync' ? '/r/temp/d' : '/r/storage/d' //來源子資料夾之列舉、目標對應路徑之判定
@@ -568,10 +570,11 @@ describe(`fsSyncFolderCore posix(記憶體fs): 符號連結(R-FS-SYNC-LINK-01)`,
         assert.strictEqual(m.read('/r/real/old'), 'old')
     })
 
-    it(`整份複製而目標為既有檔案(上層非資料夾, lstat回ENOTDIR): 視為不存在, 結果同原行為(規則3)`, async function() {
+    it(`整份複製而目標為既有檔案: 走訪來源之前即以目標種類之固定訊息回報, 來源為空資料夾者亦同, 該檔不變(R-FS-STATEERR-01)`, async function() {
         let m = makeMemFs(px, { files: { '/r/storage': 'a-file' }, dirs: ['/r/temp/only-folder'] })
         let r = await sync(m)
-        assert.deepStrictEqual(r, resolved(true))
+        assert.deepStrictEqual(r, rejected(stateErr('invalid fdTar: must be a folder or not exist', 'ENOTDIR')))
+        assert.strictEqual(m.read('/r/storage'), 'a-file')
     })
 
     it(`對外函數fsSyncFolder經opt.path、opt.fs注入: 同受檢核`, async function() {

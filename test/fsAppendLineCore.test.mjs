@@ -119,6 +119,29 @@ describe(`fsAppendLineCore`, function() {
             assert.deepEqual(lines, kept)
         })
 
+        //同一行程內之其他程式可改寫內建原型之方法: 寫入之內容不得因此變成別的內容而仍回成功
+        it(`Array.prototype.join replaced by another program in the same process: the content is still the given lines`, function() {
+            let J = box()
+            let fp = J('a.jsonl')
+            let join = Array.prototype.join
+            let r1 = null
+            let r2 = null
+            let bad = null
+            Array.prototype.join = function() { // eslint-disable-line no-extend-native
+                return 'CHANGED'
+            }
+            try {
+                bad = ['a', 'b'].join('') //對照: 替換確已生效
+                r1 = fsAppendLineCore(fp, ['{"n":1}', '{"n":2}'], { fs })
+                r2 = fsAppendLineCore(fp, '{"n":3}', { fs })
+            }
+            finally {
+                Array.prototype.join = join // eslint-disable-line no-extend-native
+            }
+            assert.deepEqual([bad, r1, r2], ['CHANGED', { success: fp }, { success: fp }])
+            assert.equal(r8(fp), '{"n":1}\n{"n":2}\n{"n":3}\n')
+        })
+
         let MSG = 'invalid text: must be a non-empty string or a non-empty array of non-empty strings'
         let el = (i) => `invalid text[${i}]: must be a non-empty string`
         let br = 'must not contain a CR or LF character'
@@ -253,11 +276,11 @@ describe(`fsAppendLineCore`, function() {
             let J = box()
             fs.writeFileSync(J('a.txt'), 'a')
             let rec = recFs({ statSync: (p, ...a) => (p === J('a.txt') ? kind('fifo') : fs.statSync(p, ...a)) })
-            assert.deepEqual(fsAppendLineCore(J('a.txt'), 'x', { fs: rec.fs }), { error: 'invalid fp: must be a file or not exist' })
+            assert.deepEqual(plain(fsAppendLineCore(J('a.txt'), 'x', { fs: rec.fs })), { error: ['invalid fp: must be a file or not exist', 'EINVAL'] })
             assert.deepEqual([rec.n('openSync'), r8(J('a.txt'))], [0, 'a'])
         })
 
-        for (let [k, exp] of [['fifo', { error: 'invalid fp: must be a file or not exist' }], ['folder', { error: ['operation failed (code EISDIR)', 'EISDIR'] }]]) {
+        for (let [k, exp] of [['fifo', { error: ['invalid fp: must be a file or not exist', 'EINVAL'] }], ['folder', { error: ['operation failed (code EISDIR)', 'EISDIR'] }]]) {
             it(`a path that turns into a ${k} before it is opened: closed, not read and not written`, function() {
                 let J = box()
                 fs.writeFileSync(J('a.txt'), 'a')
@@ -440,10 +463,10 @@ describe(`fsAppendLineCore`, function() {
             assert.equal(r8(J('a.txt')), 'a')
         })
 
-        it(`a file in the place of a parent folder: EEXIST or ENOTDIR, nothing is created`, function() {
+        it(`a file in the place of a parent folder: ENOTDIR on every level, nothing is created`, function() {
             let J = box()
             fs.writeFileSync(J('f'), 'a')
-            assert.deepEqual(plain(fsAppendLineCore(J('f', 'a.txt'), 'x', { fs })), { error: ['operation failed (code EEXIST)', 'EEXIST'] })
+            assert.deepEqual(plain(fsAppendLineCore(J('f', 'a.txt'), 'x', { fs })), { error: ['operation failed (code ENOTDIR)', 'ENOTDIR'] })
             assert.deepEqual(plain(fsAppendLineCore(J('f', 'g', 'a.txt'), 'x', { fs })), { error: ['operation failed (code ENOTDIR)', 'ENOTDIR'] })
             assert.deepEqual([fs.readdirSync(J()), r8(J('f'))], [['f'], 'a'])
         })

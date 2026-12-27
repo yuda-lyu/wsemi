@@ -263,19 +263,19 @@ describe(`fs write/delete failure results carry the non-enumerable cause`, funct
     it(`public fsWriteText, fsAppendLine, fsWriteJson, fsCreateFile and fsCreateFolder under a regular file (real native errors)`, function() {
         let d = dir()
         let fpUnder = path.join(d, 'a.txt', 'x')
-        for (let [name, run] of [
+        for (let [name, run, codeCause = 'EEXIST'] of [ //codeCause: 建立上層資料夾之系統錯誤碼(該路徑本身即為檔案者為EEXIST, 其上層為檔案者為ENOTDIR)
             ['fsWriteText', () => fsWriteText(fpUnder, 'x')],
             ['fsAppendLine', () => fsAppendLine(fpUnder, 'x')],
             ['fsWriteJson', () => fsWriteJson(fpUnder, { a: 1 })],
             ['fsCreateFile', () => fsCreateFile(fpUnder, 'x')],
-            ['fsCreateFolder', () => fsCreateFolder(fpUnder)],
+            ['fsCreateFolder', () => fsCreateFolder(fpUnder), 'ENOTDIR'],
         ]) {
             let r = run()
             assert.ok(r.error instanceof Error, name)
-            assert.ok(['EEXIST', 'ENOTDIR', 'ENOENT'].includes(r.error.code), `${name} ${r.error.code}`)
+            assert.strictEqual(r.error.code, 'ENOTDIR', name) //上層為檔案一律ENOTDIR(R-FS-MKDIR-CHK-01規則2)
             let d0 = Object.getOwnPropertyDescriptor(r, 'cause')
             assert.ok(d0 !== undefined && d0.enumerable === false, name)
-            assert.strictEqual(r.cause.code, r.error.code, name)
+            assert.strictEqual(r.cause.code, codeCause, name) //cause為系統之原錯誤, 其碼不改
             assert.ok(typeof r.cause.path === 'string' && r.cause.path.length > 0, name)
             assert.deepStrictEqual(Object.keys(r), ['error'], name)
         }

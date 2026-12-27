@@ -9,6 +9,7 @@ import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsGetBinManifestEntry from '../src/fsGetBinManifestEntry.mjs'
 import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
+import { errShape, stateShape, sysShape } from './tools/fsErrExpect.mjs'
 
 
 //規格: 外部執行檔之存放下載校驗與離線(制式規格)M1「清單由toolg/genBinManifest.mjs依repo內實檔產生, 不手寫sha256」; 規則帳本R-BIN-ENSURE-01
@@ -66,11 +67,12 @@ describe(`fsGetBinManifestEntry with files`, function() {
         assert.strict.equal(typeof await catchErr(fsGetBinManifestEntry(fp, { name: null, path: 'App/../First Run' })), 'string')
     })
 
-    it(`should reject a message string for a missing file, a folder or invalid arguments (R-FS-REJECT-01)`, async function() {
+    it(`should reject an Error with the code for a missing file or a folder, and a message string for invalid arguments (R-FS-REJECT-01, R-FS-STATEERR-01)`, async function() {
         let fpTool = path.join(fdt, 'tool.exe')
+        for (let [fp, want] of [[path.join(fdt, 'none.exe'), sysShape('ENOENT')], [fdt, stateShape('invalid fp: must be an existing file', 'EISDIR')]]) {
+            assert.strict.deepStrictEqual(errShape(await catchErr(fsGetBinManifestEntry(fp, {}))), want)
+        }
         let bads = [
-            [path.join(fdt, 'none.exe'), {}],
-            [fdt, {}],
             ['', {}],
             [1, {}],
             [fpTool, { name: '' }],
@@ -136,7 +138,7 @@ describe(`fsGetBinManifestEntry`, function() {
 
         await fsGetBinManifestEntry(`${fdt}/none.exe`)
             .catch((err) => {
-                ms.push({ err: typeof err })
+                ms.push({ err: err.code })
             })
 
         fsDeleteFolder(fdt) //最終階段清除任務資料夾
@@ -160,7 +162,7 @@ describe(`fsGetBinManifestEntry`, function() {
             sha256: '40f576db36632cf550d7d99bd6599c88a131ba725f46b29a95ae2d5359bb9913',
             size: 7
         },
-        { err: 'string' }
+        { err: 'ENOENT' }
     ]
 
     it(`should return '${JSON.stringify(ms)}' when run test`, async function() {

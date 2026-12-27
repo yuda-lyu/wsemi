@@ -3,6 +3,7 @@ import chkPath from './chkPath.mjs'
 import getOptReader from './getOptReader.mjs'
 import safeText from './_safeText.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { statOrNull, statFollowOrNull } from './_fsLink.mjs'
 import { utf8Len } from './_tmpName.mjs'
@@ -172,6 +173,12 @@ function chkTargetWith(fp, name, opt, fixed) {
     let msgDeps = chkFsDeps({ fs, path }, { fs: ['statSync', 'lstatSync'], path: ['dirname', 'basename', 'sep:string'] })
     if (msgDeps) {
         throw new Error(msgDeps)
+    }
+
+    //check, Windows上其他程式無法開啟或刪除之名稱(R-FS-WINNAME-01): 寫入類函數不論目前之狀態一律拒收, 故此處先回同一訊息
+    let msgWinName = chkFsWinName(fp, nm, { path })
+    if (msgWinName !== null) {
+        return msgWinName
     }
 
     try {

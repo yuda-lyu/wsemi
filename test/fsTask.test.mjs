@@ -9,6 +9,10 @@ import { dirname, join } from 'path'
 import fsTask from '../src/fsTask.mjs'
 import getFileName from '../src/getFileName.mjs'
 import { traceRec } from './tools/timeKit.mjs'
+import { nativeErr, faultRealFs } from './tools/fsFaultKit.mjs'
+import { holdLocked } from './tools/fsSafeKit.mjs'
+import { sleep, waitUntil } from './tools/fsWatchKit.mjs'
+import { makeLink } from './tools/linkSandbox.mjs'
 
 let __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -609,7 +613,7 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
                 'emit': 'fp,kind,type',
                 'settle': 'fp,kind,ok,type',
                 'record': 'fp,kind,type',
-                'fail': 'type',
+                'fail': 'fun,type',
                 'clear': 'type',
             })
             //欄位皆為原始值(數字、字串、布林或null)
@@ -766,7 +770,7 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
         })
 
         it(`should not notify the settle and record of a change that is settled after clear`, async function() {
-            //JSDoc opt.onTrace: clear後不再通知; 已派發而pm未settle者於clear後才settle: 該任務仍照常處理(同舊版), 但不再有settle與record事件
+            //JSDoc opt.onTrace: clear後不再通知; clear: 已派發而pm未settle者於clear後才成功亦不更新紀錄檔(已移除之紀錄資料夾不重建), 下次啟動再派發
             let c = mk('trace-clear-pending', { files: { 'a.txt': 'abc' } })
             let tr = traceRec()
             let ev = fsTask(c.fd, { fdStorage: c.st, timeInterval: 20, onTrace: tr.on })
@@ -778,10 +782,12 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
             ev.clear()
             let n = tr.events.length
             assert.strict.deepStrictEqual(tr.events[n - 1].type, 'clear')
+            fs.rmSync(c.st, { recursive: true })
             held.pm.resolve()
             await new Promise((resolve) => setImmediate(resolve)) //pm.resolve之後續為microtask, 讓出一輪即已全數執行
             assert.strict.deepStrictEqual(tr.events.length, n)
             assert.strict.deepStrictEqual(tr.events.filter((e) => e.type === 'settle' || e.type === 'record').length, 0)
+            assert.strict.deepStrictEqual(fs.existsSync(c.st), false)
         })
 
         it(`should not start a scan while the previous scan is running: scans never overlap and a pending change is dispatched once`, async function() {
@@ -811,6 +817,610 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
             assert.strict.deepStrictEqual(fns.length, 1)
             //掃描進行中到期之定時器被略過(busy為true)
             assert.strict.deepStrictEqual(tr.events.some((e) => e.type === 'tick' && e.busy === true), true)
+        })
+
+    })
+
+    describe(`fsTask 被監看之資料夾讀不到或不是資料夾(失敗輪, R-FS-LIST-01)`, function() {
+
+        //規格: 失敗輪不比對、不寫紀錄、不發change; 以error事件通報{ fun: 'readFolder', msg }, 連續而代碼相同者只通報第一次, 成功一輪後才重新計; onTrace之fail每一失敗輪一則
+        let isStart = (e) => e.type === 'scan' && e.phase === 'start'
+        let isFail = (e) => e.type === 'fail'
+
+        //start, 啟動監看並收集change([type, fn])、error([fun, 訊息, 代碼])與觀察事件; onTrace另交各事件給hook(同步, 供依輪次改變故障)
+        let start = (c, { hook = null, listenError = true, ...o } = {}) => {
+            let tr = traceRec()
+            let changes = []
+            let errs = []
+            let onTrace = (e) => {
+                if (hook) {
+                    hook(e)
+                }
+                tr.on(e)
+            }
+            let ev = fsTask(c.fd, { fdStorage: c.st, timeInterval: 20, ...o, onTrace })
+            ev.on('change', (m) => {
+                changes.push([m.type, m.fn])
+                m.pm.resolve()
+            })
+            if (listenError) {
+                ev.on('error', (m) => {
+                    assert.strict.strictEqual(m.msg instanceof Error, true)
+                    errs.push([m.fun, m.msg.message, m.msg.code])
+                })
+            }
+            return { ev, tr, changes, errs }
+        }
+
+        //ready, 建立案例資料夾並使其現有檔案皆已記入紀錄檔(其後無變更可派發)
+        let ready = async (name, files, o = {}) => {
+            let c = mk(name)
+            for (let [rel, s] of Object.entries(files)) {
+                fs.mkdirSync(dirname(join(c.fd, rel)), { recursive: true })
+                fs.writeFileSync(join(c.fd, rel), s, 'utf8')
+            }
+            let w = start(c, o)
+            try {
+                await w.tr.wait(isIdle)
+            }
+            finally {
+                w.ev.clear()
+            }
+            assert.strict.deepStrictEqual([w.changes.length, w.errs], [Object.keys(files).length, []]) //前提
+            return c
+        }
+
+        //runPlan, 各輪之狀況依plan: 'ok'為正常、'record'為讀不到紀錄檔、'nocode'為計算雜湊拋出沒有代碼之錯誤, 其餘為取at所列路徑(相對於被監看之資料夾)之狀態或列舉時所拋之代碼
+        //  於每輪開始之事件內切換, 跑完plan全部輪次後停止; hits為故障命中之次數
+        let runPlan = async (c, plan, { at = '', methods = ['lstatSync'], ...o } = {}) => {
+            let bad = join(c.fd, at)
+            let i = -1
+            let hits = 0
+            let now = () => plan[Math.min(i, plan.length - 1)]
+            let restoreFs = faultRealFs([...methods, 'readFileSync'], (name, p) => {
+                let s = now()
+                let code = null
+                if (name === 'readFileSync') {
+                    code = s === 'record' && p === join(c.st, 'fpHash.json') ? 'EIO' : null
+                }
+                else if (!['ok', 'record', 'nocode', undefined].includes(s) && p === bad) {
+                    code = s
+                }
+                if (code === null) {
+                    return null
+                }
+                hits++
+                return nativeErr(code, p)
+            })
+            let createHash = crypto.createHash
+            crypto.createHash = (...a) => {
+                if (now() === 'nocode') {
+                    hits++
+                    throw new Error('hash is broken')
+                }
+                return createHash.apply(crypto, a)
+            }
+            let hook = (e) => {
+                if (isStart(e)) {
+                    i++
+                }
+            }
+            let w = null
+            try {
+                w = start(c, { ...o, hook })
+                await w.tr.wait(isStart, 0, plan.length + 1)
+            }
+            finally {
+                if (w !== null) {
+                    w.ev.clear()
+                }
+                crypto.createHash = createHash
+                restoreFs()
+            }
+            return { ...w, hits, fails: w.tr.events.filter(isFail).map((e) => e.fun) }
+        }
+        let eperm = ['readFolder', 'operation failed (code EPERM)', 'EPERM']
+        let ebusy = ['readFolder', 'operation failed (code EBUSY)', 'EBUSY']
+
+        for (let [title, at, methods] of [
+            ['its state', '', ['lstatSync']],
+            ['its content', '', ['readdirSync']],
+            ['a subfolder that has to be entered', 's', ['lstatSync', 'statSync']],
+        ]) {
+            it(`should dispatch no change and report 'readFolder' once when ${title} can not be read for 3 rounds, and dispatch no change after it is readable again`, async function() {
+                let o = { levelLimit: 2 }
+                let c = await ready('fail-3', { 'a.txt': 'A', 's/b.txt': 'B' }, o)
+                let record = fs.readFileSync(join(c.st, 'fpHash.json'), 'utf8')
+                let r = await runPlan(c, ['EPERM', 'EPERM', 'EPERM', 'ok'], { at, methods, ...o })
+                assert.strict.ok(r.hits >= 3, `hits=${r.hits}`) //故障確有命中
+                assert.strict.deepStrictEqual(r.changes, [])
+                assert.strict.deepStrictEqual(r.errs, [eperm])
+                assert.strict.deepStrictEqual(seq(r.tr), [
+                    'scan:start', 'fail', 'scan:start', 'fail', 'scan:start', 'fail', //失敗輪不比對
+                    'scan:start', 'scan:end files=2 records=2', 'compare +0 -0 ~0 =2',
+                    'scan:start', 'clear',
+                ])
+                assert.strict.deepStrictEqual(r.fails, ['readFolder', 'readFolder', 'readFolder']) //每一失敗輪一則
+                assert.strict.strictEqual(fs.readFileSync(join(c.st, 'fpHash.json'), 'utf8'), record)
+            })
+        }
+
+        for (let [plan, errs, fails] of [
+            [['EPERM', 'EPERM', 'EBUSY', 'ok', 'EBUSY'], [eperm, ebusy, ebusy], ['readFolder', 'readFolder', 'readFolder', 'readFolder']], //代碼改變者再通報, 成功一輪後同代碼者再通報
+            [['EPERM', 'EBUSY', 'EPERM'], [eperm, ebusy, eperm], ['readFolder', 'readFolder', 'readFolder']], //只與前一失敗輪比對
+            [['EPERM', 'record', 'EPERM'], [eperm, ['readHash', 'failed to read task record', 'EIO']], ['readFolder', 'readHash', 'readFolder']], //讀紀錄檔失敗之一輪不清除已通報之代碼
+            [['EPERM', 'ok', 'EPERM'], [eperm, eperm], ['readFolder', 'readFolder']], //對照: 中間為成功之一輪者再通報
+            [['nocode', 'nocode', 'EPERM', 'nocode'], [['readFolder', 'hash is broken', undefined], eperm, ['readFolder', 'hash is broken', undefined]], ['readFolder', 'readFolder', 'readFolder', 'readFolder']], //沒有代碼者彼此視為同一代碼, 第一次仍通報
+        ]) {
+            it(`should report a failed round again only when the code changes or after a successful round: ${plan.join(', ')}`, async function() {
+                let c = await ready('fail-codes', { 'a.txt': 'A' })
+                let r = await runPlan(c, plan)
+                assert.strict.deepStrictEqual(r.errs, errs)
+                assert.strict.deepStrictEqual(r.fails, fails)
+                assert.strict.deepStrictEqual(r.changes, [])
+            })
+        }
+
+        it(`should give the failure to console.error once (fixed label and safe summary) when there is no error listener`, async function() {
+            let c = await ready('fail-console', { 'a.txt': 'A' })
+            let logs = []
+            let orig = console.error
+            console.error = (...a) => logs.push(a)
+            let r = null
+            try {
+                r = await runPlan(c, ['EPERM', 'EPERM', 'ok'], { listenError: false })
+            }
+            finally {
+                console.error = orig
+            }
+            assert.strict.deepStrictEqual(logs, [['[wsemi fsTask] can not read the watched folder', { errType: 'Error', errCode: 'EPERM' }]])
+            assert.strict.deepStrictEqual(r.fails, ['readFolder', 'readFolder'])
+        })
+
+        it(`should dispatch del when the watched folder is removed, also when it is removed right before it is listed, and add when it is back; no error is reported`, async function() {
+            let c = await ready('fail-removed', { 'a.txt': 'A' })
+            let w = start(c)
+            let restore = () => {}
+            try {
+                //各操作於無掃描進行中時進行(紀錄檔更新之事件之後)
+                await w.tr.wait(isIdle)
+                let k = w.tr.mark()
+                fs.rmSync(c.fd, { recursive: true })
+                await w.tr.wait((e) => e.type === 'record' && e.kind === 'del', k)
+                k = w.tr.mark()
+                fs.mkdirSync(c.fd)
+                fs.writeFileSync(join(c.fd, 'a.txt'), 'A', 'utf8')
+                await w.tr.wait((e) => e.type === 'record' && e.kind === 'add', k)
+                //判定其為資料夾之後、列舉之前被移除
+                k = w.tr.mark()
+                let n = 0
+                restore = faultRealFs(['readdirSync'], (name, p) => {
+                    if (p === c.fd && n === 0) {
+                        n++
+                        fs.rmSync(c.fd, { recursive: true })
+                    }
+                    return null
+                })
+                await w.tr.wait((e) => e.type === 'record' && e.kind === 'del', k)
+                assert.strict.strictEqual(n, 1)
+            }
+            finally {
+                w.ev.clear()
+                restore()
+            }
+            assert.strict.deepStrictEqual(w.changes, [['del', 'a.txt'], ['add', 'a.txt'], ['del', 'a.txt']])
+            assert.strict.deepStrictEqual(w.errs, [])
+            assert.strict.deepStrictEqual(w.tr.events.filter(isFail), [])
+        })
+
+        it(`should dispatch no change and report ENOTDIR once while the watched folder is replaced by a file and then by a link to a folder`, async function() {
+            let c = await ready('fail-replaced', { 'a.txt': 'A' })
+            let fdOther = join(root, 'fail-replaced', 'other')
+            fs.mkdirSync(fdOther)
+            fs.writeFileSync(join(fdOther, 'x.txt'), 'X', 'utf8')
+            let w = start(c)
+            try {
+                await w.tr.wait(isIdle)
+                let k = w.tr.mark()
+                fs.rmSync(c.fd, { recursive: true })
+                fs.writeFileSync(c.fd, 'file', 'utf8')
+                await w.tr.wait((e) => isFail(e) || e.type === 'record', k, 2)
+                k = w.tr.mark()
+                fs.rmSync(c.fd)
+                makeLink(fdOther, c.fd)
+                await w.tr.wait((e) => isFail(e) || e.type === 'record', k, 2)
+                k = w.tr.mark()
+                fs.unlinkSync(c.fd)
+                fs.mkdirSync(c.fd)
+                fs.writeFileSync(join(c.fd, 'a.txt'), 'A', 'utf8')
+                await w.tr.wait(isIdle, k)
+            }
+            finally {
+                w.ev.clear()
+            }
+            assert.strict.deepStrictEqual(w.changes, [])
+            assert.strict.deepStrictEqual(w.errs, [['readFolder', 'invalid fd: must be an existing folder', 'ENOTDIR']])
+            assert.strict.strictEqual(fs.readFileSync(join(fdOther, 'x.txt'), 'utf8'), 'X')
+        })
+
+        it(`should dispatch the pending change only after a file held by another process is released, and report EBUSY once`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip() //獨占開檔為Windows之行為
+            }
+            let c = await ready('fail-locked', { 'a.txt': 'A', 'b.txt': 'B' })
+            let hold = await holdLocked(join(c.fd, 'b.txt'), join(root, 'fail-locked')) //先於開始監看: 掃描正在讀該檔時不能獨占開檔
+            let w = start(c)
+            try {
+                await w.tr.wait(isFail)
+                let k = w.tr.mark()
+                fs.writeFileSync(join(c.fd, 'a.txt'), 'A2', 'utf8')
+                await w.tr.wait((e) => isFail(e) || e.type === 'emit', k, 2)
+                assert.strict.deepStrictEqual(w.changes, [])
+                k = w.tr.mark()
+                assert.strict.strictEqual(hold.release(), true)
+                await w.tr.wait((e) => e.type === 'record', k)
+            }
+            finally {
+                w.ev.clear()
+                hold.release()
+                await hold.exited
+            }
+            assert.strict.deepStrictEqual(w.changes, [['diff', 'a.txt']])
+            assert.strict.deepStrictEqual(w.errs, [ebusy])
+        })
+
+        //cmps, 各輪比對之差異
+        let cmps = (tr) => tr.events.filter((e) => e.type === 'compare').map((e) => `+${e.add} -${e.del} ~${e.diff}`)
+
+        for (let [title, name, at, move, o] of [
+            ['a file is away while it is hashed', 'createReadStream', 'b.txt', 'b.txt', {}],
+            ['a subfolder is away while it is read', 'readdirSync', 's', 's', { levelLimit: 2 }],
+            ['a subfolder is away while its first file is hashed', 'createReadStream', join('s', 'c.txt'), 's', { levelLimit: 2 }],
+            ['the watched folder is away right before it is read', 'readdirSync', '', '', { levelLimit: 2 }],
+            ['the watched folder is away while a subfolder is read', 'readdirSync', 's', '', { levelLimit: 2 }],
+            ['the watched folder is away while its first file is hashed', 'createReadStream', 'a.txt', '', { levelLimit: 2 }],
+        ]) {
+            it(`should dispatch no change and report no error when ${title} and is back before the next round`, async function() {
+                //R-FS-LIST-01規則9: 途中消失而略去之項目及其下者沿用前次紀錄之雜湊, 該輪不視為刪除; 被監看之資料夾本身於途中消失者全部沿用
+                let c = await ready('gone-back', { 'a.txt': 'A', 'b.txt': 'B', 's/c.txt': 'C', 's/d.txt': 'D' }, { levelLimit: 2 })
+                if (o.levelLimit === undefined) { //只看第1層者: 使紀錄只含第1層之檔
+                    let kp = readJson(c, 'fpHash.json')
+                    fs.writeFileSync(join(c.st, 'fpHash.json'), JSON.stringify(Object.fromEntries(Object.entries(kp).filter(([fp]) => dirname(fp) === c.fd))), 'utf8')
+                }
+                let away = join(root, 'gone-back', 'away')
+                let st = 0 //0未移開, 1移開中, 2已放回
+                let restore = faultRealFs([name], (k, p) => {
+                    if (st === 0 && p === join(c.fd, at)) {
+                        st = 1
+                        fs.renameSync(join(c.fd, move), away)
+                    }
+                    return null
+                })
+                let w = null
+                try {
+                    w = start(c, {
+                        ...o,
+                        hook: (e) => {
+                            if (isStart(e) && st === 1) {
+                                st = 2
+                                fs.renameSync(away, join(c.fd, move))
+                            }
+                        },
+                    })
+                    await w.tr.wait((e) => e.type === 'compare', 0, 3)
+                }
+                finally {
+                    w.ev.clear()
+                    restore()
+                }
+                assert.strict.deepStrictEqual([st, w.changes, w.errs, cmps(w.tr).slice(0, 3)], [2, [], [], ['+0 -0 ~0', '+0 -0 ~0', '+0 -0 ~0']])
+                assert.strict.deepStrictEqual(w.tr.events.filter(isFail), [])
+            })
+        }
+
+        //relist, 紀錄已含a.txt、b.txt、s/c.txt、s/d.txt者, 監看至wait所等之事件; 第n次讀取(readdirSync)被監看之資料夾之前呼叫at[n](c), 其回傳之錯誤由該次讀取拋出; ns為各輪比對時之累計次數
+        let relist = async (at, { wait, hook = null, onRead = null }) => {
+            let c = await ready('relist', { 'a.txt': 'A', 'b.txt': 'B', 's/c.txt': 'C', 's/d.txt': 'D' }, { levelLimit: 2 })
+            let n = 0
+            let ns = []
+            let restore = faultRealFs(['readdirSync'], (k, p) => {
+                if (p === c.fd) {
+                    n++
+                    return (at[n] && at[n](c)) || null
+                }
+                if (onRead) {
+                    onRead(c, p, n)
+                }
+                return null
+            })
+            let w = null
+            try {
+                w = start(c, {
+                    levelLimit: 2,
+                    hook: (e) => {
+                        if (e.type === 'compare') {
+                            ns.push(n)
+                        }
+                        if (hook) {
+                            hook(c, e)
+                        }
+                    },
+                })
+                await wait(w)
+            }
+            finally {
+                w.ev.clear()
+                restore()
+            }
+            return { ...w, ns, fails: w.tr.events.filter(isFail).length }
+        }
+        let away = (c) => join(root, 'relist', 'away')
+        let move = (rel) => (c) => fs.renameSync(join(c.fd, rel), away(c))
+        let back = (rel) => (c) => fs.renameSync(away(c), join(c.fd, rel))
+        let two = (w) => w.tr.wait((e) => e.type === 'compare', 0, 2)
+
+        for (let rel of ['b.txt', 's']) {
+            it(`should dispatch no change when ${rel} is missing in the listing of a round and is there when the folder is listed again before del is dispatched`, async function() {
+                //R-FS-LIST-01規則9: 將發刪除之一輪於發出前再列舉一次, 又在者沿用前次紀錄; 沒有將發刪除者每輪只列舉一次
+                let r = await relist({ 1: move(rel), 2: back(rel) }, { wait: two })
+                assert.strict.deepStrictEqual([r.changes, r.errs, r.fails, cmps(r.tr).slice(0, 2), r.ns.slice(0, 2)], [[], [], 0, ['+0 -0 ~0', '+0 -0 ~0'], [2, 3]])
+            })
+        }
+
+        it(`should dispatch no change for a subfolder that another program renames within the watched folder and renames back, neither for its own name nor for the other one`, async function() {
+            //同上: 首次列舉見到s2而不見s, 再列舉時已改回; 不在前次紀錄而再列舉時已不在者亦不列
+            let r = await relist({ 1: (c) => fs.renameSync(join(c.fd, 's'), join(c.fd, 's2')), 2: (c) => fs.renameSync(join(c.fd, 's2'), join(c.fd, 's')) }, { wait: two })
+            assert.strict.deepStrictEqual([r.changes, r.errs, r.fails, cmps(r.tr).slice(0, 2), r.ns.slice(0, 2)], [[], [], 0, ['+0 -0 ~0', '+0 -0 ~0'], [2, 3]])
+        })
+
+        it(`should dispatch no change for the files of a subfolder that is missing in the listing of a round and disappears while the folder is listed again`, async function() {
+            //同上: 於第二次列舉途中消失者亦沿用前次紀錄, 由下一輪決定
+            let st = 0
+            let r = await relist({ 1: move('s'), 2: back('s') }, {
+                wait: two,
+                onRead: (c, p, n) => {
+                    if (st === 0 && n === 2 && p === join(c.fd, 's')) {
+                        st = 1
+                        move('s')(c)
+                    }
+                },
+                hook: (c, e) => {
+                    if (isStart(e) && st === 1) {
+                        st = 2
+                        back('s')(c)
+                    }
+                },
+            })
+            assert.strict.deepStrictEqual([st, r.changes, r.errs, r.fails, cmps(r.tr).slice(0, 2)], [2, [], [], 0, ['+0 -0 ~0', '+0 -0 ~0']])
+        })
+
+        it(`should treat the round as failed when the folder can not be listed again, and dispatch del in the next round`, async function() {
+            let r = await relist({ 1: (c) => fs.unlinkSync(join(c.fd, 'b.txt')), 2: (c) => nativeErr('EPERM', c.fd) }, { wait: (w) => w.tr.wait((e) => e.type === 'record') })
+            assert.strict.deepStrictEqual([r.changes, r.errs, r.fails, cmps(r.tr).slice(0, 1), r.ns.slice(0, 1)], [[['del', 'b.txt']], [eperm], 1, ['+0 -1 ~0'], [4]])
+        })
+
+        it(`should dispatch del in the same round for a file that both listings do not have`, async function() {
+            let r = await relist({ 1: (c) => fs.unlinkSync(join(c.fd, 'b.txt')) }, { wait: (w) => w.tr.wait((e) => e.type === 'record') })
+            assert.strict.deepStrictEqual([r.changes, r.errs, r.fails, cmps(r.tr).slice(0, 1), r.ns.slice(0, 1)], [[['del', 'b.txt']], [], 0, ['+0 -1 ~0'], [2]])
+        })
+
+        it(`should dispatch del only in the next round when the watched folder is moved away in the middle of a round and stays away`, async function() {
+            //同上: 途中消失之一輪不下判斷, 下一輪開始時即不存在者為空清單
+            let r = await relist({ 1: move('') }, { wait: (w) => w.tr.wait((e) => e.type === 'record') })
+            assert.strict.deepStrictEqual([r.changes, r.errs, r.fails, cmps(r.tr).slice(0, 2)], [[['del', 'a.txt']], [], 0, ['+0 -0 ~0', '+0 -4 ~0']])
+        })
+
+        it(`should dispatch no change in a round in which a file is missing and the watched folder is moved away while it is listed again, and del in the next round`, async function() {
+            //同上: 將發刪除之一輪於再列舉途中根消失者亦全部沿用
+            let r = await relist({ 1: (c) => fs.unlinkSync(join(c.fd, 'b.txt')), 2: move('') }, {
+                wait: (w) => w.tr.wait((e) => e.type === 'record'),
+                hook: (c, e) => {
+                    if (e.type === 'compare' && fs.existsSync(away(c))) {
+                        back('')(c)
+                    }
+                },
+            })
+            assert.strict.deepStrictEqual([r.changes, r.errs, r.fails, cmps(r.tr).slice(0, 2)], [[['del', 'b.txt']], [], 0, ['+0 -0 ~0', '+0 -1 ~0']])
+        })
+
+        it(`should dispatch no change in a round in which a file is missing and the watched folder can not be found any more when it is to be listed again, and del in the next round`, async function() {
+            //同上: 首次列舉時仍在而再列舉之入口即不在者, 亦為途中消失
+            let n = NaN //該輪已開始讀取之檔案數(監看開始後才計); 首次列舉無略去者, 其餘3檔皆已讀取後取被監看之資料夾之狀態即為再列舉之入口
+            let hits = 0
+            let restore = faultRealFs(['createReadStream', 'lstatSync'], (k, p) => {
+                if (k === 'createReadStream') {
+                    n++
+                }
+                else if (n === 3 && hits === 0 && p === join(root, 'relist', 'watch')) {
+                    hits++
+                    return nativeErr('ENOENT', p)
+                }
+                return null
+            })
+            let r = null
+            try {
+                r = await relist({ 1: (c) => fs.unlinkSync(join(c.fd, 'b.txt')) }, {
+                    wait: (w) => w.tr.wait((e) => e.type === 'record'),
+                    hook: (c, e) => {
+                        if (isStart(e)) {
+                            n = 0
+                        }
+                    },
+                })
+            }
+            finally {
+                restore()
+            }
+            assert.strict.deepStrictEqual([hits, r.changes, r.errs, r.fails, cmps(r.tr).slice(0, 2)], [1, [['del', 'b.txt']], [], 0, ['+0 -0 ~0', '+0 -1 ~0']])
+        })
+
+        it(`should dispatch no change when the watched folder can not be found at first and is there when it is listed again`, async function() {
+            let c = await ready('relist-root', { 'a.txt': 'A', 'b.txt': 'B' })
+            let n = -1 //監看開始後第一輪起計
+            let restore = faultRealFs(['lstatSync'], (k, p) => (n >= 0 && p === c.fd && ++n === 1 ? nativeErr('ENOENT', p) : null))
+            let w = null
+            try {
+                w = start(c, {
+                    hook: (e) => {
+                        if (isStart(e) && n < 0) {
+                            n = 0
+                        }
+                    },
+                })
+                await two(w)
+            }
+            finally {
+                w.ev.clear()
+                restore()
+            }
+            assert.strict.deepStrictEqual([n > 1, w.changes, w.errs, cmps(w.tr).slice(0, 2)], [true, [], [], ['+0 -0 ~0', '+0 -0 ~0']])
+        })
+
+        it(`should dispatch del in the next round for a file that is deleted while it is hashed, and nothing for one that is not in the record`, async function() {
+            //R-FS-LIST-01規則9: 下一輪列舉已無者才發刪除; 不在前次紀錄者不列
+            let c = await ready('gone-deleted', { 'a.txt': 'A', 'b.txt': 'B' })
+            fs.writeFileSync(join(c.fd, 'c.txt'), 'C', 'utf8') //未曾記錄
+            let n = 0
+            let restore = faultRealFs(['createReadStream'], (k, p) => {
+                if ([join(c.fd, 'b.txt'), join(c.fd, 'c.txt')].includes(p)) {
+                    n++
+                    fs.unlinkSync(p)
+                }
+                return null
+            })
+            let w = null
+            try {
+                w = start(c)
+                await w.tr.wait((e) => e.type === 'record')
+            }
+            finally {
+                w.ev.clear()
+                restore()
+            }
+            assert.strict.deepStrictEqual([n, w.changes, w.errs, cmps(w.tr).slice(0, 2)], [2, [['del', 'b.txt']], [], ['+0 -0 ~0', '+0 -1 ~0']])
+        })
+
+        it(`should keep dispatching the changes of other files while temporary files appear and disappear in every round`, async function() {
+            //R-FS-LIST-01規則9: 只對略去之項目不下判斷, 其他檔照常比對
+            let c = await ready('gone-temp', { 'a.txt': 'A', 'z.txt': 'Z' })
+            let n = 0
+            let rounds = 0
+            let restore = faultRealFs(['readdirSync', 'createReadStream'], (k, p) => {
+                if (k === 'readdirSync' && p === c.fd) { //列舉之前出現
+                    rounds++
+                    fs.writeFileSync(join(c.fd, `m${rounds}.tmp`), 'T', 'utf8')
+                }
+                if (k === 'createReadStream' && p.endsWith('.tmp')) { //計算雜湊之前消失
+                    n++
+                    fs.unlinkSync(p)
+                }
+                return null
+            })
+            let w = null
+            try {
+                w = start(c)
+                await w.tr.wait(isIdle)
+                let k = w.tr.mark()
+                fs.writeFileSync(join(c.fd, 'a.txt'), 'A2', 'utf8')
+                await w.tr.wait((e) => e.type === 'record' && e.kind === 'diff', k)
+                k = w.tr.mark()
+                fs.unlinkSync(join(c.fd, 'z.txt'))
+                await w.tr.wait((e) => e.type === 'record' && e.kind === 'del', k)
+            }
+            finally {
+                w.ev.clear()
+                restore()
+            }
+            assert.strict.deepStrictEqual([w.changes, w.errs], [[['diff', 'a.txt'], ['del', 'z.txt']], []])
+            assert.strict.ok(n >= 3 && rounds - n <= 1, `${n}/${rounds}`) //每輪皆有
+        })
+
+        it(`should dispatch the changes of the other files when the folder has a file whose name can not be restored from a string; that file is not reported`, async function() {
+            //R-FS-LIST-01規則11之已知限制: 該檔取不到狀態, 不派發change亦不通報; 其他檔不受影響
+            let c = mk('bad-name', { files: { 'a.txt': 'A' } })
+            let fpBad = Buffer.concat([Buffer.from(join(c.fd, 'n')), Buffer.from(process.platform === 'win32' ? [0xed, 0xa0, 0x80] : [0xff])])
+            try {
+                fs.writeFileSync(fpBad, 'bad')
+            }
+            catch (err) {
+                this.skip() //檔案系統不接受此種名稱
+            }
+            let w = start(c)
+            try {
+                await w.tr.wait(isIdle)
+                let k = w.tr.mark()
+                fs.writeFileSync(join(c.fd, 'a.txt'), 'A2', 'utf8')
+                await w.tr.wait((e) => e.type === 'record' && e.kind === 'diff', k)
+                k = w.tr.mark()
+                fs.unlinkSync(join(c.fd, 'a.txt')) //將發刪除之一輪另再列舉一次
+                await w.tr.wait((e) => e.type === 'record' && e.kind === 'del', k)
+            }
+            finally {
+                w.ev.clear()
+                fs.unlinkSync(fpBad)
+            }
+            assert.strict.deepStrictEqual([w.changes, w.errs], [[['add', 'a.txt'], ['diff', 'a.txt'], ['del', 'a.txt']], []])
+        })
+
+        it(`should neither dispatch, report nor create the record folder after clear is called while a round is running`, async function() {
+            //JSDoc clear: 進行中之一輪不再派發變更、通報錯誤與更新紀錄檔
+            for (let [what, act, code] of [
+                ['the watched folder and the record folder are removed', (c) => [c.fd, c.st].forEach((p) => fs.rmSync(p, { recursive: true })), null],
+                ['the file is deleted', (c) => fs.unlinkSync(join(c.fd, 'b.txt')), null],
+                ['the file can not be read', () => {}, 'EPERM'],
+                ['another file has changed', (c) => fs.writeFileSync(join(c.fd, 'z.txt'), 'Z2', 'utf8'), null],
+            ]) {
+                let c = await ready('clear-running', { 'b.txt': 'B', 'z.txt': 'Z' })
+                let n = 0
+                let w = null
+                let restore = faultRealFs(['createReadStream'], (k, p) => {
+                    if (n > 0 || p !== join(c.fd, 'b.txt')) {
+                        return null
+                    }
+                    n++
+                    w.ev.clear()
+                    act(c)
+                    return code === null ? null : nativeErr(code, p)
+                })
+                let stKept = null
+                try {
+                    w = start(c)
+                    await waitUntil(() => n === 1)
+                    await sleep(80) //否定斷言之觀察窗: 該輪其餘之計算
+                    stKept = fs.existsSync(c.st)
+                }
+                finally {
+                    w.ev.clear()
+                    restore()
+                }
+                assert.strict.deepStrictEqual([n, w.changes, w.errs, stKept], [1, [], [], !what.includes('removed')], what)
+            }
+        })
+
+        it(`should dispatch neither change nor error when clear is called within the onTrace callback`, async function() {
+            //JSDoc clear: 觀察回調為同步呼叫, 於其內clear者自該次起即停止
+            for (let at of ['emit', 'fail', 'compare']) {
+                let c = await ready('clear-trace', { 'a.txt': 'A' })
+                fs.writeFileSync(join(c.fd, 'b.txt'), 'B', 'utf8')
+                let restore = faultRealFs(['readdirSync'], (k, p) => (at === 'fail' && p === c.fd ? nativeErr('EPERM', p) : null))
+                let w = null
+                try {
+                    w = start(c, {
+                        hook: (e) => {
+                            if (e.type === at) {
+                                w.ev.clear()
+                            }
+                        },
+                    })
+                    await w.tr.wait((e) => e.type === at)
+                    await sleep(60) //否定斷言之觀察窗
+                }
+                finally {
+                    w.ev.clear()
+                    restore()
+                }
+                assert.strict.deepStrictEqual([w.changes, w.errs], [[], []], at)
+            }
         })
 
     })

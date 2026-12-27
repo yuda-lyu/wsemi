@@ -9,6 +9,7 @@ import fsGetFileXxHashCore from '../src/fsGetFileXxHashCore.mjs'
 import fsGetFilesWithHashInFolderCore from '../src/fsGetFilesWithHashInFolderCore.mjs'
 import fsTreeFolderWithHashCore from '../src/fsTreeFolderWithHashCore.mjs'
 import fsGetFolderBasicHashCore from '../src/fsGetFolderBasicHashCore.mjs'
+import { errShape, stateShape, sysShape } from './tools/fsErrExpect.mjs'
 
 
 //注入之fs沒有createReadStream而有openAsBlob者, 檔案雜湊改以Blob計算且不需opt.crypto; 有createReadStream者照原途徑
@@ -55,7 +56,7 @@ describe(`hash Cores with an injected fs that has openAsBlob instead of createRe
         }
     }
 
-    //msgOf, 取reject之值(須為字串); 未reject者為測試失敗
+    //msgOf, 取引數或相依無效之reject值(須為字串); 未reject者為測試失敗
     let msgOf = async (pm) => {
         let r
         try {
@@ -64,6 +65,18 @@ describe(`hash Cores with an injected fs that has openAsBlob instead of createRe
         catch (err) {
             assert.strict.strictEqual(typeof err, 'string', 'must reject with a string')
             return err
+        }
+        assert.fail(`must reject, got ${JSON.stringify(r)}`)
+    }
+
+    //shapeOf, 取reject之值之形狀(見fsErrExpect之errShape); 未reject者為測試失敗
+    let shapeOf = async (pm) => {
+        let r
+        try {
+            r = await pm
+        }
+        catch (err) {
+            return errShape(err)
         }
         assert.fail(`must reject, got ${JSON.stringify(r)}`)
     }
@@ -274,7 +287,7 @@ describe(`hash Cores with an injected fs that has openAsBlob instead of createRe
         assert.strict.strictEqual(await msgOf(fsGetFolderBasicHashCore(fp('d'), { fs: fsb, path, type: 'xxhash64' })), msgBasic)
     })
 
-    //======== 失敗: 依原契約reject說明字串(不帶路徑) ========
+    //======== 失敗: 拒絕值同串流途徑(不帶路徑; 單檔者依R-FS-STATEERR-01) ========
 
     //runs, 會讀到檔案內容之各呼叫(6支)
     let runs = {
@@ -292,11 +305,11 @@ describe(`hash Cores with an injected fs that has openAsBlob instead of createRe
     it(`a missing file or a folder is still not an existing file, openAsBlob is not called`, async function() {
         let { fs: fsb, calls } = mkFs()
         for (let [k, f] of Object.entries(runs)) {
-            assert.strict.strictEqual(await msgOf(f(fsb, fp('nope'))), 'invalid fp: must be an existing file', k)
-            assert.strict.strictEqual(await msgOf(f(fsb, fp('d'))), 'invalid fp: must be an existing file', k)
+            assert.strict.deepStrictEqual(await shapeOf(f(fsb, fp('nope'))), stateShape('invalid fp: must be an existing file', 'ENOENT'), k)
+            assert.strict.deepStrictEqual(await shapeOf(f(fsb, fp('d'))), stateShape('invalid fp: must be an existing file', 'EISDIR'), k)
         }
         for (let [k, f] of Object.entries(runsFd)) {
-            assert.strict.strictEqual(await msgOf(f(fsb, fp('nope'))), 'invalid fd: must be an existing folder', k)
+            assert.strict.deepStrictEqual(await shapeOf(f(fsb, fp('nope'))), stateShape('invalid fd: must be an existing folder', 'ENOENT'), k)
         }
         assert.strict.deepStrictEqual(calls, [])
     })
@@ -314,23 +327,24 @@ describe(`hash Cores with an injected fs that has openAsBlob instead of createRe
         b.arrayBuffer = () => Promise.reject(new Error('The file could not be found'))
         return b
     }
+    //各列: [說明, openAsBlob, 單檔函數與列舉類函數之拒絕值之形狀]
     let fails = [
-        ['openAsBlob rejects with a native error', async (p) => Promise.reject(nativeErr(p)), 'operation failed (code EACCES)'],
+        ['openAsBlob rejects with a native error', async (p) => Promise.reject(nativeErr(p)), sysShape('EACCES')],
         ['openAsBlob throws synchronously', (p) => {
             throw nativeErr(p)
-        }, 'operation failed (code EACCES)'],
-        ['openAsBlob rejects with null', () => Promise.reject(null), 'null'], // eslint-disable-line prefer-promise-reject-errors
-        ['openAsBlob gives something that is not a Blob', async () => new Uint8Array([1]), 'invalid opt.fs: must be an object providing openAsBlob returning a Blob'],
-        ['the content can not be read', async () => badBlob(), 'Error: The file could not be read'],
-        ['the Blob has size 0 and can not be read (the file is gone)', async () => goneBlob(), 'Error: The file could not be found'],
+        }, sysShape('EACCES')],
+        ['openAsBlob rejects with null', () => Promise.reject(null), ['string', 'null']], // eslint-disable-line prefer-promise-reject-errors
+        ['openAsBlob gives something that is not a Blob', async () => new Uint8Array([1]), ['string', 'invalid opt.fs: must be an object providing openAsBlob returning a Blob']],
+        ['the content can not be read', async () => badBlob(), ['Error', 'The file could not be read', null]],
+        ['the Blob has size 0 and can not be read (the file is gone)', async () => goneBlob(), ['Error', 'The file could not be found', null]],
     ]
-    for (let [lab, open, msg] of fails) {
-        it(`${lab}: every function rejects with the same string`, async function() {
+    for (let [lab, open, shape] of fails) {
+        it(`${lab}: every function of a file or of a folder rejects with the same value`, async function() {
             for (let [k, f] of Object.entries(runs)) {
-                assert.strict.strictEqual(await msgOf(f(mkFs(open).fs, fp('d', 'a.txt'))), msg, k)
+                assert.strict.deepStrictEqual(await shapeOf(f(mkFs(open).fs, fp('d', 'a.txt'))), shape, k)
             }
             for (let [k, f] of Object.entries(runsFd)) {
-                assert.strict.strictEqual(await msgOf(f(mkFs(open).fs, fp('d'))), msg, k)
+                assert.strict.deepStrictEqual(await shapeOf(f(mkFs(open).fs, fp('d'))), shape, k)
             }
         })
     }

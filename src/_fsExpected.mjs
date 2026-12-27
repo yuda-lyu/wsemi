@@ -2,6 +2,7 @@ import plainKind from './_plainKind.mjs'
 import iseint from './iseint.mjs'
 import readNewKey from './_optNewKey.mjs'
 import fsGetFileHashCore from './fsGetFileHashCore.mjs'
+import { fsStateErr } from './_fsErrMsg.mjs'
 
 
 //本檔為內部使用, 不由index匯出: fsCopyFileSafe系之opt.expected(就位前以預期之雜湊與大小驗證; 排程第895項B10)
@@ -57,16 +58,16 @@ function depsOfExpected(expected) {
 }
 
 
-//verifyExpected, 驗證fp之大小與sha256, 不符回固定訊息, 相符回null; 讀取失敗拋錯
+//verifyExpected, 驗證fp之大小與sha256, 不符回固定訊息之Error(代碼E_SIZE_MISMATCH、E_HASH_MISMATCH, R-FS-STATEERR-01), 相符回null; 讀取失敗拋錯
 function verifyExpected(fp, expected, { fs, crypto }) {
     if (expected.size !== null) {
         if (fs.lstatSync(fp).size !== expected.size) {
-            return MSG_SIZE
+            return fsStateErr(MSG_SIZE, 'E_SIZE_MISMATCH')
         }
     }
     if (expected.sha256 !== null) {
         if (fsGetFileHashCore(fp, { fs, crypto, type: 'sha256', useSync: true }) !== expected.sha256) {
-            return MSG_SHA
+            return fsStateErr(MSG_SHA, 'E_HASH_MISMATCH')
         }
     }
     return null

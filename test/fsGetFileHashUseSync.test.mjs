@@ -5,11 +5,17 @@ import { Readable } from 'stream'
 import fsGetFileHash from '../src/fsGetFileHash.mjs'
 import fsGetFileHashCore from '../src/fsGetFileHashCore.mjs'
 import readUseSync, { omitUseSync } from '../src/_readUseSync.mjs'
-import { both, runSync, runAsync, withMode, hostileOpts } from './tools/useSyncKit.mjs'
+import { both as bothKit, runSync, runAsync, withMode, hostileOpts } from './tools/useSyncKit.mjs'
+import { errShape, stateShape, sysShape } from './tools/fsErrExpect.mjs'
 
 
 //規格〈同步與非同步模式之統一〉(S1、S2、S4、S5、S6、S8、S9): fsGetFileHash與fsGetFileHashCore新增opt.useSync; 同一組輸入(有效、無效、執行失敗)兩種模式之成功值相同、失敗訊息相同;
 //  同步不支援xxhash64(S6, 拋Error)
+//  拒絕值(R-FS-STATEERR-01): 引數無效為字串, 狀態不合與系統錯誤為與同步模式同訊息、同code之Error
+
+
+//both, 拒絕值可為Error(其形狀由各案斷言)
+let both = (call, label) => bothKit(call, label, { errAllowed: true })
 
 
 describe(`fsGetFileHash opt.useSync`, function() {
@@ -54,19 +60,20 @@ describe(`fsGetFileHash opt.useSync`, function() {
         assert.strict.deepStrictEqual(sync.value, '3608bca1e44ea6c4d268eb6db02260269892c0b42b86bbf1e77a6fa16c3c9282')
     })
 
-    //S5: 同一組無效輸入, 同步拋出Error之message等於非同步reject之字串
+    //S5: 同一組無效輸入, 同步拋出Error之message等於非同步reject之字串; 不是檔案者兩種模式皆為同訊息、同code之Error
     it(`should fail with the same message in both modes for invalid inputs (S5)`, async function() {
         let cases = [
-            ['empty fp', '', {}, 'invalid fp: must be a non-empty string'],
-            ['null fp', null, {}, 'invalid fp: must be a non-empty string'],
-            ['number fp', 1, {}, 'invalid fp: must be a non-empty string'],
-            ['NUL in fp', 'a\0b', {}, 'invalid fp: must not contain a NUL character'],
-            ['missing file', `${fd}/none`, {}, 'invalid fp: must be an existing file'],
-            ['a folder', `${fd}/sub`, {}, 'invalid fp: must be an existing file'],
+            ['empty fp', '', {}, 'invalid fp: must be a non-empty string', null],
+            ['null fp', null, {}, 'invalid fp: must be a non-empty string', null],
+            ['number fp', 1, {}, 'invalid fp: must be a non-empty string', null],
+            ['NUL in fp', 'a\0b', {}, 'invalid fp: must not contain a NUL character', null],
+            ['missing file', `${fd}/none`, {}, 'invalid fp: must be an existing file', 'ENOENT'],
+            ['a folder', `${fd}/sub`, {}, 'invalid fp: must be an existing file', 'EISDIR'],
         ]
-        for (let [name, f, opt, msg] of cases) {
+        for (let [name, f, opt, msg, code] of cases) {
             let { sync, async } = await both((u) => fsGetFileHash(f, withMode(opt, u)), name)
             assert.strict.deepStrictEqual([sync.ok, sync.message, async.message], [false, msg, msg], name)
+            assert.strict.deepStrictEqual([errShape(sync.err), errShape(async.err)], [stateShape(msg, code), code === null ? ['string', msg] : stateShape(msg, code)], name)
         }
     })
 
@@ -103,7 +110,7 @@ describe(`fsGetFileHash opt.useSync`, function() {
         }
     })
 
-    //執行失敗(讀檔途中失敗): 注入之fs使開檔或讀取失敗, 兩種模式之失敗訊息相同(原生錯誤改固定詞彙加錯誤碼, 同步保留code)
+    //執行失敗(讀檔途中失敗): 注入之fs使開檔或讀取失敗, 兩種模式之失敗訊息與code相同(原生錯誤改固定詞彙加錯誤碼並保留code)
     it(`should fail with the same message in both modes when reading the file fails (execution failure)`, async function() {
         let eio = () => Object.assign(new Error(`EIO: i/o error, read '${fp}'`), { code: 'EIO' })
         let fakeFs = {
@@ -123,7 +130,7 @@ describe(`fsGetFileHash opt.useSync`, function() {
         let { sync, async } = await both((u) => fsGetFileHashCore(fp, withMode({ fs: fakeFs, crypto, type: 'sha256' }, u)), 'EIO')
         assert.strict.deepStrictEqual([sync.ok, sync.message], [false, 'operation failed (code EIO)'])
         assert.strict.strictEqual(sync.err.code, 'EIO') //有code者保留(S5)
-        assert.strict.strictEqual(async.message, 'operation failed (code EIO)')
+        assert.strict.deepStrictEqual(errShape(async.err), sysShape('EIO'))
     })
 
     //同步模式分塊讀取: 每次讀取之位元組數為1 MiB(緩衝長度與readSync之length引數), 讀到檔尾(回0)才結束
@@ -214,7 +221,7 @@ describe(`fsGetFileHash opt.useSync`, function() {
         assert.strict.deepStrictEqual(closes, opens.map((o) => o.h))
     })
 
-    //讀取opt之鍵拋錯(getter拋Node原生錯誤)於前置檢測內被攔截: 兩種模式之訊息相同, 為固定詞彙加錯誤碼(不帶路徑), 同步保留code
+    //讀取opt之鍵拋錯(getter拋Node原生錯誤)於前置檢測內被攔截: 兩種模式之訊息與code相同, 訊息為固定詞彙加錯誤碼(不帶路徑)
     it(`should fail with the same sanitized message in both modes when reading an opt key throws (Core, prep error path)`, async function() {
         let boom = () => Object.assign(new Error(`EACCES: permission denied, open '${fp}'`), { code: 'EACCES' })
         let mkOpt = (u) => {
@@ -233,10 +240,10 @@ describe(`fsGetFileHash opt.useSync`, function() {
         let { sync, async } = await both((u) => fsGetFileHashCore(fp, mkOpt(u)), 'type getter throws')
         assert.strict.deepStrictEqual([sync.ok, sync.message], [false, 'operation failed (code EACCES)'])
         assert.strict.strictEqual(sync.err.code, 'EACCES')
-        assert.strict.strictEqual(async.message, 'operation failed (code EACCES)')
+        assert.strict.deepStrictEqual(errShape(async.err), sysShape('EACCES'))
     })
 
-    //展開opt時拋錯(fsGetFileHash之合併, getter拋Node原生錯誤): 同步拋Error(message同非同步reject之字串, 保留code), 非同步reject字串且不同步拋錯
+    //展開opt時拋錯(fsGetFileHash之合併, getter拋Node原生錯誤): 同步拋Error, 非同步reject同訊息、同code之Error且不同步拋錯
     it(`should fail with the same sanitized message in both modes when expanding opt throws (fsGetFileHash, merge error path)`, async function() {
         let mkOpt = (u) => {
             let o = { type: 'sha256' }
@@ -254,7 +261,7 @@ describe(`fsGetFileHash opt.useSync`, function() {
         let { sync, async } = await both((u) => fsGetFileHash(fp, mkOpt(u)), 'fs getter throws')
         assert.strict.deepStrictEqual([sync.ok, sync.message], [false, 'operation failed (code EACCES)'])
         assert.strict.strictEqual(sync.err.code, 'EACCES')
-        assert.strict.strictEqual(async.message, 'operation failed (code EACCES)')
+        assert.strict.deepStrictEqual(errShape(async.err), sysShape('EACCES'))
     })
 
     //readUseSync(S2): 只有一般物件之自有useSync恰為布林true才回true, 其餘一律回布林false(含讀取拋錯、已撤銷之Proxy), 不拋錯
@@ -334,7 +341,7 @@ describe(`fsGetFileHash opt.useSync`, function() {
         let linkStat = { isFile: () => false, isDirectory: () => false, isSymbolicLink: () => true }
         let fakeFs = { statSync: fs.statSync, lstatSync: () => linkStat, openSync: () => ++opened, readSync: () => 0, closeSync: () => {}, createReadStream: () => ++opened }
         let { sync, async } = await both((u) => fsGetFileHashCore(fp, withMode({ fs: fakeFs, crypto }, u)), 'link')
-        assert.strict.deepStrictEqual([sync.message, async.message, opened], ['invalid fp: must be an existing file', 'invalid fp: must be an existing file', 0])
+        assert.strict.deepStrictEqual([errShape(sync.err), errShape(async.err), opened], [stateShape('invalid fp: must be an existing file', 'EINVAL'), stateShape('invalid fp: must be an existing file', 'EINVAL'), 0])
     })
 
     //S2: useSync非布林true者取預設(非同步), 不得同步完成或同步拋錯

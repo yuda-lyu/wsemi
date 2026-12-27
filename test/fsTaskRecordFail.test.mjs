@@ -7,6 +7,8 @@ import { fileURLToPath } from 'url'
 import fsTask from '../src/fsTask.mjs'
 import fsEvem from '../src/fsEvem.mjs'
 import { traceRec } from './tools/timeKit.mjs'
+import { nativeErr, faultRealFs } from './tools/fsFaultKit.mjs'
+import { makeLink } from './tools/linkSandbox.mjs'
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -84,6 +86,99 @@ describe(`fsTask、fsEvem 紀錄檔與事件檔讀寫失敗之回報(R-FS-RECORD
 
     describe(`fsTask`, function() {
 
+        //規格: opt.fdStorage之JSDoc; 不能建立或使用者於建構時同步拋出固定訊息, code取自原因
+        let msgStorage = 'fsTask: opt.fdStorage can not be created or used as a folder'
+        for (let [title, code, prep] of [
+            ['is a file', 'ENOTDIR', (d) => {
+                fs.writeFileSync(path.join(d, 'x'), 'keep')
+                return path.join(d, 'x')
+            }],
+            ['is below a file', 'ENOTDIR', (d) => {
+                fs.writeFileSync(path.join(d, 'x'), 'keep')
+                return path.join(d, 'x', 'st')
+            }],
+            ['has a folder at fpHash.json', 'EISDIR', (d) => {
+                fs.mkdirSync(path.join(d, 'st', 'fpHash.json'))
+                return path.join(d, 'st')
+            }],
+            ['has a folder at fpResult.json', 'EISDIR', (d) => {
+                fs.mkdirSync(path.join(d, 'st', 'fpResult.json'))
+                return path.join(d, 'st')
+            }],
+        ]) {
+            it(`should throw a fixed message with code ${code} and start no timer when opt.fdStorage ${title}`, function() {
+                let d = mk()
+                let fdStorage = prep(d)
+                let orig = globalThis.setInterval
+                let nTimer = 0
+                globalThis.setInterval = (...a) => {
+                    nTimer++
+                    return orig(...a)
+                }
+                let err = null
+                try {
+                    err = thrownBy(() => fsTask(path.join(d, 'watch'), { fdStorage }).clear())
+                }
+                finally {
+                    globalThis.setInterval = orig
+                }
+                assert.ok(err instanceof Error, 'must throw')
+                assert.strict.deepStrictEqual([err.message, err.code, nTimer], [msgStorage, code, 0])
+                if (fs.existsSync(path.join(d, 'x'))) {
+                    assert.strict.strictEqual(fs.readFileSync(path.join(d, 'x'), 'utf8'), 'keep') //占用之檔不變
+                }
+            })
+        }
+
+        for (let [title, rel, methods] of [
+            ['the state of opt.fdStorage', 'st', ['lstatSync', 'statSync']],
+            ['the state of fpHash.json', 'st/fpHash.json', ['lstatSync', 'statSync']],
+            ['the state of fpResult.json', 'st/fpResult.json', ['lstatSync', 'statSync']],
+        ]) {
+            it(`should throw a fixed message with the system code when ${title} can not be read`, function() {
+                let d = mk()
+                for (let fn of ['fpHash.json', 'fpResult.json']) {
+                    fs.writeFileSync(path.join(d, 'st', fn), '{}')
+                }
+                let run = () => fsTask(path.join(d, 'watch'), { fdStorage: path.join(d, 'st'), timeInterval: 100000 }).clear()
+                let bad = path.join(d, ...rel.split('/'))
+                for (let code of ['EPERM', 'EBUSY']) {
+                    let hits = 0
+                    let restore = faultRealFs(methods, (name, p) => {
+                        if (p !== bad) {
+                            return null
+                        }
+                        hits++
+                        return nativeErr(code, p)
+                    })
+                    let err = null
+                    try {
+                        err = thrownBy(run)
+                    }
+                    finally {
+                        restore()
+                    }
+                    assert.ok(err instanceof Error, 'must throw')
+                    assert.strict.deepStrictEqual([err.message, err.code, hits > 0], [msgStorage, code, true])
+                }
+                assert.strict.strictEqual(thrownBy(run), null) //對照: 還原後不拋錯
+            })
+        }
+
+        it(`should accept opt.fdStorage that is a link to a folder`, function() {
+            let d = mk()
+            makeLink(path.join(d, 'st'), path.join(d, 'lk'))
+            let ev = fsTask(path.join(d, 'watch'), { fdStorage: path.join(d, 'lk'), timeInterval: 100000 })
+            try {
+                ev.setResult('a', 'h', [{ type: 'file', path: 'p' }])
+            }
+            finally {
+                ev.clear()
+            }
+            assert.strict.deepStrictEqual(fs.readdirSync(path.join(d, 'st')), ['fpResult.json'])
+            fs.unlinkSync(path.join(d, 'lk'))
+        })
+
         it(`should report error { fun: 'readHash' } with code EISDIR and dispatch nothing when fpHash.json becomes a folder`, async function() {
             this.timeout(60000)
             let d = mk()
@@ -138,9 +233,9 @@ describe(`fsTask、fsEvem 紀錄檔與事件檔讀寫失敗之回報(R-FS-RECORD
             assert.strict.deepStrictEqual(changes, ['add'])
             assert.strict.strictEqual(errs[0].fun, 'writeHash')
             assert.strict.strictEqual(errs[0].msg.message, 'failed to write task record')
-            //R-FS-RECORD-01規則3: 原錯誤為系統錯誤者才設code; 774b起紀錄檔之位置為資料夾時, 原子寫入於建暫存檔前即以種類拒收(說明字串, 未呼叫系統), 故無code(原為rename之EPERM／EISDIR; 破壞性第98項⑪之二)
+            //R-FS-RECORD-01規則3: 原錯誤帶code者照設; 紀錄檔之位置為資料夾時, 原子寫入於建暫存檔前即以種類拒收, 代碼為EISDIR(R-FS-STATEERR-01)
             //  系統錯誤之code照設, 由下方「fpResult.json can not be replaced」之案(唯讀檔之取代失敗)守住
-            assert.ok(errs[0].msg.code === undefined, 'no system error code for a kind rejection')
+            assert.strict.strictEqual(errs[0].msg.code, 'EISDIR')
             assert.ok(!tr.events.some((e) => e.type === 'record'))
         })
 

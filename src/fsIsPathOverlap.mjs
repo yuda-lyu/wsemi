@@ -15,7 +15,7 @@ import { pathOverlapWith } from './fsIsPathOverlapCore.mjs'
  * @memberOf wsemi
  * @param {Array} ps 輸入路徑字串陣列，元素須為非空字串且不含NUL字元；非陣列、任一元素不合(只有一個元素時亦同)或讀取拋錯者同步拋出Error('invalid ps: must be an array of non-empty strings without NUL characters')
  * @param {Object} [opt={}] 輸入設定物件，目前沒有可用之設定鍵(一律依實際位置判定)，固定使用內建fs與path(不讀opt.fs、opt.path)，預設{}
- * @returns {Boolean} 回傳是否有任兩個路徑重疊布林值，沒有任兩個(空陣列、一個元素)回傳false；任一路徑之實際位置無從判定者同步拋出Error('invalid ps: must be paths whose real location can be read')
+ * @returns {Boolean} 回傳是否有任兩個路徑重疊布林值，沒有任兩個(空陣列、一個元素)回傳false；任一路徑之實際位置無從判定者同步拋出Error('invalid ps: must be paths whose real location can be read')，其code為系統錯誤碼(懸空連結為'EINVAL')
  * @example
  * need test in nodejs.
  *

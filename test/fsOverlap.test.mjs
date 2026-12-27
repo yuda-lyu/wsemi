@@ -10,6 +10,7 @@ import makeMemFs from './tools/memPathFs.mjs'
 import makeCapFs from './tools/capFs.mjs'
 import treeBytes from './tools/treeBytes.mjs'
 import { makeLink, removeSandbox } from './tools/linkSandbox.mjs'
+import { stateErr, sysErr } from './tools/fsErrExpect.mjs'
 
 
 //規則: R-FS-OVERLAP-01(sgud/rule/rulebook_fssync.md)
@@ -17,8 +18,10 @@ import { makeLink, removeSandbox } from './tools/linkSandbox.mjs'
 //  2. 不重疊者(含同層字首相同、目標為指向他處之連結)照舊
 //  3. 判定所需之讀取出錯(不存在除外)即回該錯誤
 //實體fs案一律注入帶寫入上限之fs(makeCapFs): 舊版或改壞之版本遞迴寫入自身時逾上限即失敗, 不寫滿磁碟
-let MSG_C = 'invalid fpTar: must not be the same as, inside, or contain fpSrc'
-let MSG_S = 'invalid fdTar: must not be the same as, inside, or contain fdSrc'
+let MSG_C = stateErr('invalid fpTar: must not be the same as, inside, or contain fpSrc', 'EINVAL')
+let MSG_C_KIND = stateErr('invalid fpTar: must be a folder or not exist', 'ENOTDIR') //目標為既存之檔者先以種類拒收(走訪來源與重疊判定之前)
+let MSG_S = stateErr('invalid fdTar: must not be the same as, inside, or contain fdSrc', 'EINVAL')
+let MSG_S_KIND = stateErr('invalid fdTar: must be a folder or not exist', 'ENOTDIR') //同上
 let run = (pm) => pm.then((r) => ({ state: 'resolved', value: r }), (e) => ({ state: 'rejected', value: e }))
 let resolved = (value) => ({ state: 'resolved', value })
 let rejected = (value) => ({ state: 'rejected', value })
@@ -28,25 +31,25 @@ let w = (fp, c) => {
 }
 
 
-//entries, 各入口: 回傳呼叫並斷言拒收之函數(src, tar, fsx)
+//entries, 各入口: 回傳呼叫並斷言拒收之函數(src, tar, fsx, isFile), isFile為true者目標為既存之檔而預期以種類拒收, 預設預期以重疊拒收
 let entries = [
-    ['fsCopyFolder(同步)', async (src, tar, fsx) => {
-        assert.deepStrictEqual(fsCopyFolder(src, tar, { fs: fsx }), { error: MSG_C }, tar)
+    ['fsCopyFolder(同步)', async (src, tar, fsx, isFile) => {
+        assert.deepStrictEqual(fsCopyFolder(src, tar, { fs: fsx }), { error: isFile ? MSG_C_KIND : MSG_C }, tar)
     }],
-    ['fsCopyFolder(非同步)', async (src, tar, fsx) => {
-        assert.deepStrictEqual(await fsCopyFolder(src, tar, { fs: fsx, useSync: false }), { error: MSG_C }, tar)
+    ['fsCopyFolder(非同步)', async (src, tar, fsx, isFile) => {
+        assert.deepStrictEqual(await fsCopyFolder(src, tar, { fs: fsx, useSync: false }), { error: isFile ? MSG_C_KIND : MSG_C }, tar)
     }],
-    ['fsCopyFolderCore(同步)', async (src, tar, fsx) => {
-        assert.deepStrictEqual(fsCopyFolderCore(src, tar, { fs: fsx, path }), { error: MSG_C }, tar)
+    ['fsCopyFolderCore(同步)', async (src, tar, fsx, isFile) => {
+        assert.deepStrictEqual(fsCopyFolderCore(src, tar, { fs: fsx, path }), { error: isFile ? MSG_C_KIND : MSG_C }, tar)
     }],
-    ['fsCopyFolderCore(非同步)', async (src, tar, fsx) => {
-        assert.deepStrictEqual(await fsCopyFolderCore(src, tar, { fs: fsx, path, useSync: false }), { error: MSG_C }, tar)
+    ['fsCopyFolderCore(非同步)', async (src, tar, fsx, isFile) => {
+        assert.deepStrictEqual(await fsCopyFolderCore(src, tar, { fs: fsx, path, useSync: false }), { error: isFile ? MSG_C_KIND : MSG_C }, tar)
     }],
-    ['fsSyncFolder', async (src, tar, fsx) => {
-        assert.deepStrictEqual(await run(fsSyncFolder(src, tar, { fs: fsx })), rejected(MSG_S), tar)
+    ['fsSyncFolder', async (src, tar, fsx, isFile) => {
+        assert.deepStrictEqual(await run(fsSyncFolder(src, tar, { fs: fsx })), rejected(isFile ? MSG_S_KIND : MSG_S), tar)
     }],
-    ['fsSyncFolderCore', async (src, tar, fsx) => {
-        assert.deepStrictEqual(await run(fsSyncFolderCore(src, tar, { fs: fsx, path, crypto })), rejected(MSG_S), tar)
+    ['fsSyncFolderCore', async (src, tar, fsx, isFile) => {
+        assert.deepStrictEqual(await run(fsSyncFolderCore(src, tar, { fs: fsx, path, crypto })), rejected(isFile ? MSG_S_KIND : MSG_S), tar)
     }],
 ]
 
@@ -102,12 +105,14 @@ describe(`重疊: 資料夾複製與同步拒收來源與目標相同或互相�
             let J = box()
             let src = fill(J)
             makeLink(J('outer', 'src', 'sub'), J('jsub'))
-            let tars = [J('outer', 'src', 'sub'), J('outer', 'src', 'new'), J('outer', 'src', 'sub', 'new', 'deeper'), J('jsub'), J('jsub', 'new'), J('outer', 'src', 'a')]
+            let tars = [J('outer', 'src', 'sub'), J('outer', 'src', 'new'), J('outer', 'src', 'sub', 'new', 'deeper'), J('jsub'), J('jsub', 'new')]
             let b0 = treeBytes(J())
             for (let tar of tars) {
                 await call(src, tar, makeCapFs())
                 assert.deepStrictEqual(treeBytes(J()), b0, tar)
             }
+            await call(src, J('outer', 'src', 'a'), makeCapFs(), true)
+            assert.deepStrictEqual(treeBytes(J()), b0)
         })
 
         it(`${name}: 來源在目標內(上層、更上層、目標為指向上層之連結、來源經指向其他寫法之連結): 拒收, 0變動(規則1)`, async function() {
@@ -217,7 +222,7 @@ describe(`重疊: 記憶體fs(R-FS-OVERLAP-01)`, function() {
             let r = await fsCopyFolderCore('/r/src', '/r/tar', { fs: fsx, path: px, useSync })
             assert.strictEqual(r.error && r.error.code, 'EACCES', `${useSync}`)
         }
-        assert.deepStrictEqual(await run(fsSyncFolderCore('/r/src', '/r/tar', { fs: fsx, path: px, crypto })), rejected('operation failed (code EACCES)'))
+        assert.deepStrictEqual(await run(fsSyncFolderCore('/r/src', '/r/tar', { fs: fsx, path: px, crypto })), rejected(sysErr('EACCES')))
         assert.deepStrictEqual(m.ops, [])
     })
 
@@ -263,19 +268,30 @@ describe(`重疊: 記憶體fs(R-FS-OVERLAP-01)`, function() {
 
     it(`整份複製分支於事前判定之後才重疊(由複製端發現): 以同步之訊息reject(規則1)`, async function() {
         let m = makeMemFs(px, { files: { '/r/src/x': 'X' } })
-        let late = false
-        //事前判定只讀目標之實際路徑; 之後判斷目標是否為資料夾(fsIsFolderCore以lstatSync判定, R-FS-ENTRY-01)起, 讓目標之實際路徑變為來源
+        let nStat = 0
+        let nPre = 0
+        //目標之種類各以一次lstatSync判定, 先為本函數者, 後為複製端者(R-FS-STATEERR-01), 其間為本函數之重疊判定; 自複製端判定種類起, 讓目標之實際路徑變為來源
         let fsx = {
             ...m.fs,
             lstatSync: (v, o) => {
                 if (v === '/r/tar') {
-                    late = true
+                    nStat++
                 }
                 return m.fs.lstatSync(v, o)
             },
-            realpathSync: (v) => (late && v === '/r/tar' ? '/r/src' : m.fs.realpathSync(v)),
+            realpathSync: (v) => {
+                if (v !== '/r/tar') {
+                    return m.fs.realpathSync(v)
+                }
+                if (nStat > 1) {
+                    return '/r/src'
+                }
+                nPre++
+                return m.fs.realpathSync(v)
+            },
         }
         assert.deepStrictEqual(await run(fsSyncFolderCore('/r/src', '/r/tar', { fs: fsx, path: px, crypto })), rejected(MSG_S))
+        assert.ok(nPre > 0, '本函數之重疊判定須已通過')
         assert.deepStrictEqual(m.ops, [])
     })
 

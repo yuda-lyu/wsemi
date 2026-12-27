@@ -6,7 +6,7 @@ import { deleteSafe } from './_fsSafe.mjs'
  *
  * 一次嘗試為「以單一lstatSync判種類(不跟進連結)，為一般檔案者以unlinkSync刪除」。Windows下檔案被他行程開著(持有者未共用刪除，如防毒掃描、同步軟體、未關閉之串流)時unlinkSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒)；非占用類錯誤立即停止不重試。重試用盡即回傳error，不以改名或清除唯讀屬性後備(wsemi不另改屬性；Node之unlinkSync對唯讀檔直接成功)
  *
- * 標的不存在者回傳成功並帶absent為true(第1次嘗試即不存在者未刪除任何東西；重試中被他方刪除、或刪除得ENOENT、ENOTDIR而重判為不存在者亦同)；標的存在而不是一般檔案(資料夾、符號連結、junction、FIFO、socket等)者回傳error說明字串'invalid fp: must be a file or not exist'，不刪除(連結本身亦不刪)；重試中標的被換成其他種類者同。硬連結只移除此一名稱
+ * 標的不存在者回傳成功並帶absent為true(第1次嘗試即不存在者未刪除任何東西；重試中被他方刪除、或刪除得ENOENT、ENOTDIR而重判為不存在者亦同)；標的存在而不是一般檔案(資料夾、符號連結、junction、FIFO、socket等)者回傳error，其訊息為'invalid fp: must be a file or not exist'(code：資料夾為'EISDIR'，連結與特殊項目為'EINVAL')，不刪除(連結本身亦不刪)；重試中標的被換成其他種類者同。硬連結只移除此一名稱
  *
  * 受保護路徑(根'\'與'/'、磁碟根與磁碟相對之'C:'、'C:\'、'C:.'、UNC之\\srv與\\srv\share、\\.\起首之裝置命名空間(含具名管道)、\\?\起首之非磁碟非UNC形式(如\\?\Volume{…}\)、\\?\C:\…、\\.\C:\…與\\?\UNC\…依其內層路徑判定(\\.\<磁碟>:\…不屬裝置命名空間; 依內層判定者其'..'退到磁碟或分享根之上亦受保護)、遠端具名管道\\srv\pipe\…、最末段為'.'或'..')與以分隔字元('/'或'\')結尾之路徑，不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否；c774起，原為同上之種類錯誤)；判定只依字面且'/'與'\'兩種分隔字元之解讀取聯集(不依opt.path)
  *
@@ -22,7 +22,7 @@ import { deleteSafe } from './_fsSafe.mjs'
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsDeleteFileSafe] can not delete file'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定)、'delete'(刪除))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之診斷細節布林值(經getDiag之出口，label與detail同opt.funLog之診斷)，須為true才生效(給了opt.funLog者只交給opt.funLog)，入口取快照，預設false(未給opt.funLog時靜默)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，e為凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，回調拋錯與回傳值皆忽略，預設null。type為'attempt'時為即將進行第n次嘗試(判種類＋刪除；含step為'delete'、n由1起算)，'retry'時為遇占用類錯誤而即將同步等待ms毫秒後進行第n次嘗試(含step、n由2起算、ms、code為上次錯誤碼字串)，'done'時為本次呼叫即將回傳(恰一次；含ok為是否成功、reason：成功為'deleted'(已刪除)、'absent'(第1次嘗試即不存在)、'vanished'(其後之嘗試時已不存在)，失敗為'prepare'(opt、路徑、受保護路徑、相依)、'kind'(種類不合)、'delete'(非占用類錯誤，或占用類用盡))
- * @returns {Object} 回傳結果物件(同步，不回傳Promise、不拋錯)，提供鍵success代表成功訊息('done: <fp>'，標的不存在為'file does not exist: <fp>'並另帶absent為true)；提供鍵error代表錯誤訊息(輸入無效、受保護路徑、種類不合、相依缺漏時為說明字串，不帶輸入值；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EBUSY)'，只保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串，null為'null')
+ * @returns {Object} 回傳結果物件(同步，不回傳Promise、不拋錯)，提供鍵success代表成功訊息('done: <fp>'，標的不存在為'file does not exist: <fp>'並另帶absent為true)；提供鍵error代表錯誤訊息(輸入無效、受保護路徑、相依缺漏時為說明字串，不帶輸入值；種類不合為帶code之Error物件(各代碼見README之代碼表)；Node原生錯誤改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EBUSY)'，只保留code，R-FS-ERRMSG-01；注入之fs拋出非Error之值時為其字串，null為'null')；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
  * @example
  * need test in nodejs.
  *

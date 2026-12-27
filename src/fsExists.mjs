@@ -10,7 +10,7 @@ import fsExistsCore from './fsExistsCore.mjs'
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsExists.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入路徑字串
- * @returns {Boolean} 回傳是否布林值
+ * @returns {Boolean} 回傳是否布林值；讀不到狀態(如無權限)者亦為false，故不得只因回傳false而刪除或重建任何項目，須分辨者用fsGetEntryKind(讀不到狀態者回報為錯誤)
  * @example
  * need test in nodejs.
  *

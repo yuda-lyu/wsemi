@@ -31,3 +31,15 @@
   - 2026-10-06: 日期轉 `YYYY-MM-DDTHH:mm:ss.SSS`(規則 2);csv 之日期不再為空;表頭轉換後空鍵跳過;`isDate` 新增 `opt.onlyCheckDateObject`.(輸出格式之改變,2026-12-03 ws835 追補入破壞性帳本第 103 項①,`rulebook_breaking_102on.md`;排程第 466 項)
   - 2026-11-01: 移除保留函數 `getDataFromExcelFileU8ArrDyn`(原委派本函數,差異僅在錯誤時 reject 而非 resolve `{ error }`;破壞性變更紀錄第 48 項): 使用端改呼叫 `getDataFromExcelFileU8Arr` 並自行檢查回傳之 `error`.
   - 2026-11-26(排程第 670 項,Gitea #221): 新增 `opt.keepEmptyHeader`(規則 6,非破壞性擴充,預設行為不變);1.8.73(2026-08-17)改用 hucre 後空表頭之欄位整欄跳過(SheetJS 時代為 `__EMPTY` 系命名而保留值),以合併儲存格跨多欄之表頭其被合併之欄之值遺失,需要者以 `keepEmptyHeader: true` 取回.主控裁定: 參數名、預設 `false`、碰撞規則(真實表頭不改名)、空白定義沿用現行、重複表頭不在本案(另案).
+
+## R-EXCEL-FORMAT-01 寫出 Excel 之欄格式: `opt.columnFormats`
+
+- 單一擁有者: `src/getExcelWorksheetFromData.mjs`(`getColumns`);其餘 4 支(`getExcelWorkbookFromData`、`addExcelWorksheetFromData`、`getExcelU8ArrFromData`、`downloadExcelFileFromData`)只轉交 `opt`,不自行判讀.
+- 盤點指令: `git grep -n -E "columnFormats|getExcelWorksheetFromData\(|getExcelWorkbookFromData\(" -- src`;每個呼叫點皆轉交 `opt`.
+- 規則:
+  1. 依欄序對應;元素為非空字串者套用於整欄(`<cols>` 之樣式),含表頭與尚無資料之儲存格;`undefined`、`null`、`''` 為不指定而不警告,其他值不指定且於 `opt.debug` 為 `true` 時警告一次.
+  2. 尾端不指定者不列入 `columns`;全部不指定者不附加 `columns`,輸出與未給時相同.超過 16384 欄之元素略過.
+  3. 非陣列、不可讀(含任一元素讀取即拋錯)者視為未給,不拋錯.於呼叫當下複製,不改寫呼叫端之陣列.
+  4. 只決定顯示與其後輸入之解讀,**不改變資料值之型別**: 數值與日期仍以數值寫出.格式代碼原樣寫入,不檢查是否為 Excel 可接受者(JSDoc 已寫明).
+- 測試: `test/excelColumnFormats.test.mjs`;寫出之結果以 `test/tools/readXlsxParts.mjs` 直接解 zip 讀 OOXML 原文,不以同一套件自寫自讀.
+- 變更紀錄: 2026-12-27 新增(排程第 1675 項,Gitea #427).

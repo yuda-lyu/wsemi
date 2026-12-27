@@ -5,22 +5,24 @@ import strleft from './strleft.mjs'
 import strdelleft from './strdelleft.mjs'
 import ltdtDiffByKey from './ltdtDiffByKey.mjs'
 import pmSeries from './pmSeries.mjs'
+import delay from './delay.mjs'
 import fsCopyFileCore from './fsCopyFileCore.mjs'
 import fsDeleteFileCore from './fsDeleteFileCore.mjs'
-import fsIsFolderCore from './fsIsFolderCore.mjs'
 import fsCopyFolderCore from './fsCopyFolderCore.mjs'
 import fsDeleteFolderCore from './fsDeleteFolderCore.mjs'
 import fsTreeFolderCore from './fsTreeFolderCore.mjs'
 import fsTreeFolderWithHashCore from './fsTreeFolderWithHashCore.mjs'
 import fsGetFileBasicHashCore from './fsGetFileBasicHashCore.mjs'
-import fsErrMsg from './_fsErrMsg.mjs'
-import toResultError from './_toResultError.mjs'
+import { fsStateErr, isStateErr } from './_fsErrMsg.mjs'
+import { fsErrRej } from './_toResultError.mjs'
+import { entryOf, wantErr, GONE_KEY, goneErr, listedReader, codeOf } from './_fsSafe.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import chkHashType from './_chkHashType.mjs'
 import isPathInside from './_isPathInside.mjs'
-import { MSG_SYNC_TAR_LINK, MSG_SYNC_SRC_LINK, MSG_COPY_TAR_LINK, MSG_COPY_SRC_LINK, statOrNull, kindByLstat, fileId, detachHardLink } from './_fsLink.mjs'
+import { MSG_SYNC_TAR_LINK, MSG_SYNC_SRC_LINK, MSG_COPY_TAR_LINK, MSG_COPY_SRC_LINK, MSG_COPY_SRC_FILE, isMissing, statOrNull, kindByLstat, fileId, detachHardLink } from './_fsLink.mjs'
 import { MSG_SYNC_OVERLAP, MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
 
 
@@ -28,19 +30,33 @@ import { MSG_SYNC_OVERLAP, MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
 let MSG_FD = 'invalid fd: must be an existing folder'
 
 
+//MSG_SRC_CHANGED, 來源於同步途中變動(將刪除之項目於刪除前之重新列舉中又在, 或將計算雜湊或複製之檔案已不在、已不是檔案)
+let MSG_SRC_CHANGED = 'invalid fdSrc: must not change during the sync'
+
+
+//N_RELIST、MAX_RELIST、MS_RELIST, 刪除前重新列舉來源須有之有效次數(連同首次列舉共3次)、至多次數(途中有項目消失之一次不算數)與每次之前所等待之毫秒(R-FS-LIST-01規則8)
+let N_RELIST = 2
+let MAX_RELIST = 5
+let MS_RELIST = 30
+
+
 /**
  * 後端nodejs針對新舊資料夾進行差異同步
  *
  * 比對之相對路徑僅於opt.path.sep為反斜線(Windows)時把反斜線換成'/'；其他平台之反斜線為合法之檔名字元，照原樣比對、刪除與寫入
- * 任何刪除與寫入之前先以實際路徑(opt.fs.realpathSync.native，未提供native者用realpathSync；目標尚不存在者取其最近之既存上層)判定來源與目標：兩者相同或互相包含(含經連結、大小寫不同寫法等到達)即reject說明字串'invalid fdTar: must not be the same as, inside, or contain fdSrc'(不帶輸入值)；判定所需之讀取出錯(路徑不存在除外；上層資料夾屬性不可讀者改以實際路徑字串比對)即reject該錯誤
- * 目標資料夾存在而做差異同步時，將刪除與寫入之路徑字串須嚴格位於目標資料夾內(以opt.path.relative核對，不得為目標資料夾本身、其外或另一磁碟機)，任一不合即reject說明字串'invalid sync target: must be strictly inside fdTar'(不帶輸入值)，此次不做任何刪除與寫入
- * 寫入與刪除不經過目標資料夾內之連結：本次要刪除與寫入之各目標路徑，自目標資料夾之下一段起以opt.fs.lstatSync逐段判定，任一段(含目標本身)為連結(符號連結、Windows之junction)即reject說明字串'invalid sync target: must not be or cross a link inside fdTar'(不帶輸入值)，此次不做任何刪除與寫入；目標資料夾本身(使用者指定之路徑)為連結者允許，不在判定範圍
- * 目標不是資料夾(不存在、為檔案或本身為連結)時整份複製(不刪除目標多出之項目)：寫入前先走訪來源，來源任一層含連結即reject說明字串'invalid fdSrc: must not contain a link'，寫入目標之對應路徑(目標資料夾本身除外)含連結即reject同上之目標訊息，皆不做任何寫入；複製期間每次建資料夾與寫檔前再判定一次且不建立任何連結，此時才發現者亦reject(已寫入目標內之項目保留)
+ * 任何刪除與寫入之前先以實際路徑(opt.fs.realpathSync.native，未提供native者用realpathSync；目標尚不存在者取其最近之既存上層)判定來源與目標：兩者相同或互相包含(含經連結、大小寫不同寫法等到達)即reject訊息為'invalid fdTar: must not be the same as, inside, or contain fdSrc'之Error(code為'EINVAL'，不帶輸入值)；判定所需之讀取出錯(路徑不存在除外；上層資料夾屬性不可讀者改以實際路徑字串比對)即reject該錯誤
+ * 目標資料夾存在而做差異同步時，將刪除與寫入之路徑字串須嚴格位於目標資料夾內(以opt.path.relative核對，不得為目標資料夾本身、其外或另一磁碟機)，任一不合即reject訊息為'invalid sync target: must be strictly inside fdTar'之Error(code為'EINVAL'，不帶輸入值)，此次不做任何刪除與寫入
+ * 寫入與刪除不經過目標資料夾內之連結：本次要刪除與寫入之各目標路徑，自目標資料夾之下一段起以opt.fs.lstatSync逐段判定，任一段(含目標本身)為連結(符號連結、Windows之junction)即reject訊息為'invalid sync target: must not be or cross a link inside fdTar'之Error(code為'EINVAL'，不帶輸入值)，此次不做任何刪除與寫入；目標資料夾本身(使用者指定之路徑)為連結者允許，不在判定範圍
+ * 目標為既存之檔案、特殊項目或懸空之連結者，於讀取來源之前即reject訊息為'invalid fdTar: must be a folder or not exist'之Error(code為'ENOTDIR')，來源為空資料夾時亦同
+ *
+ * 目標不存在或本身為指向資料夾之連結時整份複製(不刪除目標多出之項目)：寫入前先走訪來源，來源任一層含連結即reject訊息為'invalid fdSrc: must not contain a link'之Error(code為'EINVAL')，寫入目標之對應路徑(目標資料夾本身除外)含連結即reject同上之目標訊息，皆不做任何寫入；複製期間每次建資料夾與寫檔前再判定一次且不建立任何連結，此時才發現者亦reject(已寫入目標內之項目保留)
  * 差異同步亦拒收含連結之來源：列舉來源後、雜湊與任何刪除寫入之前逐項判定，任一層含連結即reject同上之來源訊息
  * 目標端之檔案連結沿列舉雜湊之既有行為reject
  * 同一檔(以dev與ino比對，{ bigint: true })：覆寫既存目標檔之前，目標與來源為同一檔(不論連結數，含經不同路徑到達者)時不寫入，視為已同步(兩分支皆然)；差異同步列為多出而要刪除之目標項目，與來源資料夾本身或來源任一項目為同一檔者(含來源檔之硬連結)，及目標內含有該等項目之資料夾皆不刪除；差異同步不寫入之檔與不刪除之項目皆不計入回傳之是否同步(整份複製分支成功即回true)；注入之opt.fs取不到ino(未回傳或為0)者無法判定，照常寫入與刪除；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為不寫入、不刪除)。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫、不刪
  * 覆寫目標內連結數(nlink)大於1之檔案(硬連結)時，先移除該目標路徑再寫入：其他硬連結之內容與屬性不變，該目標檔成為新檔(檔案識別碼、建立時間、權限、擁有者與ACL依新檔，唯讀屬性不保留舊值；原唯讀者亦被取代)
  * 連結之判定以opt.fs.lstatSync之isSymbolicLink()為準，判定回非'ENOENT'、'ENOTDIR'之錯誤即reject
+ *
+ * Windows上，fdTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fdTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsSyncFolderCore.test.mjs Github}
  * @memberOf wsemi
@@ -51,7 +67,7 @@ let MSG_FD = 'invalid fd: must be an existing folder'
  * @param {Object} opt.path 輸入path物件，須提供resolve、dirname、join、basename、relative、isAbsolute與非空字串sep；缺漏同opt.fs，reject說明字串'invalid opt.path: must be an object providing …'
  * @param {Object} opt.crypto 輸入crypto物件，須提供createHash；缺漏同opt.fs，reject說明字串'invalid opt.crypto: must be an object providing createHash'
  * @param {String} [opt.type='md5'] 輸入計算HASH方法字串，預設'md5'；雜湊演算法屬安全相關opt，為opt類參數「非預期改用預設」之例外：未給(undefined、null)取預設，給了須為crypto.getHashes()之成員(原始字串，包裝物件、數字、空字串皆無效)，無效時reject說明字串'invalid opt.type: must be one of crypto.getHashes()'(不帶輸入值)，不改用預設；入口檢查先於任何複製與刪除，且目標資料夾不存在而整份複製(不經雜湊)時亦檢查，同一函數所有路徑一致
- * @returns {Promise} 回傳Promise，resolve回傳是否有進行同步的布林值，成功與失敗皆於所讀寫之檔案關閉後才落定(R-FS-STREAM-DONE-01；沒有檔案需要複製者亦同)，故可立即改名、刪除目標資料夾，reject回傳錯誤訊息字串(含複製失敗，與刪除目標內多出之檔案或資料夾失敗；Node原生錯誤之訊息帶出路徑，改為固定詞彙加錯誤碼'operation failed (code ENOENT)')，路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是資料夾時reject說明字串'invalid fdSrc: must be an existing folder'；差異同步於前置檢查之後、列舉之前，來源或目標資料夾被移除或替換(列舉內之第二道檢查失敗)時，分別reject說明字串'invalid fdSrc: must be an existing folder'、'invalid fdTar: must be an existing folder'，此次不做任何刪除與寫入(排程第982項；原以空清單續行，來源者刪除目標內全部項目)；列舉來源或目標時子資料夾之取狀態失敗而非不存在(如EPERM)者，reject固定詞彙加錯誤碼(如'operation failed (code EPERM)')，此次不做任何刪除與寫入(排程第920項外審；原當成空資料夾，來源者刪除目標內之對應項目)，子資料夾已不存在者照舊視為已消失；以上保證及於決定刪除與寫入之列舉，刪除目標內多出之資料夾時會再讀取該資料夾，該讀取失敗時先前已刪除之項目不復原
+ * @returns {Promise} 回傳Promise，resolve回傳是否有進行同步的布林值，成功與失敗皆於所讀寫之檔案關閉後才落定(R-FS-STREAM-DONE-01；沒有檔案需要複製者亦同)，故可立即改名、刪除目標資料夾，引數無效時reject字串，其餘reject帶code之Error，由code得知原因(如來源資料夾不存在為'ENOENT'；R-FS-STATEERR-01)：路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是資料夾時reject訊息為'invalid fdSrc: must be an existing folder'之Error，不存在者code為'ENOENT'，檔案、連結與特殊項目為'ENOTDIR'；讀不到來源或目標之狀態、列舉或讀檔失敗(如無權限、同時開啟之檔案過多)，與複製失敗、刪除目標內多出之檔案或資料夾失敗者，reject訊息為'operation failed (code EPERM)'而code為該系統錯誤碼之Error(不帶路徑)，讀不到者不當成不存在；差異同步於前置檢查之後、列舉之前，來源或目標資料夾被移除或替換(列舉內之第二道檢查失敗)時，分別reject訊息為'invalid fdSrc: must be an existing folder'、'invalid fdTar: must be an existing folder'之Error(code同上依當時之種類)，此次不做任何刪除與寫入；列舉來源或目標時須進入之子資料夾讀不到(如EPERM)者，此次亦不做任何刪除與寫入(當成空資料夾者會刪除目標內之對應項目)，來源之項目於列舉途中消失者，reject訊息為'operation failed (code ENOENT)'、code為'ENOENT'之Error，來源之檔案於計算雜湊途中消失或換成資料夾者，reject訊息為'invalid fdSrc: must not change during the sync'、code為'ENOENT'或'EISDIR'之Error，皆不視同來源沒有，此次不做任何刪除與寫入；目標內有多出之項目將刪除時，於刪除之前再列舉來源兩次(連同首次共三次，每次之前等待30毫秒，不計算雜湊)，任一次見到將刪除之項目(如他程式移開後放回；首次列舉所無而只差大小寫者亦同)即reject訊息為'invalid fdSrc: must not change during the sync'、code為'EBUSY'之Error，將刪除之項目或其上下層於重新列舉途中消失者reject訊息為'operation failed (code ENOENT)'之Error；其他項目於重新列舉途中消失者，該次不算數而再列舉，重新列舉合計至多5次，有效者仍不足兩次即reject訊息為'operation failed (code ENOENT)'之Error；將寫入之檔案於最後一次重新列舉時已不在來源內者，reject訊息為'invalid fdSrc: must not change during the sync'、code為'ENOENT'之Error；以上皆不做任何刪除與寫入，可稍後再試；三次列舉時皆不在來源內者視為來源已刪除，故他程式反覆以「先刪除再重建」存檔者仍可能於每次列舉時都不在而使目標內之對應項目被刪除，重要資料夾之同步應避開寫入中之時段；同步之內容以首次列舉為準，其後才新增於來源者由下一次同步處理；複製途中來源之檔案消失或換成他種者，code依其當時之種類(消失為'ENOENT'，資料夾為'EISDIR')，訊息同為'invalid fdSrc: must not change during the sync'，惟於核對種類之後、開啟檔案之前才發生者為'operation failed (code ENOENT)'、'operation failed (code EISDIR)'，此時已完成之刪除與寫入不復原；來源有名稱無法以字串還原之項目(Windows為含單獨之surrogate者，其他平台為不是有效UTF-8者)，或差異同步時目標有此類項目者，每次皆reject code為'ENOENT'之Error，不做任何刪除與寫入，須先改名；目標內途中消失之項目略過，其後依來源重新寫入；以上保證及於決定刪除與寫入之列舉，刪除目標內多出之資料夾時會再讀取該資料夾，該讀取失敗時先前已刪除之項目不復原
  * @example
  * //need test in nodejs
  *
@@ -72,8 +88,8 @@ async function fsSyncFolderCore(fdSrc, fdTar, opt = {}) {
         return await core(fdSrc, fdTar, { path, fs, crypto, type })
     }
     catch (err) {
-        //opt不可讀之Error、前置檢查與複製失敗之字串、fsTreeFolderCore之readdirSync(EPERM等)Error、注入之fs拋出之任意值, 一律轉字串; 已為字串者原樣; 原生錯誤改固定詞彙加錯誤碼(不帶路徑)
-        return Promise.reject(fsErrMsg(err))
+        //前置檢查之說明字串原樣; 狀態不合、讀不到狀態與系統錯誤(列舉、讀檔、複製、刪除)為帶code之Error, 其餘(opt不可讀之Error、注入之fs拋出之任意值)同結果物件之error(R-FS-STATEERR-01); 原生錯誤改固定詞彙加錯誤碼(不帶路徑)
+        return Promise.reject(fsErrRej(err))
     }
 }
 
@@ -134,22 +150,83 @@ function keptOfSource(fdSrc, fpsSrc, fpsDel, fdTarAbs, { path, fs }) {
 }
 
 
-//copyMsgToSync, 複製端(fsCopyFolderCore、detachHardLink)之連結拒收訊息改以本函數之參數名稱呼, 其他錯誤依fsErrMsg
-function copyMsgToSync(err) {
-    if (err === MSG_COPY_SRC_LINK) {
-        return MSG_SYNC_SRC_LINK
-    }
-    if (err === MSG_COPY_TAR_LINK) {
-        return MSG_SYNC_TAR_LINK
-    }
-    if (err === MSG_COPY_OVERLAP) {
-        return MSG_SYNC_OVERLAP
-    }
-    return fsErrMsg(err)
+//COPY_TO_SYNC, 複製端(fsCopyFolderCore、fsCopyFileCore、detachHardLink)以其參數名稱呼之訊息 → 本函數之訊息
+let COPY_TO_SYNC = new Map([
+    [MSG_COPY_SRC_LINK, MSG_SYNC_SRC_LINK],
+    [MSG_COPY_TAR_LINK, MSG_SYNC_TAR_LINK],
+    [MSG_COPY_OVERLAP, MSG_SYNC_OVERLAP],
+    [MSG_COPY_SRC_FILE, MSG_SRC_CHANGED],
+    ['invalid fpSrc: must be an existing folder', 'invalid fdSrc: must be an existing folder'],
+    ['invalid fpTar: must be a folder or not exist', 'invalid fdTar: must be a folder or not exist'],
+])
+
+
+//copyErrToSync, 複製端之錯誤改以本函數之參數名稱呼: 狀態不合而訊息列於對照表者換訊息而保留其代碼, 其餘原樣交出
+function copyErrToSync(err) {
+    let msg = isStateErr(err) ? COPY_TO_SYNC.get(err.message) : undefined
+    return msg === undefined ? err : fsStateErr(msg, err.code)
 }
 
 
-//core, 差異同步; 任何失敗由fsSyncFolderCore統一轉字串reject
+//listErr, 列舉來源或目標之錯誤: 資料夾於前置檢查後被移除或替換者(MSG_FD之狀態不合)改以本函數之參數名稱name稱呼而保留其代碼, 其餘原樣交出
+function listErr(err, name) {
+    return isStateErr(err) && err.message === MSG_FD ? fsStateErr(`invalid ${name}: must be an existing folder`, err.code) : err
+}
+
+
+//treeSrc, 列舉來源全部層級(不給opt.levelLimit即窮舉全部, R-LEVEL-LIMIT-02), 途中消失之項目以其路徑呼叫onGone(可於其內拋錯而中止); 雜湊前與刪除前之列舉共用
+function treeSrc(fdSrc, onGone, { path, fs }) {
+    try {
+        return fsTreeFolderCore(fdSrc, { path, fs, [GONE_KEY]: onGone })
+    }
+    catch (err) {
+        throw listErr(err, 'fdSrc')
+    }
+}
+
+
+//srcHashErr, 計算來源檔案之雜湊失敗之錯誤: 該檔已消失(ENOENT、ENOTDIR)、換成資料夾(EISDIR)或換成他種者, 以本函數之參數名稱呼而保留其代碼(同copyErrToSync), 其餘原樣交出
+function srcHashErr(err) {
+    let code = isMissing(err) ? 'ENOENT' : codeOf(err)
+    return isStateErr(err) || code === 'ENOENT' || code === 'EISDIR' ? fsStateErr(MSG_SRC_CHANGED, code) : err
+}
+
+
+//chkSrcAgain, 刪除前重新列舉來源(R-FS-LIST-01規則8), 將刪除之項目vsDel不得在來源內: 首次列舉(各項之識別鍵為idsSrc)時暫時不在(他程式移開後放回, 或先刪除再重建)而列為多出者, 任一次列舉見到(種類同, 相對路徑同或只差大小寫)即拋出'EBUSY'; 首次已有者為只差大小寫之改名, 不計
+//  以列舉所得之名稱比對而不逐項取狀態: 不分大小寫之檔案系統上, 只差大小寫之改名(來源a.txt、目標A.txt)以A.txt取狀態亦為存在
+//  列舉途中消失之項目, 等於、包含或位於將刪除之項目者判不出其是否仍在, 以同首次列舉之形式拋出'ENOENT'; 與將刪除之項目無關者, 該次不算數而再列舉(消失者可能即為將改名成該項目之暫存檔), 至多MAX_RELIST次而有效者仍不足時同上失敗
+//  將寫入之檔案vsCopy於最後一次有效之列舉須仍在來源內, 否則於刪除之前即失敗: 刪除先於寫入, 其後才發現者目標之舊項目已刪(如只差大小寫之改名)而無從補寫
+async function chkSrcAgain(vsDel, vsCopy, idsSrc, listAgain) {
+    let fold = (s) => s.toLowerCase()
+    let idsDel = new Set(map(vsDel, (v) => fold(v.id)))
+    let rpsDel = [...new Set(map(vsDel, (v) => fold(v.rpath)))]
+    let isRelated = (rp) => rpsDel.some((p) => p === rp || p.startsWith(`${rp}/`) || rp.startsWith(`${p}/`))
+    let n = 0 //有效之次數
+    let idsNow = null //最後一次有效之列舉
+    for (let i = 0; i < MAX_RELIST && n < N_RELIST; i++) {
+        await delay(MS_RELIST)
+        let { vs, vsGone } = listAgain()
+        if (vs.some((v) => !idsSrc.has(v.id) && idsDel.has(fold(v.id)))) {
+            throw fsStateErr(MSG_SRC_CHANGED, 'EBUSY')
+        }
+        if (vsGone.some((v) => isRelated(fold(v.rpath)))) {
+            throw goneErr()
+        }
+        if (size(vsGone) === 0) {
+            n++
+            idsNow = new Set(map(vs, 'id'))
+        }
+    }
+    if (n < N_RELIST) {
+        throw goneErr()
+    }
+    if (vsCopy.some((v) => !idsNow.has(v.id))) {
+        throw fsStateErr(MSG_SRC_CHANGED, 'ENOENT')
+    }
+}
+
+
+//core, 差異同步; 任何失敗由fsSyncFolderCore統一轉為reject之值
 async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
 
     //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
@@ -168,6 +245,12 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
         return Promise.reject(msgDeps)
     }
 
+    //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
+    let msgName = chkFsWinName(fdTar, 'fdTar', { path })
+    if (msgName) {
+        return Promise.reject(msgName)
+    }
+
     //check, 雜湊演算法(安全相關opt, W-08): 給了而無效即拒絕, 先於任何複製與刪除, 且置於「目標不存在而整份複製」分支之前(該分支不經雜湊, 同一無效type不得有時拒絕有時成功); 允許集合為注入之crypto.getHashes()
     let msgType = chkHashType(type, { crypto })
     if (msgType) {
@@ -177,26 +260,34 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
         type = 'md5'
     }
 
-    //check
-    if (!fsIsFolderCore(fdSrc, { fs })) {
-        return Promise.reject('invalid fdSrc: must be an existing folder')
+    //check, 讀不到狀態者拋出該錯誤, 不當成不存在(R-FS-STATE-01)
+    let eSrc = entryOf(fdSrc, { fs })
+    if (eSrc.kind !== 'dir') {
+        throw wantErr(eSrc, 'folder', 'invalid fdSrc: must be an existing folder')
+    }
+
+    //check, 目標須為資料夾、指向資料夾之連結或不存在, 先於重疊判定與列舉(同fsCopyFolderCore; 來源為空資料夾者亦拒收)
+    let eTar = entryOf(fdTar, { fs })
+    let eTarTo = eTar.kind === 'link' ? entryOf(fdTar, { fs, followLink: true }) : eTar
+    if (eTarTo.kind !== 'dir' && eTarTo.kind !== 'none') {
+        throw wantErr(eTarTo, 'folder', 'invalid fdTar: must be a folder or not exist')
     }
 
     //check, 來源與目標相同或互相包含(以實際路徑判定)即拒收(R-FS-OVERLAP-01), 先於任何刪除與寫入
     if (isOverlap(fdSrc, fdTar, { fs, path })) {
-        return Promise.reject(MSG_SYNC_OVERLAP)
+        throw fsStateErr(MSG_SYNC_OVERLAP, 'EINVAL')
     }
 
     //b
     let b = false
 
-    //check
-    if (!fsIsFolderCore(fdTar, { fs })) {
+    //check, 目標不存在或本身為連結
+    if (eTar.kind !== 'dir') {
         //整份複製, 連結與硬連結之核對由fsCopyFolderCore於任何寫入前為之(R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-HARDLINK-01), 拒收訊息改以本函數之參數名稱呼
         let rc = await fsCopyFolderCore(fdSrc, fdTar, { path, fs, useSync: false })
         if (resultFailed(rc)) {
-            //原丟棄結果物件而恆回true(目標為既有檔案、上層為檔案等複製失敗時偽成功)
-            return Promise.reject(copyMsgToSync(rc.error))
+            //原丟棄結果物件而恆回true(上層為檔案等複製失敗時偽成功)
+            throw copyErrToSync(rc.error)
         }
         b = true
         return b
@@ -235,41 +326,53 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
         return vs
     }
 
-    //vfpsSrc, 列舉來源全部層級(不給opt.levelLimit即窮舉全部, R-LEVEL-LIMIT-02)後先核對各項目不是連結(R-FS-SYNC-LINK-01), 於雜湊、刪除與寫入之前拒收, 與整份複製一致: 目錄連結不被進入而呈現為空資料夾, 目標同名資料夾內之檔案會被視為多出而刪除; 核對之清單即據以刪寫之清單
-    //來源於前置檢查後、列舉前被移除或替換者, fsTreeFolderCore拋出而不回傳空陣列(排程第982項; 原以空陣列續行而刪除目標內全部項目), 改以本函數之參數名reject, 不做任何刪除與寫入
-    //子資料夾之取狀態失敗而非不存在(EPERM等)者亦拋出(strictSub, 外審sol #01; 原當成空資料夾而刪除目標內之對應項目), 以固定詞彙加錯誤碼reject, 不做任何刪除與寫入
-    let vfpsSrc = null
-    try {
-        vfpsSrc = fsTreeFolderCore(fdSrc, { path, fs, strictSub: true })
-    }
-    catch (err) {
-        if (fsErrMsg(err) === MSG_FD) {
-            return Promise.reject('invalid fdSrc: must be an existing folder')
-        }
-        throw err
-    }
+    //vfpsSrc, 列舉來源(treeSrc)後先核對各項目不是連結(R-FS-SYNC-LINK-01), 於雜湊、刪除與寫入之前拒收, 與整份複製一致: 目錄連結不被進入而呈現為空資料夾, 目標同名資料夾內之檔案會被視為多出而刪除; 核對之清單即據以刪寫之清單
+    //來源於前置檢查後、列舉前被移除或替換者, fsTreeFolderCore拋出而不回傳空陣列(以空陣列續行會刪除目標內全部項目), 改以本函數之參數名reject, 不做任何刪除與寫入
+    //子資料夾讀不到(EPERM等)者亦拋出(R-FS-LIST-01; 當成空資料夾者會刪除目標內之對應項目), 以固定詞彙加錯誤碼reject, 不做任何刪除與寫入
+    //途中消失之項目不得略過(略過者視同來源沒有, 會刪除目標內之對應項目), 拋出'ENOENT'
+    let vfpsSrc = treeSrc(fdSrc, () => {
+        throw goneErr()
+    }, { path, fs })
     if (vfpsSrc.some((v) => kindByLstat(v.path, { fs }) === 'link')) { //含lstat為資料夾而實際位於他處者(R-FS-REALDIR-01, 於_fsLink之kindOf)
-        return Promise.reject(MSG_SYNC_SRC_LINK)
+        throw fsStateErr(MSG_SYNC_SRC_LINK, 'EINVAL')
     }
-    vfpsSrc = await pmSeries(vfpsSrc, async(v) => {
-        v.hash = v.isFolder ? '' : await fsGetFileBasicHashCore(v.path, { fs, crypto, type })
-        return v
+    //列舉後、計算前消失之檔案不得視同來源沒有
+    await pmSeries(vfpsSrc, async(v) => {
+        try {
+            v.hash = v.isFolder ? '' : await fsGetFileBasicHashCore(v.path, { fs, crypto, type })
+        }
+        catch (err) {
+            throw srcHashErr(err)
+        }
     })
     let fpsSrc = map(vfpsSrc, (v) => v.path) //供刪除前之同一檔保護
     vfpsSrc = cvs(vfpsSrc, path.resolve(fdSrc))
     // console.log('vfpsSrc', vfpsSrc)
 
     //vfpsTar
-    //目標於前置檢查後、列舉前被移除或替換者同上reject(以本函數之參數名), 不做任何刪除與寫入(排程第982項; 原以空陣列續行而整份寫入)
+    //目標於前置檢查後、列舉前被移除或替換者同上reject(以本函數之參數名), 不做任何刪除與寫入(以空陣列續行會整份寫入)
+    //目標內途中消失之項目略過(不經回傳前之核對), 其後依新增處理而重新寫入; 名稱無法以字串還原者(R-FS-LIST-01規則11)不是消失而刪不掉亦比對不了, 拋出'ENOENT'
     let vfpsTar = null
+    let fpsGoneTar = []
     try {
-        vfpsTar = await fsTreeFolderWithHashCore(fdTar, { path, fs, crypto, type, forFile: true, forFolder: false, strictSub: true })
+        vfpsTar = await fsTreeFolderWithHashCore(fdTar, {
+            path,
+            fs,
+            crypto,
+            type,
+            forFile: true,
+            forFolder: false,
+            [GONE_KEY]: (fp) => {
+                fpsGoneTar.push(fp)
+            },
+        })
     }
     catch (err) {
-        if (fsErrMsg(err) === MSG_FD) {
-            return Promise.reject('invalid fdTar: must be an existing folder')
-        }
-        throw err
+        throw listErr(err, 'fdTar')
+    }
+    let isListed = listedReader({ fs, path })
+    if (fpsGoneTar.some((fp) => entryOf(fp, { fs }).kind === 'none' && isListed(fp))) {
+        throw goneErr()
     }
     vfpsTar = cvs(vfpsTar, path.resolve(fdTar))
     // console.log('vfpsTar', vfpsTar)
@@ -293,18 +396,29 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
     let fdTarAbs = path.resolve(fdTar)
     let fpTars = map([...vsDel, ...vsCopy], (v) => v.fpTar)
     if (fpTars.some((fp) => !isPathInside(fdTarAbs, fp, { path }))) {
-        return Promise.reject('invalid sync target: must be strictly inside fdTar')
-    }
-
-    //連結核對(R-FS-SYNC-LINK-01), 目標資料夾內之連結使刪除與寫入落到目標資料夾外, 全部核對先於任何刪除與寫入
-    if (crossesLink(fdTarAbs, fpTars, { path, fs })) {
-        return Promise.reject(MSG_SYNC_TAR_LINK)
+        throw fsStateErr('invalid sync target: must be strictly inside fdTar', 'EINVAL')
     }
 
     //同一檔保護(R-FS-SAMEFILE-01), 列為多出而與來源為同一檔之項目及含有它們之資料夾不刪除(視為已同步), 全部判定先於任何刪除
     if (size(vsDel) > 0) {
         let kept = keptOfSource(fdSrc, fpsSrc, map(vsDel, (v) => v.fpTar), fdTarAbs, { path, fs })
         vsDel = vsDel.filter((v) => !kept.has(v.fpTar))
+    }
+
+    //刪除前重新列舉來源(R-FS-LIST-01規則8), 不計算雜湊, 只有項目將刪除時才為之; 不符即reject, 不做任何刪除與寫入
+    if (size(vsDel) > 0) {
+        await chkSrcAgain(vsDel, vsCopy, new Set(map(vfpsSrc, 'id')), () => {
+            let fpsGone = []
+            let vs = treeSrc(fdSrc, (fp) => {
+                fpsGone.push({ path: fp })
+            }, { path, fs })
+            return { vs: cvs(vs, path.resolve(fdSrc)), vsGone: cvs(fpsGone, path.resolve(fdSrc)) }
+        })
+    }
+
+    //連結核對(R-FS-SYNC-LINK-01), 目標資料夾內之連結使刪除與寫入落到目標資料夾外, 全部核對先於任何刪除與寫入; 置於重新列舉(含等待)之後, 使核對與刪除之間隔最短
+    if (crossesLink(fdTarAbs, fpTars, { path, fs })) {
+        throw fsStateErr(MSG_SYNC_TAR_LINK, 'EINVAL')
     }
 
     //先針對fdTar內刪除已消失之資料夾
@@ -315,7 +429,7 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
             let rd = fsDeleteFolderCore(fpTar, { fs, path }) //path.join供其rmTree走訪(R-FS-REALDIR-01)
             if (resultFailed(rd)) {
                 //原丟棄結果物件, 刪除失敗(被占用、無權限等)仍回true而目標殘留多出之資料夾
-                return Promise.reject(fsErrMsg(rd.error))
+                throw rd.error
             }
         }
     })
@@ -328,7 +442,7 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
             let rd = fsDeleteFileCore(fpTar, { fs })
             if (resultFailed(rd)) {
                 //原丟棄結果物件, 刪除失敗(被占用、無權限等)仍回true而目標殘留多出之檔案
-                return Promise.reject(fsErrMsg(rd.error))
+                throw rd.error
             }
         }
     })
@@ -345,7 +459,7 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
             bSame = detachHardLink(fpSrc, fpTar, { fs })
         }
         catch (err) {
-            return Promise.reject(copyMsgToSync(toResultError(err)))
+            throw copyErrToSync(err)
         }
         if (bSame) {
             nSame++
@@ -354,7 +468,7 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
         let rc = await fsCopyFileCore(fpSrc, fpTar, { path, fs, useSync: false })
         if (resultFailed(rc)) {
             //原丟棄結果物件, 複製失敗仍回true
-            return Promise.reject(fsErrMsg(rc.error))
+            throw copyErrToSync(rc.error)
         }
     })
 

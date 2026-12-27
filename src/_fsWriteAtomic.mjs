@@ -1,10 +1,11 @@
 import fsParentDir from './_fsParentDir.mjs'
+import { mkdirDeep } from './fsCreateFolderCore.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import chkFsWinName from './_chkFsWinName.mjs'
 import isu8arr from './isu8arr.mjs'
-import fsIsFolderCore from './fsIsFolderCore.mjs'
-import { isProtectedFilePath } from './_fsLink.mjs'
-import { codeOf, tmpPathOf, readCoreOpt, targetKind, commitTmp, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
+import { isProtectedFilePath, statFollowOrNull } from './_fsLink.mjs'
+import { codeOf, tmpPathOf, readCoreOpt, wantErr, targetKind, commitTmp, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
 //原子寫入(暫存檔加rename)之單一實作, 內部共用不對外(R-FS-ATOMIC-01、R-FS-ATOMIC-02): fsWriteTextAtomic(Core)(utf-8文字)與fsWriteBufferAtomic(Core)(二進位)皆經此, 不各寫一份
@@ -99,21 +100,30 @@ function work(fp, c, opt, st, kind, fixed) {
         return { error: msgDeps }
     }
 
+    //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
+    let msgName = chkFsWinName(fp, 'fp', { path: o.path })
+    if (msgName) {
+        return { error: msgName }
+    }
+
     //check, 目標須不存在或為一般檔案(含硬連結: 改名只取代此一目錄項); 資料夾、連結(符號連結、junction、掛載點型目錄連結: 不經連結寫入其指向, 亦不取代連結本身)、特殊項目拒收, 不重試(同fsCopyFileSafeCore)
     let kindTar = targetKind(fp, { fs })
     if (kindTar !== 'none' && kindTar !== 'file') {
-        return { error: MSG_KIND }
+        return { error: wantErr({ kind: kindTar }, 'file', MSG_KIND) }
     }
 
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(recursive: 已存在之資料夾或指向資料夾之連結不視為錯誤; 沒有要建立之資料夾(純檔名即本進程工作目錄、UNC根)時為''而不建立), 失敗即回報建立之錯誤
-    //  opt.createParent為false者不建立(排程第917項, gm916b裁5): 上層須為資料夾(跟進連結, 判定同fsIsFolderCore之followLink, 需statSync), 否則回報MSG_PARENT, 不建立任何項目
+    //  opt.createParent為false者不建立(排程第917項, gm916b裁5): 上層須為資料夾(跟進連結, 只取statSync), 否則回報MSG_PARENT(不存在為ENOENT, 為檔案等為ENOTDIR), 讀不到狀態者拋原錯誤(R-FS-STATE-01), 皆不建立任何項目
     let fd = fsParentDir(fp, { path: o.path })
     if (fd !== '') {
         if (o.createParent) {
-            fs.mkdirSync(fd, { recursive: true })
+            mkdirDeep(fd, fs)
         }
-        else if (!fsIsFolderCore(fd, { fs, followLink: true })) {
-            return { error: MSG_PARENT }
+        else {
+            let s = statFollowOrNull(fd, { fs })
+            if (s === null || !s.isDirectory()) {
+                return { error: wantErr({ kind: s === null ? 'none' : 'other' }, 'folder', MSG_PARENT) }
+            }
         }
     }
 
