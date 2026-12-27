@@ -9,7 +9,7 @@ import groupBy from 'lodash-es/groupBy.js'
 import join from 'lodash-es/join.js'
 import find from 'lodash-es/find.js'
 import sortBy from 'lodash-es/sortBy.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
+import cloneData from './cloneData.mjs'
 import sep from './sep.mjs'
 import isestr from './isestr.mjs'
 import isarr from './isarr.mjs'
@@ -817,7 +817,7 @@ function filepathToTree(fps, opt = {}) {
             // id: r.cfp,
             // pas,
             // parentId: pacfp,
-            data: cloneDeep(v),
+            data: cloneData(v),
         }
 
         return t
@@ -926,7 +926,7 @@ function filepathToTree(fps, opt = {}) {
                         _indOri: indOri,
                         _indNormalize: indNormalize,
                         ns: size(ts),
-                        ts: cloneDeep(ts),
+                        ts: cloneData(ts),
                         pathInfors,
                         _type: 'folder',
                         type: 'array',
@@ -943,7 +943,7 @@ function filepathToTree(fps, opt = {}) {
                         _indOri: indOri,
                         _indNormalize: indNormalize,
                         ns: size(ts),
-                        ts: cloneDeep(ts),
+                        ts: cloneData(ts),
                         pathInfors,
                         _type: 'file',
                         type: 'node',
@@ -1107,7 +1107,7 @@ function filepathToTree(fps, opt = {}) {
                 _indOri: null,
                 _indNormalize: null,
                 ns: size(ts),
-                ts: cloneDeep(ts),
+                ts: cloneData(ts),
                 pathInfors: genParentIds(ts),
                 _type: 'folder',
                 type: 'array',
@@ -1178,11 +1178,11 @@ function filepathToTree(fps, opt = {}) {
         })
 
     }
-    // console.log('treeItems(add folder)', cloneDeep(treeItems))
+    // console.log('treeItems(add folder)', cloneData(treeItems))
     // console.log('kpPathFd', kpPathFd)
 
-    //cloneDeep
-    let treeItemsFolder = cloneDeep(treeItems)
+    //cloneData
+    let treeItemsFolder = cloneData(treeItems)
     // console.log('treeItemsFolder', treeItemsFolder)
 
     //kpPathFl, 從上層開始建構file
@@ -1233,7 +1233,7 @@ function filepathToTree(fps, opt = {}) {
         })
 
     }
-    // console.log('treeItems(add file)', cloneDeep(treeItems))
+    // console.log('treeItems(add file)', cloneData(treeItems))
     // console.log('kpPathFl', kpPathFl)
 
     // //check

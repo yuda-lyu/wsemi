@@ -116,17 +116,10 @@ function mdTable(heads, rows, opt = {}) {
     }
     let nr = lengthOf(rows, 'rows')
 
-    //aligns, 於檢測當下複製(只取欄數內者), 其後只用副本
-    let aligns = []
+    //aligns, 取檢測當下之副本(只讀欄數內者)
     let desc = `'left', 'center', 'right'`
     let rd = getOptReader('wsemi mdTable', opt, { keys: ['aligns'] })
-    rd('aligns', null, (v) => {
-        if (!Array.isArray(v)) {
-            return false
-        }
-        aligns = Array.from({ length: n }, (_, j) => v[j])
-        return true
-    }, `an array of ${desc}`, 'no alignment')
+    let aligns = rd.arr('aligns', [], { take: n }, `an array of ${desc}`, 'no alignment')
     let jBad = aligns.findIndex((v) => v !== undefined && v !== null && v !== '' && !SEP.has(v))
     if (jBad >= 0) {
         rd.warn(`aligns[${jBad}]`, `one of ${desc}`)

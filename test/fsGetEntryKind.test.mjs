@@ -245,6 +245,75 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
 
     })
 
+    //第1627項: 名稱取自外部清單者逐一查有無時, 過長之名稱不可能存在, 由呼叫端指定視為不存在; 預設不變
+    describe(`opt.tooLongAsNone(第1627項)`, function() {
+
+        let F = `/a/${SECRET}.txt`
+
+        it(`恰為true時, 取項目本身之狀態得ENAMETOOLONG為{ success: 'none' }, 不呼叫funLog; 未給、false與非布林者為{ error }(對照)`, function() {
+            let run = (opt) => {
+                let logs = []
+                let s = stubFs((fp) => {
+                    throw mkErr('ENAMETOOLONG', fp)
+                })
+                let r = fsGetEntryKindCore(F, { fs: s.fs, funLog: (...a) => logs.push(a[0]), ...opt })
+                return [r.success, r.error === undefined ? undefined : r.error.message, logs]
+            }
+            assert.strict.deepStrictEqual(run({ tooLongAsNone: true }), ['none', undefined, []])
+            for (let v of [undefined, null, false, 1, 'true', {}]) {
+                assert.strict.deepStrictEqual(run({ tooLongAsNone: v }), [undefined, 'operation failed (code ENAMETOOLONG)', [LABEL]], String(v))
+            }
+        })
+
+        it(`其他錯誤碼不受影響: EPERM、EACCES、EBUSY、ELOOP、EIO仍為{ error }, ENOENT、ENOTDIR仍為'none', 存在之項目照其種類`, function() {
+            for (let c of ['EPERM', 'EACCES', 'EBUSY', 'ELOOP', 'EIO']) {
+                let s = stubFs((fp) => {
+                    throw mkErr(c, fp)
+                })
+                assert.strict.deepStrictEqual(errShape(fsGetEntryKindCore(F, { fs: s.fs, tooLongAsNone: true }).error), sysShape(c), c)
+            }
+            for (let c of ['ENOENT', 'ENOTDIR']) {
+                let s = stubFs((fp) => {
+                    throw mkErr(c, fp)
+                })
+                assert.strict.deepStrictEqual(fsGetEntryKindCore(F, { fs: s.fs, tooLongAsNone: true }), { success: 'none' }, c)
+            }
+            assert.strict.deepStrictEqual(fsGetEntryKindCore(F, { fs: stubFs(() => statOf('file')).fs, tooLongAsNone: true }), { success: 'file' })
+        })
+
+        it(`只取一次狀態, 由該次之錯誤判定: 第一次為EACCES者即為失敗, 其後才會得ENAMETOOLONG者不影響`, function() {
+            let n = 0
+            let fsx = {
+                lstatSync: (fp) => {
+                    n++
+                    throw mkErr(n === 1 ? 'EACCES' : 'ENAMETOOLONG', fp)
+                },
+            }
+            assert.strict.deepStrictEqual([errShape(fsGetEntryKindCore(F, { fs: fsx, tooLongAsNone: true }).error), n], [sysShape('EACCES'), 1])
+        })
+
+        it(`項目存在(狀態取得到)而核對實際位置得ENAMETOOLONG者不當成不存在: 仍為{ error }`, function() {
+            let m = makeMemFs(path.win32, { dirs: ['C:\\w\\d'] })
+            let fsx = {
+                ...m.fs,
+                realpathSync: (fp) => {
+                    throw mkErr('ENAMETOOLONG', fp)
+                },
+            }
+            for (let opt of [{ tooLongAsNone: true }, {}]) {
+                let r = fsGetEntryKindCore('C:\\w\\d', { fs: fsx, path: path.win32, ...opt })
+                assert.strict.deepStrictEqual([r.success, errShape(r.error)], [undefined, sysShape('ENAMETOOLONG')])
+            }
+        })
+
+        it(`公開版: 實體檔案系統上超過系統上限之路徑, 未給為{ error }(code ENAMETOOLONG), 給true為'none'; 單段超過255字元者給true亦為'none'`, function() {
+            let long = path.join(__dirname, 'x'.repeat(40000))
+            assert.strict.deepStrictEqual(errShape(fsGetEntryKind(long).error), sysShape('ENAMETOOLONG'))
+            assert.strict.deepStrictEqual(fsGetEntryKind(long, { tooLongAsNone: true }), { success: 'none' })
+            assert.strict.deepStrictEqual(fsGetEntryKind(path.join(__dirname, 'x'.repeat(300)), { tooLongAsNone: true }), { success: 'none' })
+        })
+    })
+
     describe(`第二道核對(R-FS-REALDIR-01; 記憶體fs, Windows語意path.win32)與三態`, function() {
 
         let p = path.win32
@@ -594,7 +663,7 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
             let code = s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
             assert.ok(/import \{ kindOne \} from '\.\/_fsSafe\.mjs'/.test(code))
             assert.strict.deepStrictEqual(code.match(/\.(lstatSync|statSync|realpathSync|readdirSync)\b/g), null) //相依檢查之名稱字串('lstatSync')不是呼叫
-            assert.ok(/kindOne\(fp, fs\)/.test(code))
+            assert.ok(/kindOne\(fp, fs, dep\.tooLongAsNone === true\)/.test(code))
         })
 
         it(`index.mjs匯出fsGetEntryKind與fsGetEntryKindCore(外審B 15; 為整行, 被註解掉者不算)`, function() {
@@ -603,7 +672,7 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
             assert.strict.strictEqual(/^export \{ default as fsGetEntryKindCore \} from '\.\/fsGetEntryKindCore\.mjs'\r?$/m.test(c), true)
         })
 
-        it(`kindOne只有(fp, fs)兩個參數: 全庫無一呼叫給第3個引數, 呼叫站點為fsGetEntryKindCore 1處與_fsSafe 4處`, function() {
+        it(`kindOne之第3個引數(tooLongAsNone)只有fsGetEntryKindCore給: _fsSafe內之呼叫(寫入目標、刪除)皆不給, 過長者照拋; 呼叫站點為fsGetEntryKindCore 1處與_fsSafe 4處`, function() {
             let hits = []
             let sites = {}
             let unparsed = []
@@ -622,7 +691,7 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
                 }
             }
             assert.strict.deepStrictEqual(unparsed, [], 'kindOne之呼叫之引數含括號, 守門之正則無法判定引數數')
-            assert.strict.deepStrictEqual(hits, [])
+            assert.strict.deepStrictEqual([...hits].sort(), ['_fsSafe.mjs', 'fsGetEntryKindCore.mjs'], '_fsSafe之1處為定義')
             assert.strict.deepStrictEqual(sites, { '_fsSafe.mjs': 5, 'fsGetEntryKindCore.mjs': 1 }, '_fsSafe: 定義1處、entryOf 1處、targetKind 1處、removeEntry 2處')
         })
 

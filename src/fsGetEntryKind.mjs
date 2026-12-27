@@ -11,6 +11,7 @@ import { kindWith } from './fsGetEntryKindCore.mjs'
  * @memberOf wsemi
  * @param {String} fp 輸入路徑字串，須為非空字串且不含NUL字元，無效者回傳{ error }(不走到fs，與路徑不存在分開)
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(只讀其自有屬性)，非一般物件或不可讀時各鍵取預設，固定使用內建fs(不讀opt.fs)，預設{}
+ * @param {Boolean} [opt.tooLongAsNone=false] 輸入是否將名稱或路徑過長(取項目本身之狀態即得錯誤碼ENAMETOOLONG)視為不存在而回傳{ success: 'none' }布林值，須為true才生效；過長之名稱不可能存在於該檔案系統，故名稱取自外部清單(如他處匯出之檔名、網址)而逐一查有無者適用；呼叫端指定之單一目標不適用：其後之寫入必失敗，視為不存在會使該錯誤延後才出現；預設false(回傳{ error })
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，格式為(label, { errType, errCode }, detail)=>{}，給予時只交給它而不寫console，預設null
  * @returns {Object} 回傳結果物件，成功為{ success: kind }，kind為'none'、'file'、'folder'、'link'、'other'之一；失敗為{ error }：路徑無效時error為說明字串'invalid fp: must be a non-empty string without NUL'(不回顯輸入值)；Node原生錯誤(如EPERM、EACCES、EBUSY、ELOOP)error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(不帶路徑，保留其code)；呼叫端以chkFsResult(fsGetEntryKind(fp), '<固定訊息>')取kind或拋錯

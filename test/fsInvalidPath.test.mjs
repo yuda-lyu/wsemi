@@ -106,7 +106,8 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
                             ok = rec.type === 'return' && rec.val === false
                         }
                         else if (s.kind === 'env') {
-                            ok = rec.type === 'return' && JSON.stringify(rec.val) === JSON.stringify({ error: em })
+                            let state = ['fsReadJson', 'fsReadJsonCore'].includes(s.name) ? { state: 'unreadable' } : {} //此二函數之失敗結果另帶state(第1627項)
+                            ok = rec.type === 'return' && JSON.stringify(rec.val) === JSON.stringify({ error: em, ...state })
                         }
                         else if (s.kind === 'rej') {
                             ok = rec.type === 'reject' && rec.val === em

@@ -277,6 +277,31 @@ describe(`fsStateCore`, function() {
 
     })
 
+    //規格: src/_fsLink.mjs之copyTarOf說明(R-FS-HARDLINK-01、R-FS-SYNC-ATOMIC-01規則3)
+    describe(`_fsLink: copyTarOf`, function() {
+
+        let S = 'C:\\w\\s.txt'
+        let T = 'C:\\w\\t.txt'
+
+        it(`readOnly is true only for a hard-linked target without any write permission; a target with one name has all flags false`, function() {
+            let of = (more) => {
+                let { same, hard, readOnly } = lk.copyTarOf(S, T, stub({ lstat: [statOf('file', more), statOf('file', { ino: 6 })] }))
+                return [same, hard, readOnly]
+            }
+            let modes = [0o100444, 0o100555, 0o100644, 0o100464, 0o100446, 0o100666, undefined]
+            assert.deepEqual(modes.map((mode) => of({ nlink: 2, mode })), [true, true, false, false, false, false, false].map((v) => [false, true, v]))
+            assert.deepEqual(of({ nlink: 1, mode: 0o100444 }), [false, false, false])
+            assert.deepEqual(of({ nlink: 2, ino: 6, mode: 0o100444 }), [true, false, false]) //目標即來源本身
+        })
+
+        it(`a Windows named pipe as the target: all flags are false and the state is not read`, function() {
+            let p = stub({ lstat: 'dir' })
+            assert.deepEqual(lk.copyTarOf(S, '\\\\.\\pipe\\x', p), { same: false, hard: false, readOnly: false, id: null })
+            assert.equal(p.calls.lstat, 0)
+        })
+
+    })
+
     describe(`_fsSafe: entryOf(R-FS-STATE-01)`, function() {
 
         let P = 'C:\\w\\p'

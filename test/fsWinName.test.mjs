@@ -11,9 +11,11 @@ import { READS, WRITES, faultRealFs } from './tools/fsFaultKit.mjs'
 import { ARGV_SCALE, scaleOk } from './tools/workScale.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
+import chkPath from '../src/chkPath.mjs'
+import getOptReader from '../src/getOptReader.mjs'
 
 
-//將建立之檔案或資料夾之路徑是否含Windows上其他程式無法開啟或刪除之名稱(規則R-FS-WINNAME-01), 判定之單一實作為src/_chkFsWinName.mjs
+//將建立之檔案或資料夾之路徑是否含Windows上其他程式無法開啟或刪除之名稱(規則R-FS-WINNAME-01), 字面判定之單一實作為src/_winNameRule.mjs, 寫檔函數經src/_chkFsWinName.mjs(加上平台), chkPath之opt.winName經src/_chkPathMsg.mjs
 //  只看字面, 不碰檔案系統; 平台語意以注入之path.win32、path.posix指定, 與執行測試之平台無關
 //  各函數之接線: 以實體檔案系統(只在Windows)與記憶體檔案系統(posix語意)驗; 夾具在test/_tmp/fsWinName之下, 以'\\?\'起首之絕對路徑列出與清除(一般寫法刪不到'a.'、'a '等名稱); 不連網(fetch換替身)
 let MSG = (name) => `invalid ${name}: must not contain a name that is reserved on Windows or ends with a dot or space`
@@ -135,6 +137,7 @@ let SITES = [
     ['fsDownloadFile', 'fpOut', (f, t, o) => f(U, t, o), { how: 'reject', core: true }],
     ['fsDownloadFileVerify', 'fpOut', (f, t, o) => f(U, t, { sha256: sha(body) }, { ...o, fetch: fetchFake }), { how: 'earg', core: true, pre: '' }],
     ['fsEnsureBins', 'opt.cacheDir', (f, t, o) => f(MF, { ...o, pkgRoot: J('src'), cacheDir: t, env: {}, fetch: fetchFake }), { how: 'earg', core: true, pre: 'fsEnsureBins: ' }],
+    ['fsEnsureBins', 'opt.pkgRoot', (f, t, o) => f(MF, { ...o, pkgRoot: t, env: {}, fetch: fetchFake }), { how: 'earg', core: true, pre: 'fsEnsureBins: ' }], //未給opt.cacheDir與W_BIN_CACHE: 快取夾為<opt.pkgRoot>/bin-cache
     ['fsRenameFile', 'fpNew', (f, t, o) => f(J('s.txt'), t, o), { how: 'result', core: true }],
     ['fsRenameFileSafe', 'fpNew', (f, t, o) => f(J('s.txt'), t, o), { how: 'result', core: true }],
     ['fsCreateFolder', 'fd', (f, t, o) => f(t, o), { how: 'result', core: true }],
@@ -329,7 +332,7 @@ describe(`fsWinName`, function() {
 
         it(`imports no Node built-in module (it is shared with functions used in browsers)`, function() {
             let names = [...importClosure(['./src/_chkFsWinName.mjs'])]
-            for (let n of ['_fsParentDir.mjs', '_winDevName.mjs', '_fsLink.mjs']) { //走訪範圍: 含已知之相依
+            for (let n of ['_fsParentDir.mjs', '_winDevName.mjs', '_winNameRule.mjs']) { //走訪範圍: 含已知之相依
                 assert.ok(names.includes(n), n)
             }
             let outer = names.flatMap((n) => sourcesOf(fs.readFileSync(path.resolve('./src', n), 'utf8'))).filter((s) => !s.startsWith('.'))
@@ -431,6 +434,43 @@ describe(`fsWinName`, function() {
                 for (let [title, run] of waysOf(site)) {
                     let [r, n] = await counted(() => failOf(() => run(long('d', 'a.', '..', 'b.txt'))))
                     assert.deepEqual([r, n], [wantOf(site), { reads: [], writes: [] }], title)
+                }
+            }
+        })
+
+        //fsEnsureBins之快取夾來源: opt.cacheDir、環境變數W_BIN_CACHE、opt.pkgRoot依序取第一個有給者, 只判定實際採用者; 訊息指出來源之名稱, 環境變數不印其值
+        it(`fsEnsureBins: a cache folder taken from W_BIN_CACHE is checked like opt.cacheDir; the message names the variable and does not show its value`, async function() {
+            let old = tree()
+            for (let [title, f] of [['fsEnsureBins', w.fsEnsureBins], ['fsEnsureBinsCore', (m, o) => w.fsEnsureBinsCore(m, { ...depsAll, ...o })]]) {
+                let run = (o) => failOf(() => f(MF, { pkgRoot: J('src'), fetch: fetchFake, ...o }))
+                for (let bad of BAD) {
+                    for (let t of [J('d') + `\\${bad}\\cache`, ...(bad.endsWith(' ') ? [] : [J('d') + `\\${bad}`])]) { //變數之值去頭尾空白後取用, 以空白結尾者為另一名稱
+                        let [r, n] = await counted(() => run({ env: { W_BIN_CACHE: t } }))
+                        assert.deepEqual([r, n], [['throw', 'Error', 'fsEnsureBins: ' + MSG('W_BIN_CACHE'), 'E_ARG'], { reads: [], writes: [] }], `${title}, ${JSON.stringify(t)}`)
+                    }
+                }
+                assert.deepEqual([tree(), nFetch], [old, 0], title)
+            }
+        })
+
+        it(`fsEnsureBinsCore: the platform is taken from the injected path: such a name in W_BIN_CACHE is refused with path.win32 and passes this check with path.posix`, async function() {
+            let old = tree()
+            //opt.mirror於快取夾之判定之後才檢查: 得其訊息即表示名稱已通過
+            let run = (P) => failOf(() => w.fsEnsureBinsCore(MF, { ...depsAll, path: P, pkgRoot: J('src'), env: { W_BIN_CACHE: '/x/a.' }, fetch: fetchFake, mirror: 5 }))
+            assert.deepEqual(await run(path.win32), ['throw', 'Error', 'fsEnsureBins: ' + MSG('W_BIN_CACHE'), 'E_ARG'])
+            assert.deepEqual(await run(path.posix), ['throw', 'Error', 'fsEnsureBins: invalid opt.mirror: must be a string', 'E_ARG'])
+            assert.deepEqual([tree(), nFetch], [old, 0])
+        })
+
+        it(`fsEnsureBins: only the source that is used is checked: W_BIN_CACHE and opt.pkgRoot with opt.cacheDir given, opt.pkgRoot with W_BIN_CACHE given`, async function() {
+            for (let [title, f] of [['fsEnsureBins', w.fsEnsureBins], ['fsEnsureBinsCore', (m, o) => w.fsEnsureBinsCore(m, { ...depsAll, ...o })]]) {
+                for (let [o, made] of [
+                    [{ pkgRoot: J('src'), cacheDir: J('d', 'c1'), env: { W_BIN_CACHE: J('d') + '\\a.' } }, ['c1']],
+                    [{ pkgRoot: J('d') + '\\a.', cacheDir: J('d', 'c2'), env: {} }, ['c2']],
+                    [{ pkgRoot: J('d') + '\\a.', env: { W_BIN_CACHE: J('d', 'c3') } }, ['c3']],
+                ]) {
+                    build()
+                    assert.deepEqual([await failOf(() => f(MF, { fetch: fetchFake, ...o })), fs.readdirSync(long('d'))], [null, made], title)
                 }
             }
         })
@@ -549,6 +589,102 @@ describe(`fsWinName`, function() {
             }
         })
 
+    })
+
+    //第1627項: 使用端於工作開始前先檢查輸出路徑, 判定須恰同寫檔函數之拒收(不多拒、不少拒)
+    //  受保護路徑(R-FS-PROTECTED-01)由寫檔函數先行拒收而為另一訊息, 該類另以chkPath之opt.file比對; opt.file之最末段另套更嚴之檔名規則(如拒收'nul.txt'), 故與寫檔函數對拍者只給winName
+    describe(`chkPath with { winName: true } gives the same answer as the functions that write`, function() {
+
+        //NAMES, 名稱: 拒收者、相似而可用者
+        let NAMES = [...BAD, 'nul', 'PRN', 'aux', 'COM0', 'lpt9', 'CONOUT$', 'com\xB2', 'b. ', 'b .', 'nul.', 'nul ', 'x:', 'ok', 'ok:s', 'nul.txt', 'con.tar.gz', 'NUL .txt', 'COM10', 'NULL', '.a', '..a', ' a', '\u3000', 'a\u3000', '...a']
+        //POS, 段位: 最末、中間、首段、結尾帶分隔字元、其後接'..'、其前接'.'
+        let POS = {
+            'last': (mk, n) => mk('d', n),
+            'middle': (mk, n) => mk('d', n, 'b.txt'),
+            'first': (mk, n) => mk(n, 'b.txt'),
+            'alone': (mk, n) => mk(n),
+            'trailing separator': (mk, n) => mk('d', n) + '\\',
+            'followed by ..': (mk, n) => mk('d', n, '..', 'b.txt'),
+            'after .. and .': (mk, n) => mk('x', '..', '.', n, 'b.txt'),
+        }
+        let FNS = [
+            ['fsWriteTextAtomicCore', 'fp', (t, o) => w.fsWriteTextAtomicCore(t, 'x', o)],
+            ['fsWriteTextCore', 'fp', (t, o) => w.fsWriteTextCore(t, 'x', o)],
+            ['fsCreateFolderCore', 'fd', (t, o) => w.fsCreateFolderCore(t, o)],
+        ]
+
+        for (let [fn, p, run] of FNS) {
+            for (let [plat, P] of [['win32', path.win32], ['linux', path.posix]]) {
+                it(`${fn}, ${plat}: ${NAMES.length} names × ${Object.keys(POS).length} positions × ${Object.keys(FORMS).length} forms, 0 different (message included)`, function() {
+                    let n = 0
+                    let refused = 0
+                    let prot = 0
+                    let diff = []
+                    for (let [form, mk] of Object.entries(FORMS)) {
+                        for (let [pos, at] of Object.entries(POS)) {
+                            for (let name of NAMES) {
+                                let t = at(mk, name)
+                                let r = run(t, { fs: makeMemFs(P, {}).fs, path: P, crypto })
+                                let got = typeof r.error === 'string' && r.error.startsWith('invalid f') ? r.error : '' //入口之拒收; 其餘(寫成或fs之錯誤)為放行
+                                let isProt = got === `invalid ${p}: must be a file path`
+                                let exp = chkPath(t, p, { [isProt ? 'file' : 'winName']: true, platform: plat })
+                                n++
+                                prot += isProt ? 1 : 0
+                                refused += got.includes('reserved on Windows') ? 1 : 0
+                                if (got !== exp) {
+                                    diff.push([form, pos, name, got, exp])
+                                }
+                            }
+                        }
+                    }
+                    assert.deepEqual(diff.slice(0, 5), [])
+                    assert.equal(n, NAMES.length * 7 * 10)
+                    assert.equal(plat === 'win32' ? refused > 500 : refused === 0, true, String(refused)) //兩種結果皆有案例
+                    assert.equal(fn === 'fsCreateFolderCore' ? prot === 0 : prot > 0 && prot < n / 4, true, String(prot)) //受保護路徑只占少數, 其餘皆以winName比對
+                })
+            }
+        }
+
+        it(`on Windows, the real fsWriteTextAtomic and fsCreateFolder refuse exactly the paths that chkPath refuses`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let n = 0
+            let refused = 0
+            try {
+                build()
+                await inBase(async () => {
+                    for (let [form, at] of Object.entries(PLACES)) {
+                        for (let name of NAMES.filter((v) => !v.includes(':'))) {
+                            for (let segs of [[name], [name, 'b.txt'], ['x', name]]) {
+                                for (let [f, p] of [['fsWriteTextAtomic', 'fp'], ['fsCreateFolder', 'fd']]) {
+                                    wipe(long('d'))
+                                    fs.mkdirSync(long('d'))
+                                    let t = at(...segs)
+                                    let exp = chkPath(t, p, { winName: true })
+                                    let r = f === 'fsCreateFolder' ? w[f](t) : w[f](t, 'x')
+                                    assert.deepEqual([r.error || '', fs.readdirSync(long('d')).length > 0], [exp, exp === ''], `${f}, ${form}, ${JSON.stringify(segs)}`)
+                                    n++
+                                    refused += exp === '' ? 0 : 1
+                                }
+                            }
+                        }
+                    }
+                })
+            }
+            finally {
+                wipe(long())
+            }
+            assert.equal(fs.existsSync(fdBase), false)
+            assert.equal(n > 400 && refused > 100 && refused < n, true, `${n} ${refused}`)
+        })
+
+        it(`rd.strictPath of getOptReader passes winName and platform on`, function() {
+            let rd = getOptReader('t', { fpOut: 'nul/a.txt' })
+            assert.throws(() => rd.strictPath('fpOut', '', { file: true, winName: true, platform: 'win32' }), { message: MSG('opt.fpOut') })
+            assert.equal(rd.strictPath('fpOut', '', { file: true, winName: true, platform: 'linux' }), 'nul/a.txt')
+            assert.equal(rd.strictPath('fpOut', '', { file: true }), 'nul/a.txt')
+        })
     })
 
     describe(`the Core functions with the semantics of another platform (opt.path)`, function() {

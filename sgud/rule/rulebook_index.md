@@ -15,7 +15,7 @@
 - `R-CODEC-ERR-01` → `rulebook_exec.md`: R-CODEC-ERR-01 codec 之錯誤值轉換與失敗回報:只轉真 Error、catch 不外拋
 - `R-DIAG-02` → `rulebook_diag_stream.md`: R-DIAG-02 串流文字之遮罩一律經 `genDiagStreamMasker`(逐列、與 maskDiagText 同一套規則、長列分段不切開命中、與塊之切法無關)
 - `R-DIAG-01` → `rulebook_diag.md`(規則 1~12)、`rulebook_diag_ext.md`(規則 13~29、盤點、限制)、`rulebook_diag_log.md`(測試、變更紀錄): R-DIAG-01 診斷輸出與遮罩一律經 wsemi 之共用函數(單一實作、預設不輸出資料值、對外錯誤值不含憑證、永不拋錯且有界、一份共用語料)〔2026-12-26 續拆:本檔現留 R-DIAG-01、規則 14～15、規則 18～20、規則 22、規則 27、盤點與限制;其餘見下列各列〕
-- `R-DIAG-01(規則 13、16、17、21、23～26、28、29)` → `rulebook_diag_mask.md`: 診斷輸出與遮罩(續): 秘密清單無法使用即 fail-closed、控制字元與權杖之遮罩、已知秘密之 JSON 跳脫形、帶標籤之秘密項、`maskDiagHttpUrl`、`maskDiagText` 之三鍵、帳密段原字面與 `opt.queryValues`、共用之連線資源不透明
+- `R-DIAG-01(規則 13、16、17、21、23～26、28～31)` → `rulebook_diag_mask.md`: 診斷輸出與遮罩(續): 秘密清單無法使用即 fail-closed、控制字元與權杖之遮罩、已知秘密之 JSON 跳脫形、帶標籤之秘密項、`maskDiagHttpUrl`、`maskDiagText` 之三鍵、帳密段原字面與 `opt.queryValues`、共用之連線資源不透明、憑證鍵名之單一判定 `credKind`(規則 30)、JSON 字面值之取代(規則 31)
 - `R-DEP-MAJOR-01` → `rulebook_deps.md`: R-DEP-MAJOR-01 外部依賴跨主版號升級: 使用處全集、新舊差分、`close()` 後不沿用(每次新建 watcher)、he 具名匯入、UMD 打包驗證、`engines.node` 不低於各直接相依之宣告(規則 5)
 - `R-DEP-MINOR-01` → `rulebook_deps.md`: R-DEP-MINOR-01 外部依賴次版號升級: 一次一個、前後輸出對拍(含負對照與雙跑穩定)、鎖檔 integrity 證據、冷卻期不繞過(snapdom、diff2html、hucre 已升;ua-parser-js 待冷卻期)
 - `R-DL-VERIFY-01` → `rulebook_dl.md`: R-DL-VERIFY-01 下載執行檔或二進位資產一律經 `fsDownloadFileVerify` 驗證 SHA-256(與大小)
@@ -43,12 +43,14 @@
 - `R-FS-STREAM-DONE-01` → `rulebook_fswrite.md`: R-FS-STREAM-DONE-01 以串流寫檔者與以串流讀檔計算雜湊者,成功與失敗皆於檔案關閉後才落定;失敗時讀寫兩端皆銷毀;等待有上限(5000ms);單一擁有者 `src/_fsStreamDone.mjs`(2026-12-24)
 - `R-FS-SAFE-01` → `rulebook_fssafe.md`: R-FS-SAFE-01 原子複製與改名: 暫存或移開後以 rename 就位、占用類有上限重試、用盡即失敗不退回就地寫入、任何失敗路徑清除暫存
 - `R-FS-PROTECTED-01` → `rulebook_fsprotected.md`: R-FS-PROTECTED-01 受保護路徑: 刪除、移開、取代之前以字面判定拒收,不查狀態
+- `R-FS-PROTECTED-02` → `rulebook_fsprotected.md`: R-FS-PROTECTED-02 刪除與清空資料夾: 工作目錄本身或其上層者拒收,以實際位置與檔案識別判定,先於任何刪除;單一實作 `_fsHoldsCwd`(2026-12-28)
 - `R-FS-EVEM-NAME-01` → `rulebook_fs.md`: R-FS-EVEM-NAME-01 fsEvem 之事件名稱即事件檔案檔名: 須為單一安全檔名,寫入不得離開事件資料夾,含 `.` 之名稱原樣送達
 - `R-FS-EVEM-CLEAR-01` → `rulebook_fs.md`: R-FS-EVEM-CLEAR-01 fsEvem 之 `clear()` 只刪除本實例寫入之事件檔(識別比對),事件資料夾只在由本實例建立且已空時移除(`rmdirSync`,不遞迴;2026-12-01 ws802,第 802 項④)
 - `R-FS-ENTRY-01` → `rulebook_fsentry.md`: R-FS-ENTRY-01 判定函數之項目種類: `fsExists` 以 lstat 判有項目(含懸空連結),`fsIsFile` 只認一般檔案本身,`fsIsFolder` 只認實體資料夾本身;Windows 具名管道不取狀態;刪除與建立類依同一判定
 - `R-FS-STATE-01` → `rulebook_fsstate.md`: R-FS-STATE-01 讀不到狀態(`ENOENT`、`ENOTDIR` 以外之錯誤)不當成不存在,亦不當成種類不合: 各函數經 `entryOf` 取種類,`unknown` 以原錯誤碼回報(2026-12-25)
 - `R-FS-STATEERR-01` → `rulebook_fsstate.md`: R-FS-STATEERR-01 狀態不合為帶 `code` 之 Error(不存在 `ENOENT`、資料夾 `EISDIR`、非資料夾 `ENOTDIR`、已存在 `EEXIST`、連結或特殊項目及其他 `EINVAL`),引數、相依與名稱之無效為字串;單一擁有者 `fsStateErr`、`wantErr`、`fsErrRej`(2026-12-25)
-- `R-FS-LIST-01` → `rulebook_fsstate.md`: R-FS-LIST-01 列舉不回傳不完整之清單(子資料夾讀不到即失敗,途中消失者略過並核對,名稱無法以字串還原者照列而雜湊與同步失敗);`fsTask`、`fsTaskCp` 被監看之資料夾讀不到時該輪略過而不派發刪除(2026-12-25)
+- `R-FS-LIST-01` → `rulebook_fsstate.md`: R-FS-LIST-01 列舉不回傳不完整之清單(子資料夾讀不到即失敗,途中消失者略過並核對,名稱無法以字串還原者照列而雜湊與同步失敗);`fsTask`、`fsTaskCp` 被監看之資料夾讀不到時該輪略過而不派發刪除(2026-12-25),懸空連結只略過該項並通報一次(規則 12,2026-12-28)
+- `R-FS-JSON-STATE-01` → `rulebook_fsstate.md`: `fsReadJson` 失敗結果之 `state`(`'missing'`、`'corrupt'`、`'unreadable'`),只有不存在可當成沒有資料(2026-12-27)
 - `R-FS-WINNAME-01` → `rulebook_fsstate.md`: R-FS-WINNAME-01 建立類函數於 Windows 拒收以點或空白結尾之名稱與不帶副檔名之保留裝置名,只依字面、先於取狀態與建立,訊息為固定字串(2026-12-25)
 - `R-FS-ENTRYKIND-01` → `rulebook_fsentry.md`: R-FS-ENTRYKIND-01 取得路徑之項目種類 `fsGetEntryKind`／`fsGetEntryKindCore`(五種種類 `'none'`／`'file'`／`'folder'`／`'link'`／`'other'`,判不出回 `{ error }` 不歸為他種,種類判定只有一份 `kindOne`,三態 `st` 僅公開版給、刪除類維持 fail-closed,其餘函數之判定見 R-FS-STATE-01;第 1081 項⑧,2026-12-13)
 - `R-FS-TREE-LINKKIND-01` → `rulebook_fsentry.md`: R-FS-TREE-LINKKIND-01 樹列舉(`fsTreeFolder`／`fsTreeFolderCore`)之連結列法不變(目錄連結列入不走入、懸空連結列為檔案),`opt.useLinkKind` 開啟時各項多 `linkKind`(`'none'`／`'folder'`／`'file'`／`'dangling'`;第 1330 項,2026-12-18)
@@ -61,6 +63,7 @@
 - `R-FS-MERGE-CHK-01` → `rulebook_fssync.md`: R-FS-MERGE-CHK-01 合併切片先核對輸出(不為某檔之資料流)與全部切片(次序: 皆為既存檔案、不與輸出同一檔、彼此不重複且可開啟讀取),皆通過才建立輸出(2026-12-24)
 - `R-FS-SYNC-LINK-01` → `rulebook_fssync.md`: R-FS-SYNC-LINK-01 資料夾同步之刪除與寫入不經過目標資料夾內之連結(逐段 `lstatSync`,目標資料夾本身除外);整份複製分支另拒收含連結之來源;皆先於任何刪除與寫入,不合即 reject 固定訊息
 - `R-FS-SYNC-PATH-01` → `rulebook_fssync.md`: R-FS-SYNC-PATH-01 差異同步之反斜線只在 `path.sep` 為反斜線時換成 `/`;刪除與寫入之目標以 `path.relative`／`isAbsolute` 核對須嚴格位於目標資料夾內,先於任何刪除與寫入,不合即 reject 固定訊息
+- `R-FS-SYNC-ATOMIC-01` → `rulebook_fssync.md`: R-FS-SYNC-ATOMIC-01 資料夾同步之每一檔先寫暫存檔再改名就位,失敗者目標之前次內容不變;`opt.keepNames`;單一實作 `_fsCopyAtomic`(2026-12-28)
 - `R-FS-TARGET-01` → `rulebook_fstarget.md`: R-FS-TARGET-01 輸出檔路徑之事前檢查 `fsChkFileTarget`／`fsChkFileTargetCore`:一個公開判定,回傳固定訊息,只依當下狀態,判不出者不放行(2026-12-16 ws1272、ws1273)
 - `R-FS-REJECT-01` → `rulebook_fs.md`: R-FS-REJECT-01 fs 系回傳 Promise 者: 引數無效以字串、其餘以帶 `code` 之 Error 拒絕,不同步拋出、失敗不偽成功、不懸置、不殘留資源
 - `R-ELEM-LEVEL-01` → `rulebook_elem.md`: R-ELEM-LEVEL-01 結構函數:參數層回空結果、元素層依用途拋錯或佔位、鍵只看自有可列舉字串鍵(`__proto__` 經 `setOwnKey`)、欄位名經 `_normKey`、函數值視為 null、長度不符之 `opt.debug` 提示(排程第 430 項第二批 14 個函數,ws430b)
@@ -127,6 +130,8 @@
 - `R-TRACE-01` → `rulebook_trace.md`: R-TRACE-01 計時器相關函數之觀察回調(opt.onTrace)與其測試: 以事件同步、斷言語意,不以延時偵測
 - `R-UTF8-01` → `rulebook_data.md`: R-UTF8-01 字串與 Uint8Array 之 UTF-8 互轉:原生、失敗不失真
 - `R-STR-BYTES-01` → `rulebook_data.md`: R-STR-BYTES-01 依 UTF-8 位元組數截取字串前段:`strleft(c, n, { byUtf8Bytes: true })` 單一實作(第 1370 項,2026-12-19)
+- `R-TICKS-01` → `rulebook_helper.md`: `estimateTicks` 之刻度取位後仍等距,`opt.inRange` 使其全部落在範圍內,及 `tickDig` 之定義(2026-12-27)
+- `R-CLONE-DATA-01` → `rulebook_helper.md`: 複製使用端之任意資料後交出者一律經公開函數 `cloneData`,位元組值不共用記憶體,無法複製者交回原物件;須於打包後之形式測(2026-12-27;2026-12-28 公開並套於 10 檔)
 - `R-STR-CUT-01` → `rulebook_helper.md`: R-STR-CUT-01 截斷字串而輸出給人看或寫檔者,切點不得落在一對代理碼元中間;單一實作 `src/_strCp.mjs` 之 `headCu`、`tailCu`、`splitsPair`,含站點全集與刻意不套之理由(2026-12-24)
 - `R-SYNC-ASYNC-01` → `rulebook_syncasync.md`: R-SYNC-ASYNC-01 同一功能之同步與非同步模式以 `opt.useSync` 統一(預設 `false`;讀檔與複製類預設 `true`),單一實作、成功值相同、失敗 reject 字串與拋出之 `Error.message` 相同,舊 `*Sync` 名稱(5 個)已於 2026-12-24 移除(第 1430 項,2026-12-21)
 - `R-FS-BROWSER-01` → `rulebook_fsbrowser.md`: R-FS-BROWSER-01 `fs*Core` 只依賴注入之物件: 沒有 Node 內建模組、全域 `process` 與 `Buffer`、不能同步等待之環境亦可使用(ws1526)
@@ -138,7 +143,7 @@
 - `R-C1C2-DEF-01` → `rulebook_judge_nothrow.md`: R-C1C2-DEF-01 C1／C2 之定義: `cbol` 依 B2、`isDate` 收嚴、`cint` 行為不改而 JSDoc 寫明失真(ws492i)
 - `R-C1-HOSTILE-01` → `rulebook_judge_nothrow.md`: R-C1-HOSTILE-01 轉型與驗證函數對惡意值不拋錯(`cstr`、`cint`/`isUserPw` 之 opt 取快照 `_pickOpt`;ws492k;2026-11-27 wsr2 擴及 62 個轉型／編碼／字串／時間字串轉換類函數與 fs 列舉同步 6 函數,state 模式 9 站之失敗訊息改固定詞彙)
 - `R-PLAIN-OBJ-01` → `rulebook_judge_nothrow.md`: R-PLAIN-OBJ-01 一般物件之判定只有一份: 對外 `isPlainObj`(內部 `_plainKind`),只看原型、不讀標籤、永不拋錯;wsemi 內自寫判定 6 處之改用與不改之理由(2026-11-30 a774)
-- `R-CHKPATH-01` → `rulebook_judge_nothrow.md`: R-CHKPATH-01 路徑參數與路徑之一段之單一判定 `chkPath(v, name, { segment })`(2026-11-30 a774;`nonBlank` 拒收純空白之段,2026-12-24)
+- `R-CHKPATH-01` → `rulebook_judge_nothrow.md`: R-CHKPATH-01 路徑參數與路徑之一段之單一判定 `chkPath(v, name, { segment })`(2026-11-30 a774;`nonBlank` 拒收純空白之段,2026-12-24;`winName` 與寫檔函數同一份名稱判定,2026-12-27)
 - `R-OPT-READER-01` → `rulebook_optreader.md`: R-OPT-READER-01 公開之 opt 讀取函數 `getOptReader(tag, opt, { keys })`(2026-11-30 a774 擴充: 一般物件、自有屬性、每鍵一次之快照、`rd.strict`／`rd.int`／`rd.status`／`rd.opt`;2026-12-02 ws805 增 `rd.strictInt`;2026-12-09 ft1209b 增 `rd.strictNum`;2026-12-13 第 1081 項增 `rd.enum`／`rd.strictEnum`／`rd.strictPath`、`check` 非函數同步拋錯、警告尾巴 `using the default`;2026-12-22 ws1443 增規則 20 `ropt.removed`〔已移除或改名之鍵給了即於建立時同步拋 `invalid <name>.<key>: removed, use <說明>`〕;2026-12-24 增規則 21～24 `ropt.prefix`／`ropt.rejectUnknown`／`rd.assertOpt`／`rd.rest`;讀取拋錯視為未給、給了就檢測、非預期取預設、`opt.debug` 警告同鍵每行程一次、`funLog` 出口;收錄評估與使用端對照;wsr2)
 - `R-JUDGE-NATIVE-01` → `rulebook_judge_nothrow.md`: R-JUDGE-NATIVE-01 判型改語言原生或內部槽(`isnull`/`isundefined`/`isbigint`/`isab`/`isu8arr`/`isu16arr`;`isarr`/`isobj`/`isblob`/`isfile` 停於該函數待裁示;ws492k)
 - `R-EXEC-FAIL-01` 規則 16 → `rulebook_exec.md`: exec 家族輸入不可讀(opt、args 元素、opt.env、requests)之 V19 固定訊息與入口快照(`_execSnap`)、command 含 NUL 入口擋下、`buildSpawnArgs` 非字串拋固定 TypeError(ws492k)

@@ -1,5 +1,5 @@
 import pullAll from 'lodash-es/pullAll.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
+import cloneData from './cloneData.mjs'
 import isarr from './isarr.mjs'
 import isstr from './isstr.mjs'
 import isbol from './isbol.mjs'
@@ -54,8 +54,8 @@ function arrPull(vall, vpull) {
         return []
     }
 
-    //cloneDeep
-    let rs = cloneDeep(vall)
+    //cloneData
+    let rs = cloneData(vall)
 
     //vpull為空陣列: 無可移除, 回傳複本; 單一空元素([null]、['']、[{}])為一個待移除值, 不得被當成空陣列而忽略(W-19, 比照第三批)
     if (vpull.length === 0) {

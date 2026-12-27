@@ -58,6 +58,45 @@ describe(`chkFsResult`, function() {
         }
     })
 
+    //leftovers(R-FS-RESULT-THROW-01): 未能清除而留下之項目之路徑只經該屬性帶出, 訊息不含路徑
+    it(`should carry a copy of the 'leftovers' of the error when it is an array of strings, never in the message`, function() {
+        let lefts = ['C:\\d\\.a.tmp', 'C:\\d\\.b.tmp']
+        for (let [lab, e, code] of [
+            ['with code', Object.assign(new Error('operation failed (code EPERM)'), { code: 'EPERM' }), 'EPERM'],
+            ['without code', new Error('boom'), undefined],
+            ['a plain object', {}, undefined],
+        ]) {
+            e.leftovers = [...lefts]
+            let err = thrownBy(() => chkFsResult({ error: e }, 'failed to replace'))
+            assert.strict.deepStrictEqual([lab, err.message, err.code, err.leftovers], [lab, 'failed to replace', code, lefts])
+            assert.strict.ok(err.leftovers !== e.leftovers)
+            assert.strict.ok(!err.message.includes('.tmp') && !String(err).includes('.tmp'))
+            e.leftovers.push('later') //其後改寫原陣列不影響已拋出者
+            assert.strict.deepStrictEqual(err.leftovers, lefts)
+        }
+        let empty = thrownBy(() => chkFsResult({ error: Object.assign(new Error('x'), { leftovers: [] }) }, 'm'))
+        assert.strict.deepStrictEqual(empty.leftovers, [])
+    })
+
+    it(`should not carry 'leftovers' of any other shape, nor the one of the result object, and never fail because of it`, function() {
+        let hostile = Object.defineProperty(new Error('x'), 'leftovers', {
+            get() {
+                throw new Error('secret')
+            },
+        })
+        let bad = [
+            ...['a', 1, true, null, {}, { length: 1, 0: 'a' }, [{ fp: 'a', error: 'b' }], ['a', 1], ['a', undefined], [new String('a')], new Set(['a'])].map((v) => Object.assign(new Error('x'), { leftovers: v })), // eslint-disable-line no-new-wrappers
+            new Error('x'),
+            hostile,
+            'operation failed',
+        ]
+        for (let error of bad) {
+            let err = thrownBy(() => chkFsResult({ error, leftovers: ['a'] }, 'm'))
+            assert.strict.deepStrictEqual([err.message, Object.keys(err)], ['m', []])
+        }
+        assert.strict.strictEqual(chkFsResult({ success: 'done', leftovers: ['a'] }, 'm'), 'done') //成功者照舊回success
+    })
+
     describe(`code from the results of the functions of this package`, function() {
         this.timeout(60000)
 
@@ -72,10 +111,11 @@ describe(`chkFsResult`, function() {
             fs.rmSync(fdt, { recursive: true, force: true })
         })
 
-        //chk, 轉拋者只有固定訊息與代碼, 不帶原錯誤之訊息與其他屬性
+        //chk, 轉拋者只有固定訊息、代碼與原錯誤之leftovers(原錯誤帶字串陣列者; fsDownloadFileVerify之錯誤沒有殘留時為空陣列), 不帶原錯誤之訊息與其他屬性
         let chk = (error, code) => {
             let err = thrownBy(() => chkFsResult({ error }, 'failed'))
-            assert.strict.deepStrictEqual([err instanceof Error, err.message, err.code, Object.keys(err)], [true, 'failed', code, ['code']])
+            let keys = Array.isArray(error.leftovers) && error.leftovers.length === 0 ? ['code', 'leftovers'] : ['code']
+            assert.strict.deepStrictEqual([err instanceof Error, err.message, err.code, Object.keys(err)], [true, 'failed', code, keys])
             assert.strict.deepStrictEqual(getDiagBriefErr(error).errCode, code)
         }
 

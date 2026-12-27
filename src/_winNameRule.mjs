@@ -1,0 +1,128 @@
+import isWinDevName from './_winDevName.mjs'
+
+
+//本檔為內部使用, 不由index匯出: 路徑是否含Windows上其他程式無法開啟或刪除之名稱之字面判定(R-FS-WINNAME-01之單一實作), 供_chkFsWinName(寫檔函數之入口)與_chkPathMsg(chkPath之opt.winName)共用
+//  自_chkFsWinName、_fsParentDir、_fsLink移出: getOptReader之rd.strictPath經_chkPathMsg用本判定, 而_fsParentDir與_fsLink之匯入鏈會回到getOptReader; 故本檔只匯入_winDevName(其不匯入任何模組)
+
+
+//isSep, Windows之分隔字元
+function isSep(c) {
+    return c === '/' || c === '\\'
+}
+
+
+//rootOfWin32, 回傳根之結束位置: UNC(兩個分隔字元起首之server與share)、磁碟代號或單一分隔字元; 無根為-1, 整串即UNC根時回null
+function rootOfWin32(fp) {
+    let len = fp.length
+    if (isSep(fp[0])) {
+        if (!isSep(fp[1])) {
+            return 1
+        }
+        //skip, 自位置j起略過符合(分隔字元與否)之字元, 回傳停下之位置
+        let skip = (j, sep) => {
+            while (j < len && isSep(fp[j]) === sep) {
+                j++
+            }
+            return j
+        }
+        let a = skip(2, false) //server
+        if (a >= len || a === 2) {
+            return 1
+        }
+        let b = skip(a, true)
+        if (b >= len || b === a) {
+            return 1
+        }
+        let c = skip(b, false) //share
+        if (c === len) {
+            return null //只有UNC根
+        }
+        return c === b ? 1 : c + 1
+    }
+    if (/^[A-Za-z]:/.test(fp)) {
+        return len > 2 && isSep(fp[2]) ? 3 : 2
+    }
+    return -1
+}
+
+
+//rootWin32, 路徑之根, 判定同Node之path.win32.parse之root: UNC根(\\server\share\)、磁碟代號('C:'、'C:\')、單一分隔字元, 無根為''
+function rootWin32(fp) {
+    if (fp.length === 1) {
+        return isSep(fp) ? fp : ''
+    }
+    let rootEnd = rootOfWin32(fp)
+    if (rootEnd === null) {
+        return fp
+    }
+    return rootEnd === -1 ? '' : fp.slice(0, rootEnd)
+}
+
+
+//reLocalPipe, 本機之Windows具名管道: \\.\pipe\、\\?\pipe\起首
+let reLocalPipe = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
+
+
+//rePrefix, 命名空間前綴'\\?\'、'\\.\'(分隔字元'/'亦可); rePrefixUnc, 其後之'UNC\'
+let rePrefix = /^[\\/]{2}([.?])[\\/]+/
+let rePrefixUnc = /^unc[\\/]+/i
+
+
+//segsOf, 路徑之各段名稱: 去除命名空間前綴、磁碟代號、UNC之伺服器名與分享名(根之判定見rootWin32), 以兩種分隔字元分段並去除空段, 再只看字面消去'.'與'..'
+//  '..'與其前一段皆去除, 其前沒有名稱者(根以上、相對路徑之開頭)只去除'..'本身(不是名稱, 去除或保留皆不影響判定); '\\?\'起首者不消去(各段照字面判定)
+function segsOf(fp) {
+    let m = rePrefix.exec(fp)
+    let t = fp
+    if (m !== null) {
+        t = t.slice(m[0].length).replace(rePrefixUnc, '\\\\') //'\\?\UNC\伺服器\分享'還原為'\\伺服器\分享'
+    }
+    let root = rootWin32(t)
+    let segs = t.slice(root.length).split(/[\\/]/).filter((s) => s !== '')
+    if (m !== null && m[1] === '?') {
+        return segs
+    }
+    let rs = []
+    for (let s of segs) {
+        if (s === '..') {
+            rs.pop()
+        }
+        else if (s !== '.') {
+            rs.push(s)
+        }
+    }
+    return rs
+}
+
+
+//isBadSeg, 單一段是否為不得建立之名稱: 取第一個冒號之前之部分(其後為NTFS之資料流名稱); 以點或半形空白結尾(含整段為空白、'...')者, 或保留裝置名而不含點者('con.txt'等含副檔名者其他程式可正常開啟與刪除, 允許); 空字串、'.'、'..'不判定
+function isBadSeg(seg) {
+    let i = seg.indexOf(':')
+    let s = i < 0 ? seg : seg.slice(0, i)
+    if (s === '' || s === '.' || s === '..') {
+        return false
+    }
+    let c = s[s.length - 1]
+    return c === '.' || c === ' ' || (!s.includes('.') && isWinDevName(s))
+}
+
+
+/**
+ * 路徑任一段是否為Windows上其他程式無法開啟或刪除之名稱，內部共用不對外(R-FS-WINNAME-01)
+ *
+ * 只看字面，不判定平台(由呼叫端決定是否適用Windows語意)；本機具名管道('\\.\pipe\'、'\\?\pipe\'起首)整條不判定
+ *
+ * @param {String} fp 輸入路徑字串(呼叫端已檢核為非空字串)
+ * @returns {Boolean} 回傳是否含此類名稱布林值
+ */
+function hasBadWinName(fp) {
+    return !reLocalPipe.test(fp) && segsOf(fp).some(isBadSeg)
+}
+
+
+//msgWinName, 拒收之說明字串(寫檔函數與chkPath共用同一字面, 不帶輸入值)
+function msgWinName(name) {
+    return `invalid ${name}: must not contain a name that is reserved on Windows or ends with a dot or space`
+}
+
+
+export { isSep, rootOfWin32, rootWin32, reLocalPipe, hasBadWinName, msgWinName }

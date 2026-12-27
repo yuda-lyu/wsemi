@@ -1,6 +1,6 @@
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
+import cloneData from './cloneData.mjs'
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import isestr from './isestr.mjs'
@@ -16,10 +16,10 @@ let RULE_TIME_DETECT = { fn: 'alive', name: 'opt.timeDetect', kind: 'eint', chk:
 
 
 //copyData, 複製單元之data供事件與回傳值使用(避免外部修改內部數據), 複製時拋錯(如data之getter拋錯)則回傳null, 使單一單元之壞資料不影響其他單元與偵測
-//  包一層再複製: lodash之cloneDeep對頂層之函數、Error、Promise等不可複製者回{}, 對物件內者則保留原參照, 故不可直接複製data
+//  經cloneData: 位元組值不共用記憶體, 函數、Error、Promise等不可複製者保留原參照
 function copyData(data) {
     try {
-        return cloneDeep({ data }).data
+        return cloneData(data)
     }
     catch (err) {
         return null

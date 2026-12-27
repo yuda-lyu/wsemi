@@ -1,6 +1,6 @@
 # 規則帳本(破壞性變更紀錄,第 171 項起)
 
-本檔自 `sgud/rule/rulebook_breaking_134on.md`(第 170 項後封存)之後另開(2026-12-25);各項依項號續排,索引見 `sgud/rule/rulebook_breaking.md`.收錄範圍同 `_102on` 檔首.第 171～188 項為同一輪(晚於 1.9.127),第 171～184、187、188 項與 `README.md`〈Changelog〉逐條相對;代碼之全表見 `README.md`〈Codes of file functions〉.
+本檔自 `sgud/rule/rulebook_breaking_134on.md`(第 170 項後封存)之後另開(2026-12-25);各項依項號續排,索引見 `sgud/rule/rulebook_breaking.md`.收錄範圍同 `_102on` 檔首.第 171～188 項為同一輪(晚於 1.9.127),第 171～184、187、188 項與 `README.md`〈Changelog〉逐條相對;代碼之全表見 `README.md`〈Codes of file functions〉.第 189 項起晚於 1.9.128.
 
 171.(R-FS-STATEERR-01)結果物件型檔案函數之狀態不合,舊 → 新:
    - **以前**: `error` 為說明字串,如 `invalid fpSrc: must be an existing file`;`chkFsResult` 轉拋之 Error 沒有 `code`.
@@ -91,3 +91,73 @@
    - **以前**: `fsTask`、`fsTaskCp` 進行中之一輪仍可能發 `change`;`msg.pm` 於其後 settle 者仍寫紀錄檔並重建紀錄資料夾;五個函數於 `opt.onTrace` 內呼叫 `clear()` 者該次事件仍發出.
    - **現在**: 不再發事件,亦不寫紀錄檔;再次啟動偵測時會再派發同一檔.
    - **使用端要做什麼**: 需保留紀錄者,`msg.pm` settle 之後才呼叫 `clear()`.
+
+189.(2026-12-27,晚於 1.9.128;R-FS-JSON-STATE-01)`fsReadJson`、`fsReadJsonCore` 之失敗結果,舊 → 新:
+   - **以前**: `{ error }`.
+   - **現在**: `{ error, state }`,`state` 為 `'missing'`、`'corrupt'` 或 `'unreadable'`;`error` 不變,成功之結果不變.
+   - **使用端要做什麼**: 以整個物件比對失敗結果之測試改為比對 `error`,或加上 `state`;把失敗結果整個序列化或轉交者會多此鍵.
+
+190.(同上輪;R-CLONE-DATA-01)`cache` 之 `get`、`getProxy` 交出之值(`useCloneDeep` 為預設之 `true` 時),舊 → 新:
+   - **以前**: 值為 `Buffer` 或內含 `Buffer` 者,打包後之版本交出與快取共用記憶體之值,改動它即改到快取;值本身為 `Error`、`URL`、`Blob`、`BigInt64Array`、`SharedArrayBuffer` 者得空物件 `{}`,為函數者得只帶其自有可列舉屬性之物件.
+   - **現在**: 位元組值一律整塊複製,不共用記憶體;無法複製者(`Error`、`URL`、`Blob`、函數等)交回原物件.另掛於位元組值上之屬性與其子類別之實例欄位不再複製;指向緩衝區一段之型別陣列,其複本之緩衝區只含該段(`byteOffset` 為 0).
+   - **使用端要做什麼**: 不再需要自行複製.靠改動取回之 `Buffer` 更新快取者改用 `update`;大型位元組值而不會改動者給 `useCloneDeep: false` 免去複製.把其他資料掛在型別陣列上者,改為並列於同一物件內.
+
+191.(同上輪;R-TICKS-01 規則 7)`estimateTicks` 未給 `opt.inRange` 而取位後刻度重複或間距不一之範圍,舊 → 新:
+   - **以前**: 刻度數量為偶數時可得重複或不等距之刻度,且與 `tickInterval` 不符: `4` 至 `7` 為 `[4, 4, 6, 7]`,`766` 至 `966` 為 `[760, 840, 900, 980]`(間距 70).預設之 `testTickNums` 下,0～150 之整數兩兩成對約 0.8%,一位小數者約 2.4%;只含偶數之 `testTickNums` 者更多.
+   - **現在**: 刻度等距且差為 `tickInterval`: 前二例為 `[4, 5.5, 7]`(間距 1.5)、`[765, 835, 905, 975]`(間距 70).原結果已等距者逐位不變.
+   - **使用端要做什麼**: 把上述錯誤結果釘為期望值之測試與標準圖改為新結果.
+
+192.(2026-12-28,晚於 1.9.128;R-TICKS-01 規則 8)`estimateTicks` 之過大數值與 `opt.testTickNums` 含無效元素,舊 → 新:
+   - **以前**: 約 1e24 以上而得不到刻度者拋原生錯誤或得非有限值;`testTickNums` 為 `['a']`、`[1]`、`[1, 3]`、`[3, 'x']` 者拋 `invalid v: must be a valid number`,`[2.5]` 得 2.5 個刻度,`[0]` 得空刻度.`opt` 為類別實例者其 `testTickNums` 有效.
+   - **現在**: 得不到刻度者拋固定訊息 `invalid rmin: must be a normalizable number`(或 `rmax`);`testTickNums` 任一元素不是 2 以上之整數(或其數字字串)者,整個改用預設 `[3, 4, 5]`(`opt.debug` 為 `true` 時警告一次;`rmin` 等於 `rmax` 時不用此鍵,故不警告).`opt` 須為一般物件,類別實例視為未給.有效值之結果逐位不變.
+   - **使用端要做什麼**: 比對原生錯誤文字者改為比對固定訊息.
+
+193.(同上輪;R-CLONE-DATA-01 規則 5)`alive`、`arr2dt`、`arrGroupByMaxmin`、`arrLookupByMaxmin`、`arrPull`、`arrPullAt`、`arrReverse`、`composeToTree`、`dtmapping`、`filepathToTree` 交出之資料,舊 → 新:
+   - **以前**: 內含 `Buffer` 者,打包後之版本交出與傳入者共用記憶體之值,改一邊即改到另一邊;`BigInt64Array`、`SharedArrayBuffer` 不複製;型別陣列上另掛之屬性一併複製.
+   - **現在**: 以公開函數 `cloneData` 複製,位元組值一律整塊複製;型別陣列上另掛之屬性不複製.內含函數、`Error` 者前後相同,皆為原物件;例外: `arr2dt` 之 `values`、`dtmapping` 之 `def` 本身即為 `Error`、`URL`、`Blob` 者,原各欄位得 `{}`,現各欄位皆為該原物件.
+   - **使用端要做什麼**: 多數不必改.把其他資料掛在型別陣列上者,改為並列於同一物件內.
+
+194.(同上輪;R-FS-SYNC-ATOMIC-01)`fsSyncFolder`、`fsSyncFolderCore` 寫入目標檔之方式,舊 → 新:
+   - **以前**: 直接覆寫目標檔;來源開不起來、讀到一半失敗或途中消失者,目標之前次內容遺失.目標沿用原檔之識別碼、建立時間與權限(硬連結者除外).他程式以共享寫入開著之目標可直接覆寫.
+   - **現在**: 先寫同資料夾之暫存檔再改名就位,失敗者目標之前次內容逐位元組不變而 reject 帶 `code`.寫入之目標檔一律為新檔(識別碼、建立時間、權限、擁有者與 ACL 依新檔);硬連結之其他名稱不變.目標被他程式開著者共試 4 次(等待期間不阻塞事件迴圈),仍失敗即 reject,不改為直接覆寫.大量小檔時較慢(1500 個 2 KB 之檔,整份複製約由 2.1～3.3 秒增為 3.5～3.9 秒,差異同步全部變動約由 3.1～6.8 秒變為 5.2～5.7 秒).
+   - **使用端要做什麼**: 特殊權限設於目標資料夾而不設於其內之檔案;`EBUSY`、`EPERM`、`EACCES` 者再試;自行注入 `opt.fs` 給 `fsSyncFolderCore` 者補 `renameSync`.
+
+195.(同上輪;R-FS-LIST-01 規則 12)`fsTask` 之被監看資料夾內有懸空或互相指向之連結,舊 → 新:
+   - **以前**: 該資料夾之 `change` 全停,以 `error` 事件 `readFolder` 通報一次而不指出哪一項.
+   - **現在**: 只略過該項,其餘照常;該項以 `error` 事件 `{ fun: 'readLink', msg, fp }` 通報一次.變為有效者發 `add`,原為有效而變為懸空者發 `del`.
+   - **使用端要做什麼**: `error` 監聽器須接受 `fun` 之新值 `readLink`.
+
+196.(同上輪;R-FS-WINNAME-01)`fsEnsureBins`、`fsEnsureBinsBudget` 之快取夾取自環境變數 `W_BIN_CACHE` 或 `opt.pkgRoot` 者,於 Windows 含以點或空白結尾之名稱或不帶副檔名之保留裝置名,舊 → 新:
+   - **以前**: 照字面建出,其他程式無法開啟或刪除.
+   - **現在**: 與 `opt.cacheDir` 同一判定,不建立任何項目而失敗(`fsEnsureBins` 為 reject,`fsEnsureBinsBudget` 為同步拋出,`code` 皆為 `E_ARG`),訊息指出來源而不帶其值(`invalid W_BIN_CACHE: …`、`invalid opt.pkgRoot: …`).
+   - **使用端要做什麼**: 改用其他資料夾名稱.
+
+197.(同上輪;R-FS-RESULT-THROW-01)`chkFsResult` 拋出之錯誤,舊 → 新:
+   - **以前**: 不帶原錯誤之 `leftovers`.
+   - **現在**: 原錯誤之 `leftovers` 為字串陣列者(含空陣列),帶其副本;不寫進訊息.
+   - **使用端要做什麼**: 不可記錄路徑之處不整個輸出該錯誤;比對錯誤之全部屬性之測試須更新.
+
+198.(同上輪;R-FS-PROTECTED-02)`fsDeleteFolder`、`fsDeleteFolderSafe`、`fsCleanFolder`(與其 Core)之目標為工作目錄本身或其上層,舊 → 新:
+   - **以前**: 只依字面拒收 `.`、`..`、磁碟根等;以絕對路徑、`\\?\`、8.3 短名、網路分享或經連結指到者,Windows 上先刪去部分內容才失敗,其他平台整個刪去;`fsCleanFolder` 以絕對路徑清空工作目錄本身者原可成功.
+   - **現在**: 任何寫法皆不刪除任何項目,回 `{ error: 'invalid fd: must not be the working directory or contain it' }`(說明字串).
+   - **使用端要做什麼**: 確要刪除者先以 `process.chdir()` 換到別的資料夾.
+
+199.(同上輪;R-BLOB-READ-01)`getFileHash`、`getFileBasicHash`、`getFileXxHash` 與瀏覽器環境之 `fsGetFileHash`、`fsGetFileBasicHash`、`fsGetFileXxHash`,Blob、File 讀不完整,舊 → 新:
+   - **以前**: 沒有 `code` 之 Error;`fs*Core` 為字串.
+   - **現在**: 帶 `code` 為 `E_SIZE_MISMATCH` 之 Error,文字不變.
+   - **使用端要做什麼**: 以 `err.code` 判斷,文字取自 `err.message`.
+
+200.(同上輪;R-FS-SAFE-01 規則 6)`fsWriteTextAtomic`、`fsWriteBufferAtomic`、`fsCopyFileSafe`(與其 Core)於就位前取不到暫存檔之狀態,舊 → 新:
+   - **以前**: 略過核對而照樣就位.
+   - **現在**: 視同無法確認其為本次所建: 依既有次數重試,仍取不到即失敗,目標不變.
+   - **使用端要做什麼**: 已檢查 `error` 者不必改.
+
+201.(同上輪;R-DIAG-01 規則 30、31)`maskDiagText`、`maskDiagErr`、`maskDiagCopy` 與串流遮罩之憑證鍵名與 JSON 字面值,舊 → 新:
+   - **以前**: 文字之鍵名須以憑證字結尾才遮,`{"secretKey":"…"}`、`secretAccessKey=…`、`tokenValue: …`、`{"passwordHash":"…"}` 原樣輸出;物件之鍵名含憑證字即遮,`maxTokens`、`tokenCount`、`tokenType`、`secretary`、`passwordPolicy` 亦遮;`{"password":null,"b":1}` 得 `{"password":***"b":1}`,不是合法之 JSON.
+   - **現在**: 文字、物件與串流用同一份判定: 憑證字之後另有字者亦遮,只有該字為說明用者(`count`、`limit`、`type`、`expiry`、`name`、`url` 等)、錯誤之類別名(`AuthorizationError`)與用量(`maxTokens`)不遮;可為用量亦可為憑證者(`tokens`、`readTokens`、`tokens_in`、`tokenUsed`)由其值判定;文字中含連字號之名稱緊接埠號或行號者(`token-service:3000`)不當成鍵;有引號之鍵其值為 `null`、布林、數字者取代為 `"***"` 而保留其後之逗號.
+   - **使用端要做什麼**: 釘住上述文字之測試須更新;名稱如 `tokenType` 而其值確需隱藏者,把該值列入秘密清單(第二引數).
+
+202.(同上輪;R-FS-LIST-01 規則 13)`fsGetFilesWithHashInFolder`、`fsTreeFolderWithHash`、`fsGetFolderBasicHash`(與其 Core)與 `fsTask`,資料夾內有指向檔案之連結,舊 → 新:
+   - **以前**: 整次以 `invalid fp: must be an existing file`(`EINVAL`)失敗;`fsTask` 每輪皆為 `error` 事件而不派發任何變更.
+   - **現在**: 該連結以所指檔案之內容計算雜湊,其餘檔案照常;`fsTask` 於所指檔案之內容改變時派發 `diff`.
+   - **使用端要做什麼**: 不必改;原先避開此種資料夾之作法可移除.

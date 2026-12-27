@@ -19,7 +19,7 @@
 ## R-BLOB-READ-01 以 Blob 或 File 計算雜湊須讀得完整內容,讀不到或讀不全即失敗
 
 - **依據**: 使用者選入之檔案其後被刪除或改動者,瀏覽器可回報大小 0 或較短之內容;以空內容或部分內容算得之雜湊看似正常而被當成該檔之雜湊.
-- **規則**: ①大小只於開頭讀一次;②大小為 0 者仍實際讀一次,讀不到者拒絕,讀得非 0 位元組者亦拒絕,真正之空檔回空內容之雜湊;③每塊之位元組數須等於應有之長度,否則拒絕,訊息 `can not read the whole content: the file may have been changed or removed`;④讀取失敗之原錯誤原樣交出(`getFile*`),`fs*Core` 依 R-FS-REJECT-01 轉為字串.
+- **規則**: ①大小只於開頭讀一次;②大小為 0 者仍實際讀一次,讀不到者拒絕,讀得非 0 位元組者亦拒絕,真正之空檔回空內容之雜湊;③每塊之位元組數須等於應有之長度,否則拒絕,為帶 `code` 之 Error: 代碼 `E_SIZE_MISMATCH`,訊息 `can not read the whole content: the file may have been changed or removed`(2026-12-28 起;原為沒有 `code` 之 Error,`fs*Core` 為字串;破壞性變更第 199 項);②之讀得非 0 位元組者同此;④讀取失敗之原錯誤原樣交出(`getFile*`),`fs*Core` 依 R-FS-REJECT-01 處置.
 - **單一擁有者**: `src/_blobChunks.mjs`(`readBlobChunks`);站點 `getFileBasicHash`、`getFileXxHash`(`getFileHash` 經此二者;雜湊類 6 個 Core 之 Blob 途徑亦經之).盤點指令: `git grep --untracked -n "readBlobChunks(" -- src`(定義 1、呼叫 2).
 - **測試**: `test/getFileHashUnread.test.mjs`(大小 0 讀不到、讀得非 0、途中大小變 0、各塊多或少 1 位元組 × 三個函數,6 個 Core).
 - **已知限制**: 內容改變而長度與修改時間皆未變者無從察覺.

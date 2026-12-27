@@ -3,6 +3,7 @@ import plainKind from './_plainKind.mjs'
 import safeText from './_safeText.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
 import chkPathMsg from './_chkPathMsg.mjs'
+import { readLength } from './_arrayLength.mjs'
 import iseint from './iseint.mjs'
 import isenum from './isenum.mjs'
 
@@ -13,6 +14,7 @@ let hasOwn = Object.prototype.hasOwnProperty
 let rApply = Reflect.apply
 let isArray = Array.isArray
 let objKeys = Object.keys
+let setHas = Set.prototype.has
 let defProp = Object.defineProperty
 
 
@@ -27,6 +29,16 @@ let MSG_LIST = 'invalid list: must be a non-empty array'
 //MSG_REJECT_UNKNOWN、MSG_KNOWN, ropt.rejectUnknown與其所需之ropt.known無效(程式誤用)時於建立讀取器時拋出之訊息(規則22)
 let MSG_REJECT_UNKNOWN = 'invalid rejectUnknown: must be a boolean'
 let MSG_KNOWN = 'invalid known: must be an array with at least one non-empty string when rejectUnknown is true'
+
+
+//MSG_NESTED, ropt.nested給了而讀不出布林(程式誤用)時於建立讀取器時拋出之訊息(規則27)
+let MSG_NESTED = 'invalid nested: must be a boolean'
+
+
+//MSG_SPEC、MSG_MIN、MSG_TAKE, rd.arr與rd.strictArr之spec非一般物件、spec.min或spec.take非非負整數(程式誤用)時於呼叫當下拋出之訊息(規則25)
+let MSG_SPEC = 'invalid spec: must be a readable object'
+let MSG_MIN = 'invalid min: must be a non-negative integer'
+let MSG_TAKE = 'invalid take: must be a non-negative integer'
 
 
 //MSG_OMIT, rd.rest之omit給了而非可讀之陣列(程式誤用)時於呼叫當下拋出之訊息(規則24)
@@ -137,14 +149,14 @@ function readText(ropt, key, def) {
 }
 
 
-//readRejectUnknown, 讀第3參數之rejectUnknown(規則22): 未給(無此自有鍵、值為undefined或null)回false; 此選項用於決定刪除對象與存取控制等, 故自有鍵存在而讀不出布林者(存取器、非布林、ropt本身非一般物件)拋錯, 不靜默當成未啟用; 連自有鍵都無法查詢者(如ropt為已撤銷之Proxy)同其他選項視為未給
-function readRejectUnknown(ropt) {
+//readFlag, 讀第3參數之rejectUnknown(規則22)或nested(規則27), msg為程式誤用之訊息: 未給(無此自有鍵、值為undefined或null)回false; 此選項用於決定刪除對象與存取控制等, 故自有鍵存在而讀不出布林者(存取器、非布林、ropt本身非一般物件)拋錯, 不靜默當成未啟用; 連自有鍵都無法查詢者(如ropt為已撤銷之Proxy)同其他選項視為未給
+function readFlag(ropt, name, msg) {
     if (ropt === undefined || ropt === null) {
         return false
     }
     let d
     try {
-        d = getOwnDesc(ropt, 'rejectUnknown')
+        d = getOwnDesc(ropt, name)
     }
     catch (err) {
         return false
@@ -153,9 +165,26 @@ function readRejectUnknown(ropt) {
         return false
     }
     if (!hasOwn.call(d, 'value') || typeof d.value !== 'boolean' || plainKind(ropt) !== 'plain') {
-        throw new Error(MSG_REJECT_UNKNOWN)
+        throw new Error(msg)
     }
     return d.value
+}
+
+
+//readWarned, 讀第3參數之warned(呼叫端所給之去重表, 規則28): 須為一般物件之自有資料屬性且為Set(以內部槽判定), 其餘與讀取拋錯皆視為未給(undefined, 以整個行程計), 不拋錯
+function readWarned(ropt) {
+    if (plainKind(ropt) !== 'plain') {
+        return undefined
+    }
+    try {
+        let d = getOwnDesc(ropt, 'warned')
+        let s = d !== undefined && hasOwn.call(d, 'value') ? d.value : undefined
+        rApply(setHas, s, ['']) //非Set者拋錯
+        return s
+    }
+    catch (err) {
+        return undefined
+    }
 }
 
 
@@ -257,6 +286,69 @@ function runCheck(check, v) {
     }
     pmMarkHandled(r)
     return false
+}
+
+
+//arrSpec, 讀rd.arr與rd.strictArr之spec(程式常數, 規則25): 未給為無逐元素檢測、個數不限、讀取全部元素; 給了而非一般物件、check非函數、min或take非非負整數者於呼叫當下拋錯(不論opt狀態與鍵是否給了): 靜默忽略會使檢測失效
+function arrSpec(spec) {
+    if (spec === undefined || spec === null) {
+        return { check: null, desc: '', min: 0, take: Infinity }
+    }
+    if (plainKind(spec) !== 'plain') {
+        throw new Error(MSG_SPEC)
+    }
+    let c = readOwn(spec, 'check')
+    if (c.s !== 'absent' && typeof c.v !== 'function') {
+        throw new Error(MSG_CHECK)
+    }
+    let m = readOwn(spec, 'min')
+    if (m.s !== 'absent' && !iseint(m.v, { min: 0 })) {
+        throw new Error(MSG_MIN)
+    }
+    let t = readOwn(spec, 'take')
+    if (t.s !== 'absent' && !iseint(t.v, { min: 0 })) {
+        throw new Error(MSG_TAKE)
+    }
+    return {
+        check: c.s === 'absent' ? null : c.v,
+        desc: safeText(readOwn(spec, 'desc').v, 200, ''),
+        min: m.s === 'absent' ? 0 : toInt(m.v),
+        take: t.s === 'absent' ? Infinity : toInt(t.v),
+    }
+}
+
+
+//arrJudge, rd.arr與rd.strictArr之判定(規則25), 每次讀取各建一份: check(v)逐一取出元素並檢測, 通過時所取之副本為out; 未通過而為元素不合者suffix為'[<序號>]'且desc為元素之種類描述(spec.desc; 與整個陣列之描述皆未給者為'a valid value'), 其餘(非陣列、個數不足、讀取拋錯、只給整個陣列之描述)desc為整個陣列之描述
+//  須為真陣列(Array.isArray), length須可信(R-ARRAY-LENGTH-01); 每個元素只讀一次, 檢測之值即收入副本之值; 遇第一個不合者即停, 不讀其後之元素; 以索引取值, 稀疏之格為undefined
+function arrJudge(spec, desc) {
+    let { check, desc: descItem, min, take } = arrSpec(spec)
+    let descAll = safeText(desc, 200, '')
+    let j = {
+        desc: descAll !== '' ? descAll : (min > 0 ? `an array with at least ${min} element${min > 1 ? 's' : ''}` : 'an array'),
+        suffix: '',
+        out: null,
+    }
+    j.check = (v) => {
+        let n = isArray(v) ? readLength(v) : null
+        if (n === null || n < min) {
+            return false
+        }
+        let c = []
+        for (let i = 0; i < Math.min(n, take); i++) {
+            let x = hasOwn.call(v, i) ? v[i] : undefined //稀疏之格不取原型上之同名索引
+            if (check !== null && !runCheck(check, x)) {
+                if (descItem !== '' || descAll === '') {
+                    j.suffix = `[${i}]`
+                    j.desc = descItem || 'a valid value'
+                }
+                return false
+            }
+            c.push(x)
+        }
+        j.out = c
+        return true
+    }
+    return j
 }
 
 
@@ -377,7 +469,7 @@ function enumDefDesc(def) {
 /**
  * 取得opt之讀取函數: opt須為一般物件、只讀其自有屬性且每鍵只取一次、讀取拋錯與非預期之輸入視為未給而改用預設(寬鬆)，或以rd.strict遇無效即拋錯(嚴格，K3例外之鍵)、opt.debug為true時另輸出警告(輸入參數之檢測機制K3、V4、V5、V11、K9)
  *
- * 供套件於入口讀其opt：getOptReader(例外為ropt.removed所列之鍵給了或讀取拋錯，見規則20；ropt.rejectUnknown為true而opt含未宣告之鍵、opt非一般物件，或rejectUnknown與其known為程式誤用，見規則22；皆於建立時同步拋錯)與其回傳之rd.read、rd.status、rd.int、rd.num、rd.warn永不拋錯；rd與rd.enum對「輸入之鍵」永不拋錯(無效取預設)，但呼叫端之程式誤用於呼叫當下同步拋錯(check非函數見規則4，list非非空陣列見規則15)；rd.strict、rd.strictInt、rd.strictNum、rd.strictEnum與rd.strictPath於「輸入之鍵」無效時拋錯(K3例外之鍵：安全相關、影響下單數量、決定資料口徑、寫入目標、刪除時機或可重現性)；rd.assertOpt於opt本身給了而非一般物件時拋錯(規則23)；rd.rest除omit為程式誤用者外不拋錯(規則24)。
+ * 供套件於入口讀其opt：getOptReader(例外為ropt.removed所列之鍵給了或讀取拋錯，見規則20；ropt.rejectUnknown為true而opt含未宣告之鍵、opt非一般物件，或rejectUnknown與其known為程式誤用，見規則22；ropt.nested為程式誤用，見規則27；皆於建立時同步拋錯)與其回傳之rd.read、rd.status、rd.int、rd.num、rd.warn永不拋錯；rd、rd.enum與rd.arr對「輸入之鍵」永不拋錯(無效取預設)，但呼叫端之程式誤用於呼叫當下同步拋錯(check非函數見規則4，list非非空陣列見規則15，spec見規則25)；rd.strict、rd.strictInt、rd.strictNum、rd.strictEnum、rd.strictPath與rd.strictArr於「輸入之鍵」無效時拋錯(K3例外之鍵：安全相關、影響下單數量、決定資料口徑、寫入目標、刪除時機或可重現性)，rd.strictRaw只於讀不到時拋錯而不檢測種類(規則29)；rd.assertOpt於opt本身給了而非一般物件時拋錯(規則23)；rd.rest除omit為程式誤用者外不拋錯(規則24)。
  * 規則:
  * 1. opt本身(V4，使用者2026-11-30裁示丙)：undefined、null為未給(rd.opt為'absent')；須為一般物件(原型為Object.prototype或null，含他realm之原生Object原型；不讀Symbol.toStringTag，判定同isPlainObj)，此時rd.opt為'object'；給了而非一般物件(陣列、函數〔含已撤銷之函數Proxy，typeof即為function而不經陷阱〕、數字、字串、布林、類別實例、Map等)為'invalid'，判型即拋錯(已撤銷之Proxy、getPrototypeOf陷阱拋錯)為'unreadable'；'invalid'與'unreadable'時一般之鍵全部視為未給(取預設，不警告；opt.debug亦讀不到而為false)，rd.strict即拋'invalid opt: must be a readable object'
  * 2. 只讀一般物件之自有屬性(含不可列舉者；不讀繼承鍵；鍵須為字串，Symbol等非字串之鍵為程式誤用而視為未給)：每鍵只取一次描述子(Object.getOwnPropertyDescriptor；Proxy只觸發getOwnPropertyDescriptor陷阱，get與ownKeys陷阱不被諮詢)，資料屬性取其值，存取器以opt為this呼叫getter一次；結果快取，rd、rd.strict、rd.read、rd.status、rd.int共用同一份(同鍵不再重讀)；值為undefined或null為未給(rd.status為'absent'，rd.read照回其值)；取描述子或getter拋錯為讀取拋錯(rd.status為'unreadable')
@@ -387,22 +479,27 @@ function enumDefDesc(def) {
  * 6. rd.int(key, def, spec, desc)整數類執行參數：以iseint(v, spec)判定(數字或數字字串，spec為iseint之範圍設定)，有效者轉為數值後回傳(字串去頭尾空白後以Number取值，同iseint判定所用之值，-0為0)，未給、無效或讀取拋錯原樣回傳def(debug時警告同規則7，預設值描述於def為數字、布林、bigint、null、undefined時為String(def)，其餘種類不給defDesc而以', using the default'結尾)
  * 7. opt.debug須恰為true才輸出警告(非布林或'true'視為false)：rd、rd.int遇非預期之輸入(未通過check或讀取拋錯)另輸出一則警告，格式為'[tag] invalid opt.key: must be desc, using default defDesc'(defDesc須為非空字串才採用；未給或非非空字串時結尾為', using the default'，第1081項①，原為', using default the default')，只含程式常數(tag、key、desc、defDesc)，不含傳入之值(K9)；出口為opt.funLog(函數，以(msg, { fn, reason, key })呼叫，fn為tag，reason為'invalid'(未通過check)或'unreadable'(讀取拋錯)，其拋錯與回傳之rejection皆忽略)，未給則console.warn；同一tag、同一key每個行程只警告一次(去重表與wsemi內部之opt警告共用，上限256筆)
  * 8. 警告之訊息與去重不含輸入值，故不需經getDiag之遮罩
- * 9. 通過檢測之值原樣回傳(陣列、物件以參照回傳，不複製)：陣列型之鍵要使用「檢測當下之副本」者(檢測之後陣列被改寫、元素為存取器或經Proxy而每次讀取可能不同)，於check內先複製、檢測副本，通過時把副本存於外部變數並回傳true，其後只用該副本(見範例)；複製拋錯同check拋錯，視為非預期
+ * 9. rd與rd.strict對通過檢測之值原樣回傳(陣列、物件以參照回傳，不複製)：陣列型之鍵要使用「檢測當下之副本」者(檢測之後陣列被改寫、元素為存取器或經Proxy而每次讀取可能不同)用rd.arr或rd.strictArr(規則25)
  * 10. rd.strictInt(key, def, spec, desc)嚴格版之整數讀取(K3例外之整數鍵，如決定刪除時機、資料口徑或可重現性之整數)：判定同規則6(iseint(v, spec)，spec為iseint之範圍設定如{ use, min, max })，拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'；key非字串拋'invalid opt.?: must be <desc>'；讀取拋錯或未通過判定拋'invalid opt.<key>: must be <desc>'；訊息不含傳入之值，本讀取不警告〔spec帶debug而其界值無效時, iseint對spec之提示照常〕)；未給(undefined、null)原樣回傳def；有效者轉為數值後回傳(同規則6，-0為0)。rd.int之行為不變(無效一律取預設、不拋錯)
  * 11. rd.num(key, def, spec, desc)非整數數值類執行參數(對稱rd.int)：以isenum(v, spec)判定(有效數字，字串型數字亦可；spec為isenum之範圍設定，如{ use, min, max, gt, lt }，未給spec即任意有限數)，有效者以Number轉為數值後回傳(檢測之值即使用之值，-0為0)，未給、無效或讀取拋錯原樣回傳def(寬鬆，debug時警告同規則7，預設值描述規則同rd.int)
- * 12. rd.warn(key, desc, defDesc)呼叫端之自訂警告(跨鍵或結構內容之檢查用)：僅debug為true時輸出，出口與rd之警告相同(funLog或console.warn)，格式為'[tag] invalid opt.key: must be desc, using default defDesc'，未給defDesc(非非空字串)則結尾為', ignored'；funLog收到之資訊為{ fn: tag, reason: 'invalid', key }；同一tag、key、desc、defDesc每個行程只警告一次(與rd之警告共用去重表)；key、desc、defDesc為呼叫端之程式常數，不應含輸入值；永不拋錯、回傳undefined
+ * 12. rd.warn(key, desc, defDesc, lead)呼叫端之自訂警告(跨鍵或結構內容之檢查用；lead見規則26)：僅debug為true時輸出，出口與rd之警告相同(funLog或console.warn)，格式為'[tag] invalid opt.key: must be desc, using default defDesc'，未給defDesc(非非空字串)則結尾為', ignored'；funLog收到之資訊為{ fn: tag, reason: 'invalid', key }；同一tag、key、desc、defDesc每個行程只警告一次(與rd之警告共用去重表)；key、desc、defDesc為呼叫端之程式常數，不應含輸入值；永不拋錯、回傳undefined
  * 13. ropt.known(宣告過之鍵名字串陣列)有給且debug為true時，於本函數呼叫時對opt之其餘自有可列舉字串鍵逐一提示'[tag] invalid opt.<鍵>: unknown option, ignored'(鍵名非短識別字者為'[tag] invalid opt: unknown option, ignored')；debug與funLog視為宣告過；至多提示1024個未宣告鍵(known本身亦至多取1024個)；只列鍵名、不讀其值、不呼叫存取器；funLog收到之reason為'unknown'；未給known則不提示(轉傳整份opt之函數多出之鍵屬常態，V7)
  * 14. rd.strictNum(key, def, spec, desc)嚴格版之非整數數值讀取(K3例外之數值鍵，如影響下單數量或資料口徑之比例、門檻)：判定同規則11(isenum(v, spec))，拋錯之條件與訊息同規則5(opt為'invalid'或'unreadable'拋'invalid opt: must be a readable object'；key非字串拋'invalid opt.?: must be <desc>'；讀取拋錯或未通過判定拋'invalid opt.<key>: must be <desc>'；訊息不含傳入之值，本讀取不警告〔spec帶debug而其界值無效時, isenum對spec之提示照常〕)；未給(undefined、null)原樣回傳def(def為null時維持null)；有效者以Number轉為數值後回傳(-0為0)。rd.num之行為不變(無效一律取預設、不拋錯)
  * 15. 列舉類(rd.enum、rd.strictEnum，第1081項⑦)之共同規則：list須為非空陣列(Array.isArray為true且length大於0；元素預期為原始值，以===比對，故NaN不等於任何輸入，物件元素僅同一參照才相等)，否則於呼叫當下同步拋Error('invalid list: must be a non-empty array')，不論opt為何種狀態、不論該鍵是否給了，先於其餘之判定；已撤銷之Proxy等讀取拋錯者同；list於呼叫時複製一份快照，其後呼叫端改寫list不影響該次讀取。desc為非空字串才採用(淨化同規則7，至多200字元)，否則自動組為one of 'a', 'b'：元素依序以逗號加空格相接；字串元素加單引號(內容至多32字元，超過者截為32字元並加...，控制字元與零寬字元換成?，空字串為'')，number、bigint、boolean以String轉(超過32字元者同截為32字元並加...，bigint可為任意長)，null為null，undefined為undefined，其餘(symbol、物件、函數)為?；整串至多200字元，放不下時於最後一個放得下之元素後加', ...'結尾(至少呈現第1個元素)。def不要求在list內(可為null表未設)
  * 16. rd.enum(key, def, list, desc)寬鬆之列舉讀取：未給(undefined、null)取def；給了且等於list之某元素(===)原樣回傳；給了而不在list，以及讀取拋錯，取def並於debug時警告同規則7(desc同規則15；defDesc由def自動組：字串以規則15之元素寫法加單引號，數字、布林、bigint、null、undefined以String轉，其餘種類以', using the default'結尾)；opt為'invalid'或'unreadable'時一般之鍵視為未給而取def(同rd)；除list誤用(規則15)外永不拋錯
  * 17. rd.strictEnum(key, def, list, desc)嚴格版之列舉讀取(K3例外之鍵)：list誤用同規則15拋錯，先於其餘；其餘拋錯之條件與訊息同規則5(經rd.strict，不另寫一份)：opt為'invalid'或'unreadable'拋Error('invalid opt: must be a readable object')；key非字串拋Error('invalid opt.?: must be <desc>')；未給(undefined、null)原樣回傳def(不檢測，def不要求在list內)；給了而不在list或讀取拋錯拋Error('invalid opt.<key>: must be <desc>')，訊息不含傳入之值，不警告。例：invalid opt.mode: must be one of 'a', 'b'
- * 18. rd.strictPath(key, def, spec)嚴格版之路徑讀取(K3例外之路徑鍵：寫入目標、資料夾、檔案路徑，第1081項⑫)：spec為chkPath之opt(segment、nonBlank、file，意義同chkPath；非一般物件視為{}，不拋錯)；拋錯之條件經rd.strict(不另寫一份)：opt為'invalid'或'unreadable'拋Error('invalid opt: must be a readable object')；key非字串拋Error('invalid opt.?: must be a non-empty string')；未給(undefined、null)原樣回傳def(不檢查def)；給了則以chkPath(v, 'opt.<key>', spec)判定(key經淨化，至多64字元)：回''原樣回傳(不轉換、不trim)，否則拋Error(chkPath之說明字串)，如'invalid opt.fdData: must be a non-empty string'、'invalid opt.fdData: must not contain a NUL character'、'invalid opt.name: must be a single file or folder name (...)'、'invalid opt.fp: must be a file path'(V19，不含傳入之值)；讀取拋錯者拋chkPath(undefined, 'opt.<key>', spec)之說明字串(同'invalid opt.<key>: must be a non-empty string')；本讀取不警告(spec之debug與funLog為chkPath之設定，spec之鍵非預期時之警告其tag為'wsemi chkPath')。給了''(空字串)即拋錯，要把''視為未給者不適用本函數(另以rd.strict自訂check)；不提供寬鬆版rd.path
+ * 18. rd.strictPath(key, def, spec)嚴格版之路徑讀取(K3例外之路徑鍵：寫入目標、資料夾、檔案路徑，第1081項⑫)：spec為chkPath之opt(segment、nonBlank、file、winName、platform，意義同chkPath；非一般物件視為{}，不拋錯)；拋錯之條件經rd.strict(不另寫一份)：opt為'invalid'或'unreadable'拋Error('invalid opt: must be a readable object')；key非字串拋Error('invalid opt.?: must be a non-empty string')；未給(undefined、null)原樣回傳def(不檢查def)；給了則以chkPath(v, 'opt.<key>', spec)判定(key經淨化，至多64字元)：回''原樣回傳(不轉換、不trim)，否則拋Error(chkPath之說明字串)，如'invalid opt.fdData: must be a non-empty string'、'invalid opt.fdData: must not contain a NUL character'、'invalid opt.name: must be a single file or folder name (...)'、'invalid opt.fp: must be a file path'(V19，不含傳入之值)；讀取拋錯者拋chkPath(undefined, 'opt.<key>', spec)之說明字串(同'invalid opt.<key>: must be a non-empty string')；本讀取不警告(spec之debug與funLog為chkPath之設定，spec之鍵非預期時之警告其tag為'wsemi chkPath')。給了''(空字串)即拋錯，要把''視為未給者不適用本函數(另以rd.strict自訂check)；不提供寬鬆版rd.path
  * 19. ropt.name(訊息中代表設定物件之名稱，預設'opt')：上列規則訊息中之'opt'一律改為name，含嚴格讀取之'invalid <name>.<key>: …'、'invalid <name>.?: …'、'invalid <name>: must be a readable object'，警告之'[tag] invalid <name>.<key>: …'與未宣告鍵之'<name>.<鍵>'／'<name>'，以及rd.strictPath(<name>.<key>整串至多64字元)；呼叫端之設定不是opt本身時用之(如設定檔之區段'cfg.claims'，訊息即'invalid cfg.claims.staleMs: …')。讀法同keys、known(一般物件之自有資料屬性，存取器不呼叫，讀取拋錯不拋)；非非空字串者用'opt'；控制字元與零寬字元換成?，至多64字元；建立時讀一次。未給或給'opt'者訊息與警告之去重識別皆與原本相同；不同name之同tag、同鍵之警告各自成立(各警告一次)；funLog收到之資訊({ fn, reason, key })不因name改變。不提供逐次呼叫之改名：一個讀取器對應一個設定物件，多個區段各建一個讀取器(見範例)
  * 20. ropt.removed(已移除或改名之鍵，給了即拒，輸入參數之檢測機制V6)：{ <已移除之鍵>: '<改用之說明>' }(程式常數)；於建立讀取器時依removed宣告之順序(自有可列舉字串鍵之順序)逐鍵判定，該鍵給了(非undefined、null，false與0亦算給了)或讀取拋錯(存取器、已撤銷之Proxy之陷阱)即同步拋Error('invalid <name>.<key>: removed, use <說明>')，說明為空字串、非字串或未給者為'invalid <name>.<key>: removed'；多個鍵同時給了拋第一個；該鍵未給不拋；opt非一般物件或不可讀(rd.opt為'invalid'、'unreadable')時各鍵視為未給，不因removed拋錯；每鍵只取一次描述子、只讀自有屬性(同規則2，與keys共用快取，故同一鍵於keys與removed並列亦只讀一次)，讀取時點於debug與funLog之後、任何警告(含規則13之未宣告鍵提示)之前，故opt.debug為true時亦先拋錯；已移除之鍵於known並用時不列為未宣告之鍵(值為undefined、null者亦然)。removed須為一般物件之自有資料屬性且其值為一般物件，其說明須為該鍵之自有資料屬性，非字串者視為空字串；removed本身非一般物件、不可讀者視為未給，各鍵至多取1024個，皆不拋錯(比照keys、known、name之讀法)。訊息只含程式常數(鍵名、說明，不含傳入之值)，經與name相同之淨化(控制字元與零寬字元換成?)與長度上限(鍵名至多64字元，說明至多200字元，同規則7之種類描述)；本規則屬拒絕而非取預設(已移除之鍵給了不改用預設，因其值已不被讀取，靜默忽略會使使用端誤以為仍生效)，不讀取「決定刪除、接管或寫入範圍」之鍵；未給removed時行為與本規則新增前逐位相同
  * 21. ropt.prefix(拋錯訊息之前綴，常為函數名)：凡因輸入而拋之訊息一律改為'<prefix>: <原訊息>'，含rd.strict與其衍生之strictInt、strictNum、strictEnum、strictPath，以及removed(規則20)、rejectUnknown(規則22)、assertOpt(規則23)與rest所帶存取器(規則24)之訊息，如'killPort: invalid opt.port: must be an integer from 1 to 65535'；程式誤用之訊息(invalid check、invalid list、invalid rejectUnknown、invalid known、invalid omit)與警告(已有[tag])不加。讀法同ropt.name(一般物件之自有資料屬性；非字串、空字串、存取器、讀取拋錯視為未給；控制字元與零寬字元換成?，至多64字元；建立時讀一次)；未給時訊息與本規則新增前逐位相同
  * 22. ropt.rejectUnknown(拒收未宣告之鍵，預設false)：為true時於建立讀取器時檢查opt之自有可列舉字串鍵，有不在宣告清單者即同步拋Error('invalid <name>: must only have keys a, b')(所列為known之鍵名，以逗號加空格相接，經淨化且至多1000字元；不列傳入之鍵名)。宣告清單為known加debug、funLog與removed之鍵(同規則13)。只列鍵名、不讀值、不呼叫存取器，故值為undefined之未宣告鍵亦拒(拼錯之鍵不因值未給而放行)；不可列舉鍵、Symbol鍵與繼承鍵不檢查；鍵之列舉拋錯者同樣拋此訊息；opt未給(undefined、null)通過；opt為'invalid'或'unreadable'拋Error('invalid <name>: must be a readable object')。時點為removed檢查之後、任何警告之前。程式誤用者於建立當下同步拋錯，先於以上各項且不論opt為何：ropt有rejectUnknown此自有鍵而讀不出布林(非布林、以存取器給出、ropt本身非一般物件；值為undefined、null視為未給)拋Error('invalid rejectUnknown: must be a boolean')；為true而known非陣列、讀取拋錯或無任何非空字串拋Error('invalid known: must be an array with at least one non-empty string when rejectUnknown is true')；此時known不套用規則13之1024個上限
  * 23. rd.assertOpt()要求opt本身可用：opt為'absent'或'object'回傳rd(同一參照，可於建立時串接：getOptReader(tag, opt).assertOpt())，為'invalid'或'unreadable'拋Error('invalid <name>: must be a readable object')(與rd.strict遇此opt之訊息同一份)；不讀任何鍵。供只以寬鬆讀取或rd.read讀鍵、而opt本身給錯仍須拒絕之函數使用；只讀一般鍵之函數不需呼叫(規則1，視為未給)
  * 24. rd.rest(omit)取得轉交下層之設定物件：回傳新建之一般物件，含opt之自有可列舉字串鍵(列舉於呼叫當下)去掉omit(鍵名字串陣列)所列者，鍵數不設上限；值取自與其他讀取共用之快照(每鍵只讀原opt一次)，為原參照而不複製；值為undefined、null者照帶；debug與funLog照帶(不要者列入omit)；不可列舉鍵、Symbol鍵與繼承鍵不帶；鍵名'__proto__'以自有屬性寫入，不改原型。讀取拋錯之鍵不略過，帶為會拋錯之自有可列舉存取器(拋Error('invalid <name>.<key>: must be a readable value')，不含原錯誤之文字)，使轉交後之結果與直接傳入opt相同：下層以本函數讀取者，一般之鍵取預設，嚴格之鍵照拒；故含此類鍵時，直接展開({ ...rd.rest() })、Object.assign或序列化會拋此錯，要略過或改寫之鍵須列入omit。opt非一般物件、未給、不可讀，或鍵之列舉拋錯者回{}：其中opt給了而非一般物件、不可讀或列舉拋錯者與直接傳入opt不同，下層之嚴格鍵會得預設而非拒絕，故下層有嚴格鍵(寫入目標、刪除時機等)者先呼叫rd.assertOpt()(規則23)拒絕非一般物件與不可讀者；只有鍵之列舉拋錯(ownKeys或getOwnPropertyDescriptor陷阱拋錯之Proxy)而其餘可讀者assertOpt不拒，仍得{}；omit為undefined、null不去除任何鍵，其非字串之元素略過，給了而非陣列(含已撤銷之Proxy)為程式誤用，於呼叫當下同步拋Error('invalid omit: must be an array')
+ * 25. 陣列類(rd.arr、rd.strictArr)：rd.arr(key, def, spec, desc, defDesc)寬鬆，未給取def，無效(含任一元素不合)整個取def並於debug時警告；rd.strictArr(key, def, spec, desc)嚴格，未給取def，其餘拋錯之條件同規則5。有效者回傳檢測當下所取之副本(新陣列；依索引逐一讀取並檢測，每個元素只讀一次，故檢測之值即使用之值，其後呼叫端改寫原陣列不影響；遇第一個不合者即停)，元素本身不複製；def原樣回傳、不檢測。須為真陣列(Array.isArray為true，他領域之陣列亦收)且長度可信，類陣列、Set、偽造標籤者、已撤銷之Proxy、元素讀取拋錯者皆不合；稀疏之格為undefined(只取自有之索引，不取原型上之同名索引)。spec(程式常數，未給為不逐元素檢測、個數不限)：check為逐元素之檢測函數(v)=>布林值(恰為true才通過，拋錯與回傳Promise同規則4)，desc為元素之種類描述，min為最少個數(預設0)，take為只讀取並回傳前幾個元素(預設全部；其後之元素不讀取、不檢測、不收入副本，min仍以整個陣列之長度計)，只用到固定個數者給之，未給者讀取之時間與記憶體與長度成正比(稀疏陣列亦同)。訊息：元素不合者指到第一個不合者之序號'invalid <name>.<key>[<序號>]: must be <spec.desc>'(desc與spec.desc皆未給者為'a valid value'；只給desc者不帶序號，以desc描述)，其餘(非陣列、個數不足、元素讀取拋錯)為'invalid <name>.<key>: must be <desc>'，desc未給者自動組為'an array'或'an array with at least <min> elements'；皆不含傳入之值；警告之去重與funLog之key不含序號，defDesc未給者之處置同規則6。spec為程式誤用者於呼叫當下同步拋錯，不論opt為何種狀態、不論該鍵是否給了：spec給了而非一般物件拋Error('invalid spec: must be a readable object')，check給了而非函數拋Error('invalid check: must be a function')，min非非負整數拋Error('invalid min: must be a non-negative integer')
+ * 26. rd.warn之lead(訊息開頭之字，預設'invalid')：用於不是「給錯」之提示，如沒有給而建議給者以'missing'得'[tag] missing opt.key: must be desc, ignored'；非空字串才採用，淨化同規則7、至多32字元；為'invalid'以外者另計去重，funLog收到之reason為該字；未給者訊息、去重與reason皆同規則12
+ * 27. ropt.nested(本設定物件為巢狀者，預設false)：為true時不讀opt之debug、funLog(rd.debug為false、rd.funLog為null，本讀取器不警告)，二鍵視為一般之鍵：rejectUnknown為true時須列於known，否則同未宣告之鍵一併拒收。用於opt之某鍵其值亦為設定物件者(提示之開關只在最外層，寫在內層者不會生效，應拒收而不靜默忽略)。ropt有此自有鍵而讀不出布林者為程式誤用，拋Error('invalid nested: must be a boolean')，條件同規則22之rejectUnknown
+ * 28. ropt.warned(告知之去重範圍，呼叫端所給之Set)：本讀取器之全部警告(規則7、12、13、26)以該Set去重，不與整個行程共用之去重表互通，使同一頁之多個元件實例各告知一次(各實例各持一個Set，每次讀取都傳同一個)；該Set由本函數寫入識別字串，其他用途勿共用，已有256個元素者不再警告；須為一般物件之自有資料屬性且為真Set，其餘視為未給(以整個行程計)，不拋錯；getOptReader.resetWarned()不清除之
+ * 29. rd.strictRaw(key)嚴格取原值：不檢測而原樣回傳快照之值(未給者為undefined，自有之null照回null，同rd.read)；讀取拋錯者拋Error('invalid <name>.<key>: must be a readable value')，opt為'invalid'或'unreadable'、key非字串者之拋錯同規則5；訊息不含原錯誤之文字，不警告。與rd.read之差異只在讀不到時：rd.read回undefined，與未給分不出來(須另以rd.status分辨)。供決定範圍、寫入目標或篩選條件而種類由呼叫端自行檢測之鍵使用，免得讀不到之條件被當成沒有給而放寬範圍
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getOptReader.test.mjs Github}
  * @memberOf wsemi
@@ -417,7 +514,9 @@ function enumDefDesc(def) {
  * @param {Object} [ropt.removed=null] 輸入已移除或改名之鍵物件{ <已移除之鍵>: '<改用之說明>' }(程式常數)，該鍵給了(非undefined、null)或讀取拋錯即於建立讀取器時同步拋錯'invalid <name>.<key>: removed, use <說明>'(規則20)，預設null代表無
  * @param {String} [ropt.prefix=''] 輸入因輸入而拋之訊息之前綴字串(常為函數名)，訊息為'<prefix>: <原訊息>'，非非空字串者視為未給，至多64字元(規則21)，預設''代表不加
  * @param {Boolean} [ropt.rejectUnknown=false] 輸入是否於opt含known以外之鍵時於建立讀取器時同步拋錯布林值，為true時須另給known，給了而讀不出布林者拋錯(規則22)，預設false
- * @returns {Function} 回傳讀取函數rd(key, def, check, desc, defDesc)：key為鍵名字串，def為未給或非預期時回傳之預設值，check為檢測函數(v)=>布林值(回傳須恰為true才算有效；非函數於呼叫當下拋錯，規則4)，desc為種類描述字串(如'a boolean')，defDesc為預設值描述字串(如'false')；rd帶有屬性rd.strict(key, def, check, desc)(嚴格讀取，規則5)、rd.int(key, def, spec, desc)(整數類，規則6)、rd.strictInt(key, def, spec, desc)(嚴格版之整數讀取，規則10)、rd.num(key, def, spec, desc)(非整數數值類，規則11)、rd.strictNum(key, def, spec, desc)(嚴格版之非整數數值讀取，規則14)、rd.enum(key, def, list, desc)(列舉類，規則15、16)、rd.strictEnum(key, def, list, desc)(嚴格版之列舉讀取，規則15、17)、rd.strictPath(key, def, spec)(嚴格版之路徑讀取，規則18)、rd.warn(key, desc, defDesc)(自訂警告，規則12)、rd.assertOpt()(opt本身給了而非一般物件即拋錯，否則回傳rd，規則23)、rd.rest(omit)(取得轉交下層之設定物件，規則24)、rd.status(key)(回傳'absent'、'given'或'unreadable'，opt非一般物件時一律'absent')、rd.read(key)(快照之原值，不檢測不警告，讀取拋錯為undefined，供轉傳之鍵使用)、rd.opt(opt本身之狀態字串'absent'、'object'、'invalid'或'unreadable')、rd.debug(布林值)與rd.funLog(函數或null，僅debug為true時才有值，供轉傳給下層函數之呼叫端沿用而不再讀opt)；另有getOptReader.resetWarned()重設已警告之紀錄，僅供測試使用
+ * @param {Boolean} [ropt.nested=false] 輸入opt是否為巢狀之設定物件布林值，為true時不讀其debug與funLog，rejectUnknown時二鍵亦拒收(規則27)，預設false
+ * @param {Set} [ropt.warned=undefined] 輸入告知之去重表Set，給了則警告於該Set內各告知一次(規則28)，預設undefined代表整個行程各告知一次
+ * @returns {Function} 回傳讀取函數rd(key, def, check, desc, defDesc)：key為鍵名字串，def為未給或非預期時回傳之預設值，check為檢測函數(v)=>布林值(回傳須恰為true才算有效；非函數於呼叫當下拋錯，規則4)，desc為種類描述字串(如'a boolean')，defDesc為預設值描述字串(如'false')；rd帶有屬性rd.strict(key, def, check, desc)(嚴格讀取，規則5)、rd.int(key, def, spec, desc)(整數類，規則6)、rd.strictInt(key, def, spec, desc)(嚴格版之整數讀取，規則10)、rd.num(key, def, spec, desc)(非整數數值類，規則11)、rd.strictNum(key, def, spec, desc)(嚴格版之非整數數值讀取，規則14)、rd.enum(key, def, list, desc)(列舉類，規則15、16)、rd.strictEnum(key, def, list, desc)(嚴格版之列舉讀取，規則15、17)、rd.strictPath(key, def, spec)(嚴格版之路徑讀取，規則18)、rd.arr(key, def, spec, desc, defDesc)(陣列類，規則25)、rd.strictArr(key, def, spec, desc)(嚴格版之陣列讀取，規則25)、rd.warn(key, desc, defDesc, lead)(自訂警告，規則12、26)、rd.assertOpt()(opt本身給了而非一般物件即拋錯，否則回傳rd，規則23)、rd.rest(omit)(取得轉交下層之設定物件，規則24)、rd.status(key)(回傳'absent'、'given'或'unreadable'，opt非一般物件時一律'absent')、rd.read(key)(快照之原值，不檢測不警告，讀取拋錯為undefined，供轉傳之鍵使用)、rd.strictRaw(key)(快照之原值，不檢測，讀不到即拋錯，規則29)、rd.opt(opt本身之狀態字串'absent'、'object'、'invalid'或'unreadable')、rd.debug(布林值)與rd.funLog(函數或null，僅debug為true時才有值，供轉傳給下層函數之呼叫端沿用而不再讀opt)；另有getOptReader.resetWarned()重設已警告之紀錄，僅供測試使用
  * @example
  *
  * let isbol = (v) => typeof v === 'boolean'
@@ -583,43 +682,53 @@ function enumDefDesc(def) {
  * console.log(rdt.strictPath('fdOut', './d'), rdt.rest(['fdOut']))
  * // => ./out { timeout: 5000, headers: { a: 1 } }
  *
- * //陣列型之鍵取「檢測當下之副本」: 於check內複製並檢測副本, 通過才採用副本
- * let names = []
- * let okNames = (v) => {
- *     let c = Array.isArray(v) ? [...v] : null
- *     if (c === null || c.length > 32 || !c.every((s) => typeof s === 'string' && s !== '')) {
- *         return false
- *     }
- *     names = c
- *     return true
- * }
+ * //陣列類(規則25): 回傳檢測當下之副本; 寬鬆版任一元素不合即整個取預設, 嚴格版拋錯並指到序號
+ * let spName = { check: (v) => typeof v === 'string' && v !== '', desc: 'a non-empty string' }
  * let src = ['a', 'b']
- * getOptReader('w-demo run', { names: src })('names', [], okNames, 'an array of at most 32 non-empty strings', '[]')
+ * let rda = getOptReader('w-demo run', { names: src, tags: ['x', ''], ids: [] })
+ * let names = rda.arr('names', [], spName, 'an array of non-empty strings', '[]')
  * src.push('')
- * console.log(names)
- * // => [ 'a', 'b' ]
- *
- * //陣列型之鍵給錯即拒者: opt本身以assertOpt要求, 元素以chkValues判定並取其副本(讀取拋錯者rd.read為undefined, 同樣被拒)
- * let readNames = (opt) => {
- *     let rda = getOptReader('w-demo run', opt).assertOpt()
- *     if (rda.status('names') === 'absent') {
- *         return []
- *     }
- *     let r = chkValues(rda.read('names'), 'S1', 'opt.names', { nonEmpty: true })
- *     if (!r.ok) {
- *         throw new Error(r.msg)
- *     }
- *     return r.vs
- * }
- * console.log(readNames({ names: ['a', 'b'] }), readNames({}))
- * // => [ 'a', 'b' ] []
+ * console.log(names, rda.arr('tags', ['t'], spName, 'an array of non-empty strings', "['t']"), rda.strictArr('none', [], spName, 'an array of non-empty strings'))
+ * // => [ 'a', 'b' ] [ 't' ] []
  * try {
- *     readNames({ names: ['a', ''] })
+ *     rda.strictArr('tags', [], spName, 'an array of non-empty strings')
  * }
  * catch (err) {
  *     console.log(err.message)
  * }
- * // => invalid opt.names[1]: must be a non-empty string
+ * // => invalid opt.tags[1]: must be a non-empty string
+ * try {
+ *     rda.strictArr('ids', [], { min: 1 }, 'a non-empty array')
+ * }
+ * catch (err) {
+ *     console.log(err.message)
+ * }
+ * // => invalid opt.ids: must be a non-empty array
+ *
+ * //沒有給而建議給之提示(規則26), 去重範圍由呼叫端給(規則28): 兩個實例各告知一次
+ * let tips = []
+ * for (let warned of [new Set(), new Set()]) {
+ *     for (let i = 0; i < 2; i++) {
+ *         let rdk = getOptReader('w-demo run', { debug: true, funLog: (msg) => tips.push(msg) }, { warned })
+ *         if (rdk.status('keyItem') === 'absent') {
+ *             rdk.warn('keyItem', 'a unique key of each item', 'the item index', 'missing')
+ *         }
+ *     }
+ * }
+ * console.log(tips)
+ * // => [
+ * //   '[w-demo run] missing opt.keyItem: must be a unique key of each item, using default the item index',
+ * //   '[w-demo run] missing opt.keyItem: must be a unique key of each item, using default the item index'
+ * // ]
+ *
+ * //巢狀之設定物件(規則27): 內層之debug、funLog不生效, 故拒收
+ * try {
+ *     getOptReader('w-demo run', { max: 3, debug: true }, { name: 'opt.retry', known: ['max'], rejectUnknown: true, nested: true })
+ * }
+ * catch (err) {
+ *     console.log(err.message)
+ * }
+ * // => invalid opt.retry: must only have keys max
  *
  */
 function getOptReader(tag, opt, ropt) {
@@ -639,7 +748,14 @@ function getOptReader(tag, opt, ropt) {
     let errOpt = () => mkErr(`invalid ${nm}: must be a readable object`)
 
     //knownAll, ropt.rejectUnknown為true時之宣告清單, 未啟用為null; 程式誤用於此拋錯, 先於讀取opt(規則22)
-    let knownAll = readRejectUnknown(ropt) ? readKnownAll(ropt) : null
+    let knownAll = readFlag(ropt, 'rejectUnknown', MSG_REJECT_UNKNOWN) ? readKnownAll(ropt) : null
+
+    //nested, 本設定物件為巢狀者(規則27): 不讀其debug、funLog, 二鍵同一般之鍵; keysOwn為視為宣告過之鍵
+    let nested = readFlag(ropt, 'nested', MSG_NESTED)
+    let keysOwn = nested ? [] : ['debug', 'funLog']
+
+    //warned, 告知之去重範圍(規則28), undefined為整個行程
+    let warned = readWarned(ropt)
 
     //st, opt本身之狀態
     let st = optState(opt)
@@ -658,13 +774,15 @@ function getOptReader(tag, opt, ropt) {
         return e
     }
 
-    //keys, 依序預讀(快照於入口)
+    //keys, 依序預讀(快照於入口); 巢狀者之debug、funLog不預讀(規則27: 本函數不讀此二鍵)
     for (let k of (readKeys(ropt, 'keys') || [])) {
-        entry(k)
+        if (!nested || (k !== 'debug' && k !== 'funLog')) {
+            entry(k)
+        }
     }
 
     //debug, 僅恰為true才啟用
-    let ed = entry('debug')
+    let ed = nested ? ABSENT : entry('debug')
     let debug = ed.s === 'given' && ed.v === true
 
     //funLog, 僅debug為true時才讀
@@ -689,7 +807,7 @@ function getOptReader(tag, opt, ropt) {
             throw errOpt()
         }
         if (st === 'object') {
-            let set = new Set([...knownAll, 'debug', 'funLog', ...removed.map((x) => x[0])])
+            let set = new Set([...knownAll, ...keysOwn, ...removed.map((x) => x[0])])
             let ok = false
             try {
                 ok = objKeys(opt).every((k) => set.has(k))
@@ -703,8 +821,8 @@ function getOptReader(tag, opt, ropt) {
         }
     }
 
-    //warn, 非預期輸入之警告(僅debug為true)
-    let warn = (key, desc, defDesc, reason) => {
+    //warn, 非預期輸入之警告(僅debug為true); suffix為陣列元素之序號(如'[1]', rd.arr用), 只加於訊息之鍵名後, 不影響去重與funLog之key
+    let warn = (key, desc, defDesc, reason, suffix = '') => {
         if (!debug) {
             return
         }
@@ -712,19 +830,19 @@ function getOptReader(tag, opt, ropt) {
         let d = safeText(desc, 200, 'a valid value')
         let dd = safeText(defDesc, 200, '')
         let tail = dd !== '' ? `using default ${dd}` : 'using the default' //未給defDesc(非非空字串)時為'using the default'(第1081項①, 原為'using default the default')
-        let msg = `[${tg}] invalid ${nm}.${k}: must be ${d}, ${tail}`
-        parseNumOpt.warnOnce(`reader|${JSON.stringify([tg, k, ...idNm])}`, msg, { fn: tg, reason, key: k }, funLog) //id以JSON編碼, tag或key含分隔字元亦不碰撞
+        let msg = `[${tg}] invalid ${nm}.${k}${suffix}: must be ${d}, ${tail}`
+        parseNumOpt.warnOnce(`reader|${JSON.stringify([tg, k, ...idNm])}`, msg, { fn: tg, reason, key: k }, funLog, warned) //id以JSON編碼, tag或key含分隔字元亦不碰撞
     }
 
     //known, ropt.known(宣告過之鍵名)有給且debug為true時, 對opt之其餘自有鍵提示(排程第895項B3; debug與funLog視為宣告過); 只列鍵名不取值, 同一tag、鍵每行程一次
     if (debug && knownAll === null) { //rejectUnknown為true而執行至此者已無未宣告之鍵
         let known = readKeys(ropt, 'known')
         if (known !== null) {
-            let set = new Set([...known, 'debug', 'funLog', ...removed.map((x) => x[0])]) //已移除之鍵值為undefined、null(視為未給)者不列為未宣告
+            let set = new Set([...known, ...keysOwn, ...removed.map((x) => x[0])]) //已移除之鍵值為undefined、null(視為未給)者不列為未宣告
             for (let k of ownKeyNames(opt, set)) {
                 let kn = IDENT.test(k) ? k : ''
                 let msg = kn !== '' ? `[${tg}] invalid ${nm}.${kn}: unknown option, ignored` : `[${tg}] invalid ${nm}: unknown option, ignored`
-                parseNumOpt.warnOnce(`reader-unknown|${JSON.stringify([tg, kn, ...idNm])}`, msg, { fn: tg, reason: 'unknown', key: kn }, funLog)
+                parseNumOpt.warnOnce(`reader-unknown|${JSON.stringify([tg, kn, ...idNm])}`, msg, { fn: tg, reason: 'unknown', key: kn }, funLog, warned)
             }
         }
     }
@@ -821,17 +939,41 @@ function getOptReader(tag, opt, ropt) {
         return strictRead(key, def, check, 'a non-empty string', failMsg)
     }
 
-    //warn, 呼叫端之自訂警告(排程第895項B3): 與既有警告同一出口、同一去重表(每行程一次), 僅debug為true; 訊息不含值由呼叫端之desc、defDesc保證(程式常數)
-    rd.warn = (key, desc, defDesc) => {
+    //arr, 陣列類(規則25): 檢測當下取副本並回傳該副本; 其餘同rd(未給取def, 無效取def並於debug時警告)
+    rd.arr = (key, def, spec, desc, defDesc) => {
+        let j = arrJudge(spec, desc)
+        let e = entry(key)
+        if (e.s === 'absent') {
+            return def
+        }
+        if (e.s === 'given' && runCheck(j.check, e.v)) {
+            return j.out
+        }
+        warn(key, j.desc, safeText(defDesc, 200, '') !== '' ? defDesc : defText(def), e.s === 'given' ? 'invalid' : 'unreadable', j.suffix)
+        return def
+    }
+
+    //strictArr, 嚴格版之陣列讀取(K3例外之鍵, 規則25): 拋錯之條件經strictRead(同rd.strict), 元素不合者訊息指到序號
+    rd.strictArr = (key, def, spec, desc) => {
+        let j = arrJudge(spec, desc)
+        let v = strictRead(key, undefined, j.check, j.desc, (k) => `invalid ${nm}.${k}${j.suffix}: must be ${j.desc}`)
+        return v === undefined ? def : j.out
+    }
+
+    //warn, 呼叫端之自訂警告(排程第895項B3): 與既有警告同一出口、同一去重表(每行程一次, 或規則28之範圍), 僅debug為true; 訊息不含值由呼叫端之desc、defDesc、lead保證(程式常數)
+    //  lead為訊息之開頭(規則26), 未給為'invalid'; 給了'invalid'以外者另計去重, funLog之reason為該字
+    rd.warn = (key, desc, defDesc, lead) => {
         if (!debug) {
             return
         }
         let k = safeText(key, 64, '?')
         let d = safeText(desc, 200, 'a valid value')
         let dd = safeText(defDesc, 200, '')
+        let ld = safeText(lead, 32, 'invalid')
         let tail = dd !== '' ? `, using default ${dd}` : ', ignored'
-        let msg = `[${tg}] invalid ${nm}.${k}: must be ${d}${tail}`
-        parseNumOpt.warnOnce(`reader-warn|${JSON.stringify([tg, k, d, dd, ...idNm])}`, msg, { fn: tg, reason: 'invalid', key: k }, funLog)
+        let msg = `[${tg}] ${ld} ${nm}.${k}: must be ${d}${tail}`
+        let id = ld === 'invalid' ? `reader-warn|${JSON.stringify([tg, k, d, dd, ...idNm])}` : `reader-warn-lead|${JSON.stringify([ld, tg, k, d, dd, ...idNm])}`
+        parseNumOpt.warnOnce(id, msg, { fn: tg, reason: ld, key: k }, funLog, warned)
     }
 
     //assertOpt, opt本身給了而非一般物件或不可讀即拋錯, 否則回傳rd供串接(規則23); 不讀任何鍵
@@ -880,6 +1022,12 @@ function getOptReader(tag, opt, ropt) {
 
     //read, 快照之原值
     rd.read = (key) => entry(key).v
+
+    //strictRaw, 快照之原值, 讀不到者拋錯(規則29): 供決定範圍、寫入目標、篩選而其種類由呼叫端自行檢測之鍵; 未給者同rd.read(自有之null照回null)
+    rd.strictRaw = (key) => {
+        strictRead(key, undefined, () => true, 'a readable value')
+        return entry(key).v
+    }
 
     //opt, opt本身之狀態
     rd.opt = st

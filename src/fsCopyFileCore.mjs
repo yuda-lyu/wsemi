@@ -9,16 +9,18 @@ import { useSyncOf } from './_readUseSync.mjs'
 import { copyByStream } from './_fsStreamDone.mjs'
 import { isSameFileFollow, detachHardLink, copyFileErr, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 import { entryOf, wantErr } from './_fsSafe.mjs'
+import copyAtomic, { ATOMIC_KEY } from './_fsCopyAtomic.mjs'
 
 
 //chkBefore, 寫入之前之核對(同步與非同步共用), 回傳是否須寫入: 來源須為一般檔案(R-FS-STATEERR-01; 讀不到狀態者拋原錯誤, R-FS-STATE-01); 目標即來源本身者不寫而回false(R-FS-SAMEFILE-01: 開檔即截空目標)
 //  目標為資料夾或指向資料夾之連結者拋代碼EISDIR; 為他檔之硬連結(連結數大於1)者先移除該名稱再寫(R-FS-HARDLINK-01), 其他名稱之內容不變
-function chkBefore(fpSrc, fpTar, { fs }) {
+//  atomic為true者(內部之ATOMIC_KEY)目標之判定由copyAtomic為之, 不先移除目標
+function chkBefore(fpSrc, fpTar, { fs }, atomic = false) {
     let e = entryOf(fpSrc, { fs })
     if (e.kind !== 'file') {
         throw wantErr(e, 'file', 'invalid fpSrc: must be an existing file')
     }
-    return !isSameFileFollow(fpSrc, fpTar, { fs }) && !detachHardLink(fpSrc, fpTar, { fs })
+    return !isSameFileFollow(fpSrc, fpTar, { fs }) && (atomic || !detachHardLink(fpSrc, fpTar, { fs }))
 }
 
 
@@ -62,20 +64,27 @@ function fsCopyFileCoreSync(fpSrc, fpTar, opt, dctx) {
 
 async function fsCopyFileCoreAsync(fpSrc, fpTar, opt, dctx) {
 
-    //path, fs
+    //path, fs, atomic
     let path = get(opt, 'path')
     let fs = get(opt, 'fs')
+    let atomic = get(opt, 'atomic') === true
 
     //fsCopyFileCoreAsyncCore
     let fsCopyFileCoreAsyncCore = async (fpSrc, fpTar) => {
 
         //check, 置於async內: 注入之fs拋錯時轉為結果物件, 不觸發reject
-        if (!chkBefore(fpSrc, fpTar, { fs })) {
+        if (!chkBefore(fpSrc, fpTar, { fs }, atomic)) {
             return
         }
 
         //createFolderRaw, 目的資料夾建立失敗即拋原錯誤(R-FS-MKDIR-CHK-01)
         createFolderRaw(path.dirname(fpTar), fs)
+
+        //copyAtomic, 內部呼叫端指定者先寫暫存檔再改名就位(R-FS-SYNC-ATOMIC-01)
+        if (atomic) {
+            await copyAtomic(fpSrc, fpTar, { fs, path })
+            return
+        }
 
         //copyByStream, 使用串流方式複製檔案, 讀寫兩端皆關閉後才落定(R-FS-STREAM-DONE-01)
         await copyByStream(fpSrc, fpTar, { fs })
@@ -129,7 +138,7 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt, dctx) {
 function fsCopyFileCore(fpSrc, fpTar, opt = {}) {
 
     //dep, opt只判定一次: 非一般物件之opt各鍵視為未給(含useSync), 相依鍵與useSync讀取拋錯同未給(R-FS-DEPS-01規則7)
-    let dep = fsDepsOpt(opt, ['useSync', 'path', 'fs'])
+    let dep = fsDepsOpt(opt, ['useSync', 'path', 'fs', ATOMIC_KEY])
     let o = dep.opt
 
     //dctx, 診斷出口之快照(R-FS-DIAG-01), 入口取一次
@@ -185,7 +194,7 @@ function fsCopyFileCore(fpSrc, fpTar, opt = {}) {
         r = fsCopyFileCoreSync(fpSrc, fpTar, { path, fs }, dctx)
     }
     else {
-        r = fsCopyFileCoreAsync(fpSrc, fpTar, { path, fs }, dctx)
+        r = fsCopyFileCoreAsync(fpSrc, fpTar, { path, fs, atomic: dep[ATOMIC_KEY] }, dctx)
     }
 
     return r

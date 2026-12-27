@@ -775,6 +775,14 @@ function buildCtx(opt, col) {
                 throw bad(msgCache)
             }
         }
+        else {
+            //未給cacheDir者, 快取夾實際所取之來源(W_BIN_CACHE優先, 其次pkgRoot; 同loadBase之cacheRoot)同一判定, 訊息指出來源而不帶其值
+            let [v, name] = o.envCache !== '' ? [o.envCache, 'W_BIN_CACHE'] : [o.pkgRoot, 'opt.pkgRoot']
+            let msgCache = chkFsPath(v, name) || chkFsWinName(v, name, { path: pathRaw })
+            if (msgCache !== null) {
+                throw bad(msgCache)
+            }
+        }
         if (given(o.mirror) && typeof o.mirror !== 'string') {
             throw bad(`invalid opt.mirror: must be a string`)
         }
@@ -3344,7 +3352,7 @@ function setRejectText(e) {
  *
  * 破壞性變更(wsemi-run10, 規則帳本sgud/rule/rulebook_breaking_39to44.md第42項): 網址之釘選判定收緊(只收版本標籤之資產網址與40碼提交之原始檔網址); 名稱leftovers、manifest、entries、bundles拒收; 主幹模式於主幹清單取不到時先用鏡像之manifest-last.json, 取得之檔不符時另連api.github.com重取; E_OFFLINE_MISSING之missing各項另有bundle; 結果另有不可列舉之manifest、entries、bundles。
  *
- * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
+ * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs Github}(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs)
  * @memberOf wsemi

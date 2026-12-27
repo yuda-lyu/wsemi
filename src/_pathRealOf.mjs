@@ -128,6 +128,53 @@ function insideById(ra, rb, includeSelf, fs, pm) {
 }
 
 
+//RE_UP_END, 路徑之末段是否為'..'(posix語意; Windows語意之路徑已由absOf消去)
+const RE_UP_END = /(?:^|\/)\.\.$/
+
+
+//sameLayer, 絕對路徑b之任一層(本身起逐層往上至根)是否與a為同一檔案或資料夾(dev與ino, 跟進連結; sameOfStats): 供isPathInside之opt.byFile與刪除類之工作目錄判定(_fsHoldsCwd)
+//  與insideById不同處: 含本身; 取不到識別之層(不存在、任何fs錯誤、具名管道、無ino)略過而續判其上層, 不拋出fs之錯誤; a取不到識別者為false; path之方法拋錯照拋
+//  posix語意之'..'依實際位置(其前一段所指之資料夾之上層): 末段為'..'者之上層為再接一個'/..', 至與本身相同(根)為止; 不得以dirname去掉'..'而回到其前一段, 否則/b/../x會經過/b而被當成在/b之內. 取不到識別者改以字面消去'..'後續判
+function sameLayer(a, b, fs, pm) {
+    let one = (p) => {
+        try {
+            return statFollowOrNull(p, { fs })
+        }
+        catch (err) {
+            return null
+        }
+    }
+    let sa = one(a)
+    if (sa === null) {
+        return false
+    }
+    for (let q = b; ;) {
+        let s = one(q)
+        if (sameOfStats(sa, s) === 'same') {
+            return true
+        }
+        let up = ''
+        if (!RE_UP_END.test(q)) {
+            up = pm.dirname(q)
+        }
+        else if (s === null) {
+            up = pm.resolve(q)
+        }
+        else {
+            up = `${q}/..`
+            let u = one(up)
+            if (u === null || sameOfStats(s, u) !== 'diff') {
+                return false
+            }
+        }
+        if (up === q) {
+            return false
+        }
+        q = up
+    }
+}
+
+
 //insideReal, 兩實體路徑(realOf之結果)之判定: ①字串規則(_isPathInside), ②不在內者再以身分判定(insideById)
 function insideReal(ra, rb, includeSelf, fs, pm) {
     if (isPathInsideCore(ra, rb, { path: pm, includeSelf })) {
@@ -141,5 +188,6 @@ export {
     isFsFail,
     absOf,
     realOf,
+    sameLayer,
     insideReal
 }

@@ -1,7 +1,7 @@
 import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import { fsErrRej } from './_toResultError.mjs'
-import { entryOf, wantErr } from './_fsSafe.mjs'
+import { entryOf, wantErr, LINK_KEY } from './_fsSafe.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -47,7 +47,7 @@ function fsGetFileBasicHashCore(fp, opt = {}) {
     try {
 
         //fs, crypto
-        let dep = fsDepsOpt(opt, ['fs', 'crypto'])
+        let dep = fsDepsOpt(opt, ['fs', 'crypto', LINK_KEY])
         let { fs, crypto } = dep
         opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
 
@@ -82,7 +82,7 @@ function fsGetFileBasicHashCore(fp, opt = {}) {
         }
 
         //check, 一次取得種類, 讀不到狀態者不當成不存在(R-FS-STATE-01)
-        let ent = entryOf(fp, { fs })
+        let ent = entryOf(fp, { fs, followLink: dep[LINK_KEY] === true })
         if (ent.kind !== 'file') {
             pm.reject(fsErrRej(wantErr(ent, 'file', 'invalid fp: must be an existing file')))
             return pm

@@ -4,6 +4,7 @@ import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { isProtectedPath, rmTree } from './_fsLink.mjs'
 import { entryOf, wantErr } from './_fsSafe.mjs'
+import holdsCwd, { MSG_CWD, ANY_CWD_KEY } from './_fsHoldsCwd.mjs'
 
 
 /**
@@ -17,7 +18,7 @@ import { entryOf, wantErr } from './_fsSafe.mjs'
  * @param {Object} opt.path 輸入path物件，須提供join(組資料夾內各項目之路徑)；缺漏同opt.fs，回傳error為說明字串'invalid opt.path: must be an object providing join'
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsDeleteFolder] can not delete folder'，detail為原錯誤，其path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是資料夾時error之訊息為'invalid fd: must be a folder or not exist'(code：'ENOTDIR')；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首而非磁碟代號、非\\?\UNC之形式(\\.\UNC\…亦受保護)、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與'\'兩種分隔字元之解讀取聯集)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不刪除；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；成功訊息('done: <fd>'、目標不存在之'folder does not exist: <fd>')維持；不重試(占用類之重試見fsDeleteFolderSafeCore)；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑存在但不是資料夾時error之訊息為'invalid fd: must be a folder or not exist'(code：'ENOTDIR')；受保護路徑(根'\'與'/'、磁碟根與'C:'、'C:.'、UNC之\\srv與\\srv\share、\\.\與\\?\起首而非磁碟代號、非\\?\UNC之形式(\\.\UNC\…亦受保護)、遠端具名管道、最末段為'.'或'..'；只依字面，'/'與'\'兩種分隔字元之解讀取聯集)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不刪除；資料夾為目前之工作目錄本身或其任一上層者(不論絕對、相對、大小寫、\\?\、8.3短名、網路分享或經連結之寫法，以實際位置與檔案識別判定)回傳error說明字串'invalid fd: must not be the working directory or contain it'，不刪除任何項目(判定用opt.path之resolve、dirname、basename、relative、isAbsolute、sep與opt.fs之realpathSync，缺任一者無從判定而照舊刪除)；Node原生錯誤(如EPERM、EBUSY)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code EPERM)'(保留其code，不保留path等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；成功訊息('done: <fd>'、目標不存在之'folder does not exist: <fd>')維持；不重試(占用類之重試見fsDeleteFolderSafeCore)；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
  * @example
  * need test in nodejs.
  *
@@ -41,7 +42,7 @@ function fsDeleteFolderCore(fd, opt = {}) {
     }
 
     //dep, dctx, opt只判定一次(非一般物件之opt與讀取拋錯皆視為未給, R-FS-DEPS-01規則7), 診斷出口之快照取自同一判定(R-FS-DIAG-01規則7)
-    let dep = fsDepsOpt(opt, ['path', 'fs'])
+    let dep = fsDepsOpt(opt, ['path', 'fs', ANY_CWD_KEY])
     let dctx = fsDiagCtx(dep.opt, 'fsDeleteFolder', 'delete folder')
 
     try {
@@ -68,6 +69,13 @@ function fsDeleteFolderCore(fd, opt = {}) {
         //check, 若存在但又不是資料夾, 則視為錯誤(訊息不帶路徑, V20; 代碼ENOTDIR, R-FS-STATEERR-01), 讀不到狀態者為原錯誤
         if (e.kind !== 'dir') {
             throw wantErr(e, 'folder', 'invalid fd: must be a folder or not exist')
+        }
+
+        //check, 工作目錄本身或其上層(任何寫法)者拒收(R-FS-PROTECTED-02): Windows上工作目錄刪不掉, 會先刪掉部分內容才失敗
+        if (dep[ANY_CWD_KEY] !== true && holdsCwd(fd, { fs, path })) {
+            return {
+                error: MSG_CWD,
+            }
         }
 
         //刪除資料夾內的全部資料夾與檔案: 經_fsLink之rmTree(R-FS-REALDIR-01之刪除端, 與fsDeleteFolderSafeCore、fsCleanFolderCore同一實作)

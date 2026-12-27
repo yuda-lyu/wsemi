@@ -1,6 +1,7 @@
 import get from 'lodash-es/get.js'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { dirnameWin32 } from './_fsParentDir.mjs'
+import { reLocalPipe } from './_winNameRule.mjs'
 import { isProtectedPath, isProtectedFilePath } from './_fsProtected.mjs'
 import { fsErrCode, fsErrAs, fsStateErr } from './_fsErrMsg.mjs'
 import { opFailedMsg } from './_opFailed.mjs'
@@ -277,7 +278,6 @@ let reNsUnc = /^[\\/]{2}\?[\\/]unc[\\/](?![.?](?:[\\/]|$))(?=[^\\/]+[\\/]+[^\\/]
 
 //rePipe, Windows具名管道: 不是檔案, 取其狀態會連上管道並耗用一個連線; 本機之\\.\pipe\、\\?\pipe\(reLocalPipe), 遠端之\\伺服器\pipe\…與\\?\UNC\伺服器\pipe\…(排程第1012項)
 //  以'/'起首之遠端寫法('//srv/pipe/x'、'//?/UNC/srv/pipe/x')只於Windows視為管道(posix之'//data/pipe/x'為一般路徑)
-let reLocalPipe = /^[\\/]{2}[.?][\\/]pipe[\\/]/i
 let reNsUncPipe = /^[\\/]{2}[.?][\\/]unc[\\/](?![.?](?:[\\/]|$))[^\\/]+[\\/]+pipe[\\/]/i
 let reServerPipe = /^[\\/]{2}(?![.?][\\/])[^\\/]+[\\/]+pipe[\\/]/i
 let rePipe = {
@@ -454,32 +454,32 @@ function isDirOrLinkToDir(t, fp, { fs }) {
 }
 
 
-//detachHardLink, 覆寫既存目標檔之前(目標不存在、為指向檔案或懸空之連結者不處理, 回false):
-//  ①目標與來源為同一檔(dev與ino相同; 不論連結數, 含經不同路徑到達者, R-FS-SAMEFILE-01)回傳true: 目標即來源本身, 不得覆寫亦不得移除, 呼叫端不得寫入(視為已同步)
-//  ②目標為連結數大於1者先移除該路徑(只移除此一名稱, 其他硬連結之內容與屬性不變, R-FS-HARDLINK-01), 其後之寫入建立新檔
+//copyTarOf, 覆寫既存目標檔之前之判定(不寫入任何項目; detachHardLink與_fsCopyAtomic之copyAtomic共用), 回傳{ same, hard, readOnly, id }:
+//  same為目標與來源為同一檔(dev與ino相同; 不論連結數, 含經不同路徑到達者, R-FS-SAMEFILE-01): 目標即來源本身, 不得覆寫亦不得移除, 呼叫端不得寫入(視為已同步)
+//  hard為目標連結數大於1(R-FS-HARDLINK-01); readOnly為目標沒有任何寫入權限(Windows之唯讀屬性); id為目標之識別鍵(取不到為null)
+//  目標不存在、為指向檔案或懸空之連結者各旗標皆為false; 目標為Windows具名管道(rePipe)者不取狀態而同此(同detachTarget: 取狀態會連上管道並耗用一個連線)
 //  拋錯者呼叫端不得寫入:
 //    目標為資料夾, 或為指向資料夾之連結(寫入必失敗, 於寫入前以同一代碼回報): 代碼EISDIR之狀態不合
-//    來源此時已非檔案(寫入即改到其他硬連結): 狀態不合, 連結EINVAL(來源含連結之訊息)、資料夾EISDIR
-//    缺unlinkSync: 說明字串
+//    hard而來源此時已非檔案(寫入即改到其他硬連結): 狀態不合, 連結EINVAL(來源含連結之訊息)、資料夾EISDIR
 //  ino、dev以bigint取得(超過2^53之檔案識別碼以Number比較會誤判為相同)
-//  目標為Windows具名管道(rePipe)者不取狀態回false(同detachTarget: 取狀態會連上管道並耗用一個連線)
-function detachHardLink(fpSrc, fpTar, { fs }) {
+function copyTarOf(fpSrc, fpTar, { fs }) {
+    let none = { same: false, hard: false, readOnly: false, id: null }
     if (rePipe.test(fpTar)) {
-        return false
+        return none
     }
     let t = statOrNull(fpTar, { fs }, { bigint: true })
     if (isDirOrLinkToDir(t, fpTar, { fs })) {
         throw fsStateErr(opFailedMsg('EISDIR'), 'EISDIR')
     }
     if (t === null || t.isSymbolicLink()) {
-        return false
+        return none
     }
     let s = statOrNull(fpSrc, { fs }, { bigint: true })
     if (s !== null && isSameFile(t, s)) {
-        return true
+        return { ...none, same: true }
     }
     if (!(t.nlink > 1)) {
-        return false
+        return none
     }
     if (s === null) {
         s = fs.lstatSync(fpSrc, { bigint: true }) //來源此時不存在: 拋出原錯誤, 不移除目標
@@ -489,6 +489,16 @@ function detachHardLink(fpSrc, fpTar, { fs }) {
     }
     if (s.isDirectory()) {
         throw fsStateErr(MSG_COPY_SRC_FILE, 'EISDIR')
+    }
+    return { same: false, hard: true, readOnly: t.mode !== undefined && (Number(t.mode) & 0o222) === 0, id: fileId(t) }
+}
+
+
+//detachHardLink, 直接覆寫既存目標檔之前(判定與拋錯見copyTarOf): 目標即來源本身者回傳true, 呼叫端不得寫入; 目標為連結數大於1者先移除該路徑(只移除此一名稱, 其他硬連結之內容與屬性不變, R-FS-HARDLINK-01), 其後之寫入建立新檔, 與其餘情形皆回傳false; 須移除而缺unlinkSync者拋說明字串
+function detachHardLink(fpSrc, fpTar, { fs }) {
+    let { same, hard } = copyTarOf(fpSrc, fpTar, { fs })
+    if (!hard) {
+        return same
     }
     let msg = chkFsDeps({ fs }, { fs: ['unlinkSync'] })
     if (msg) {
@@ -572,7 +582,9 @@ export {
     sameOfStats,
     sameFileOf,
     isSameFileFollow,
+    nameKey,
     chkCopyTree,
+    copyTarOf,
     detachHardLink,
     MSG_COPY_SRC_FILE,
     isBrokenLink,

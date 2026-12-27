@@ -37,6 +37,8 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
             ['let { renameSync } = fs', 'rename'],
             ['x.retryBusy(() => fs.renameSync(a, b), {})', 'rename'],
             ['retryBusy({}, () => fs.renameSync(a, b))', 'rename'],
+            ['x.retryBusyAsync(() => fs.renameSync(a, b), {})', 'rename'],
+            ['retryBusyOther(() => fs.renameSync(a, b), {})', 'rename'],
             ['iseint(v, { min: 0 })', 'iseint'],
             [`let c = ['ENOTEMPTY']`, 'busy'],
             ['fs.unlinkSync(a)', 'remove'],
@@ -52,6 +54,7 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         let allowed = [
             'retryBusy(() => fs.renameSync(a, b), { retries, trace })',
             'retryBusy(function() { fs.renameSync(a, b) }, {})',
+            'retryBusyAsync(() => { fs.renameSync(a, b) }, { retries, trace })',
             'retryBusy((n) => { fs.unlinkSync(a) }, { codes })',
             `chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'unlinkSync'] })`,
             `import { BUSY_CODES } from './_fsSafe.mjs'; BUSY_CODES.includes(c)`,

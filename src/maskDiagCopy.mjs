@@ -185,7 +185,7 @@ let cpColl = (v, kind, c, depth) => {
             let mk0 = cp(k, c, depth + 1)
             let has = (y) => r.has(y)
             let mk = typeof mk0 !== 'string' && r.has(mk0) ? freeKey(r, String(mk0), has) : freeKey(r, mk0, has)
-            r.set(mk, isCredKey(k) ? dropMask(val) : cp(val, c, depth + 1))
+            r.set(mk, isCredKey(k, val) ? dropMask(val) : cp(val, c, depth + 1))
         }
         else {
             r.add(cp(x.value, c, depth + 1))
@@ -271,7 +271,7 @@ let cpProp = (r, v, k, isArr, c, depth) => {
     }
     let val = '[Getter/Setter]'
     if (hasOwn(d, 'value')) {
-        val = isCredKey(k) ? dropMask(d.value) : cp(d.value, c, depth + 1)
+        val = isCredKey(k, d.value) ? dropMask(d.value) : cp(d.value, c, depth + 1)
     }
     defKey(r, keyOf(k, isArr, c), val, d.enumerable)
 }
@@ -362,7 +362,7 @@ let copyWith = (v, list, opt) => {
  *
  * 規則見sgud/rule/rulebook_diag.md之R-DIAG-01：字串經文字遮罩(同maskDiagText，含opt.patterns；超過20000字元截短)；數字與bigint之字串形式等於數字秘密(至少4位數字)者為***；
  * Symbol值與Symbol鍵之描述經遮罩(有變則另建Symbol)；字串鍵經遮罩(陣列之正規索引原樣)，遮罩後同名者(物件、錯誤、Map之鍵)以鍵#2等序號保留；
- * 憑證鍵名(password、passwd、pwd、secret、token、authorization、api-key、x-api-key、__sysToken__、cookie(含set-cookie)，不分大小寫；鍵名含該字即算，如cookieCount；物件鍵、Map鍵〔包裝之鍵先解包〕、Symbol描述)之值整體***；
+ * 憑證鍵名(password、passwd、pwd、secret、token、authorization、api-key、x-api-key、__sysToken__、cookie(含set-cookie)，不分大小寫；鍵名含該字即算，如secretKey、tokenValue、cookieCount，惟cookie以外者接個數、上限、種類、期限等說明用字(如tokenCount、passwordPolicy)、為另一個字之一部分(如tokenize、secretary)，以及用量之tokens(如maxTokens，或值為數字、布林、null之tokens)為一般欄名而不算，判定同maskDiagText；物件鍵、Map鍵〔包裝之鍵先解包〕、Symbol描述)之值整體***；
  * 包裝原始值(含跨realm)解包後依原始值處理；可偵測之Proxy為[Proxy]；二進位資料為[Binary n bytes](以內建getter取長度)；Date另建(無效者[Invalid Date])；Map、Set以內建迭代複製(Map之非字串鍵解包後與既有鍵相同者以其字串形式加序號保留)；Map、Set、Date之額外自有屬性一併複製；
  * RegExp為[RegExp]、Promise為[Promise](原生Promise標記已處理，不產生未處理之rejection)、內容不在自有屬性者(WeakMap、WeakSet、WeakRef、FinalizationRegistry、迭代器與生成器、URL等原型帶自有資料Symbol.toStringTag之物件；含跨realm)為[Object]、
  * 函數為[Function]、存取器屬性為[Getter/Setter](保留鍵與列舉性)；

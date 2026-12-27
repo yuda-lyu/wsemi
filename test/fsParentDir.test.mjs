@@ -355,6 +355,14 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
             assert.deepStrictEqual(diff.slice(0, 5), [])
         })
 
+        it(`rootWin32與path.win32.parse之root於根之各種寫法及隨機路徑逐一相同`, function() {
+            let heads = ['', '/', '\\', '//', '\\\\', '//a', '//a/', '\\\\a\\', '\\\\a\\b', '\\\\a\\b\\', '//a//b', '\\\\?\\', '//./pipe/', 'C:', 'C:\\', 'c:/', 'C', ':']
+            let vs = heads.flatMap((h) => ['', 'x', 'x/y', '/', ':', '.'].map((t) => h + t)).filter((s) => s !== '')
+            vs = [...vs, ...gen(['a', 'b', '.', '/', '/', '\\', '\\', ':', 'C:', ' ', '?', 'UNC'], 20000, 20261227).filter((s) => s !== '')]
+            let diff = vs.filter((s) => mod.rootWin32(s) !== wn.parse(s).root).map((s) => [s, mod.rootWin32(s), wn.parse(s).root])
+            assert.deepStrictEqual(diff.slice(0, 5), [])
+        })
+
         it(`沒有要建立之資料夾(含磁碟根)時回'', 其餘沿推導值(規則3)`, function() {
             let d = mod.default
             let cases = [

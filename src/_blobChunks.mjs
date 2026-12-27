@@ -1,4 +1,4 @@
-import { fsPlainErr } from './_fsErrMsg.mjs'
+import { fsStateErr } from './_fsErrMsg.mjs'
 
 
 //本檔為內部使用, 不由index匯出: 逐塊讀取Blob或File完整內容之單一擁有者(getFileBasicHash、getFileXxHash共用), 讀不到或讀不全即拋錯, 不得以部分內容或空內容算出雜湊而當成功
@@ -6,6 +6,12 @@ import { fsPlainErr } from './_fsErrMsg.mjs'
 
 //MSG_BLOB_CONTENT, 本庫判定內容不完整之固定訊息(不含檔名與輸入值)
 let MSG_BLOB_CONTENT = 'can not read the whole content: the file may have been changed or removed'
+
+
+//errContent, 讀得之位元組數與應有大小不符: 屬狀態不合而非引數無效, 帶code 'E_SIZE_MISMATCH'(與下載及複製之大小不符同一代碼, R-FS-STATEERR-01)
+function errContent() {
+    return fsStateErr(MSG_BLOB_CONTENT, 'E_SIZE_MISMATCH')
+}
 
 
 /**
@@ -18,7 +24,7 @@ let MSG_BLOB_CONTENT = 'can not read the whole content: the file may have been c
  * @param {Blob|File} inp 輸入Blob或File
  * @param {Integer} chunkSize 輸入每塊位元組數，須為正整數(由呼叫端檢核)
  * @param {Function} onChunk 輸入每塊內容之處理函數，以(Uint8Array)依序呼叫
- * @returns {Promise} 回傳Promise，讀完resolve(undefined)；讀取失敗reject原錯誤值，內容不完整reject以fsPlainErr建立之Error
+ * @returns {Promise} 回傳Promise，讀完resolve(undefined)；讀取失敗reject原錯誤值，內容不完整reject帶code 'E_SIZE_MISMATCH'之Error
  */
 async function readBlobChunks(inp, chunkSize, onChunk) {
 
@@ -29,7 +35,7 @@ async function readBlobChunks(inp, chunkSize, onChunk) {
     if (!(size > 0)) {
         let ab = await inp.arrayBuffer()
         if (ab.byteLength !== 0) {
-            throw fsPlainErr(MSG_BLOB_CONTENT)
+            throw errContent()
         }
         return
     }
@@ -37,7 +43,7 @@ async function readBlobChunks(inp, chunkSize, onChunk) {
     for (let offset = 0; offset < size; offset += chunkSize) {
         let ab = await inp.slice(offset, offset + chunkSize).arrayBuffer() //超出大小之訖點由slice自行截至檔尾
         if (ab.byteLength !== Math.min(chunkSize, size - offset)) {
-            throw fsPlainErr(MSG_BLOB_CONTENT)
+            throw errContent()
         }
         onChunk(new Uint8Array(ab))
     }

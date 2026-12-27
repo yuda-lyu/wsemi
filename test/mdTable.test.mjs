@@ -314,6 +314,24 @@ describe(`mdTable`, function() {
         assert.strict.deepStrictEqual(mdTable(['a', 'b', 'c'], [], { aligns: ['中', 'right', null, 'left'] }), '| a | b | c |\n| --- | ---: | --- |')
     })
 
+    it(`規則10: aligns只讀欄數內之元素: 其後之元素為存取器者不呼叫, 讀取即拋錯或長度極大(稀疏)者不影響`, function() {
+        let n = 0
+        let far = ['left', 'right']
+        Object.defineProperty(far, 2, {
+            get() {
+                n++
+                throw new Error('x')
+            },
+            enumerable: true,
+        })
+        let long = ['left', 'right']
+        long.length = 2 ** 32 - 1
+        for (let aligns of [far, long]) {
+            assert.strict.deepStrictEqual(mdTable(['a', 'b'], [], { aligns }), '| a | b |\n| :--- | ---: |')
+        }
+        assert.strict.strictEqual(n, 0)
+    })
+
     it(`規則10: opt.debug時提示非預期之aligns與其內之值, 訊息不含所給之值`, function() {
         let run = (aligns) => {
             getOptReader.resetWarned()

@@ -269,8 +269,17 @@ function makeMemFs(p, init = {}) {
             }
             return Readable.from([Buffer.from(node.data)]) //資料與結束分兩次送出(fsGetFileBasicHashCore於第2次readable取得null後結算)
         },
-        createWriteStream: (fp) => {
+        createWriteStream: (fp, o = {}) => {
             let k = real(fp)
+            if (o.flags === 'wx' && (files.has(k) || dirs.has(k))) { //排他建立而已存在
+                let e = new Writable({
+                    write(c, enc, cb) {
+                        cb()
+                    },
+                })
+                process.nextTick(() => e.destroy(err('EEXIST')))
+                return e
+            }
             if (dirs.has(k)) { //寫入目標為資料夾
                 let e = new Writable({
                     write(c, enc, cb) {
@@ -458,4 +467,9 @@ function makeMemFs(p, init = {}) {
 }
 
 
+//tmpOps, 操作紀錄(或名稱清單)中之暫存名「目標.行程pid-時間戳-隨機碼.tmp」一律改為「目標.TMP」, 供逐項比對
+let tmpOps = (vs) => vs.map((v) => v.replace(/\.\d+-[0-9a-z]+-[0-9a-z]+\.tmp/g, '.TMP'))
+
+
+export { tmpOps }
 export default makeMemFs

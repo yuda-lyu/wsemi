@@ -14,7 +14,7 @@ import { stateErr, sysErr } from './tools/fsErrExpect.mjs'
 //規則: R-FS-HARDLINK-01(sgud/rule/rulebook_fssync.md)
 //  1. 覆寫目標內連結數(nlink)大於1之檔案(硬連結)時, 先移除該目標路徑再寫入: 其他硬連結之內容與屬性不變, 該目標檔成為新檔
 //  2. 目標與來源為同一檔(dev與ino相同)者不寫入(移除會刪掉來源本身, 覆寫會自我截斷)
-//  3. 連結數為1之目標照舊就地覆寫(檔案識別碼不變)
+//  3. 連結數為1之目標照舊就地覆寫(檔案識別碼不變); fsSyncFolder例外, 一律先寫暫存檔再改名就位而成為新檔(R-FS-SYNC-ATOMIC-01)
 //  4. 適用fsCopyFolder(同步、非同步)與fsSyncFolder之差異同步、整份複製兩分支; unlinkSync於複製函數只在須覆寫硬連結檔時需要, 缺者於任何寫入前回報
 //  5. dev、ino以bigint比較(超過2^53之識別碼以Number比較會誤判為相同)
 let ok = (tar) => ({ success: `done: ${tar}` })
@@ -46,10 +46,12 @@ let ways = [
     },
     {
         name: 'fsSyncFolder差異同步',
+        atomic: true,
         go: async (src, tar) => assert.deepStrictEqual(await run(fsSyncFolder(src, tar)), { state: 'resolved', value: true }),
     },
     {
         name: 'fsSyncFolder整份複製',
+        atomic: true,
         viaLink: true,
         go: async (src, tar) => assert.deepStrictEqual(await run(fsSyncFolder(src, tar)), { state: 'resolved', value: true }),
     },
@@ -116,14 +118,14 @@ describe(`硬連結: 覆寫目標內連結數大於1之檔案(實體檔案系統
             assert.strictEqual(r8(path.join(real, 'b')), 'OLD')
         })
 
-        it(`${way.name}: 連結數為1之目標檔照舊就地覆寫, 檔案識別碼不變(規則3)`, async function() {
+        it(`${way.name}: 連結數為1之目標檔${way.atomic ? '成為新檔, 檔案識別碼不同(R-FS-SYNC-ATOMIC-01)' : '照舊就地覆寫, 檔案識別碼不變(規則3)'}`, async function() {
             let { J, tar, real } = box(way.viaLink)
             w(J('src', 'f'), 'NEW')
             w(path.join(real, 'f'), 'OLD')
             let i = ino(path.join(real, 'f'))
             await way.go(J('src'), tar)
             assert.strictEqual(r8(path.join(real, 'f')), 'NEW')
-            assert.strictEqual(ino(path.join(real, 'f')), i)
+            assert.strictEqual(ino(path.join(real, 'f')) === i, way.atomic !== true)
         })
 
         it(`${way.name}: 目標外之硬連結為唯讀: 該目標檔被取代, 目標外內容與唯讀屬性不變(規則1)`, async function() {
@@ -203,14 +205,14 @@ describe(`硬連結: 覆寫目標內連結數大於1之檔案(實體檔案系統
 
     }
 
-    it(`fsSyncFolderCore差異同步: 移除硬連結目標失敗(EBUSY): reject固定詞彙加錯誤碼, 目標外不變(規則1)`, async function() {
+    it(`fsSyncFolderCore差異同步: 改名取代硬連結目標失敗(EBUSY): reject固定詞彙加錯誤碼, 目標外不變(規則1、R-FS-SYNC-ATOMIC-01)`, async function() {
         let { J, tar } = box()
         w(J('outside', 'o'), 'OUT')
         w(J('src', 'f'), 'NEW')
         link(J('outside', 'o'), path.join(tar, 'f'))
         let fs2 = {
             ...fs,
-            unlinkSync: () => {
+            renameSync: () => {
                 throw Object.assign(new Error('busy'), { code: 'EBUSY' })
             },
         }

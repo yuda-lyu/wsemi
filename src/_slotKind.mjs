@@ -94,8 +94,11 @@ let getFileName = /*#__PURE__*/slotGetter('File', 'name', (C) => new C([], 'f'),
 //getAborted, AbortSignal.prototype.aborted之存取器: 真AbortSignal回傳布林, 其他拋錯(瀏覽器依內部槽; Node依內部屬性, 見isAbortSignalSlot)
 let getAborted = /*#__PURE__*/slotGetter('AbortSignal', 'aborted', () => new (readGlobal('AbortController'))().signal, (x) => typeof x === 'boolean')
 
-//isArrayBuffer, 是否為ArrayBuffer(不含SharedArrayBuffer)
+//isArrayBuffer, 是否為ArrayBuffer(不含SharedArrayBuffer); 原始值與函數先以typeof排除(存取器對其必拋錯, 拋錯再接住每次約數微秒)
 function isArrayBuffer(v) {
+    if (typeof v !== 'object' || v === null) {
+        return false
+    }
     try {
         if (abLen === null) {
             return toStr(v) === '[object ArrayBuffer]'

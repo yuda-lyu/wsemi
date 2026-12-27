@@ -2,7 +2,7 @@ import get from 'lodash-es/get.js'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import isPathInsideCore, { stripLongPrefix } from './_isPathInside.mjs'
-import { isFsFail, absOf, realOf, insideReal } from './_pathRealOf.mjs'
+import { isFsFail, absOf, realOf, sameLayer, insideReal } from './_pathRealOf.mjs'
 import readNewKey from './_optNewKey.mjs'
 
 
@@ -75,7 +75,8 @@ function platformFs() {
  * @param {Object} [opt.path] 輸入path實作，可給path.win32或path.posix以指定平台語意(sep為反斜線者依Windows之根、其餘依posix之根)，須提供relative、isAbsolute函數與非空字串sep，選配resolve(供根之比對前解析，Node之path皆有)；未給或不合者使用執行平台之path，執行平台之path亦取不到者(瀏覽器、Node 20.16與22.3以前)同步拋出Error('invalid opt.path: must be an object providing relative, isAbsolute, sep')
  * @param {Boolean} [opt.includeSelf=false] 輸入同一路徑(path.relative為空字串：Windows語意不分大小寫、尾端分隔字元不計)是否視為在內布林值；此鍵決定判定結果，給了而非布林(含'true'、1、包裝物件)、讀取拋錯，或給了此鍵而opt非一般物件者，同步拋出Error('invalid opt.includeSelf: must be a boolean'、'invalid opt: must be a readable object')，不視為未給；未給(undefined、null)預設false
  * @param {Boolean} [opt.real=false] 輸入是否依實體位置判定布林值(跟進junction與符號連結、8.3短名、身分比對，見上；存取檔案系統)，規則同opt.includeSelf：給了而非布林、讀取拋錯，或給了此鍵而opt非一般物件者同步拋出Error('invalid opt.real: must be a boolean'、'invalid opt: must be a readable object')；未給(undefined、null)預設false(只判斷路徑字串)
- * @param {Object} [opt.fs] 輸入fs實作，僅opt.real為true時使用，須提供statSync、realpathSync(有realpathSync.native者用之)、lstatSync；未給者使用執行平台之fs(呼叫時以process.getBuiltinModule取得)
+ * @param {Boolean} [opt.byFile=false] 輸入是否另以檔案識別判定布林值(存取檔案系統)：true者，路徑之任一層(含本身，不論opt.includeSelf)與基準資料夾為同一檔案或資料夾(dev與ino相同，跟進連結)時亦為在內，涵蓋8.3短名、網路分享與磁碟路徑等字串不同之寫法；不存在或取不到識別之層略過，由路徑比對判定，不因此拋錯。基準資料夾位於路徑之下者不在此列。路徑經連結進入基準資料夾之下層者，須並用opt.real。規則同opt.includeSelf：給了而非布林、讀取拋錯，或給了此鍵而opt非一般物件者同步拋出Error('invalid opt.byFile: must be a boolean'、'invalid opt: must be a readable object')；所需之fs(statSync)或path之方法缺漏者，拋錯同opt.real；未給(undefined、null)預設false
+ * @param {Object} [opt.fs] 輸入fs實作，僅opt.real或opt.byFile為true時使用，須提供statSync，opt.real為true者另須realpathSync(有realpathSync.native者用之)、lstatSync；未給者使用執行平台之fs(呼叫時以process.getBuiltinModule取得)
  * @returns {Boolean} 回傳判斷布林值；兩路徑無效(非字串、空字串、含NUL)時回傳false；無從判定時同步拋出Error(不回傳false，fail-closed)：環境不支援(未給可用之opt.path且取不到執行平台之path)為'invalid opt.path: must be an object providing relative, isAbsolute, sep'，path之方法(relative、isAbsolute、resolve)於判定中拋錯為'invalid opt.path: must be an object whose methods do not throw'(不帶輸入值與原錯誤之訊息；原回傳false)
  * @example
  * need test in nodejs.
@@ -134,6 +135,13 @@ function isPathInside(fdBase, fp, opt = {}) {
     }
     let real = rr.v === true
 
+    //byFile: 路徑之任一層與基準夾為同一檔案或資料夾者亦為在內, 決定判定結果之鍵, 同includeSelf給了而非布林即拋錯
+    let rb = readNewKey(opt, 'byFile', (v) => typeof v === 'boolean', 'a boolean')
+    if (rb.err !== null) {
+        throw new Error(rb.err)
+    }
+    let byFile = rb.v === true
+
     //pm, 注入之path須提供relative、isAbsolute與非空字串sep, 不合或讀取拋錯者用執行平台之path(呼叫時取得); 皆無者無從判定, 拋錯(fail-closed, 主控裁定, 第754項: 原回false, 對「在內則拒絕」之用法為放行)
     let pm = null
     try {
@@ -168,7 +176,7 @@ function isPathInside(fdBase, fp, opt = {}) {
     }
 
     //isPathInsideCore, path之方法拋錯者無從判定(在內與在外皆無法證明), 拋固定訊息之錯誤(fail-closed, 第802項⑤; 不回false: 對「在內則拒絕」之用法為放行)
-    if (!real) {
+    if (!real && !byFile) {
         try {
             return isPathInsideCore(a, b, { path: pm, includeSelf })
         }
@@ -177,7 +185,7 @@ function isPathInside(fdBase, fp, opt = {}) {
         }
     }
 
-    //real, 依實體位置判定: 需fs(statSync、realpathSync、lstatSync; opt.fs或執行平台之fs)與path之resolve、dirname、basename, 缺者拋錯(fail-closed); 方法之讀取拋錯(getter)者拋MSG_PATH_THROW
+    //real、byFile, 須取檔案狀態: 需fs(real為statSync、realpathSync、lstatSync, 只給byFile者為statSync; opt.fs或執行平台之fs)與path之resolve、dirname、basename, 缺者拋錯(fail-closed); 方法之讀取拋錯(getter)者拋MSG_PATH_THROW
     let fs = null
     try {
         fs = get(opt, 'fs')
@@ -186,7 +194,7 @@ function isPathInside(fdBase, fp, opt = {}) {
     if (fs === undefined || fs === null) {
         fs = platformFs()
     }
-    let msgFs = chkFsDeps({ fs }, { fs: ['statSync', 'realpathSync', 'lstatSync'] })
+    let msgFs = chkFsDeps({ fs }, { fs: real ? ['statSync', 'realpathSync', 'lstatSync'] : ['statSync'] })
     if (msgFs) {
         throw new Error(msgFs)
     }
@@ -201,11 +209,17 @@ function isPathInside(fdBase, fp, opt = {}) {
         throw new Error(MSG_REAL_PATH)
     }
 
-    //兩者轉絕對路徑(absOf)後取實體路徑(realOf), 再以insideReal判定(①字串規則, ②不在內者身分判定), 單一實作見_pathRealOf(與fsIsPathOverlap共用); fs失敗為MSG_REAL_FAIL, path之方法拋錯為MSG_PATH_THROW
+    //real: 兩者轉絕對路徑(absOf)後取實體路徑(realOf), 再以insideReal判定(①字串規則, ②不在內者身分判定), 單一實作見_pathRealOf(與fsIsPathOverlap共用); fs失敗為MSG_REAL_FAIL, path之方法拋錯為MSG_PATH_THROW
+    //byFile: 上述(未給real者為路徑比對)判為不在內者, 再逐層以身分判定(sameLayer, 含本身; 取不到識別之層略過)
     try {
-        let ra = realOf(absOf(a, sep, pm), fs, pm)
-        let rb = realOf(absOf(b, sep, pm), fs, pm)
-        return insideReal(ra, rb, includeSelf, fs, pm)
+        let pa = absOf(a, sep, pm)
+        let pb = absOf(b, sep, pm)
+        if (real) {
+            pa = realOf(pa, fs, pm)
+            pb = realOf(pb, fs, pm)
+        }
+        let inside = real ? insideReal(pa, pb, includeSelf, fs, pm) : isPathInsideCore(a, b, { path: pm, includeSelf })
+        return inside || (byFile && sameLayer(pa, pb, fs, pm))
     }
     catch (err) {
         throw new Error(isFsFail(err) ? MSG_REAL_FAIL : MSG_PATH_THROW)

@@ -1,5 +1,5 @@
 import reverse from 'lodash-es/reverse.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
+import cloneData from './cloneData.mjs'
 import isarr from './isarr.mjs'
 
 
@@ -38,8 +38,8 @@ function arrReverse(vall) {
         return []
     }
 
-    //cloneDeep
-    let rs = cloneDeep(vall)
+    //cloneData
+    let rs = cloneData(vall)
 
     //reverse
     reverse(rs)

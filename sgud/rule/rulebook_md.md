@@ -32,7 +32,7 @@
   7. 值轉文字依 R-MD-TEXT-01.
   8. 某列之格數少於欄名者右側補空格;多於欄名者拋 `invalid rows[i]: must not have more cells than heads`,不丟資料.陣列之空位為空格,不略過.
   9. `heads` 拋 `invalid heads: must be a non-empty array`;`rows` 拋 `invalid rows: must be an array`;某列拋 `invalid rows[i]: must be an array`;讀取拋錯或長度不可信者(R-ARRAY-LENGTH-01)拋 `invalid <名>: must be a readable array`.每個元素只讀一次.
-  10. `opt.aligns` 非陣列視為未給;於檢測當下複製欄數內之元素.
+  10. `opt.aligns` 非陣列視為未給;於檢測當下複製欄數內之元素(`rd.arr` 之 `take`),其後之元素不讀取.
   11. 鄰格、列數、欄數與表格以外之內容不受影響;輸出之格再放入一次結果不變.
   12. 耗時線性: 反引號配對以各長度一個指標(`genFindClose`)查詢;是否緊接於網址之後以逐一往後之指標(`genAfterUrl`)查詢,不逐次往回找(大量連結時為平方時間);去頭尾空白與計反斜線以迴圈,不用 `/[ \t]+$/`、`/(\\*)\|/` 一類之正則.
 - **已知限制**(JSDoc 皆寫明):

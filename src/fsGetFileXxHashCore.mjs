@@ -2,7 +2,7 @@ import xxhashWasm from 'xxhash-wasm'
 import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import { fsErrRej } from './_toResultError.mjs'
-import { entryOf, wantErr } from './_fsSafe.mjs'
+import { entryOf, wantErr, LINK_KEY } from './_fsSafe.mjs'
 import optVal from './_optVal.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
@@ -55,7 +55,7 @@ async function fsGetFileXxHashCore(fp, opt = {}) {
     try {
 
         //fs
-        let dep = fsDepsOpt(opt, ['fs'])
+        let dep = fsDepsOpt(opt, ['fs', LINK_KEY])
         let fs = dep.fs
         opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
 
@@ -80,7 +80,7 @@ async function fsGetFileXxHashCore(fp, opt = {}) {
         }
 
         //check, 一次取得種類, 讀不到狀態者不當成不存在(R-FS-STATE-01)
-        let ent = entryOf(fp, { fs })
+        let ent = entryOf(fp, { fs, followLink: dep[LINK_KEY] === true })
         if (ent.kind !== 'file') {
             pm.reject(fsErrRej(wantErr(ent, 'file', 'invalid fp: must be an existing file')))
             return pm

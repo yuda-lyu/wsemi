@@ -189,15 +189,21 @@ function getMsg(reason, key, spec) {
 }
 
 
-//輸出一則警告(單一出口, 供本檔與_optVal.mjs共用): 同一id每個行程只輸出一次, 去重表滿了即不再輸出; 有funLog者交funLog(msg, info), 否則console.warn(msg); 出口拋錯一律忽略, 出口回傳之拒絕亦忽略
-function warnOnce(id, msg, info, funLog) {
-    if (warned.has(id)) {
+//setHas、setAdd、setSize, 載入時取得之Set內建(呼叫端所給之去重表為Set之子類而覆寫方法者不影響)
+let setHas = Set.prototype.has
+let setAdd = Set.prototype.add
+let setSize = Object.getOwnPropertyDescriptor(Set.prototype, 'size').get
+
+
+//輸出一則警告(單一出口, 供本檔、_optVal.mjs與getOptReader共用): 同一id於同一去重表只輸出一次, store為去重表(Set, 由getOptReader之ropt.warned給), 未給者為整個行程共用之一份; 去重表滿了即不再輸出; 有funLog者交funLog(msg, info), 否則console.warn(msg); 出口拋錯一律忽略, 出口回傳之拒絕亦忽略
+function warnOnce(id, msg, info, funLog, store = warned) {
+    if (setHas.call(store, id)) {
         return
     }
-    if (warned.size >= WARNED_MAX) {
+    if (setSize.call(store) >= WARNED_MAX) {
         return
     }
-    warned.add(id)
+    setAdd.call(store, id)
     try {
         if (typeof funLog === 'function') {
             let r = funLog(msg, info)

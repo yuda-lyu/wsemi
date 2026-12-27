@@ -83,9 +83,19 @@ let plain = (r) => {
 let gateFs = (hold = [], errs = {}, { optW = {}, optR = {}, mark = () => {}, markR = () => {}, pick = () => true } = {}) => {
     let held = []
     let open = false
+    let fds = new Set() //目前開著之檔案(含以openSync開啟後交給串流者), 供核對「落定時皆已關閉」(不依賴作業系統與機上其他程式)
     let ss = { write: [], read: [] }
+    let openFile = (...v) => fs.open(...v.slice(0, -1), (err, fd) => {
+        if (!err) {
+            fds.add(fd)
+        }
+        v.at(-1)(err, fd)
+    })
     let close = (kind, p) => (fd, cb) => {
-        let go = () => fs.close(fd, (err) => cb(err || (kind === 'write' && errs.close) || null))
+        let go = () => fs.close(fd, (err) => {
+            fds.delete(fd)
+            cb(err || (kind === 'write' && errs.close) || null)
+        })
         if (open || !hold.includes(kind) || !pick(path.resolve(p))) {
             go()
         }
@@ -95,6 +105,7 @@ let gateFs = (hold = [], errs = {}, { optW = {}, optR = {}, mark = () => {}, mar
     }
     let g = {
         ss,
+        nOpen: () => fds.size,
         nHeld: (kind) => held.filter((h) => h.kind === kind).length,
         release: () => {
             open = true
@@ -102,16 +113,25 @@ let gateFs = (hold = [], errs = {}, { optW = {}, optR = {}, mark = () => {}, mar
         },
         fs: {
             ...fs,
+            openSync: (...v) => {
+                let fd = fs.openSync(...v)
+                fds.add(fd)
+                return fd
+            },
+            closeSync: (fd) => {
+                fs.closeSync(fd)
+                fds.delete(fd)
+            },
             createWriteStream: (p, o) => {
                 let write = errs.write ? (fd, buf, off, len, pos, cb) => cb(errs.write) : fs.write
-                let s = realWrite(p, { ...o, ...optW, fs: { open: fs.open, write, close: close('write', p) } })
+                let s = realWrite(p, { ...o, ...optW, fs: { open: openFile, write, close: close('write', p) } })
                 mark(s)
                 ss.write.push(s)
                 return s
             },
             createReadStream: (p, o) => {
                 let read = errs.read ? (fd, buf, off, len, pos, cb) => cb(errs.read) : fs.read
-                let s = realRead(p, { ...o, ...optR, fs: { open: fs.open, read, close: close('read', p) } })
+                let s = realRead(p, { ...o, ...optR, fs: { open: openFile, read, close: close('read', p) } })
                 markR(s)
                 ss.read.push(s)
                 return s
@@ -310,8 +330,35 @@ describe(`_fsStreamDone`, function() {
         catch (err) {
             return err.code
         }
-        fs.renameSync(J('t2'), J('t'))
-        return true
+        for (let i = 0; ; i++) { //改回: 機上其他程式短暫開著者再試, 至多約3秒
+            try {
+                fs.renameSync(J('t2'), J('t'))
+                return true
+            }
+            catch (err) {
+                if (i >= 150) {
+                    throw err
+                }
+                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+            }
+        }
+    }
+
+    //freed, 落定之後: 本案所開之檔皆已關閉(被測函數之責任, 立即核對), 且目標資料夾可改名
+    //  前者成立而仍不能改名者, 是機上其他程式(防毒、備份等)短暫開著該檔: 至多再試3秒, 並印出所等之時間; 被測函數以其他方式留下開著之檔者, 3秒後仍不能改名而轉紅
+    let freed = async (J, g) => {
+        assert.equal(g.nOpen(), 0, 'a file opened by the function is still open')
+        let t = performance.now()
+        let first = moved(J)
+        let r = first
+        while (r !== true && performance.now() - t < 3000) {
+            await new Promise((resolve) => realTimeout(resolve, 20))
+            r = moved(J)
+        }
+        if (first !== true && r === true) {
+            console.log(`_fsStreamDone: the folder could be renamed only after ${Math.round(performance.now() - t)}ms (${first}), although every file opened here was closed`)
+        }
+        assert.equal(r, true)
     }
 
     //heldThenDone, 等某端之關閉被扣住 → 尚未落定(Windows另核對檔案確實仍開著: inTar為被扣住之檔位於J('t')之內) → 放行 → 回傳落定之結果
@@ -337,7 +384,7 @@ describe(`_fsStreamDone`, function() {
                 let g = gateFs(['write'])
                 let r = await heldThenDone(J, g, track(o.run(J, g.fs)), 'write')
                 assert.deepEqual(r, { v: o.ok(J) })
-                assert.equal(moved(J), true)
+                await freed(J, g)
                 assert.equal(fs.readFileSync(J('t', o.out[0]), 'utf8'), o.out[1])
             })
 
@@ -347,7 +394,7 @@ describe(`_fsStreamDone`, function() {
                 let g = gateFs(['write'], { write: native('ENOSPC') })
                 let r = await heldThenDone(J, g, track(o.run(J, g.fs)), 'write')
                 assert.deepEqual(plain(r), o.bad)
-                assert.equal(moved(J), true)
+                await freed(J, g)
                 for (let s of [...g.ss.write, ...g.ss.read]) {
                     assert.ok(s.destroyed)
                 }
@@ -361,7 +408,7 @@ describe(`_fsStreamDone`, function() {
                     let g = gateFs(['write'], { read: native('EIO') })
                     let r = await heldThenDone(J, g, track(o.run(J, g.fs)), 'write')
                     assert.deepEqual(plain(r), o.badRead)
-                    assert.equal(moved(J), true)
+                    await freed(J, g)
                     assert.deepEqual([...g.ss.write, ...g.ss.read].map((s) => s.closed), [true, true])
                 })
 
@@ -578,7 +625,7 @@ describe(`_fsStreamDone`, function() {
                 o.put(J)
                 let g = gateFs(['read'], {}, { pick: (p) => p === J('t', ...(o.held || ['a.txt'])) })
                 assert.deepEqual(await heldThenDone(J, g, track(o.run(J, g.fs)), 'read', true), { v: o.ok() })
-                assert.equal(moved(J), true)
+                await freed(J, g)
             })
 
             it(`${o.name}, reading fails: not before the read stream is closed, then the same error`, async function() {
@@ -586,7 +633,7 @@ describe(`_fsStreamDone`, function() {
                 o.put(J)
                 let g = gateFs(['read'], { read: native('EIO') })
                 assert.deepEqual(plain(await heldThenDone(J, g, track(o.run(J, g.fs)), 'read', !o.held)), EIO) //有來源者先讀來源, 出錯之檔不在J('t')之內
-                assert.equal(moved(J), true)
+                await freed(J, g)
                 assert.ok(g.ss.read.every((s) => s.closed))
             })
 

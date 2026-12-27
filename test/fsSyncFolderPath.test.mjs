@@ -4,7 +4,7 @@ import fs from 'fs'
 import crypto from 'crypto'
 import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
 import fsSyncFolder from '../src/fsSyncFolder.mjs'
-import makeMemFs from './tools/memPathFs.mjs'
+import makeMemFs, { tmpOps } from './tools/memPathFs.mjs'
 import { stateErr } from './tools/fsErrExpect.mjs'
 
 
@@ -43,7 +43,7 @@ describe(`fsSyncFolderCore posix: 反斜線為檔名字元(R-FS-SYNC-PATH-01)`, 
         let r = await sync(m)
         assert.deepStrictEqual(r, { state: 'resolved', value: true })
         assert.deepStrictEqual(m.outsideOf(TAR), outside)
-        assert.deepStrictEqual(m.ops, ['write /r/storage/..\\item2'])
+        assert.deepStrictEqual(tmpOps(m.ops), ['write /r/storage/..\\item2.TMP', 'rename /r/storage/..\\item2.TMP -> /r/storage/..\\item2'])
         assert.strictEqual(m.read('/r/storage/..\\item2'), 'inside')
     })
 
@@ -64,7 +64,7 @@ describe(`fsSyncFolderCore posix: 反斜線為檔名字元(R-FS-SYNC-PATH-01)`, 
         let r = await sync(m)
         assert.deepStrictEqual(r, { state: 'resolved', value: true })
         assert.deepStrictEqual(m.outsideOf(TAR), outside)
-        assert.deepStrictEqual(m.ops, ['write /r/storage/..\\same'])
+        assert.deepStrictEqual(tmpOps(m.ops), ['write /r/storage/..\\same.TMP', 'rename /r/storage/..\\same.TMP -> /r/storage/..\\same'])
         assert.strictEqual(m.read('/r/storage/..\\same'), 'new-content')
     })
 
@@ -158,7 +158,7 @@ describe(`fsSyncFolderCore 落點核對: 刪除與寫入須嚴格位於目標資
         let m = makeMemFs(wn, { files: base() })
         let r = await sync(m)
         assert.deepStrictEqual(r, { state: 'resolved', value: true })
-        assert.deepStrictEqual(m.ops, ['unlink C:\\r\\tar\\extra', 'write C:\\r\\tar\\new'])
+        assert.deepStrictEqual(tmpOps(m.ops), ['unlink C:\\r\\tar\\extra', 'write C:\\r\\tar\\new.TMP', 'rename C:\\r\\tar\\new.TMP -> C:\\r\\tar\\new'])
     })
 
     it(`目標端列舉出解析到目標外之檔案名稱('..\\item1'): reject, 不刪除任何項目(規則2: 刪除之目標)`, async function() {

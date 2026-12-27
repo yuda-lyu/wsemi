@@ -3,7 +3,7 @@ import optVal from './_optVal.mjs'
 import pickOpt from './_pickOpt.mjs'
 import parseNumOpt from './_numOpt.mjs'
 import { statOrNull, isMissing, isRedirectDir, isListedLink } from './_fsLink.mjs'
-import { entryOf, wantErr, GONE_KEY, chkGone } from './_fsSafe.mjs'
+import { entryOf, wantErr, GONE_KEY, SKIP_KEY, chkGone } from './_fsSafe.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
@@ -98,7 +98,7 @@ function fsTreeFolderCore(fd, opt = {}) {
     }
 
     //path, fs, 讀取拋錯(存取器、陷阱拋錯)視為未給(K3; 第663項), 缺漏者由下方相依檢查fail-closed(固定訊息, 不轉出呼叫端所拋之文字)
-    let { path, fs, [GONE_KEY]: onGone } = fsDepsOpt(opt, ['path', 'fs', GONE_KEY])
+    let { path, fs, [GONE_KEY]: onGone, [SKIP_KEY]: funSkip } = fsDepsOpt(opt, ['path', 'fs', GONE_KEY, SKIP_KEY])
 
     //fpsGone, 本次列舉所略去之項目; 內部呼叫端未附回調者於回傳前核對(chkGone)
     let fpsGone = []
@@ -237,6 +237,11 @@ function fsTreeFolderCore(fd, opt = {}) {
 
         //each
         each(items, function(item) {
+
+            //funSkip, 內部呼叫端指定略過之第1層項目(SKIP_KEY)
+            if (isRoot && funSkip && funSkip(item)) {
+                return
+            }
 
             //fp
             let fp = path.resolve(fd, item)

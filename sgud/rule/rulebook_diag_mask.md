@@ -36,3 +36,14 @@
      - 站點(三處,皆經 `isSharedConn`): `maskDiagErr.mjs` 之 `dirtyCore`(判為需處理)、`fix`(頂層即該類物件)、`maskDiagCopy.mjs` 之 `cp`(兩種模式皆替換).盤點: `git grep -n "isSharedConn" -- src` → 3 檔 8 列(定義之註解與宣告、匯出、兩處 import、三個站點).
      - **漏判(不在保證內)**: 不繼承 `http.Agent` 且結構不同之 agent(如 `tunnel` 之 TunnelingAgent 以陣列存 sockets、requests: 其下之 socket 仍不透明,佇列中之請求照舊攤開);資料庫與其他用戶端之連線池;使用端自建之共用快取、佇列、請求登記表;Node 改名上述內部屬性時(以本機真實 agent、socket、http2、fetch 之測試釘住).**誤判(只會多遮)**: 使用端物件恰有上述三鍵之無原型物件、恰有 Socket 之四屬性、或類別名為 `Http2Session`、`DispatcherBase`.
      - 測試 `test/maskDiagErrConn.test.mjs`(14 案,本機回送位址;其中診斷細節 3 案)、語料 R28.
+  30. **憑證鍵名之單一判定 `credKind`(2026-12-28,晚於 1.9.128;破壞性變更第 201 項)**: 原文字之鍵值對須以憑證字結尾,物件之鍵名則含該字即算,故 `{"secretKey":"…"}` 於文字原樣輸出,而 `maxTokens: 4096` 於物件被遮.改為同一份判定(`src/_diagKit.mjs` 之 `credKind`、`credWordKind`):
+     - **憑證**(值一律遮): 憑證字之後沒有其他字(`password`、`dbPassword`、`X-Api-Key`),或其後為不在下列之字(`secretKey`、`secretAccessKey`、`tokenValue`、`passwordHash`、`password2`、`secrets`).未列之字一律視為憑證: 寧可多遮.
+     - **一般欄名**(不遮): 憑證字之後第一個字為說明用者(`CRED_GENERAL`: `count`、`limit`、`type`、`expiry`、`name`、`url` 等,如 `tokenCount`、`passwordPolicy`、`secretName`),另一個字(`tokenize`、`secretary`、`authorizationUrl`),及憑證字之後以 `Error`、`Exception` 結尾或為 `error` 者(`AuthorizationError`、`token_error`: 其值為錯誤訊息).
+     - **由值判定**(值不是數量時才遮): 複數之 `tokens`(`tokens`、`refreshTokens`、`readTokens`、`usedTokens`、`tokens_in`、`tokensRemaining`),及憑證字之後為 `used` 者(`tokenUsed`、`passwordUsed`).數量為: 物件之數字、布林、`null`、`undefined`;文字之無引號數量寫法(`12345`、`1,234`、`12.5k`、`12k/200k`),其後可接終端機色碼或跳脫之換行.複數之 `tokens` 前面之字只能是用量者(`TOKENS_QTY`: `maxTokens`、`input_tokens`、`totalTokens`)為一般欄名;該字亦可用於憑證本身者(`read`、`write`、`used`、`cached`、`remaining`)不得列入 `TOKENS_QTY`、`CRED_GENERAL`.
+     - **主機名稱與埠號**(只限文字): 含連字號之名稱以冒號緊接 1～5 位數字,其後不是字母、數字、`.`、`_`、`-` 者(`token-service:3000`、`src/token-utils:12`)不當成鍵;憑證字恰在結尾者(`api-key:12345`)仍為憑證.已知限制: `token-service:1.2.3` 等版號仍遮,`secret-key:12345` 不遮(冒號後有空白或以 `=`、引號書寫者照遮).
+     - 文字中憑證字之後另有字而其值為物件(`tokenInfo: {…}`)者,由其內各鍵各自判定.
+     - 文字中憑證字之後至多再接 200 個字元(`TAIL_MAX`,英數、`_`、`-`),更長者不視為鍵名(已知限制;物件之鍵名不限長).有上限是為使掃描成本為線性: 2 萬字元全為 `token` 相連時每次約 2 毫秒.
+     - 鍵名於憑證字前後各取至多 40 個字元判定,使掃描成本為線性.
+     - 盤點指令: `Grep "credKind\(|isCredKey\(|textKind\(" src/_diagKit.mjs`;新增憑證字只改 `CRED_KEY_NC_SRC`,新增說明字只改 `CRED_GENERAL`.測試: `test/maskDiagKeyName.test.mjs`〔欄名 × 期望〕全表,文字、物件、串流三者逐格同結果.
+  31. **JSON 之 `null`、布林、數字只取代該值(同上)**: 有引號之憑證鍵,其值為無引號之 JSON 字面值者,取代為以同一引號包住之遮罩字樣,其後之逗號與括號不動: `{"password":null,"b":1}` 得 `{"password":"***","b":1}`(原得 `{"password":***"b":1}`,不是合法之 JSON);任意層跳脫之 JSON 沿用該層之反斜線.鍵沒有引號者(`password: 1234`)照舊取代至空白或分隔字元.
+     - 測試: `test/maskDiagKeyName.test.mjs`〈JSON〉(取代後以 `JSON.parse` 核對)、`test/maskDiagText.test.mjs`.

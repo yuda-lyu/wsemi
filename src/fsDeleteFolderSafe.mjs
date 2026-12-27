@@ -6,7 +6,7 @@ import { deleteSafe } from './_fsSafe.mjs'
 /**
  * 後端nodejs刪除資料夾(含其內全部項目)，占用類錯誤有上限重試(同步)
  *
- * Windows下其內有檔被他行程開著時rmSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類；遞迴刪除中他方於其內新增項目之ENOTEMPTY亦同)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒)；重試用盡即回傳error，已刪除之部分不還原。其內之連結只移除連結本身(lstat為資料夾之掛載點型目錄連結先以rmdirSync只移除該項目)，不刪其指向處。標的不存在者回傳成功並帶absent為true；標的不是實體資料夾(檔案、連結等)者回傳error，其訊息為'invalid fd: must be a folder or not exist'(code：'ENOTDIR')，受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等)不查狀態即以同一訊息之說明字串回傳，皆不刪除。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略；要注入fs請用fsDeleteFolderSafeCore)，細節與已知限制見fsDeleteFolderSafeCore
+ * Windows下其內有檔被他行程開著時rmSync暫時失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類；遞迴刪除中他方於其內新增項目之ENOTEMPTY亦同)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒)；重試用盡即回傳error，已刪除之部分不還原。其內之連結只移除連結本身(lstat為資料夾之掛載點型目錄連結先以rmdirSync只移除該項目)，不刪其指向處。標的不存在者回傳成功並帶absent為true；標的不是實體資料夾(檔案、連結等)者回傳error，其訊息為'invalid fd: must be a folder or not exist'(code：'ENOTDIR')，受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等)不查狀態即以同一訊息之說明字串回傳，皆不刪除；資料夾為目前之工作目錄本身或其任一上層者(不論絕對、相對、大小寫、\\?\、8.3短名、網路分享或經連結之寫法，以實際位置與檔案識別判定)回傳error說明字串'invalid fd: must not be the working directory or contain it'，不刪除任何項目。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略；要注入fs請用fsDeleteFolderSafeCore)，細節與已知限制見fsDeleteFolderSafeCore
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolderSafe.test.mjs Github}
  * @memberOf wsemi

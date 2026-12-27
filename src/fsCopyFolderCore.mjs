@@ -13,6 +13,7 @@ import { copyByStream } from './_fsStreamDone.mjs'
 import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, dirKind, kindByLstat, chkCopyTree, detachHardLink, copyFileErr, statFollowOrNull, fileId } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap, relNamesInside } from './_fsOverlap.mjs'
 import { entryOf, wantErr } from './_fsSafe.mjs'
+import copyAtomic, { ATOMIC_KEY } from './_fsCopyAtomic.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
 
 
@@ -289,9 +290,10 @@ function fsCopyFolderCoreSync(fpSrc, fpTar, opt, dctx) {
 
 async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt, dctx) {
 
-    //path, fs
+    //path, fs, atomic
     let path = get(opt, 'path')
     let fs = get(opt, 'fs')
+    let atomic = get(opt, 'atomic') === true
     let skipper = null
     let guard = null
 
@@ -389,6 +391,12 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt, dctx) {
                 //createFolderRaw, 檔案之上層資料夾
                 createFolderRaw(path.dirname(fpTarTemp), fs)
 
+                //copyAtomic, 內部呼叫端指定者先寫暫存檔再改名就位(R-FS-SYNC-ATOMIC-01), 目標即來源本身等判定同下
+                if (atomic) {
+                    await copyAtomic(fpSrcTemp, fpTarTemp, { fs, path })
+                    continue
+                }
+
                 //目標即來源本身者不寫; 目標為資料夾者拋代碼EISDIR; 硬連結之目標檔先移除再寫
                 if (detachHardLink(fpSrcTemp, fpTarTemp, { fs })) {
                     continue
@@ -452,7 +460,7 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt, dctx) {
 function fsCopyFolderCore(fpSrc, fpTar, opt = {}) {
 
     //dep, opt只判定一次: 非一般物件之opt各鍵視為未給(含useSync、funSkip), 相依鍵與useSync讀取拋錯同未給(R-FS-DEPS-01規則7)
-    let dep = fsDepsOpt(opt, ['useSync', 'path', 'fs'])
+    let dep = fsDepsOpt(opt, ['useSync', 'path', 'fs', ATOMIC_KEY])
     let o = dep.opt
 
     //dctx, 診斷出口之快照(R-FS-DIAG-01), 入口取一次
@@ -519,7 +527,7 @@ function fsCopyFolderCore(fpSrc, fpTar, opt = {}) {
         r = fsCopyFolderCoreSync(fpSrc, fpTar, { path, fs, funSkip }, dctx)
     }
     else {
-        r = fsCopyFolderCoreAsync(fpSrc, fpTar, { path, fs, funSkip }, dctx)
+        r = fsCopyFolderCoreAsync(fpSrc, fpTar, { path, fs, funSkip, atomic: dep[ATOMIC_KEY] }, dctx)
     }
 
     return r

@@ -1,6 +1,6 @@
 import each from 'lodash-es/each.js'
 import pullAt from 'lodash-es/pullAt.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
+import cloneData from './cloneData.mjs'
 import isarr from './isarr.mjs'
 import iseint from './iseint.mjs'
 
@@ -57,8 +57,8 @@ function arrPullAt(vall, vpull) {
         }
     })
 
-    //cloneDeep
-    let rs = cloneDeep(vall)
+    //cloneData
+    let rs = cloneData(vall)
 
     //pullAt
     pullAt(rs, inds)

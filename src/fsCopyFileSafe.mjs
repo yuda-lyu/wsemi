@@ -7,7 +7,7 @@ import { runCore } from './fsCopyFileSafeCore.mjs'
 /**
  * 後端nodejs原子複製檔案(先以排他方式複製至同資料夾之暫存檔，再以rename取代目標檔)，占用類錯誤有上限重試
  *
- * 複製中途中止(行程被終止、當機)時，目標檔不會是複製到一半的半份，仍為原內容或完整新內容(fsCopyFile直接寫入目標檔，中止時會留下半份)。以rename取代目標之目錄項：目標原為他檔之硬連結者，其他硬連結維持舊內容。目標與來源為同一檔時回成功而不寫入(同fsCopyFile)；其餘目標須不存在或為一般檔案，為資料夾、連結或特殊項目者回傳error，其訊息為'invalid fpTar: must be a file or not exist'(code：資料夾為'EISDIR'，連結與特殊項目為'EINVAL')(fsCopyFile則經連結寫入其指向)。fpSrc、fpTar以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑(含Windows具名管道)或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'(不依存在與否)，不建立資料夾亦不複製
+ * 複製中途中止(行程被終止、當機)時，目標檔不會是複製到一半的半份，仍為原內容或完整新內容(fsCopyFile直接寫入目標檔，中止時會留下半份)。以rename取代目標之目錄項：目標原為他檔之硬連結者，其他硬連結維持舊內容；目標成為新檔，不保留原目標檔之權限(含擁有者與ACL)、建立時間與檔案識別碼，皆依作業系統對新檔之規定，須保留者請用fsCopyFile(就地覆寫，中止時可能留下半份)。目標與來源為同一檔時回成功而不寫入(同fsCopyFile)；其餘目標須不存在或為一般檔案，為資料夾、連結或特殊項目者回傳error，其訊息為'invalid fpTar: must be a file or not exist'(code：資料夾為'EISDIR'，連結與特殊項目為'EINVAL')(fsCopyFile則經連結寫入其指向)。fpSrc、fpTar以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑(含Windows具名管道)或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fpSrc: must be a file path'或'invalid fpTar: must be a file path'(不依存在與否)，不建立資料夾亦不複製
  *
  * Windows下目標檔被任何行程開著(即使只讀)時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，此時重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待，r次重試合計25*r*(r+1)毫秒，如3次300毫秒、14次5250毫秒)；重試用盡即回傳error，目標維持原內容，不退回就地覆寫。任何失敗路徑皆清除暫存檔，不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsCopyFileSafeCore
  *

@@ -1,6 +1,6 @@
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
+import cloneData from './cloneData.mjs'
 import isarr from './isarr.mjs'
 import isestr from './isestr.mjs'
 import isenum from './isenum.mjs'
@@ -497,7 +497,7 @@ function arrGroupByMaxmin(arr, maxmins, opt = {}) {
     }
 
     //rs
-    let rs = cloneDeep(maxmins)
+    let rs = cloneData(maxmins)
     each(arr, (v, k) => {
 
         //value, 被分組之值為資料, 非有效數字(isenum判定)者略過該筆

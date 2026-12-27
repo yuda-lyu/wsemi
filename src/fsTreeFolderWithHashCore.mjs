@@ -3,7 +3,7 @@ import isbol from './isbol.mjs'
 import iseint from './iseint.mjs'
 import pmSeries from './pmSeries.mjs'
 import { isMissing } from './_fsLink.mjs'
-import { entryOf, wantErr, GONE_KEY, HASHED_KEY, goneErr, chkGone } from './_fsSafe.mjs'
+import { entryOf, wantErr, GONE_KEY, HASHED_KEY, SKIP_KEY, LINK_KEY, goneErr, chkGone } from './_fsSafe.mjs'
 import fsTreeFolderCore from './fsTreeFolderCore.mjs'
 import fsGetFileBasicHashCore from './fsGetFileBasicHashCore.mjs'
 import fsGetFolderBasicHashCore from './fsGetFolderBasicHashCore.mjs'
@@ -32,7 +32,7 @@ import { BLOB_HASH_TYPES, isBlobFs } from './_fsBlob.mjs'
  * @param {Boolean} [opt.forFolder=false] 輸入是否針對資料夾計算HASH值(資料夾之HASH值同fsGetFolderBasicHashCore)，為true時途中消失之資料夾連同其內之項目自結果略去，計算資料夾之HASH值時納入列舉所無之檔案(如計算途中新增)，或未納入列舉所得而回傳前仍存在之檔案者，以code為'ENOENT'之Error失敗，其間已刪除之檔案只自結果略去，預設false
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @returns {Promise} 回傳Promise，以createReadStream讀取者成功與失敗皆於所讀檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除該資料夾，resolve回傳檔案或資料夾陣列且含HASH值，引數無效時reject字串，其餘reject帶code之Error，由code得知原因(如資料夾不存在為'ENOENT'；R-FS-STATEERR-01)：路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是資料夾時reject訊息為'invalid fd: must be an existing folder'之Error，不存在者code為'ENOENT'，檔案、連結與特殊項目為'ENOTDIR'；讀不到該資料夾、須進入之子資料夾或其內之檔案(如無權限、被其他程式獨占、同時開啟之檔案過多)者，reject訊息為'operation failed (code EPERM)'而code為該系統錯誤碼之Error(不帶路徑)，不當成不存在，亦不以不完整之清單為結果；列舉途中消失之項目：種類尚未得知者不列，已得知為子資料夾者只不列其內容，列舉後、計算前消失之檔案(含隨其資料夾消失者)亦自結果略去，皆不reject；有略去者於回傳前核對清單仍完整：略去之項目其後又出現(如他程式移開後放回)者，reject訊息為'operation failed (code ENOENT)'、code為'ENOENT'之Error，該資料夾本身已不存在或已不是資料夾者reject上述不是資料夾之Error(code為'ENOENT'或'ENOTDIR')；計算途中於該資料夾內改名之檔案，新舊名稱可能皆不在結果內(舊名已消失，新名不在先前之列舉內)；名稱無法以字串還原而須計算HASH之檔案，或須進入之子資料夾(Windows為含單獨之surrogate者，其他平台為不是有效UTF-8者；Node以U+FFFD代替，以該字串開啟不到)，每次皆reject訊息為'operation failed (code ENOENT)'之Error，須先改名
+ * @returns {Promise} 回傳Promise，以createReadStream讀取者成功與失敗皆於所讀檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除該資料夾，resolve回傳檔案或資料夾陣列且含HASH值，引數無效時reject字串，其餘reject帶code之Error，由code得知原因(如資料夾不存在為'ENOENT'；R-FS-STATEERR-01)：路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是資料夾時reject訊息為'invalid fd: must be an existing folder'之Error，不存在者code為'ENOENT'，檔案、連結與特殊項目為'ENOTDIR'；讀不到該資料夾、須進入之子資料夾或其內之檔案(如無權限、被其他程式獨占、同時開啟之檔案過多)者，reject訊息為'operation failed (code EPERM)'而code為該系統錯誤碼之Error(不帶路徑)，不當成不存在，亦不以不完整之清單為結果；列舉途中消失之項目：種類尚未得知者不列，已得知為子資料夾者只不列其內容，列舉後、計算前消失之檔案(含隨其資料夾消失者)亦自結果略去，皆不reject；有略去者於回傳前核對清單仍完整：略去之項目其後又出現(如他程式移開後放回)者，reject訊息為'operation failed (code ENOENT)'、code為'ENOENT'之Error，該資料夾本身已不存在或已不是資料夾者reject上述不是資料夾之Error(code為'ENOENT'或'ENOTDIR')；計算途中於該資料夾內改名之檔案，新舊名稱可能皆不在結果內(舊名已消失，新名不在先前之列舉內)；指向檔案之連結列為檔案，其雜湊以所指檔案之內容計算，懸空或互相指向之連結無從計算，reject訊息為'invalid fp: must be an existing file'、code為'EINVAL'之Error；名稱無法以字串還原而須計算HASH之檔案，或須進入之子資料夾(Windows為含單獨之surrogate者，其他平台為不是有效UTF-8者；Node以U+FFFD代替，以該字串開啟不到)，每次皆reject訊息為'operation failed (code ENOENT)'之Error，須先改名
  * @example
  * //need test in nodejs
  *
@@ -49,8 +49,8 @@ async function fsTreeFolderWithHashCore(fd, opt = {}) {
         }
 
         //path, fs, crypto, 非一般物件之opt與讀取拋錯皆視為未給(R-FS-DEPS-01規則7)
-        let dep = fsDepsOpt(opt, ['path', 'fs', 'crypto', GONE_KEY])
-        let { path, fs, crypto, [GONE_KEY]: onGone } = dep
+        let dep = fsDepsOpt(opt, ['path', 'fs', 'crypto', GONE_KEY, SKIP_KEY, LINK_KEY])
+        let { path, fs, crypto, [GONE_KEY]: onGone, [SKIP_KEY]: funSkip, [LINK_KEY]: followLink = true } = dep //followLink, 指向檔案之連結以其所指檔案計算; 內部呼叫端給false者照舊拒絕(fsSyncFolderCore之目標)
         opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
 
         //type, 未給(undefined、null)取預設, 給了須通過檢核(安全相關opt, 無效即拒絕不改用預設, 見core)
@@ -72,7 +72,7 @@ async function fsTreeFolderWithHashCore(fd, opt = {}) {
         let levelLimit = get(opt, 'levelLimit')
 
         //optDbg, 本函數之opt轉交fsTreeFolderCore作為debug、funLog之來源(R-OPT-VAL-01), 由其於opt.levelLimit非預期時才讀一次(V11), 有效時不讀
-        return await core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit, optDbg: opt, onGone })
+        return await core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit, optDbg: opt, onGone, funSkip, followLink })
     }
     catch (err) {
         //前置檢查之說明字串原樣; 狀態不合、讀不到狀態與系統錯誤(列舉、讀檔)為帶code之Error, 其餘(opt不可讀之Error、注入之fs拋出之任意值)同結果物件之error(R-FS-STATEERR-01)
@@ -82,7 +82,7 @@ async function fsTreeFolderWithHashCore(fd, opt = {}) {
 
 
 //core, 列舉並計算HASH; 任何失敗由fsTreeFolderWithHashCore統一轉為reject之值
-async function core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit, optDbg, onGone }) {
+async function core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit, optDbg, onGone, funSkip, followLink }) {
 
     //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
     let msgFd = chkFsPath(fd, 'fd')
@@ -136,7 +136,7 @@ async function core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit
     }
 
     //vfps
-    let vfps = fsTreeFolderCore(fd, { path, fs, levelLimit, optDbg, [GONE_KEY]: gone })
+    let vfps = fsTreeFolderCore(fd, { path, fs, levelLimit, optDbg, [GONE_KEY]: gone, [SKIP_KEY]: funSkip })
     // console.log('vfps', vfps)
 
     //levelMax, 清單所及之層數; 判準同fsTreeFolderCore之opt.levelLimit(非預期者不限層數)
@@ -174,7 +174,7 @@ async function core(fd, { path, fs, crypto, type, forFile, forFolder, levelLimit
         let vsIn = null //資料夾之雜湊所納入之檔案
         try {
             if (forFile && !v.isFolder) {
-                hash = await fsGetFileBasicHashCore(v.path, { fs, crypto, type })
+                hash = await fsGetFileBasicHashCore(v.path, { fs, crypto, type, [LINK_KEY]: followLink })
                 // console.log('file', v.path, hash)
             }
             if (forFolder && v.isFolder) {

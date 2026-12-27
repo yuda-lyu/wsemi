@@ -4,7 +4,7 @@ import fs from 'fs'
 import crypto from 'crypto'
 import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
 import fsSyncFolder from '../src/fsSyncFolder.mjs'
-import makeMemFs from './tools/memPathFs.mjs'
+import makeMemFs, { tmpOps } from './tools/memPathFs.mjs'
 import { makeLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
 import { stateErr, sysErr } from './tools/fsErrExpect.mjs'
 
@@ -392,6 +392,9 @@ describe(`fsSyncFolderCore posix(記憶體fs): 符號連結(R-FS-SYNC-LINK-01)`,
     it(`目標端之檔案符號連結: 沿既有行為於列舉雜湊時reject, 無任何寫入與刪除(行為保持)`, async function() {
         let m = makeMemFs(px, { files: { '/r/outfile': 'OUT', '/r/temp/f': 'src-f', '/r/storage/extra': 'e' }, links: { '/r/storage/f': '/r/outfile' } })
         await checkRejected(m, stateErr('invalid fp: must be an existing file', 'EINVAL'))
+        //所指檔案之內容與來源相同者亦拒絕: 目標應為實體檔案
+        m = makeMemFs(px, { files: { '/r/outfile': 'src-f', '/r/temp/f': 'src-f' }, links: { '/r/storage/f': '/r/outfile' } })
+        await checkRejected(m, stateErr('invalid fp: must be an existing file', 'EINVAL'))
     })
 
     it(`差異同步而來源含檔案或目錄符號連結(任一層、含懸空): reject來源訊息, 無任何寫入與刪除(規則5)`, async function() {
@@ -463,7 +466,7 @@ describe(`fsSyncFolderCore posix(記憶體fs): 符號連結(R-FS-SYNC-LINK-01)`,
         let outside = m.outsideOf(TAR)
         let r = await sync(m)
         assert.deepStrictEqual(r, resolved(true))
-        assert.deepStrictEqual(writeOps(m), ['write /r/storage/g'])
+        assert.deepStrictEqual(tmpOps(writeOps(m)), ['write /r/storage/g.TMP', 'rename /r/storage/g.TMP -> /r/storage/g'])
         assert.deepStrictEqual(m.outsideOf(TAR), outside)
         assert.strictEqual(m.isLink('/r/storage/link'), true)
     })

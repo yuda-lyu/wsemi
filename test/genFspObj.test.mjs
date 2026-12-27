@@ -1082,7 +1082,7 @@ describe(`genFspObj`, function() {
                 fsRenameFileSafeCore: 'mkdirSync renameSync',
                 fsRenameFolderCore: 'renameSync',
                 fsRenameFolderSafeCore: 'mkdirSync renameSync',
-                fsSyncFolderCore: 'mkdirSync createReadStream createWriteStream unlinkSync rmSync',
+                fsSyncFolderCore: 'mkdirSync createReadStream createWriteStream renameSync unlinkSync rmSync', //renameSync: 先寫暫存檔再改名就位(R-FS-SYNC-ATOMIC-01)
                 fsWriteBufferAtomicCore: 'mkdirSync writeFileSync renameSync unlinkSync',
                 fsWriteJsonCore: 'writeFileSync',
                 fsWriteTextAtomicCore: 'mkdirSync writeFileSync renameSync unlinkSync',

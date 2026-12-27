@@ -4,7 +4,7 @@ import fsGetFileBasicHashCore from './fsGetFileBasicHashCore.mjs'
 import fsGetFileXxHashCore from './fsGetFileXxHashCore.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
 import { fsErrRej } from './_toResultError.mjs'
-import { entryOf, wantErr } from './_fsSafe.mjs'
+import { entryOf, wantErr, LINK_KEY } from './_fsSafe.mjs'
 import optVal from './_optVal.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
@@ -31,7 +31,7 @@ let FS_METHODS_ASYNC = ['statSync', 'lstatSync']
 let FS_METHODS_SYNC = ['statSync', 'lstatSync', 'openSync', 'readSync', 'closeSync']
 
 
-//prep, 兩種模式共用之參數檢測, 不拋錯; 回傳{ ok: false, msg }(引數無效或相依無效之說明字串)、{ ok: false, caught: true, e }(捕捉之錯誤值與不是檔案、讀不到狀態之錯誤, 呈現依模式)或{ ok: true, fs, crypto, type, chunkSize }
+//prep, 兩種模式共用之參數檢測, 不拋錯; 回傳{ ok: false, msg }(引數無效或相依無效之說明字串)、{ ok: false, caught: true, e }(捕捉之錯誤值與不是檔案、讀不到狀態之錯誤, 呈現依模式)或{ ok: true, fs, crypto, type, chunkSize, followLink }
 function prep(fp, opt, sync) {
 
     //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
@@ -45,13 +45,15 @@ function prep(fp, opt, sync) {
     let crypto = null
     let type = ''
     let chunkSize = 0
+    let followLink = false
     let ent = null
     try {
 
         //fs, crypto
-        let dep = fsDepsOpt(opt, ['fs', 'crypto'])
+        let dep = fsDepsOpt(opt, ['fs', 'crypto', LINK_KEY])
         fs = dep.fs
         crypto = dep.crypto
+        followLink = dep[LINK_KEY] === true
         opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
 
         //type, 未給(undefined、null)取預設, 給了須通過檢核(安全相關opt, 無效即拒絕不改用預設, 見下)
@@ -91,8 +93,8 @@ function prep(fp, opt, sync) {
             }
         }
 
-        //ent, 只認一般檔案本身(連結不算檔案); 一次取得種類, 讀不到狀態者不當成不存在(R-FS-STATE-01)
-        ent = entryOf(fp, { fs })
+        //ent, 只認一般檔案本身(連結不算檔案, 附LINK_KEY者除外); 一次取得種類, 讀不到狀態者不當成不存在(R-FS-STATE-01)
+        ent = entryOf(fp, { fs, followLink })
 
     }
     catch (err) {
@@ -102,7 +104,7 @@ function prep(fp, opt, sync) {
         return { ok: false, caught: true, e: wantErr(ent, 'file', 'invalid fp: must be an existing file') }
     }
 
-    return { ok: true, fs, crypto, type, chunkSize }
+    return { ok: true, fs, crypto, type, chunkSize, followLink }
 }
 
 
@@ -167,9 +169,9 @@ function run(fp, opt) {
         return pm
     }
     if (p.type === 'xxhash64') {
-        return fsGetFileXxHashCore(fp, { fs: p.fs, chunkSize: p.chunkSize })
+        return fsGetFileXxHashCore(fp, { fs: p.fs, chunkSize: p.chunkSize, [LINK_KEY]: p.followLink })
     }
-    return fsGetFileBasicHashCore(fp, { fs: p.fs, crypto: p.crypto, type: p.type })
+    return fsGetFileBasicHashCore(fp, { fs: p.fs, crypto: p.crypto, type: p.type, [LINK_KEY]: p.followLink })
 }
 
 

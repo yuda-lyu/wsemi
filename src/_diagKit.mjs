@@ -33,23 +33,63 @@ const LIM = {
 const LEN_RE = 4096
 const LEN_RE_TOTAL = 65536
 
-//憑證鍵名(物件鍵、Map鍵、Symbol描述, 與文字之鍵值對共用): 其值整體遮罩, 不看內容; cookie以外者另列, 供自cookie之值內續找其後之憑證鍵(RE_KEY_NC)
+//憑證字(cookie以外): 鍵名含此等字者依credKind判定(物件鍵、Map鍵、Symbol描述, 與文字之鍵值對共用同一判定); cookie另列, 供自cookie之值內續找其後之憑證鍵(RE_KEY_NC)
 const CRED_KEY_NC_SRC = 'password|passwd|pwd|secret|token|authorization|api[_-]?key|x-api-key|__sysToken__'
-const CRED_KEY_SRC = `${CRED_KEY_NC_SRC}|cookie`
-const RE_CRED_KEY = new RegExp(CRED_KEY_SRC, 'i')
+const RE_CRED_NC = new RegExp(CRED_KEY_NC_SRC, 'gi')
 
-//憑證前之方案名稱(值為「方案 憑證」者, 如Authorization標頭): RE_PAIR之無引號值與getDiagSecrets之values共用
+//憑證字之後接此等字者為說明該憑證之一般欄名(個數、上限、種類等), 其值不是憑證; 未列者一律視為憑證(寧可多遮)
+const CRED_GENERAL = new Set([
+    'count', 'counts', 'limit', 'limits', 'usage', 'budget', 'size', 'length', 'len', 'total', 'cost', 'price', 'rate', 'per', 'max', 'min',
+    'type', 'policy', 'expiry', 'expire', 'expires', 'expired', 'expiration', 'ttl', 'name', 'url', 'uri', 'endpoint', 'required', 'enabled',
+    'based', 'protected', 'free', 'less', 'error', 'errors', 'exception',
+])
+
+//憑證字之後以此結尾者為錯誤之類別名(PasswordMismatchError), 其值為錯誤訊息而不是憑證
+const RE_ERR_NAME = /(?:Error|Exception)$/
+
+//複數之tokens之前為此等字者是用量(maxTokens、input_tokens), 其值不是憑證; 前面之字亦可用於憑證本身者(readTokens、usedTokens、cachedTokens)不列, 由其值判定
+const TOKENS_QTY = new Set([
+    'max', 'min', 'total', 'input', 'output', 'prompt', 'completion', 'num', 'n', 'creation',
+    'reasoning', 'thinking', 'context', 'text', 'audio', 'image', 'avg', 'mean', 'estimated', 'billed', 'prediction',
+])
+
+//憑證前之方案名稱(值為「方案 憑證」者, 如Authorization標頭): RE_VAL之無引號值與getDiagSecrets之values共用
 const CRED_SCHEME_SRC = 'bearer|basic|digest|negotiate|token'
 
 //憑證鍵名與其值之間: 鍵後之引號(其前可有任意個反斜線)與分隔字元
 const CRED_SEP_SRC = '\\\\*["\']?\\s*[:=]'
 
-//文字內之憑證鍵值對: 鍵與分隔(群組1; 鍵後可為引號, 其前可有任意個反斜線)之後為引號值(群組2為開引號前之反斜線, 群組3為引號; 結束位置由quoteEnd定)、陣列(群組4; 結束位置由arrEnd定)
-//或無引號值(群組5, 可帶Bearer等方案名稱; 鍵為cookie者之結束位置由cookieEnd定)
-const RE_PAIR = new RegExp(`((?:${CRED_KEY_SRC})${CRED_SEP_SRC}\\s*)(?:(\\\\*)(["'])|(\\[)|((?:(?:${CRED_SCHEME_SRC})\\s+)?[^"'\\s&;}\\]]+))`, 'gi')
+//NAME_MAX, 判定鍵名時看憑證字前後各多少字元
+const NAME_MAX = 40
+
+//文字內之鍵名於憑證字之後可再接之字元(secretKey、tokenValue; 群組1): 至多TAIL_MAX個, 使掃描成本為線性; 更長者不視為鍵名
+const TAIL_MAX = 200
+const CRED_TAIL_SRC = `([A-Za-z0-9_-]{0,${TAIL_MAX}})`
+const RE_NAME_HEAD = new RegExp(`[A-Za-z0-9_-]{0,${NAME_MAX}}$`)
+
+//文字內之憑證鍵與其分隔(鍵後可為引號, 其前可有任意個反斜線)及其後之空白; 鍵名是否為憑證另由textKind判定
+const RE_KEY = new RegExp(`(?:(?:${CRED_KEY_NC_SRC})${CRED_TAIL_SRC}|cookie)${CRED_SEP_SRC}\\s*`, 'gi')
+
+//憑證鍵之值: 引號值(群組1為開引號前之反斜線, 群組2為引號; 結束位置由quoteEnd定)、陣列(群組3; 結束位置由arrEnd定)
+//或無引號值(群組4, 可帶Bearer等方案名稱; 鍵為cookie者之結束位置由cookieEnd定)
+const RE_VAL = new RegExp(`(\\\\*)(["'])|(\\[)|((?:(?:${CRED_SCHEME_SRC})\\s+)?[^"'\\s&;}\\]]+)`, 'iy')
+
+//JSON之鍵與值: 鍵有引號者(群組1為引號前之反斜線, 群組2為引號), 其值為null、布林或數字而其後即逗號、結束括號、反斜線或結尾者, 只取該值並以同一引號包住遮罩字樣, 使結果仍為合法之JSON
+//  反斜線之前不可再有反斜線(lookbehind): 免得自一長串反斜線之每一個起各掃一次
+const RE_JSON_KEY = /(?<!\\)(\\*)(["'])\s*:\s*$/
+const RE_JSON_LIT = /(?:null|true|false|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?=\s*(?:[,}\]\\]|$))/y
+
+//credKind為1(複數之tokens等)者其無引號值為數量者(12345、1,234、12.5k、100/200、12k/200k、null、true), 不是憑證; 前後可有終端機色碼, 其後可接跳脫之換行(內嵌之JSON)
+//  須比對至值之結尾(數量之後另有其他字元者照遮); 各段之起首字元互不相同, 使成本為線性
+const SGR_SRC = '\\u001b\\[[0-9;]*m'
+const RE_QTY = new RegExp(`^(?:${SGR_SRC})*(?:[~<>=+-]{0,3}[0-9][0-9.,_/%+-]*(?:[kKmMbB](?:/[0-9][0-9.,_]*(?:[kKmMbB][,.]*)?|[,.]*))?|(?:null|true|false)[,.]*)(?:\\)[,.]*)?(?:(?:${SGR_SRC}|\\\\+[nrt])[,.]*)*$`)
+
+//文字內以連字號相連之名稱緊接埠號或行號者(token-service:3000、src/token-utils:12): 主機名稱或檔名, 不是鍵
+const RE_KEY_COLON = /[A-Za-z0-9_-]:$/
+const RE_PORT = /[0-9]{1,5}(?![0-9A-Za-z._-])/y
 
 //cookie以外之憑證鍵與其分隔(nextKey用; 不含值, 分隔可在cookie之值段之外)
-const RE_KEY_NC = new RegExp(`(?:${CRED_KEY_NC_SRC})${CRED_SEP_SRC}`, 'gi')
+const RE_KEY_NC = new RegExp(`(?:${CRED_KEY_NC_SRC})${CRED_TAIL_SRC}${CRED_SEP_SRC}`, 'gi')
 
 //cookie之無引號值(cookieEnd用)
 //  HEAD: 鍵恰為cookie或set-cookie(比對鍵之前至多6字元: 鍵前為文字起點、非識別字之字元, 或字串內之跳脫\n、\r、\t); mycookie等不算
@@ -663,19 +703,83 @@ let symDesc = (s) => {
 }
 
 
-//isCredKey, 鍵名(字串或Symbol描述)是否為憑證鍵名
-let isCredKey = (k) => {
+//firstWord, 文字開頭之一個字(小寫): 略過分隔字元後, 取一段數字、一段全大寫, 或首字可為大寫之小寫字
+let firstWord = (s) => {
+    let m = /^[^A-Za-z0-9]*([0-9]+|[A-Z]+(?![a-z])|[A-Z]?[a-z]+)/.exec(s)
+    return m === null ? '' : m[1].toLowerCase()
+}
+
+
+//lastWord, 文字結尾之一個字(小寫): 以分隔字元、數字與大小寫交界切開
+let lastWord = (s) => {
+    let m = /([A-Z]?[a-z]+|[A-Z]+)[^A-Za-z]*$/.exec(s)
+    return m === null ? '' : m[1].toLowerCase()
+}
+
+
+//credWordKind, 鍵名內之一個憑證字w(其前為a, 其後為b)使該鍵名為何種: 2為憑證, 1為由值判定(數量以外之值才是憑證: 複數之tokens與其後另有字者, 及passwordUsed等), 0為一般欄名
+//  w之後緊接同為小寫(w為大寫者則同為大寫)之字母者屬同一個字: 複數之s, 或tokenize、secretary等另一個字
+let credWordKind = (a, w, b) => {
+    if (RE_ERR_NAME.test(b)) {
+        return 0
+    }
+    let glued = (/[a-z_]$/.test(w) ? /^[a-z]+/ : /^[A-Z]+/).exec(b)
+    let g = glued === null ? '' : glued[0].toLowerCase()
+    let isToken = /token/i.test(w)
+    if (g === 's') {
+        let next = firstWord(b.slice(1))
+        if (CRED_GENERAL.has(next)) {
+            return 0
+        }
+        if (!isToken) {
+            return next === 'used' ? 1 : 2
+        }
+        return next === '' && TOKENS_QTY.has(lastWord(a)) ? 0 : 1
+    }
+    if (g !== '') {
+        let other = isToken ? /^i[sz](?:e|ing|ation|able)/ : /^(?:ar[iy]|ion|ive|ly)/
+        return CRED_GENERAL.has(g) || other.test(g) ? 0 : 2
+    }
+    let next = firstWord(b)
+    if (next === 'used') {
+        return 1
+    }
+    return CRED_GENERAL.has(next) ? 0 : 2
+}
+
+
+//credKind, 鍵名是否為憑證鍵名(R-DIAG-01規則30; 物件之鍵與文字之鍵共用之單一判定), 回傳2(憑證)、1(由值判定: 數量以外之值才是憑證)、0(否)
+//  含cookie者為2(規則3); 其餘逐一看名內之憑證字, 任一個使其為憑證即為憑證
+let credKind = (name) => {
+    if (/cookie/i.test(name)) {
+        return 2
+    }
+    let r = 0
+    let re = RE_CRED_NC //模組內共用之比對式(同步使用, 先重設lastIndex)
+    re.lastIndex = 0
+    let m
+    while (r < 2 && (m = re.exec(name)) !== null) {
+        let e = m.index + m[0].length
+        r = Math.max(r, credWordKind(name.slice(Math.max(0, m.index - NAME_MAX), m.index), m[0], name.slice(e, e + NAME_MAX)))
+    }
+    return r
+}
+
+
+//isCredKey, 鍵名(字串或Symbol描述)是否為憑證鍵名; v為該鍵之值, 只用於種類1(值為數字、布林、null或undefined者為數量而不是憑證)
+let isCredKey = (k, v) => {
     if (typeof k === 'string') {
-        return RE_CRED_KEY.test(k)
+        let kind = credKind(k)
+        return kind === 2 || (kind === 1 && v !== undefined && v !== null && !['number', 'bigint', 'boolean'].includes(typeof v))
     }
     if (typeof k === 'symbol') {
         let d = symDesc(k)
-        return d !== undefined && RE_CRED_KEY.test(d)
+        return d !== undefined && isCredKey(d, v)
     }
     if (isObjLike(k) && !isProxy(k)) {
         //Map之鍵可為包裝字串或包裝Symbol: 解包後判定
         let p = unbox(k)
-        return (typeof p === 'string' || typeof p === 'symbol') && isCredKey(p)
+        return (typeof p === 'string' || typeof p === 'symbol') && isCredKey(p, v)
     }
     return false
 }
@@ -1208,10 +1312,33 @@ let cookieEnd = (s, i, st, end, oq) => {
 let nextKey = (s, i, oq) => {
     if (oq.nk < i) {
         RE_KEY_NC.lastIndex = i
-        let m = RE_KEY_NC.exec(s)
+        let m
+        while ((m = RE_KEY_NC.exec(s)) !== null && textKind(s, m.index, m[0], m[1]) === 0) {
+            RE_KEY_NC.lastIndex = m.index + 1
+        }
         oq.nk = m === null ? Infinity : m.index
     }
     return oq.nk
+}
+
+
+//textKind, 文字內位置i起之鍵(含分隔者為key; tail為憑證字之後之字元, 鍵為cookie者為undefined)之種類(同credKind)
+//  憑證字之後無其他字元者恆為憑證; 以cookie結尾者為0: 由其內之cookie另行比對(值之結束位置依cookie之規則); 憑證字之後另有字而為「主機名稱:埠號」形者為0
+let textKind = (s, i, key, tail) => {
+    if (tail === undefined || tail === '') {
+        return 2
+    }
+    if (/cookie$/i.test(tail)) {
+        return 0
+    }
+    let name = RE_NAME_HEAD.exec(s.slice(Math.max(0, i - NAME_MAX), i))[0] + /^[A-Za-z0-9_-]+/.exec(key)[0]
+    if (name.includes('-') && RE_KEY_COLON.test(key)) {
+        RE_PORT.lastIndex = i + key.length
+        if (RE_PORT.test(s)) {
+            return 0
+        }
+    }
+    return credKind(name)
 }
 
 
@@ -1221,30 +1348,46 @@ let nextKey = (s, i, oq) => {
 //值起於上一個cookie值段(止於oq.ve)內之cookie鍵不另取區間(各值段不重疊, 總成本為線性)
 //ext(選用)收整段命中範圍(鍵起至值與其結尾引號或']'止; 串流遮罩器之切點不得落在其內, 否則鍵與值被分在兩段而值不被遮)
 let addPairs = (s, ivs, ext) => {
-    let re = RE_PAIR //模組內共用之比對式(同步使用, 先重設lastIndex)
+    let re = RE_KEY //模組內共用之比對式(同步使用, 先重設lastIndex)
     re.lastIndex = 0
     let sc = { qf: 0 } //陣列值之掃描狀態(arrEnd)
     let oq = { p: 0, le: -1, qs: [], qf: 0, ve: 0, nk: -1 } //外層引號之掃描狀態(outerEnd), 上一個cookie值段之結尾(ve), 下一個非cookie憑證鍵(nextKey)
     let m
     while ((m = re.exec(s)) !== null) {
-        let st = m.index + m[1].length
-        let end = m.index + m[0].length
+        let st = m.index + m[0].length
+        let isCk = m[1] === undefined
+        let kind = textKind(s, m.index, m[0], m[1])
+        RE_VAL.lastIndex = st
+        let v = kind === 0 || (m[1] && s[st] === '{') ? null : RE_VAL.exec(s) //憑證字之後另有字元之鍵(tokenInfo、tokens)其值為物件者, 由其內各鍵各自判定
+        if (v === null || (kind === 1 && v[4] !== undefined && RE_QTY.test(v[4]))) {
+            re.lastIndex = m.index + 1 //鍵名為一般欄名、無值, 或值為數量者, 自下一位置續找
+            continue
+        }
+        let end = st + v[0].length
         let endExt = -1
-        let isCk = /^cookie/i.test(m[1])
         if (isCk && st < oq.ve) {
             re.lastIndex = Math.min(end, nextKey(s, st, oq))
             continue
         }
         let seg = end //第一段之結尾
-        if (m[3] !== undefined) {
+        let jk = v[4] === undefined ? null : RE_JSON_KEY.exec(m[0])
+        RE_JSON_LIT.lastIndex = st
+        let lit = jk === null ? null : RE_JSON_LIT.exec(s)
+        if (lit !== null) {
+            //JSON之null、布林、數字: 只取該值, 遮罩字樣以同鍵之引號包住(第4元素, 見labelOfGroup)
+            end = st + lit[0].length
+            ivs.push([st, end, undefined, `${jk[1]}${jk[2]}`])
+            seg = end
+        }
+        else if (v[2] !== undefined) {
             //引號值取至對應之結束引號(保留其前之反斜線), 未閉合者至字串結尾
-            let n = m[2].length
-            let k = quoteEnd(s, end, n, m[3])
+            let n = v[1].length
+            let k = quoteEnd(s, end, n, v[2])
             ivs.push([end, k < 0 ? s.length : k - n])
             end = k < 0 ? s.length : k + 1
             seg = end
         }
-        else if (m[4] !== undefined) {
+        else if (v[3] !== undefined) {
             //陣列值取至對應之']'(巢狀陣列與引號內之']'不提早結束)
             let e = arrEnd(s, st, sc)
             ivs.push([st + 1, e])
@@ -1430,18 +1573,23 @@ let addPatterns = (s, pats, ivs, ext, frameAt) => {
 
 
 //labelOfGroup, 合併組[g, k)之取代字樣: 有帶標籤之區間恰覆蓋整組[cs, ce)且標籤一致者用該標籤, 否則MASK(部分重疊、不同秘密相交、標籤不一致皆不以單一標籤代表)
+//  恰覆蓋整組之區間另帶引號(第4元素: JSON之null、布林、數字)者, 取代字樣以該引號包住
 let labelOfGroup = (ivs, g, k, cs, ce) => {
     let label
+    let q = ''
     for (let i = g; i < k; i++) {
         let x = ivs[i]
-        if (x[2] !== undefined && x[0] === cs && x[1] === ce) {
-            if (label !== undefined && label !== x[2]) {
-                return MASK
-            }
-            label = x[2]
+        if (x[0] !== cs || x[1] !== ce) {
+            continue
+        }
+        if (x[3] !== undefined) {
+            q = x[3]
+        }
+        if (x[2] !== undefined) {
+            label = label === undefined || label === x[2] ? x[2] : MASK
         }
     }
-    return label === undefined ? MASK : label
+    return `${q}${label === undefined ? MASK : label}${q}`
 }
 
 

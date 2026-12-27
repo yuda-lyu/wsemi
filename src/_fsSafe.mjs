@@ -12,8 +12,10 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import { rePipe, isMissing, statOrNull, dirKind, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
 import { fsLastName } from './_fsParentDir.mjs'
+import holdsCwd, { MSG_CWD } from './_fsHoldsCwd.mjs'
 import { tmpNameOf } from './_tmpName.mjs'
 import sleepSync from './_sleepSync.mjs'
+import delay from './delay.mjs'
 
 
 //fs之Safe系(fsCopyFileSafeCore、fsRenameFileSafeCore、fsCopyFolderSafeCore、fsRenameFolderSafeCore、fsDeleteFileSafeCore、fsDeleteFolderSafeCore)共用之占用類重試、暫存名、opt讀取、目標種類、刪除與清除、資料夾就位, 內部共用不對外(R-FS-SAFE-01)
@@ -115,11 +117,12 @@ function codeOnce(err) {
 
 
 //retryBusy, 執行op(n)(n為由1起算之嘗試序號), 遇可重試碼(codes, 預設BUSY_CODES)之錯誤重試至多retries次(第n次嘗試前等待50*(n-1)毫秒), 其餘錯誤立即停止; 成功回傳undefined, 失敗拋出最後一次之錯誤(原值)
-//  占用類之重試規則之單一擁有者: Safe系6個Core與原子寫入家族(_fsWriteAtomic, R-FS-ATOMIC-01規則2)皆經此, 不各寫一份
+//  占用類之重試規則之單一擁有者(busySteps): Safe系6個Core與原子寫入家族(_fsWriteAtomic, R-FS-ATOMIC-01規則2)皆經retryBusy, 資料夾同步之就位(_fsCopyAtomic)經retryBusyAsync, 不各寫一份
+//  兩者只差等待之方式: retryBusy為同步阻塞, retryBusyAsync不阻塞(同一行程內正在讀取該檔者才得以於等待期間關閉)
 //  每次失敗只取一次錯誤碼(codeOnce: 與op內已讀者共用), 是否重試與其後'retry'事件之code共用該次之值(錯誤之code為存取器者不被重讀)
 //  環境不能同步等待(瀏覽器主執行緒、無SharedArrayBuffer)者不等待而立即再試, 次數仍以retries為限: 等待失敗不得蓋掉占用之錯誤(用盡時仍拋出原錯誤, 其碼與診斷不變)
 //  trace事件: 每次嘗試前'attempt'{ step, n }, 每次等待前'retry'{ step, n, ms, code }(n為即將進行之嘗試序號, code為上次錯誤碼)
-function retryBusy(op, { retries, trace, step, codes = BUSY_CODES }) {
+function* busySteps(op, { retries, trace, step, codes = BUSY_CODES }) {
     let errLast = null
     let codeLast = ''
     for (let n = 1; n <= retries + 1; n++) {
@@ -128,10 +131,7 @@ function retryBusy(op, { retries, trace, step, codes = BUSY_CODES }) {
             if (trace) {
                 trace('retry', { step, n, ms, code: codeLast })
             }
-            try {
-                sleepSync(ms)
-            }
-            catch (err) {} //不能等待者立即再試
+            yield ms
         }
         if (trace) {
             trace('attempt', { step, n })
@@ -149,6 +149,19 @@ function retryBusy(op, { retries, trace, step, codes = BUSY_CODES }) {
         }
     }
     throw errLast
+}
+function retryBusy(op, cfg) {
+    for (let ms of busySteps(op, cfg)) {
+        try {
+            sleepSync(ms)
+        }
+        catch (err) {} //不能等待者立即再試
+    }
+}
+async function retryBusyAsync(op, cfg) {
+    for (let ms of busySteps(op, cfg)) {
+        await delay(ms)
+    }
 }
 
 
@@ -218,19 +231,7 @@ function readBool(rd, key) {
 
 //readCodes, 以getOptReader之讀取函數取opt.backupFallbackCodes(第1369項⓪之四): 非空字串之陣列(檢測當下即取副本, 其後改寫原陣列無效), 未給為空陣列, 非預期取空陣列(K3)
 function readCodes(rd) {
-    let codes = []
-    rd('backupFallbackCodes', null, (v) => {
-        if (!Array.isArray(v)) {
-            return false
-        }
-        let c = [...v]
-        if (!c.every((e) => typeof e === 'string' && e !== '')) {
-            return false
-        }
-        codes = c
-        return true
-    }, 'an array of non-empty strings', '[]')
-    return codes
+    return rd.arr('backupFallbackCodes', [], { check: (e) => typeof e === 'string' && e !== '' }, 'an array of non-empty strings', '[]')
 }
 
 
@@ -291,8 +292,17 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
 
 //kindOne, 以單一lstatSync判種類(不跟進連結): 'none'(不存在)、'file'(一般檔案, 含硬連結)、'dir'(實體資料夾)、'link'(符號連結、junction、lstat為資料夾而實際位於他處者, 含指向同一上層資料夾內他項之掛載點型目錄連結: R-FS-REALDIR-01)、'other'(FIFO、socket、裝置檔)
 //  ENOENT、ENOTDIR以外之錯誤照拋, lstat為資料夾而核對實際位置出錯者亦拋出其原因, 不歸為'link'(R-FS-STATE-01, 經_fsLink之dirKind): 刪除與取代皆因而不進行, 位於retryBusy之內者依其錯誤碼重試
-function kindOne(fp, fs) {
-    let s = statOrNull(fp, { fs })
+//  tooLongAsNone為true: 取項目本身之狀態即得ENAMETOOLONG(名稱或路徑過長, 不可能存在於該檔案系統)者為'none'; 狀態取得到而核對實際位置得此碼者仍拋出
+function kindOne(fp, fs, tooLongAsNone = false) {
+    let s = null
+    try {
+        s = statOrNull(fp, { fs })
+    }
+    catch (err) {
+        if (!tooLongAsNone || codeOf(err) !== 'ENAMETOOLONG') {
+            throw err
+        }
+    }
     if (s === null) {
         return 'none'
     }
@@ -377,6 +387,18 @@ const GONE_KEY = Symbol('fsGone')
 
 //HASHED_KEY, 同GONE_KEY之內部回調: 值為函數(vs), 於fsGetFolderBasicHashCore回傳前以其納入雜湊之檔案項目(fsTreeFolderCore之項目, level自該資料夾起算)呼叫一次, 供外層核對與其清單相同
 const HASHED_KEY = Symbol('fsHashed')
+
+
+//SKIP_KEY, 同GONE_KEY之內部回調: 值為函數(name)=>Boolean, 列舉根資料夾之第1層時以各項目名稱呼叫, 回true者不取狀態、不列入亦不走入(fsSyncFolderCore之opt.keepNames)
+const SKIP_KEY = Symbol('fsSkip')
+
+
+//BROKEN_KEY, 同GONE_KEY之內部回調: 值為函數(fp), fsGetFilesWithHashInFolderCore遇懸空或互相指向之連結fp(無從計算雜湊)時呼叫並略過該項; 未附者照舊使整次失敗(fsTask使用)
+const BROKEN_KEY = Symbol('fsBroken')
+
+
+//LINK_KEY, 同GONE_KEY之內部選項: 值為true者, 單一檔案之雜湊函數對指向檔案之連結以其所指檔案計算(未附者照舊拒絕連結); 供列舉並計算雜湊之函數使用, 列舉已把此種連結列為檔案(R-FS-LIST-01規則13)
+const LINK_KEY = Symbol('fsLink')
 
 
 //goneErr, 項目於列舉或雜湊途中消失而不得略過時之錯誤, 訊息與代碼同系統錯誤之對外形式('operation failed (code ENOENT)')
@@ -492,7 +514,8 @@ function renameSameEntry(fpOld, fpNew, isDir, id, st) {
 //  isDir為false者只刪一般檔案(unlinkSync), 為true者只刪實體資料夾(_fsLink之rmTree: 不進入其內之連結); 種類不合者不刪除
 //  回傳{ out, kind }: out為'kind'時kind為所見之種類(kindOne之結果), 其餘kind為''; out為'deleted'(已刪除)、'absent'(第1次嘗試即不存在, 未刪除任何東西)、'vanished'(其後之嘗試時已不存在, 或刪除拋ENOENT、ENOTDIR而重判為不存在: 他方已刪)、'kind'(種類不合)、'foreign'(給了id而標的之dev與ino已非本次建立者: 不刪除)、'noid'(requireId為true而id為null: 無從比對, 不刪除); 刪除失敗拋出最後一次之錯誤(原值; 標的仍在而拋ENOENT者照拋)
 //  id為本次建立之暫存檔或暫存資料夾、移開之舊目標之識別鍵(_fsLink之fileId, 建立或移開後以lstatSync之bigint取得; null為無從比對), 每次嘗試於刪除前以lstatSync重取比對; requireId為true者(removeOwned之清除: 資料夾第793項、暫存檔第802項③)id為null即不刪除(fail-closed), 為false者(deleteSafe: 呼叫端指定之刪除, 無本次建立之識別)只依種類刪除
-function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null, requireId = false }) {
+//  guard(選配, 刪除資料夾之函數之工作目錄判定)為種類相符而即將刪除時呼叫之函數, 回true者不刪除而out為'guard'
+function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null, requireId = false, guard = null }) {
     let out = ''
     let kind = ''
     retryBusy((n) => {
@@ -521,6 +544,10 @@ function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null, req
             out = 'noid'
             return
         }
+        if (guard !== null && guard()) {
+            out = 'guard'
+            return
+        }
         try {
             if (isDir) {
                 rmTree(fp, { fs, join })
@@ -545,6 +572,7 @@ function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null, req
 
 //deleteSafe, fsDeleteFileSafeCore(isDir為false)、fsDeleteFolderSafeCore(isDir為true)與其對外函數之單一實作, 回傳結果物件, 不拋錯:
 //  ①讀opt(readCoreOpt: fs、onTrace、retries; 資料夾版另path; fixed為對外函數固定之{ fs, path })→②路徑(chkFsPath)→③受保護路徑(isProtectedPath; 檔案版另拒以分隔字元結尾者)→④相依(R-FS-DEPS-01, 一次檢查全部方法)→⑤removeEntry(step 'delete'; 資料夾版以trimSep去除尾端分隔字元後之同一路徑判種類與刪除)
+//  資料夾版於⑤判種類後、刪除前另拒工作目錄本身或其上層(holdsCwd, R-FS-PROTECTED-02), 訊息MSG_CWD
 //  ③之拒收為固定訊息(資料夾版為種類不合之訊息, 檔案版為'invalid fp: must be a file path'), 不查狀態、不刪除; trace('done'{ ok, reason })恰一次: 成功為'deleted'、'absent'、'vanished', 失敗為'prepare'(路徑、受保護路徑、相依)、'kind'、'delete'
 function deleteSafe(p, opt, isDir, fixed) {
     let msgKind = isDir ? MSG_DEL_DIR : MSG_DEL_FILE
@@ -582,9 +610,13 @@ function deleteSafe(p, opt, isDir, fixed) {
         else {
             let tar = isDir ? trimSep(p, path) : p
             why = 'delete'
-            let { out, kind } = removeEntry(tar, { isDir, fs, join: isDir ? (a, b) => path.join(a, b) : null, retries, trace, step: 'delete' })
+            let { out, kind } = removeEntry(tar, { isDir, fs, join: isDir ? (a, b) => path.join(a, b) : null, retries, trace, step: 'delete', guard: isDir ? () => holdsCwd(tar, { fs, path }) : null })
             why = out
-            if (out === 'kind') {
+            if (out === 'guard') {
+                why = 'prepare' //工作目錄本身或其上層(R-FS-PROTECTED-02), 同受保護路徑
+                res = { error: MSG_CWD }
+            }
+            else if (out === 'kind') {
                 res = { error: wantErr({ kind }, isDir ? 'folder' : 'file', msgKind) }
             }
             else if (out === 'deleted') {
@@ -755,27 +787,39 @@ function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '
 
 
 //commitTmp, 以本次建立之暫存檔改名取代目標檔(原子寫入家族與fsCopyFileSafeCore共用; step 'commit', 經retryBusy之占用類重試), 每次嘗試於rename之前(該次'attempt'事件之後)重判(774b外審sol R11):
-//  ①目標種類(targetKind, 不跟進連結): 'none'、'file'以外(資料夾、連結、特殊項目)拋訊息msgKind之狀態不合(wantErr), 不重試(Windows之rename遇資料夾、junction亦回EPERM, 不得當成占用而重試: EPERM兼指種類不合)
-//  ②暫存檔之識別(st.tmpId非null時): 已非本次建立者(被他方換掉)拋MSG_TMP_REPLACED(代碼E_REPLACED), 不就位他方之內容(其後之清除依removeOwned之比對不刪而記入leftovers); 已不存在者交由rename回報
+//  ①目標種類(targetKind, 不跟進連結): 'none'、'file'以外(資料夾、連結、特殊項目)拋訊息msgKind之狀態不合(wantErr; msgKind為函數者以(種類)取得錯誤), 不重試(Windows之rename遇資料夾、junction亦回EPERM, 不得當成占用而重試: EPERM兼指種類不合)
+//  ②暫存檔之識別: 已非本次建立者(被他方換掉)拋MSG_TMP_REPLACED(代碼E_REPLACED), 不就位他方之內容(其後之清除依removeOwned之比對不刪而記入leftovers); 已不存在者交由rename回報
+//    取不到暫存檔之狀態者(lstatSync拋錯)拋該錯誤而不就位, 占用類重試後仍取不到即失敗; 建立後未取得識別(st.tmpId為null)者亦須取得狀態, 以該次之識別補記, 檔案系統不提供ino者無從比對而照常就位
 //  兩項只縮小而不能消除路徑式操作之競態(重判與rename之間)
 //  chk(選配, fsCopyFileSafeCore之opt.expected): 同樣於每次嘗試之rename之前呼叫, 拋錯即不改名(內容之驗證緊接改名, 觀察回調或重試等候期間之原地改寫亦擋下)
-function commitTmp(tmp, fp, st, msgKind, chk = null) {
+//  chkCommit為其每次嘗試之重判(①②); commitTmpAsync同commitTmp而等待不阻塞(資料夾同步用)
+function chkCommit(tmp, fp, st, msgKind) {
     let fs = st.fs
+    let k = targetKind(fp, { fs })
+    if (k !== 'none' && k !== 'file') {
+        throw typeof msgKind === 'function' ? msgKind(k) : wantErr({ kind: k }, 'file', msgKind)
+    }
+    let s = statOrNull(tmp, { fs }, { bigint: true })
+    if (st.tmpId === null) {
+        st.tmpId = fileId(s)
+    }
+    else if (s !== null && fileId(s) !== st.tmpId) {
+        throw fsStateErr(MSG_TMP_REPLACED, 'E_REPLACED')
+    }
+}
+function commitTmp(tmp, fp, st, msgKind, chk = null) {
     retryBusy(() => {
-        let k = targetKind(fp, { fs })
-        if (k !== 'none' && k !== 'file') {
-            throw wantErr({ kind: k }, 'file', msgKind)
-        }
-        if (st.tmpId !== null) {
-            let s = statOrNull(tmp, { fs }, { bigint: true })
-            if (s !== null && fileId(s) !== st.tmpId) {
-                throw fsStateErr(MSG_TMP_REPLACED, 'E_REPLACED')
-            }
-        }
+        chkCommit(tmp, fp, st, msgKind)
         if (chk !== null) {
             chk()
         }
-        fs.renameSync(tmp, fp)
+        st.fs.renameSync(tmp, fp)
+    }, { retries: st.retries, trace: st.trace, step: 'commit' })
+}
+async function commitTmpAsync(tmp, fp, st, msgKind) {
+    await retryBusyAsync(() => {
+        chkCommit(tmp, fp, st, msgKind)
+        st.fs.renameSync(tmp, fp)
     }, { retries: st.retries, trace: st.trace, step: 'commit' })
 }
 
@@ -831,6 +875,7 @@ export {
     codeOnce,
     retryBusy,
     trimSep,
+    siblingOf,
     tmpPathOf,
     readRetries,
     readBool,
@@ -840,6 +885,9 @@ export {
     wantErr,
     GONE_KEY,
     HASHED_KEY,
+    SKIP_KEY,
+    BROKEN_KEY,
+    LINK_KEY,
     goneErr,
     listedReader,
     chkGone,
@@ -852,6 +900,7 @@ export {
     backupPathOf,
     commitReplace,
     commitTmp,
+    commitTmpAsync,
     finish,
     newState,
     resultErrorOf,

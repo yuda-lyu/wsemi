@@ -18,6 +18,7 @@ let SRC = process.env.WSEMI_ERR676_SRC ? path.resolve(process.env.WSEMI_ERR676_S
 let ALLOWED = {
     '_diagCases.mjs': 1, //診斷案例表之內部檢查訊息(`check threw: ...`), 非對外回傳值
     'cacheSt.mjs': 1, //事件訊息帶使用端fn所拋出之文字(fn之錯誤隨後原樣外拋, 非本套件原生錯誤; 讀取err包try)
+    'fsSyncFolderCore.mjs': 1, //try內只有opt.keepNames之嚴格讀取(rd.strictArr), 其拋錯皆為讀取器自建之固定詞彙(讀取拋錯者亦然, 不帶所拋文字; 見fsSyncFolderAtomic.test.mjs〈讀取拋錯者拒收〉)
     'stru8arr2obj.mjs': 1, //僅於own.has(err)(本函數自己拋出, 訊息已為固定詞彙)時取message; 其餘分支為固定詞彙
 }
 

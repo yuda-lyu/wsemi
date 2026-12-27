@@ -15,14 +15,17 @@ import fsTreeFolderWithHashCore from './fsTreeFolderWithHashCore.mjs'
 import fsGetFileBasicHashCore from './fsGetFileBasicHashCore.mjs'
 import { fsStateErr, isStateErr } from './_fsErrMsg.mjs'
 import { fsErrRej } from './_toResultError.mjs'
-import { entryOf, wantErr, GONE_KEY, goneErr, listedReader, codeOf } from './_fsSafe.mjs'
+import getOptReader from './getOptReader.mjs'
+import { entryOf, wantErr, GONE_KEY, SKIP_KEY, LINK_KEY, goneErr, listedReader, codeOf } from './_fsSafe.mjs'
+import { ATOMIC_KEY } from './_fsCopyAtomic.mjs'
+import { ANY_CWD_KEY } from './_fsHoldsCwd.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import chkHashType from './_chkHashType.mjs'
 import isPathInside from './_isPathInside.mjs'
-import { MSG_SYNC_TAR_LINK, MSG_SYNC_SRC_LINK, MSG_COPY_TAR_LINK, MSG_COPY_SRC_LINK, MSG_COPY_SRC_FILE, isMissing, statOrNull, kindByLstat, fileId, detachHardLink } from './_fsLink.mjs'
+import { MSG_SYNC_TAR_LINK, MSG_SYNC_SRC_LINK, MSG_COPY_TAR_LINK, MSG_COPY_SRC_LINK, MSG_COPY_SRC_FILE, isMissing, statOrNull, kindByLstat, fileId, nameKey, copyTarOf } from './_fsLink.mjs'
 import { MSG_SYNC_OVERLAP, MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
 
 
@@ -53,7 +56,9 @@ let MS_RELIST = 30
  * 差異同步亦拒收含連結之來源：列舉來源後、雜湊與任何刪除寫入之前逐項判定，任一層含連結即reject同上之來源訊息
  * 目標端之檔案連結沿列舉雜湊之既有行為reject
  * 同一檔(以dev與ino比對，{ bigint: true })：覆寫既存目標檔之前，目標與來源為同一檔(不論連結數，含經不同路徑到達者)時不寫入，視為已同步(兩分支皆然)；差異同步列為多出而要刪除之目標項目，與來源資料夾本身或來源任一項目為同一檔者(含來源檔之硬連結)，及目標內含有該等項目之資料夾皆不刪除；差異同步不寫入之檔與不刪除之項目皆不計入回傳之是否同步(整份複製分支成功即回true)；注入之opt.fs取不到ino(未回傳或為0)者無法判定，照常寫入與刪除；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為不寫入、不刪除)。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫、不刪
- * 覆寫目標內連結數(nlink)大於1之檔案(硬連結)時，先移除該目標路徑再寫入：其他硬連結之內容與屬性不變，該目標檔成為新檔(檔案識別碼、建立時間、權限、擁有者與ACL依新檔，唯讀屬性不保留舊值；原唯讀者亦被取代)
+ * 寫入之每一檔(整份複製與差異同步皆然)先寫至與目標檔同資料夾之暫存檔(名稱以'.tmp'結尾，不與來源同層之項目同名)，讀寫兩端皆關閉後才改名取代目標檔：來源開不起來、讀到一半失敗或途中消失者，該目標檔之前次內容逐位元組不變，暫存檔清除並reject。故寫入之目標檔一律成為新檔(檔案識別碼、建立時間、權限、擁有者與ACL依新檔)，不保留原目標檔者；目標檔原為硬連結(連結數大於1)者，其他硬連結之內容與屬性不變，原唯讀者亦被取代；連結數為1之唯讀目標檔於Windows不能取代而reject
+ * 目標檔被其他程式開啟而不能改名者(Windows之EPERM、EBUSY、EACCES)，重試至多3次，第n次重試前等待50*n毫秒(不阻塞事件迴圈)，仍失敗即reject，不改為直接覆寫；已完成之刪除與寫入不復原
+ * 程式被強制終止而留下之暫存檔，於下一次差異同步時當成目標多出之項目移除；整份複製(目標不存在或本身為連結者)不移除目標多出之項目，故不清除
  * 連結之判定以opt.fs.lstatSync之isSymbolicLink()為準，判定回非'ENOENT'、'ENOTDIR'之錯誤即reject
  *
  * Windows上，fdTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fdTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
@@ -63,10 +68,11 @@ let MS_RELIST = 30
  * @param {String} fdSrc 輸入來源資料夾字串
  * @param {String} fdTar 輸入目標資料夾字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
- * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、mkdirSync、readdirSync、createReadStream、createWriteStream、unlinkSync、rmSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)(刪除目標多出之項目先於複製，故須於第一個刪除或複製之前齊備)；串流關閉之表示方式同fsCopyFolderCore('close'事件或closed屬性)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，先於任何複製與刪除)
+ * @param {Object} opt.fs 輸入fs物件，Core不自行匯入fs須由呼叫端注入，須提供statSync、lstatSync、mkdirSync、readdirSync、createReadStream、createWriteStream、renameSync(暫存檔之就位)、unlinkSync、rmSync、realpathSync(有native者用之；不存在之路徑須拋出code為'ENOENT'或'ENOTDIR'之錯誤)(刪除目標多出之項目先於複製，故須於第一個刪除或複製之前齊備)；串流關閉之表示方式同fsCopyFolderCore('close'事件或closed屬性)；缺漏(未給、null、非物件、缺少必要方法)為相依無效，reject說明字串'invalid opt.fs: must be an object providing …'(不帶輸入值，先於任何複製與刪除)
  * @param {Object} opt.path 輸入path物件，須提供resolve、dirname、join、basename、relative、isAbsolute與非空字串sep；缺漏同opt.fs，reject說明字串'invalid opt.path: must be an object providing …'
  * @param {Object} opt.crypto 輸入crypto物件，須提供createHash；缺漏同opt.fs，reject說明字串'invalid opt.crypto: must be an object providing createHash'
  * @param {String} [opt.type='md5'] 輸入計算HASH方法字串，預設'md5'；雜湊演算法屬安全相關opt，為opt類參數「非預期改用預設」之例外：未給(undefined、null)取預設，給了須為crypto.getHashes()之成員(原始字串，包裝物件、數字、空字串皆無效)，無效時reject說明字串'invalid opt.type: must be one of crypto.getHashes()'(不帶輸入值)，不改用預設；入口檢查先於任何複製與刪除，且目標資料夾不存在而整份複製(不經雜湊)時亦檢查，同一函數所有路徑一致
+ * @param {Array} [opt.keepNames=[]] 輸入差異同步時不刪除之名稱字串陣列，預設[]：目標資料夾第1層中名稱在此清單內而來源沒有同名項目者(資料夾含其內全部項目)不刪除，亦不列舉其內容；來源有同名者照常同步；名稱之比對依opt.path.sep(反斜線者為Windows，不分大小寫；其他逐字元)；各元素須為單一段名稱(非空字串，不含路徑分隔字元與NUL字元，不為'.'或'..')，給了而非字串陣列或任一元素不合即reject說明字串(如'invalid opt.keepNames[0]: must be a single name without path separators, not '.' or '..''，不帶輸入值)，先於任何刪除與寫入，整份複製時亦檢查
  * @returns {Promise} 回傳Promise，resolve回傳是否有進行同步的布林值，成功與失敗皆於所讀寫之檔案關閉後才落定(R-FS-STREAM-DONE-01；沒有檔案需要複製者亦同)，故可立即改名、刪除目標資料夾，引數無效時reject字串，其餘reject帶code之Error，由code得知原因(如來源資料夾不存在為'ENOENT'；R-FS-STATEERR-01)：路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是資料夾時reject訊息為'invalid fdSrc: must be an existing folder'之Error，不存在者code為'ENOENT'，檔案、連結與特殊項目為'ENOTDIR'；讀不到來源或目標之狀態、列舉或讀檔失敗(如無權限、同時開啟之檔案過多)，與複製失敗、刪除目標內多出之檔案或資料夾失敗者，reject訊息為'operation failed (code EPERM)'而code為該系統錯誤碼之Error(不帶路徑)，讀不到者不當成不存在；差異同步於前置檢查之後、列舉之前，來源或目標資料夾被移除或替換(列舉內之第二道檢查失敗)時，分別reject訊息為'invalid fdSrc: must be an existing folder'、'invalid fdTar: must be an existing folder'之Error(code同上依當時之種類)，此次不做任何刪除與寫入；列舉來源或目標時須進入之子資料夾讀不到(如EPERM)者，此次亦不做任何刪除與寫入(當成空資料夾者會刪除目標內之對應項目)，來源之項目於列舉途中消失者，reject訊息為'operation failed (code ENOENT)'、code為'ENOENT'之Error，來源之檔案於計算雜湊途中消失或換成資料夾者，reject訊息為'invalid fdSrc: must not change during the sync'、code為'ENOENT'或'EISDIR'之Error，皆不視同來源沒有，此次不做任何刪除與寫入；目標內有多出之項目將刪除時，於刪除之前再列舉來源兩次(連同首次共三次，每次之前等待30毫秒，不計算雜湊)，任一次見到將刪除之項目(如他程式移開後放回；首次列舉所無而只差大小寫者亦同)即reject訊息為'invalid fdSrc: must not change during the sync'、code為'EBUSY'之Error，將刪除之項目或其上下層於重新列舉途中消失者reject訊息為'operation failed (code ENOENT)'之Error；其他項目於重新列舉途中消失者，該次不算數而再列舉，重新列舉合計至多5次，有效者仍不足兩次即reject訊息為'operation failed (code ENOENT)'之Error；將寫入之檔案於最後一次重新列舉時已不在來源內者，reject訊息為'invalid fdSrc: must not change during the sync'、code為'ENOENT'之Error；以上皆不做任何刪除與寫入，可稍後再試；三次列舉時皆不在來源內者視為來源已刪除，故他程式反覆以「先刪除再重建」存檔者仍可能於每次列舉時都不在而使目標內之對應項目被刪除，重要資料夾之同步應避開寫入中之時段；同步之內容以首次列舉為準，其後才新增於來源者由下一次同步處理；複製途中來源之檔案消失或換成他種者，code依其當時之種類(消失為'ENOENT'，資料夾為'EISDIR')，訊息同為'invalid fdSrc: must not change during the sync'，惟於核對種類之後、開啟檔案之前才發生者為'operation failed (code ENOENT)'、'operation failed (code EISDIR)'，此時已完成之刪除與寫入不復原；來源有名稱無法以字串還原之項目(Windows為含單獨之surrogate者，其他平台為不是有效UTF-8者)，或差異同步時目標有此類項目者，每次皆reject code為'ENOENT'之Error，不做任何刪除與寫入，須先改名；目標內途中消失之項目略過，其後依來源重新寫入；以上保證及於決定刪除與寫入之列舉，刪除目標內多出之資料夾時會再讀取該資料夾，該讀取失敗時先前已刪除之項目不復原
  * @example
  * //need test in nodejs
@@ -85,7 +91,10 @@ async function fsSyncFolderCore(fdSrc, fdTar, opt = {}) {
         //type, 未給(undefined、null)取預設, 給了須通過檢核(安全相關opt, 無效即拒絕不改用預設, 見core)
         let type = get(opt, 'type')
 
-        return await core(fdSrc, fdTar, { path, fs, crypto, type })
+        //rd, 讀opt.keepNames(入口取快照, 不讀debug、funLog)
+        let rd = getOptReader('wsemi fsSyncFolder', opt, { keys: ['keepNames'], nested: true })
+
+        return await core(fdSrc, fdTar, { path, fs, crypto, type, rd })
     }
     catch (err) {
         //前置檢查之說明字串原樣; 狀態不合、讀不到狀態與系統錯誤(列舉、讀檔、複製、刪除)為帶code之Error, 其餘(opt不可讀之Error、注入之fs拋出之任意值)同結果物件之error(R-FS-STATEERR-01); 原生錯誤改固定詞彙加錯誤碼(不帶路徑)
@@ -226,8 +235,26 @@ async function chkSrcAgain(vsDel, vsCopy, idsSrc, listAgain) {
 }
 
 
+//readKeepNames, 讀opt.keepNames, 回傳函數(namesSrc)=>(name)=>Boolean: namesSrc為來源第1層之名稱, 目標第1層之name在清單內而來源沒有同名者為true; 未給或空陣列者恆為false; 無效者拋錯(rd.strictArr)
+//  元素須為單一段名稱: 分隔字元依path.sep(Windows之'/'與反斜線皆是; 其他平台之反斜線為合法之檔名字元); 名稱於Windows不分大小寫比對(nameKey), 其他平台逐字元
+function readKeepNames(rd, path) {
+    let isWin = path.sep === '\\'
+    let reSep = isWin ? /[\\/\0]/ : /[/\0]/
+    let fold = isWin ? nameKey : (s) => s
+    let names = rd.strictArr('keepNames', [], {
+        check: (s) => typeof s === 'string' && s !== '' && s !== '.' && s !== '..' && !reSep.test(s),
+        desc: `a single name without path separators, not '.' or '..'`,
+    }, 'an array of names')
+    let keep = new Set(map(names, fold))
+    return (namesSrc) => {
+        let src = new Set(map(namesSrc, fold))
+        return (name) => typeof name === 'string' && keep.has(fold(name)) && !src.has(fold(name))
+    }
+}
+
+
 //core, 差異同步; 任何失敗由fsSyncFolderCore統一轉為reject之值
-async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
+async function core(fdSrc, fdTar, { path, fs, crypto, type, rd }) {
 
     //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01)
     let msgPath = chkFsPath(fdSrc, 'fdSrc') || chkFsPath(fdTar, 'fdTar')
@@ -237,7 +264,7 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
 
     //check, 注入之fs、path、crypto缺漏為相依無效(R-FS-DEPS-01), 先於任何判斷、複製與刪除, 以說明字串reject(不帶輸入值)
     let msgDeps = chkFsDeps({ fs, path, crypto }, {
-        fs: ['statSync', 'lstatSync', 'mkdirSync', 'readdirSync', 'createReadStream', 'createWriteStream', 'unlinkSync', 'rmSync', 'realpathSync'], //多步驟破壞性Core: 刪除目標多出之項目先於複製, 方法須於第一個破壞性動作前齊備
+        fs: ['statSync', 'lstatSync', 'mkdirSync', 'readdirSync', 'createReadStream', 'createWriteStream', 'renameSync', 'unlinkSync', 'rmSync', 'realpathSync'], //多步驟破壞性Core: 刪除目標多出之項目先於複製, 方法須於第一個破壞性動作前齊備
         path: ['resolve', 'dirname', 'join', 'basename', 'relative', 'isAbsolute', 'sep:string'],
         crypto: ['createHash'],
     })
@@ -258,6 +285,15 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
     }
     if (type === undefined || type === null) {
         type = 'md5'
+    }
+
+    //isKept, 決定刪除範圍之opt, 給了而無效即拒絕(不視為未給: 否則應保留者被刪除), 整份複製(不刪除)時亦檢查
+    let isKept = null
+    try {
+        isKept = readKeepNames(rd, path)
+    }
+    catch (err) {
+        return Promise.reject(err.message) //rd.strictArr之固定詞彙
     }
 
     //check, 讀不到狀態者拋出該錯誤, 不當成不存在(R-FS-STATE-01)
@@ -284,7 +320,8 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
     //check, 目標不存在或本身為連結
     if (eTar.kind !== 'dir') {
         //整份複製, 連結與硬連結之核對由fsCopyFolderCore於任何寫入前為之(R-FS-SYNC-LINK-01、R-FS-COPY-LINK-01、R-FS-HARDLINK-01), 拒收訊息改以本函數之參數名稱呼
-        let rc = await fsCopyFolderCore(fdSrc, fdTar, { path, fs, useSync: false })
+        //ATOMIC_KEY, 各檔先寫暫存檔再改名就位(R-FS-SYNC-ATOMIC-01): 目標為連結者其內之既有檔會被取代
+        let rc = await fsCopyFolderCore(fdSrc, fdTar, { path, fs, useSync: false, [ATOMIC_KEY]: true })
         if (resultFailed(rc)) {
             //原丟棄結果物件而恆回true(上層為檔案等複製失敗時偽成功)
             throw copyErrToSync(rc.error)
@@ -349,6 +386,9 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
     vfpsSrc = cvs(vfpsSrc, path.resolve(fdSrc))
     // console.log('vfpsSrc', vfpsSrc)
 
+    //isSkip, 目標第1層中名稱在opt.keepNames而來源沒有同名者: 不列舉、不計算雜湊、不刪除(其內之檔案使用中而讀不到者, 或含連結者, 皆不影響本次同步); 來源有同名者照常同步
+    let isSkip = isKept(map(vfpsSrc, (v) => v.rpath.split('/')[0]))
+
     //vfpsTar
     //目標於前置檢查後、列舉前被移除或替換者同上reject(以本函數之參數名), 不做任何刪除與寫入(以空陣列續行會整份寫入)
     //目標內途中消失之項目略過(不經回傳前之核對), 其後依新增處理而重新寫入; 名稱無法以字串還原者(R-FS-LIST-01規則11)不是消失而刪不掉亦比對不了, 拋出'ENOENT'
@@ -365,6 +405,8 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
             [GONE_KEY]: (fp) => {
                 fpsGoneTar.push(fp)
             },
+            [SKIP_KEY]: isSkip,
+            [LINK_KEY]: false, //目標內之檔案連結不跟進: 整次拒絕(內容恰相同者亦然)
         })
     }
     catch (err) {
@@ -426,7 +468,7 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
         if (v.isFolder) {
             let fpTar = v.fpTar
             // console.log('del folder', fpTar)
-            let rd = fsDeleteFolderCore(fpTar, { fs, path }) //path.join供其rmTree走訪(R-FS-REALDIR-01)
+            let rd = fsDeleteFolderCore(fpTar, { fs, path, [ANY_CWD_KEY]: true }) //path.join供其rmTree走訪(R-FS-REALDIR-01)
             if (resultFailed(rd)) {
                 //原丟棄結果物件, 刪除失敗(被占用、無權限等)仍回true而目標殘留多出之資料夾
                 throw rd.error
@@ -453,10 +495,10 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
         let fpSrc = path.resolve(fdSrc, v.rpath)
         let fpTar = v.fpTar
         // console.log('copy file', fpSrc, fpTar)
-        //目標即來源本身者不寫(R-FS-SAMEFILE-01), 硬連結之目標檔先移除再寫(R-FS-HARDLINK-01)
+        //目標即來源本身者不寫(R-FS-SAMEFILE-01)
         let bSame = false
         try {
-            bSame = detachHardLink(fpSrc, fpTar, { fs })
+            bSame = copyTarOf(fpSrc, fpTar, { fs }).same
         }
         catch (err) {
             throw copyErrToSync(err)
@@ -465,7 +507,8 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type }) {
             nSame++
             return
         }
-        let rc = await fsCopyFileCore(fpSrc, fpTar, { path, fs, useSync: false })
+        //ATOMIC_KEY, 先寫暫存檔再改名就位(R-FS-SYNC-ATOMIC-01), 失敗時該目標檔之前次內容不變
+        let rc = await fsCopyFileCore(fpSrc, fpTar, { path, fs, useSync: false, [ATOMIC_KEY]: true })
         if (resultFailed(rc)) {
             //原丟棄結果物件, 複製失敗仍回true
             throw copyErrToSync(rc.error)

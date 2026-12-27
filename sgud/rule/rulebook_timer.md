@@ -99,6 +99,7 @@
   7. 未曾設定 `removeWhenExpired` 之實例不判定、不掃描;掃描間隔自首個此類 key 設定時起算.
   8. `timeSweep` 為 `cache()` 之實例選項,K3:正整數(`iseint { min:1 }`),非預期用預設 1000,以 `optVal.defer()` 取值.
   9. `timeFrom` 為 `'start'`(預設)者,快取時間為**呼叫 `fun` 之前一刻**另取之 `Date.now()`,不沿用本次過期判定之時刻: 判定之後、呼叫 `fun` 之前尚有掃描與觀察回調,沿用即把其耗時計入,使快取提早過期.`fun` 自身同步階段之耗時計入;`'end'` 自 `fun` 落定時起算.
+  10. 交出之值為快取值之複本(`useCloneDeep` 預設),一律經 `src/cloneData.mjs`(R-CLONE-DATA-01),不直接用 lodash 之 `cloneDeep`.
 - 站點全集:`src/cache.mjs` 之 `set`、`get`、`getProxy`、`update`、`clear`、`remove`(6).盤點指令:`git grep -n -E "judgeKey\(|judgeAndSweep\(|dropIfExpired\(" -- src/cache.mjs`.判準:新增回傳或變更快取資料之公開函數時,須先呼叫 `judgeKey` 或 `judgeAndSweep`.
 - 測試:`test/cache.test.mjs` 之 `cache removeWhenExpired與timeSweep(過期key之自動移除)`(假時鐘與 `onTrace` 事件;子行程自然結束 1 案;2026-12-24 增: 同一實例混用有無 `removeWhenExpired` 之 key 2 案〔規則 1;原「未設定者」之案所用實例未啟用掃描,把掃描改為不看此選項亦不轉紅〕、規則 9 之 `timeFrom` 3 種寫法 × 觀察回調於 `expire`／`get`／`start` 事件耗時 9 案、`start` 與 `end` 之起算 1 案),`test/optValG5timerFlow.test.mjs` 之 `cache opt.timeSweep`(G5).指令:`npx mocha test/cache.test.mjs test/optValG5timerFlow.test.mjs --timeout 180000`.
 - **第 845 項②(2026-12-04 ws867)之增訂(規則 5 `importResources`)**: 陣列 Proxy 之 `length` 須為合法陣列長度(0～2^32-1 之整數)且不小於其自有可列舉索引鍵(小於 2^32-1 者)所示,否則 reject `invalid pathItems: must be a non-empty string, an object or an array of them`;`pathItem.func` 回傳 generator 物件即 reject `invalid pathItems.func: must not return a generator object`(R-CALLBACK-01 規則 5);破壞性變更第 107 項.

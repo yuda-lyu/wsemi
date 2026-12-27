@@ -146,3 +146,33 @@
 - **刻意不處理**: 置於 HTML 之 script 標籤內時之 `</script>`、`<!--`(由呼叫端處理,JSDoc 已載);輸出不是 JSON.
 - **原始碼寫法**: 本函數之正則以 `\u{…}`(帶 u 旗標)與 \xHH 表示;四位十六進位之寫法會被部分編輯工具於寫入時解碼為字元本身.
 - **測試**: `test/cvJsStr.test.mjs`(T1～T5)、`test/cvJsKey.test.mjs`(K1～K3).
+
+## R-TICKS-01 `estimateTicks` 之刻度: 取位後仍等距;`opt.inRange` 使其全部落在範圍內
+
+- **依據**: 使用端之繪圖軸兩端固定於資料之最小與最大值,而 `estimateTicks` 之刻度涵蓋該範圍,第一個與最後一個常落在軸外(晚於 1.9.128).
+- **規則**(1～6 為 `opt.inRange` 恰為 `true` 時,7、8 為未給時;`opt.testTickNums` 兩者皆以 `rd.arr` 讀取,任一元素不合即整個改用預設):
+  1. 間距為 1、2、5 乘以 10 之整數次方;刻度為間距之整數倍,由整數序號算出而不累加,值為該十進位寫法最接近之雙精度值(即依 `tickDig` 取位之結果),以此值判斷是否在 `[rmin, rmax]` 之內.
+  2. 於個數不超過 `opt.testTickNums` 最大值之間距中取個數最多者,同個數取間距小者.個數可少於 `testTickNums` 之最小值.
+  3. 刻度嚴格遞增而不重複;間距小於雙精度可分辨之差而使刻度重複者,該間距不採用.
+  4. `rmin` 等於 `rmax` 者回一個刻度,為該值本身;間距為其末位小數之單位,小於可表示之最小正數者取該數(不得為 0).
+  5. 可能沒有任何刻度(`tickNum` 為 0、`tickPositions` 為 `[]`): 最大個數為 1 而每個間距皆多於 1 個或為 0 個者;範圍寬度逾 1e308 而最大個數為 1 或 2 者.
+  6. 不經正規化,絕對值逾 1e120 者亦可用.
+  7. **未給 `inRange` 時,取位後之刻度仍須等距且不重複**: 刻度數量為偶數時,首個刻度為中點減半個間距,可較間距多需一位小數;依間距之位數取位會使相鄰刻度相同或間距不一(原 `4` 至 `7` 得 `[4, 4, 6, 7]`).先依原方式選取,結果等距者原樣回傳;不等距者(任一刻度與等距之位置相差達間距之百萬分之一)才重選一次,重選時取位後不等距之組合改多取一位小數(`tickDig` 隨之),與其餘組合以同一適應函數比較.故原結果已等距者逐位不變(破壞性變更第 191 項).
+  8. **得不到刻度者拋固定訊息,不拋原生錯誤,亦不回傳非有限值**(破壞性變更第 192 項): 絕對值約 1e24 以上而每個組合皆不涵蓋範圍者,及 `rmin` 等於 `rmax` 而外側刻度溢位者,為 `invalid rmin: must be a normalizable number`(或 `rmax`: 絕對值較大之一).絕對值約 1e22 以上者刻度可能重複、首尾可能差最後一位而未涵蓋範圍,算法不改,說明請改用 `opt.inRange`.`opt.testTickNums` 須為非空陣列且各元素為 2 以上之整數(1 個刻度不能涵蓋範圍),`rmin` 等於 `rmax` 時不讀此鍵;以 1e-130～1e130 各數量級與隨機範圍共 16635 組前後對拍,有效者之結果逐位相同.
+- **`tickDig` 之定義**(兩種模式皆同): 間距與刻度位置以十進位書寫所需小數位數之上限;以 `toFixed(tickDig)` 呈現不失真、不使相鄰刻度相同(超過 100 者不能用 `toFixed`).`0.89` 至 `0.9` 為 2(說明範例原誤寫 1,程式無誤).
+- **第一個刻度之序號**以倍增步長夾出再二分求得,不逐一修正: 間距為非正規數時商之誤差可達上億,逐一修正會看似不結束.
+- **測試**: `test/estimateTicks.test.mjs`〈opt.inRange(R-TICKS-01)〉,與以 BigInt 計算之獨立參考解 `test/tools/ticksRef.mjs` 核對(寬、跨 0、負值、窄、極端範圍);規則 7、8 為〈ticks are evenly spaced〉7 案,規則 7 以全部列舉(0～60 之整數與一位小數兩兩成對,及只含偶數之 `testTickNums`)判定,不以少數固定值;其中〈ranges that were already evenly spaced in 1.9.128 give the same output〉以 `test/tools/ticksSame.mjs` 之固定種子 1600 組核對原已等距者(1483 組)之輸出不變,對照之摘要由 1.9.128 產生,不得以現行輸出重產.
+
+## R-CLONE-DATA-01 複製使用端之任意資料後交出者,一律經公開函數 `cloneData`
+
+- **依據**: 打包後之 CommonJS 環境內,lodash 之 `cloneDeep` 以 `buffer.slice()` 複製 `Buffer`,得到的是同一塊記憶體;且對最外層之 `Error`、`URL`、`Blob`、函數、`BigInt64Array`、`SharedArrayBuffer` 回空物件.`cache` 因而交出與快取共用記憶體之值,或把值變成 `{}`(晚於 1.9.128).使用者 2026-12-27 裁定公開為 `cloneData(data)`: 任何值皆收,沒有無效輸入,沒有選項.
+- **規則**:
+  1. 位元組值(`Buffer`、全部型別陣列、`DataView`、`ArrayBuffer`、`SharedArrayBuffer`)整塊複製而不共用記憶體,種類與原型不變;指向一段者只複製該段(複本之 `byteOffset` 為 0);同一物件出現多次者共用同一份複本;另掛於其上之屬性(含子類別之實例欄位)不複製: 得知有無須列舉全部索引鍵,1 MB 約需 50 毫秒以上,而複製本身約 0.3 毫秒.
+  2. 無法複製者(`Error`、`URL`、`Blob`、函數、`Promise`、`WeakMap`、緩衝區已分離或縮小至不足之 `DataView` 等)不論在最外層或內層皆交回原物件.
+  3. 其餘同 `cloneDeep`(循環與共用之參照、`Map`、`Set`、`Date`、類別實例之原型、Symbol 鍵);`Map` 之鍵不複製.
+  4. 執行環境沒有 `Buffer`、`SharedArrayBuffer`、`Float16Array` 者照常運作: 種類以內部槽判定,不取用全域之 `Buffer`.沒有 `SharedArrayBuffer` 而仍由 WebAssembly 取得共用記憶體者,其緩衝區本身無從認出而交回原物件(已知限制),指向其上之型別陣列照常複製.
+  5. **使用處之判準**: 值可能為使用端之任意資料而複製後交出(或複製後改寫再交出)者用 `cloneData`;只複製本套件自己產生之純資料,或複本不交出者,沿用 lodash 之 `cloneDeep`.新增使用處須先依此判定.
+  6. **說明之用字**: 不寫「完全獨立」「深層複製一切」: 無法複製者交回原物件,位元組值上之自訂屬性不複製,`Map` 之鍵為原參照.
+- **站點全集**(`cloneData` 11 檔 17 處): `cache` 2、`filepathToTree` 5、`composeToTree` 2、`alive`、`arr2dt`、`arrGroupByMaxmin`、`arrLookupByMaxmin`、`arrPull`、`arrPullAt`、`arrReverse`、`dtmapping` 各 1.**刻意不套**(`cloneDeep` 7 檔 8 處): `arrFilterByNum`、`arrFilterByPnum`(複本只供篩選,只交出轉換後之數字)、`arrSort`(本檔自建之 `{ key, value }`)、`domShowImages`(顯示選項,內含之函數須保留原參照)、`flattenToConn`(`treeObj` 所給之鍵路徑)、`fsTask`(紀錄檔讀出之 JSON 字典)、`treeObj`(本檔自建之鍵路徑,2 處).盤點指令: `Grep "\bcloneData\(|\bcloneDeep\(" src`.
+- **測試**: `test/cloneData.test.mjs`(`src`、打包後之 UMD〔測試時自行打包〕、沒有 `Buffer` 與 `SharedArrayBuffer` 之環境)、`test/cloneDataUses.test.mjs`(規則 5: 10 個函數於 `src` 與打包後之 CommonJS 各以內含 `Buffer`、`Error`、函數之值核對;使用 `cloneDeep` 之檔須與上列「刻意不套」相同).**只測 `src` 看不出共用記憶體**: ES 模組形式之 lodash 取不到 `Buffer`,走的是另一支;打包後之案另以自備之 `shareDeep`(`buffer.slice()`)作對照,證明檢查方法測得出共用;同時斷言打包後之 `cloneDeep` 亦不再共用(w-package-tools 1.1.44 起於打包時修正).
+- **變更紀錄**: 2026-12-28 公開(原內部檔 `_cloneData`),增規則 5、6,10 檔改用(破壞性變更第 193 項);2026-12-27 新建(破壞性變更第 190 項).

@@ -6,6 +6,22 @@
 
 ## 索引(哪類查哪檔)
 
+### ws129a(2026-12-27;接 1.9.128,晚於 1.9.128 之版本起生效):
+
+- **已做**: `estimateTicks` 之 `opt.inRange`,與未給時取位後仍等距(R-TICKS-01);`getOptReader` 之 `rd.arr`、`rd.strictArr`、`rd.warn` 之 `lead`、`ropt.nested`、`ropt.warned`(R-OPT-READER-01 規則 25～28);`fsReadJson`、`fsReadJsonCore` 失敗結果之 `state`(R-FS-JSON-STATE-01);`fsGetEntryKind` 之 `opt.tooLongAsNone`(R-FS-ENTRYKIND-01 規則 7);`chkPath` 之 `opt.winName`、`opt.platform`(R-CHKPATH-01 規則 6);`isab` 先排除原始值;`cache` 交出之值以 `cloneData` 複製(R-CLONE-DATA-01);`.jsdoc` 之外掛改用 w-package-tools 所附者.
+- **破壞性變更**: 第 189～191 項(`rulebook_breaking_171on.md`).
+- **測試檔**: 新增 `getOptReaderArr`、`cloneData` 各 `.test.mjs` 與工具 `test/tools/ticksRef.mjs`、`ticksSame.mjs`,其餘改於各函數既有之測試檔.
+- **最近一次驗證**: 見下一節(同一工作樹).
+
+### ws129b(2026-12-28;接 ws129a,同版生效):
+
+- **已做**: 公開 `cloneData` 並由 10 個函數改用(R-CLONE-DATA-01);`fsSyncFolder` 以暫存檔就位與 `opt.keepNames`(R-FS-SYNC-ATOMIC-01);`fsTask` 只略過懸空連結(R-FS-LIST-01 規則 12);`isPathInside` 之 `opt.byFile`、`fsIsSameFile` 之 `opt.missingByPath`;刪除與清空資料夾拒收工作目錄或其上層(R-FS-PROTECTED-02);`chkFsResult` 帶 `leftovers`;原子寫入取不到暫存檔狀態即失敗;`rd.strictRaw`(R-OPT-READER-01 規則 29);憑證鍵名單一判定與 JSON 字面值(R-DIAG-01 規則 30、31);`estimateTicks` 之過大數值與 `testTickNums`(R-TICKS-01 規則 8).
+- **外審後另做**: 列舉並計算雜湊之函數與 `fsTask` 跟進指向檔案之連結(R-FS-LIST-01 規則 13;`fsSyncFolder` 之目標照舊拒絕);文字內鍵名於憑證字之後之上限由 40 改為 200 個字元(R-DIAG-01 規則 30);`_fsStreamDone.test.mjs` 改為直接計數本函數所開之檔.
+- **破壞性變更**: 第 192～202 項(`rulebook_breaking_171on.md`).
+- **測試檔**: 新增 `cloneDataUses`、`maskDiagKeyName`、`fsSyncFolderAtomic`、`fsDeleteCwd`、`fsTaskBrokenLink`、`isPathInsideByFile`、`fsIsSameFileMissing`、`fsAtomicTmpState`、`fsHashFileLink` 各 `.test.mjs`.
+- **已知限制**: `fsSyncFolder` 之目標檔被他程式長時間開著者每次皆失敗(原可直接覆寫者改為 reject),大量小檔時較慢;`fsTask` 對目標已刪除之掛載點型目錄連結(Windows)略過而不通報;`fsAppendLine` 寫入失敗後不收回已寫入之半列.
+- **最近一次驗證**: 全套 `npm test` 41887 passing／19 pending／0 failing(Windows,Node 26.15.1,2026-12-28;含外審後之修正).檔案類測試另於 Linux 容器(Node 24)實跑,失敗者與 1.9.128 相同(57 案: 未裝 `bsdtar`、測試以 `rmdirSync` 移除連結等),連結檔案之案例全數通過.
+
 ### 2026-12-27 一批: Excel 寫出之整欄格式,標題文字之去空白(接 1.9.127,與下一節同版生效):
 
 - **已做(Excel)**: `getExcelWorksheetFromData`、`getExcelWorkbookFromData`(第 3 參數 `opt`)、`addExcelWorksheetFromData`(第 4 參數 `opt`)、`getExcelU8ArrFromData`、`downloadExcelFileFromData` 收 `opt.columnFormats`,依欄序指定整欄之數值格式代碼(`'@'` 為文字),含表頭與尚無資料之儲存格;未給者輸出不變(R-EXCEL-FORMAT-01,`rulebook_excel.md`;Gitea #427).
@@ -23,7 +39,7 @@
 - **已做(診斷與遮罩)**: `getDiagBriefErr`、`getDiag`、`chkFsResult` 收本套件之 18 個 `E_*` 與 Node 之全部系統錯誤名;`maskDiagErr` 之陣列元素保有類別而遮蔽類別所定之取文字與檢視方法,並檢查 `toJSON`、`toString` 所得之文字;副本不帶入會被換成字樣之自有 `toString`、`Symbol.toPrimitive`,其原本遮住之類別自訂方法一併遮住,`String(副本)` 不因此二鍵拋錯(最外層之值與各層錯誤之類別方法讀取私有欄位者仍拋錯);以 `URLSearchParams` 編碼之秘密可遮(R-DIAG-01 規則 3、6、7;共用語料 213 案).
 - **破壞性變更**: 第 171～188 項(`rulebook_breaking_171on.md`).
 - **測試檔**: 新增 `fsStateCore`、`fsStateUnreadable`、`fsStateErrShape`、`fsRejectState`、`fsListUnreadable`、`fsWinName` 各 `.test.mjs` 與工具 `fsFaultKit`、`fsStateMsgScan`、`errCodeScan`、`wsemiCodeKit`、`diagItemShapes`(皆於 `test/tools/`),其餘改於各函數既有之測試檔.
-- **已知限制**: `fsGetFileHash` 系之 Blob 內容不完整仍以沒有 `code` 之字串 reject;同步模式下注入相依所拋之非 Error 值原樣拋出;`fsTask` 之被監看資料夾內有懸空連結時該資料夾之 `change` 全停,只通報一次且不指出哪一項;列舉之當下不在者無從分辨是已刪除或暫時不在,故來源之檔反覆以「刪除後重建」改寫而三次列舉皆不在時,`fsSyncFolder` 仍刪去目標內之對應項目,`fsTask` 於兩次列舉皆不在時亦會發刪除再發新增;計算雜湊途中於同一資料夾內改名者,新舊名稱可能皆不在結果內;有名稱無法以字串還原之項目(Windows 為含單獨之 surrogate,其他平台為不是有效 UTF-8)時,雜湊類與 `fsSyncFolder` 每次皆為 `ENOENT` 且不指出哪一項,`fsTask` 不通報該檔;三個雜湊函數於列舉後遇檔案換成資料夾者,訊息仍為 `invalid fp: must be an existing file`(`EISDIR`);`fsEnsureBins` 只判定 `opt.cacheDir` 之名稱;`maskDiagErr` 對位於一般物件內之陣列不保元素之類別,陣列元素以外之物件之 `valueOf`、`Symbol.toPrimitive`,與錯誤、陣列、Map、Set 自帶之 `toJSON`、`toString` 仍可帶出秘密.皆待裁示是否另立項.
+- **已知限制**: 同步模式下注入相依所拋之非 Error 值原樣拋出;列舉之當下不在者無從分辨是已刪除或暫時不在,故來源之檔反覆以「刪除後重建」改寫而三次列舉皆不在時,`fsSyncFolder` 仍刪去目標內之對應項目,`fsTask` 於兩次列舉皆不在時亦會發刪除再發新增;計算雜湊途中於同一資料夾內改名者,新舊名稱可能皆不在結果內;有名稱無法以字串還原之項目(Windows 為含單獨之 surrogate,其他平台為不是有效 UTF-8)時,雜湊類與 `fsSyncFolder` 每次皆為 `ENOENT` 且不指出哪一項,`fsTask` 不通報該檔;三個雜湊函數於列舉後遇檔案換成資料夾者,訊息仍為 `invalid fp: must be an existing file`(`EISDIR`);`fsEnsureBins` 只判定 `opt.cacheDir` 之名稱;`maskDiagErr` 對位於一般物件內之陣列不保元素之類別,陣列元素以外之物件之 `valueOf`、`Symbol.toPrimitive`,與錯誤、陣列、Map、Set 自帶之 `toJSON`、`toString` 仍可帶出秘密.皆待裁示是否另立項.
 - **待辦**: 內嵌診斷程式之產物(`toolparfor/dist`)重建後,低層級套件換入新產物(內嵌之代碼清單有變;引用站點見 R-BUNDLE-LOWER-01).
 
 ### 2026-12-24 第二批: 檔案附寫與串流之完成時點、markdown、截斷與診斷代碼、錯誤訊息(接 1.9.126,晚於 1.9.126 之版本起生效):

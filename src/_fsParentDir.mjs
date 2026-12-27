@@ -1,15 +1,10 @@
 import get from 'lodash-es/get.js'
 import getPathParent from './getPathParent.mjs'
+import { isSep, rootOfWin32, rootWin32 } from './_winNameRule.mjs' //根之判定於_winNameRule(不匯入其他模組者), 本檔再匯出rootWin32
 
 
 //fs寫入類Core之上層資料夾推導, 內部共用不對外(R-FS-PARENT-01)
 //  依平台之dirname語意推導(posix僅'/'為分隔字元, 反斜線是合法之檔名字元; Windows之'/'與反斜線皆是, 保留UNC之前置雙分隔字元), 不匯入path(R-FS-DEPS-01)
-
-
-//isSep, Windows之分隔字元
-function isSep(c) {
-    return c === '/' || c === '\\'
-}
 
 
 //dirnamePosix, 判定同Node之path.posix.dirname
@@ -38,54 +33,6 @@ function dirnamePosix(fp) {
         return '//'
     }
     return fp.slice(0, end)
-}
-
-
-//rootOfWin32, 回傳根之結束位置: UNC(兩個分隔字元起首之server與share)、磁碟代號或單一分隔字元; 無根為-1, 整串即UNC根時回null
-function rootOfWin32(fp) {
-    let len = fp.length
-    if (isSep(fp[0])) {
-        if (!isSep(fp[1])) {
-            return 1
-        }
-        //skip, 自位置j起略過符合(分隔字元與否)之字元, 回傳停下之位置
-        let skip = (j, sep) => {
-            while (j < len && isSep(fp[j]) === sep) {
-                j++
-            }
-            return j
-        }
-        let a = skip(2, false) //server
-        if (a >= len || a === 2) {
-            return 1
-        }
-        let b = skip(a, true)
-        if (b >= len || b === a) {
-            return 1
-        }
-        let c = skip(b, false) //share
-        if (c === len) {
-            return null //只有UNC根
-        }
-        return c === b ? 1 : c + 1
-    }
-    if (/^[A-Za-z]:/.test(fp)) {
-        return len > 2 && isSep(fp[2]) ? 3 : 2
-    }
-    return -1
-}
-
-
-//rootWin32, 路徑之根, 判定同Node之path.win32.parse之root: UNC根(\\server\share\)、磁碟代號('C:'、'C:\')、單一分隔字元, 無根為''
-function rootWin32(fp) {
-    if (fp.length === 1) {
-        return isSep(fp) ? fp : ''
-    }
-    let rootEnd = rootOfWin32(fp)
-    if (rootEnd === null) {
-        return fp
-    }
-    return rootEnd === -1 ? '' : fp.slice(0, rootEnd)
 }
 
 

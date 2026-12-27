@@ -27,17 +27,18 @@ describe(`fsReadJsonCore`, function() {
     })
 
     //toPlain, 結果物件轉可比對之純值(Error取名稱、訊息、錯誤碼)
-    let toPlain = (r) => (r && r.error instanceof Error ? { error: [r.error.name, r.error.message, r.error.code] } : r)
+    let toPlain = (r) => (r && r.error instanceof Error ? { ...r, error: [r.error.name, r.error.message, r.error.code] } : r)
 
     let msgJson = 'invalid json: must be a valid JSON text'
     let cases = [
         ['obj.json', { success: { str: '測試中文', val: 123.45, arr: [1, null] } }],
         ['arr.json', { success: [1, 2] }],
         ['bom.json', { success: { a: 1 } }], //檔首之BOM移除恰一個
-        ['bom2.json', { error: ['SyntaxError', msgJson, undefined] }],
-        ['bad.json', { error: ['SyntaxError', msgJson, undefined] }], //固定訊息, 不帶檔案內容
-        ['empty.json', { error: ['SyntaxError', msgJson, undefined] }],
-        ['nope.json', { error: ['Error', 'operation failed (code ENOENT)', 'ENOENT'] }],
+        ['bom2.json', { error: ['SyntaxError', msgJson, undefined], state: 'corrupt' }],
+        ['bad.json', { error: ['SyntaxError', msgJson, undefined], state: 'corrupt' }], //固定訊息, 不帶檔案內容
+        ['empty.json', { error: ['SyntaxError', msgJson, undefined], state: 'corrupt' }],
+        ['nope.json', { error: ['Error', 'operation failed (code ENOENT)', 'ENOENT'], state: 'missing' }],
+        ['nope/x.json', { error: ['Error', 'operation failed (code ENOENT)', 'ENOENT'], state: 'missing' }], //上層不存在
     ]
     for (let [n, exp] of cases) {
         it(`${n}: fsReadJson, the sync mode and the async mode give the same result object`, async function() {
@@ -48,6 +49,47 @@ describe(`fsReadJsonCore`, function() {
             assert.strict.deepStrictEqual(toPlain(await p), exp)
         })
     }
+
+    //第1627項: 失敗之種類; 讀設定檔、狀態檔者只有'missing'可當成沒有資料(其餘用預設值會於下一次存檔覆寫原檔)
+    it(`state follows the error code of the read: ENOENT and ENOTDIR are missing, every other code, no code and an unreadable code are unreadable; error is unchanged`, async function() {
+        let codes = [['ENOENT', 'missing'], ['ENOTDIR', 'missing'], ['EISDIR', 'unreadable'], ['EACCES', 'unreadable'], ['EPERM', 'unreadable'], ['EBUSY', 'unreadable'], ['EMFILE', 'unreadable'], ['EIO', 'unreadable'], ['ENAMETOOLONG', 'unreadable'], [undefined, 'unreadable']]
+        for (let [code, state] of codes) {
+            let fail = () => {
+                throw Object.assign(new Error('x'), code === undefined ? {} : { code })
+            }
+            let fsx = { readFileSync: fail, promises: { readFile: async () => fail() } }
+            let msg = code === undefined ? 'x' : `operation failed (code ${code})`
+            for (let r of [fsReadJsonCore('/a.json', { fs: fsx }), await fsReadJsonCore('/a.json', { fs: fsx, useSync: false })]) {
+                assert.strict.deepStrictEqual([r.error.message, r.error.code, r.state, Object.keys(r)], [msg, code, state, ['error', 'state']], String(code))
+            }
+        }
+        let e = new Error('x')
+        Object.defineProperty(e, 'code', {
+            get() {
+                throw new Error('can not read')
+            },
+        })
+        let r = fsReadJsonCore('/a.json', {
+            fs: {
+                readFileSync: () => {
+                    throw e
+                },
+            },
+        })
+        assert.strict.deepStrictEqual([r.success, r.state], [undefined, 'unreadable'])
+    })
+
+    it(`state on the real file system: a folder is unreadable, a file used as the parent folder is missing, an invalid path is unreadable; a success has no state`, async function() {
+        fs.mkdirSync(fp('sub'), { recursive: true })
+        for (let run of [(p) => fsReadJson(p), (p) => fsReadJsonCore(p, { fs }), (p) => fsReadJsonCore(p, { fs, useSync: false })]) {
+            assert.strict.deepStrictEqual((await run(fp('sub'))).state, 'unreadable')
+            assert.strict.deepStrictEqual((await run(fp('obj.json/x.json'))).state, 'missing')
+            assert.strict.deepStrictEqual(await run(''), { error: 'invalid fp: must be a non-empty string', state: 'unreadable' })
+            assert.strict.deepStrictEqual((await run('a\0b')).state, 'unreadable')
+            assert.strict.deepStrictEqual(Object.keys(await run(fp('obj.json'))), ['success'])
+        }
+        assert.strict.deepStrictEqual(fsReadJsonCore(fp('obj.json'), {}).state, 'unreadable') //相依無效
+    })
 
     it(`reads through the injected fs only: readFileSync in the sync mode, promises.readFile in the async mode`, async function() {
         let calls = []
@@ -94,14 +136,14 @@ describe(`fsReadJsonCore`, function() {
         it(`readFileSync that gives ${lab} instead of a string: returns { error }, does not throw`, function() {
             let logs = []
             let r = fsReadJsonCore('/a.json', { fs: { readFileSync: mk }, funLog: (...args) => logs.push(args) })
-            assert.strict.deepStrictEqual(r, { error: 'invalid opt.fs: must be an object providing readFileSync returning a string' })
+            assert.strict.deepStrictEqual(r, { error: 'invalid opt.fs: must be an object providing readFileSync returning a string', state: 'unreadable' })
             assert.strict.deepStrictEqual(logs, [])
         })
         if (lab !== 'a Promise') {
             it(`promises.readFile that gives ${lab} instead of a string: resolves { error }, does not reject`, async function() {
                 let logs = []
                 let r = await fsReadJsonCore('/a.json', { fs: { promises: { readFile: async () => mk() } }, useSync: false, funLog: (...args) => logs.push(args) })
-                assert.strict.deepStrictEqual(r, { error: 'invalid opt.fs: must be an object providing promises.readFile returning a string' })
+                assert.strict.deepStrictEqual(r, { error: 'invalid opt.fs: must be an object providing promises.readFile returning a string', state: 'unreadable' })
                 assert.strict.deepStrictEqual(logs, [])
             })
         }

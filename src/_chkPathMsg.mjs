@@ -2,6 +2,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import isFileName from './isFileName.mjs'
 import safeText from './_safeText.mjs'
 import { isProtectedFilePath } from './_fsProtected.mjs'
+import { hasBadWinName, msgWinName } from './_winNameRule.mjs'
 
 
 //SEGMENT_OPT, 路徑之一段之規則(isFileName): 固定套Windows之嚴格規則而不依執行環境, 同一值於各平台之結果相同
@@ -28,6 +29,20 @@ function hasBlankSeg(v) {
 }
 
 
+//isWin32, opt.winName是否依Windows語意判定: platform為字串者恰為'win32', 否則依執行平台; 取不到process(瀏覽器)者為否, 同寫檔函數未注入path時之判定(_fsParentDir之getRule)
+function isWin32(platform) {
+    if (typeof platform === 'string') {
+        return platform === 'win32'
+    }
+    try {
+        return globalThis.process.platform === 'win32'
+    }
+    catch (err) {
+        return false
+    }
+}
+
+
 /**
  * chkPath之單一實作(內部共用不對外; chkPath與getOptReader之rd.strictPath共用, 第1081項⑫)
  *
@@ -37,7 +52,7 @@ function hasBlankSeg(v) {
  *
  * @param {*} v 輸入路徑或名稱
  * @param {*} name 輸入參數名稱(用於訊息)
- * @param {Function} rd 輸入getOptReader('wsemi chkPath', opt)之回傳(讀segment、nonBlank、file)
+ * @param {Function} rd 輸入getOptReader('wsemi chkPath', opt)之回傳(讀segment、nonBlank、file、winName、platform)
  * @returns {String} 回傳說明字串, 有效為''
  */
 function chkPathMsg(v, name, rd) {
@@ -45,10 +60,12 @@ function chkPathMsg(v, name, rd) {
     //nm
     let nm = safeText(name, 64, 'value')
 
-    //segment, nonBlank, file
+    //segment, nonBlank, file, winName, platform
     let segment = rd('segment', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
     let nonBlank = rd('nonBlank', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
     let file = rd('file', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
+    let winName = rd('winName', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
+    let platform = rd('platform', null, (x) => typeof x === 'string', 'a string', 'the current platform')
 
     //基本: 非空字串且不含NUL(_chkFsPath之慣例為有效回null, 對外轉為'')
     let msg = chkFsPath(v, nm)
@@ -74,6 +91,11 @@ function chkPathMsg(v, name, rd) {
     //file, 可寫入之檔案路徑(排程第917項), 於segment之後
     if (file && !isWritableFilePath(v)) {
         return `invalid ${nm}: must be a file path`
+    }
+
+    //winName, 各段皆不為Windows上其他程式無法開啟或刪除之名稱(與寫檔函數之拒收同一判定與訊息, R-FS-WINNAME-01), 於file之後
+    if (winName && isWin32(platform) && hasBadWinName(v)) {
+        return msgWinName(nm)
     }
 
     return ''

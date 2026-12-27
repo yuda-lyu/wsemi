@@ -351,6 +351,66 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
         assert.strict.deepStrictEqual(chkPath('\\\\?\\UNC\\srv\\share\\a.txt', 'fp', { file: true }), '')
     })
 
+    //第1627項: opt.winName, 判定恰同寫檔函數之拒收(R-FS-WINNAME-01); 與寫檔函數之對拍見test/fsWinName.test.mjs
+    describe(`opt.winName, opt.platform`, function() {
+
+        let MSGW = 'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space'
+
+        it(`refuses a name that ends with a dot or a space and a reserved name without an extension, in any segment; 'nul.txt' is accepted; without winName nothing changes`, function() {
+            for (let v of ['a./b.txt', 'a /b.txt', 'nul/b.txt', 'CON', 'd\\aux', 'x/a.', ' ', 'C:\\w\\com1\\x', '\\\\srv\\share\\nul\\x', 'a.:s']) {
+                assert.strict.deepStrictEqual([chkPath(v, 'fp', { winName: true, platform: 'win32' }), chkPath(v, 'fp', { platform: 'win32' })], [MSGW, ''], v)
+            }
+            for (let v of ['nul.txt', 'a/b.txt', 'con.d/x', '.', '..', 'a./../b', 'C:', '\\\\.\\pipe\\a.', 'a/:b.', ':nul']) { //以冒號起首之段沒有檔名部分(冒號之後為資料流名稱), 不判定
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'win32' }), '', v)
+            }
+        })
+
+        it(`platform: only 'win32' has such names; not given or not a string means the running platform; without a process it is not Windows`, function() {
+            for (let p of ['linux', 'darwin', '', 'WIN32', 'windows']) {
+                assert.strict.deepStrictEqual(chkPath('nul/b', 'fp', { winName: true, platform: p }), '', p)
+            }
+            let exp = process.platform === 'win32' ? MSGW : ''
+            for (let p of [undefined, null, 5, {}, true]) {
+                assert.strict.deepStrictEqual(chkPath('nul/b', 'fp', { winName: true, platform: p }), exp, String(p))
+            }
+            let d = Object.getOwnPropertyDescriptor(globalThis, 'process')
+            let r = []
+            let real = process.platform
+            try {
+                for (let v of [undefined, { platform: 'win32' }, { platform: 'linux' }]) {
+                    Object.defineProperty(globalThis, 'process', { value: v, configurable: true, writable: true })
+                    r.push(chkPath('nul/b', 'fp', { winName: true }))
+                }
+            }
+            finally {
+                Object.defineProperty(globalThis, 'process', d)
+            }
+            assert.strict.deepStrictEqual([r, process.platform], [['', MSGW, ''], real])
+        })
+
+        it(`winName takes effect only when it is exactly true; a non-boolean warns with fixed words when debug is true`, function() {
+            for (let v of [false, undefined, null, 'true', 1, {}]) {
+                assert.strict.deepStrictEqual(chkPath('nul/b', 'fp', { winName: v, platform: 'win32' }), '')
+            }
+            let logs = []
+            let funLog = (msg) => logs.push(msg)
+            chkPath('nul/b', 'fp', { winName: 'SECRET-VALUE', platform: 5, debug: true, funLog })
+            assert.strict.deepStrictEqual(logs, ['[wsemi chkPath] invalid opt.winName: must be a boolean, using default false', '[wsemi chkPath] invalid opt.platform: must be a string, using default the current platform'])
+        })
+
+        it(`is judged after the other options, and an invalid path keeps its own message`, function() {
+            let o = { winName: true, platform: 'win32' }
+            assert.strict.deepStrictEqual(chkPath('', 'fp', o), 'invalid fp: must be a non-empty string')
+            assert.strict.deepStrictEqual(chkPath('a\0', 'fp', o), 'invalid fp: must not contain a NUL character')
+            assert.strict.deepStrictEqual(chkPath('nul/x/', 'fp', { ...o, file: true }), MSG)
+            assert.strict.deepStrictEqual(chkPath('nul/x', 'fp', { ...o, file: true }), MSGW)
+            assert.strict.deepStrictEqual(chkPath('nul/x', 'fp', { ...o, nonBlank: true }), MSGW)
+            assert.strict.deepStrictEqual(chkPath('x/ /y', 'fp', { ...o, nonBlank: true }), 'invalid fp: must not contain a blank path segment')
+            assert.ok(chkPath('a.', 'fp', { ...o, segment: true }).startsWith('invalid fp: must be a single file or folder name'))
+            assert.strict.deepStrictEqual(chkPath('nul', 'a\nb', o), MSGW.replace('fp', 'a?b'))
+        })
+    })
+
     it(`debug: a non-boolean file warns with fixed words (no value)`, function() {
         parseNumOpt.resetWarned()
         let logs = []

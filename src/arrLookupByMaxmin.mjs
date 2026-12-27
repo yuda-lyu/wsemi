@@ -1,6 +1,6 @@
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
+import cloneData from './cloneData.mjs'
 import isarr from './isarr.mjs'
 import isestr from './isestr.mjs'
 import isenum from './isenum.mjs'
@@ -614,7 +614,7 @@ function arrLookupByMaxmin(arr, maxmins, opt = {}) {
     }
 
     //rs
-    let rs = cloneDeep(arr)
+    let rs = cloneData(arr)
     each(rs, (v, k) => {
 
         //value, 查找值為資料, 非有效數字(isenum判定)者略過該筆(不添加keyItems)

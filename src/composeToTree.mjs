@@ -1,8 +1,8 @@
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import set from 'lodash-es/set.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
 import omit from 'lodash-es/omit.js'
+import cloneData from './cloneData.mjs'
 import isestr from './isestr.mjs'
 import isarr from './isarr.mjs'
 import iseobj from './iseobj.mjs'
@@ -180,8 +180,8 @@ function composeToTree(items, opt = {}) {
     function addNodeLevel(items) {
         let r = []
 
-        //cloneDeep
-        items = cloneDeep(items)
+        //cloneData
+        items = cloneData(items)
 
         //ids, 有值之id(嚴格比對; Map以SameValueZero, NaN另於findIds排除以符合===)
         let ids = new Map()
@@ -309,7 +309,7 @@ function composeToTree(items, opt = {}) {
 
                     //parentIDs
                     let parentIDs = get(p, privateParents, [])
-                    parentIDs = cloneDeep(parentIDs)
+                    parentIDs = cloneData(parentIDs)
                     parentIDs.push(p[bindKey])
 
                     //push
@@ -401,23 +401,23 @@ function composeToTree(items, opt = {}) {
 
                 //save kp
                 kp.set(getOwn(v, bindKey), [k]) //頂層節點之指標k為keys內容(頂層節點皆排於最前, k即其於r之索引)
-                // console.log(k, 'r', cloneDeep(r))
+                // console.log(k, 'r', cloneData(r))
 
             }
             else {
-                // console.log(k, 'v', cloneDeep(v))
+                // console.log(k, 'v', cloneData(v))
 
                 //findParent, 非頂層節點必有父節點(孤兒與循環者已置頂, 原「找不到父節點」之console.log為走不到之程式碼, 已移除)
                 let p = findParent(v)
-                // console.log(k, 'p', cloneDeep(p))
+                // console.log(k, 'p', cloneData(p))
 
                 //keys
                 let keys = kp.get(getOwn(p, bindKey))
                 keys = [...keys, bindChildren]
-                // console.log(k, 'keys', cloneDeep(keys))
+                // console.log(k, 'keys', cloneData(keys))
 
                 let cs = get(r, keys, [])
-                // console.log(k, 'cs1', cloneDeep(cs))
+                // console.log(k, 'cs1', cloneData(cs))
 
                 //omitProps
                 let omv = omitProps(v)
@@ -427,11 +427,11 @@ function composeToTree(items, opt = {}) {
 
                 //save kp
                 kp.set(getOwn(v, bindKey), [...keys, cs.length - 1])
-                // console.log(k, 'cs2', cloneDeep(cs))
+                // console.log(k, 'cs2', cloneData(cs))
 
                 //set
                 set(r, keys, cs)
-                // console.log(k, 'r', cloneDeep(r))
+                // console.log(k, 'r', cloneData(r))
 
             }
         })

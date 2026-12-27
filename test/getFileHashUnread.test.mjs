@@ -11,6 +11,7 @@ import fsGetFileXxHashCore from '../src/fsGetFileXxHashCore.mjs'
 import fsGetFilesWithHashInFolderCore from '../src/fsGetFilesWithHashInFolderCore.mjs'
 import fsTreeFolderWithHashCore from '../src/fsTreeFolderWithHashCore.mjs'
 import fsGetFolderBasicHashCore from '../src/fsGetFolderBasicHashCore.mjs'
+import { errShape, stateShape } from './tools/fsErrExpect.mjs'
 
 
 //Blob與File之雜湊須取自完整內容: 讀不到或讀不全者reject, 不得以空內容或前段之雜湊當成功(逐塊讀取之單一擁有者為src/_blobChunks.mjs)
@@ -30,7 +31,7 @@ describe(`hash of a Blob or File whose content can not be read completely`, func
         fs.rmSync(fdt, { recursive: true, force: true })
     })
 
-    let msgPart = 'can not read the whole content: the file may have been changed or removed' //本庫判定內容不完整之固定訊息
+    let expPart = stateShape('can not read the whole content: the file may have been changed or removed', 'E_SIZE_MISMATCH') //本庫判定內容不完整者: 固定訊息, 且帶code供使用端判斷原因(R-FS-STATEERR-01)
 
     //空內容之固定雜湊值(md5、sha512由crypto算得, xxhash64為公開之測試向量XXH64(空內容, seed 0))
     let empty = (type) => (type === 'xxhash64' ? 'ef46db3751d8e999' : crypto.createHash(type).update('').digest('hex'))
@@ -95,8 +96,7 @@ describe(`hash of a Blob or File whose content can not be read completely`, func
 
         it(`${name}: a Blob of size 0 whose content is not empty when read: rejects with the fixed message`, async function() {
             let r = await reasonOf(f(zero(async () => new ArrayBuffer(3)).b))
-            assert.strict.ok(r instanceof Error)
-            assert.strict.strictEqual(r.message, msgPart)
+            assert.strict.deepStrictEqual(errShape(r), expPart)
         })
 
         //真實情境: 以真實檔案取得之Blob, 檔案隨後被刪除
@@ -141,8 +141,7 @@ describe(`hash of a Blob or File whose content can not be read completely`, func
                     return k === i ? { arrayBuffer: async () => new ArrayBuffer(c.size + d) } : c
                 }
                 let r = await reasonOf(f(b, { chunkSize: 1000 }))
-                assert.strict.ok(r instanceof Error)
-                assert.strict.strictEqual(r.message, msgPart)
+                assert.strict.deepStrictEqual(errShape(r), expPart)
             })
         }
 
@@ -179,10 +178,10 @@ describe(`hash of a Blob or File whose content can not be read completely`, func
     }
 
     for (let [name, [f]] of Object.entries(funs6)) {
-        it(`${name}: a slice with fewer bytes than asked for: rejects with the fixed message as a string without the 'Error: ' prefix`, async function() {
+        it(`${name}: a slice with fewer bytes than asked for: rejects with an Error with code E_SIZE_MISMATCH, not with a string`, async function() {
             let b = new Blob(['abc'])
             b.slice = () => new Blob(['ab'])
-            assert.strict.strictEqual(await reasonOf(f(b)), msgPart)
+            assert.strict.deepStrictEqual(errShape(await reasonOf(f(b))), expPart)
         })
     }
 

@@ -757,7 +757,7 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
             assert.ok(!/from '\.\/getOptReader\.mjs'/.test(msg))
         })
 
-        it(`getOptReader.mjs之靜態匯入閉包: 不含循環(閉包內任一模組皆不經匯入回到getOptReader.mjs)、不含fs系重模組(_fsLink、_chkFsDeps、getClearPathName、getPathParent), 閉包為下列16檔(增減即紅, 供低層級打包套件之體積把關)`, function() {
+        it(`getOptReader.mjs之靜態匯入閉包: 不含循環(閉包內任一模組皆不經匯入回到getOptReader.mjs)、不含fs系重模組(_fsLink、_chkFsDeps、getClearPathName、getPathParent), 閉包為下列18檔(增減即紅, 供低層級打包套件之體積把關)`, function() {
             let deps = (f) => depsOfSource(fs.readFileSync('./src/' + f, 'utf8'))
             let closure = (f, seen = new Set()) => {
                 if (seen.has(f)) {
@@ -771,6 +771,7 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
             }
             let all = [...closure('getOptReader.mjs')].sort()
             assert.deepStrictEqual(all, [
+                '_arrayLength.mjs', //陣列長度之檢核(R-ARRAY-LENGTH-01, rd.arr所用), 本檔不匯入任何模組
                 '_chkFsPath.mjs',
                 '_chkPathMsg.mjs',
                 '_const.mjs',
@@ -781,6 +782,7 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
                 '_pmMarkHandled.mjs',
                 '_safeText.mjs',
                 '_winDevName.mjs',
+                '_winNameRule.mjs', //R-FS-WINNAME-01之字面判定(自_chkFsWinName、_fsParentDir、_fsLink移出, 只匯入_winDevName)
                 'chkOrmStr.mjs', //孤立之代理碼元之判定(isFileName所用), 本檔不匯入任何模組
                 'getOptReader.mjs',
                 'isFileName.mjs',

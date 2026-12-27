@@ -6,7 +6,7 @@ import fsWriteAtomic, { KIND_BUF } from './_fsWriteAtomic.mjs'
 /**
  * 後端nodejs原子寫入二進位內容(Buffer或Uint8Array)至檔案(先以排他方式寫入同資料夾之暫存檔，再以rename取代目標檔)
  *
- * 同fsWriteTextAtomic之契約(兩者共用同一份實作)，差別只在內容為二進位：逐位元組寫入(不帶編碼，不經任何字串轉換)。寫入中途中止(行程被終止、當機)時，目標檔不會是寫到一半的半份，仍為原內容或完整新內容；適用於正式輸出之圖檔、二進位快取與索引檔等由記憶體位元組產生之檔案(fsCreateFile只建立新檔且直接寫入、fs.writeFileSync為直接覆寫，中止時皆會留下半份)。不呼叫fsync，故不保證斷電後之耐久性
+ * 同fsWriteTextAtomic之契約(兩者共用同一份實作)，差別只在內容為二進位：逐位元組寫入(不帶編碼，不經任何字串轉換)。寫入中途中止(行程被終止、當機)時，目標檔不會是寫到一半的半份，仍為原內容或完整新內容；適用於正式輸出之圖檔、二進位快取與索引檔等由記憶體位元組產生之檔案(fsCreateFile只建立新檔且直接寫入、fs.writeFileSync為直接覆寫，中止時皆會留下半份)。以rename取代目標，故目標成為新檔：不保留原目標檔之權限(含擁有者與ACL)、建立時間與檔案識別碼，皆依作業系統對新檔之規定(fsWriteTextAtomic亦同)；須保留者請就地覆寫。不呼叫fsync，故不保證斷電後之耐久性
  *
  * buf須為可讀之Uint8Array(Node之Buffer屬之；長度0為有效內容；View只寫出其檢視之範圍)，否則回傳error說明字串'invalid buf: must be a Uint8Array'(字串、null、ArrayBuffer、DataView、其他TypedArray)或'invalid buf: must be readable binary'(底層ArrayBuffer已分離或越界之檢視)，不建立資料夾亦不寫入。目標為資料夾、連結或特殊項目者回傳error，其訊息為'invalid fp: must be a file or not exist'(code：資料夾為'EISDIR'，連結與特殊項目為'EINVAL')；fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者回傳'invalid fp: must be a file path'
  *

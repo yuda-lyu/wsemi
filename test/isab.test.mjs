@@ -4,6 +4,34 @@ import isab from '../src/isab.mjs'
 
 describe(`isab`, function() {
 
+    //第1627項: 原始值與函數於內部槽判定之前即排除, 不經拋錯再接住; 結果逐值不變(對照)
+    it(`primitives and functions are excluded before the internal slot is asked: judging them takes less than 1/5 of the time of an ordinary object, which is refused by a caught error`, function() {
+        //同一行程內之耗時比(不以絕對時間為門檻): 改前兩者皆以拋錯再接住判定(比約1), 改後約1/300; 取三輪之最小值以去除他行程之干擾
+        let cost = (v) => {
+            let best = Infinity
+            for (let j = 0; j < 3; j++) {
+                let t = process.hrtime.bigint()
+                for (let i = 0; i < 20000; i++) {
+                    isab(v)
+                }
+                best = Math.min(best, Number(process.hrtime.bigint() - t))
+            }
+            return best
+        }
+        let base = cost({})
+        for (let v of [undefined, null, 1, 'x', () => {}]) {
+            let c = cost(v)
+            assert.ok(c * 5 < base, `${typeof v}: ${c} ns, object: ${base} ns`)
+        }
+    })
+
+    it(`the result of each kind of value is the same as before`, function() {
+        let vals = [undefined, null, true, 0, 1.5, NaN, 'ArrayBuffer', Symbol('x'), 10n, () => {}, class A {}]
+        assert.strict.deepStrictEqual(vals.map((v) => isab(v)), vals.map(() => false))
+        assert.strict.deepStrictEqual([new ArrayBuffer(0), new ArrayBuffer(8)].map((v) => isab(v)), [true, true])
+        assert.strict.deepStrictEqual([{}, [], new Uint8Array(1), new DataView(new ArrayBuffer(1)), new SharedArrayBuffer(1), { [Symbol.toStringTag]: 'ArrayBuffer' }].map((v) => isab(v)), [false, false, false, false, false, false])
+    })
+
     it(`should return true when input new ArrayBuffer(1)`, function() {
         let ab = new ArrayBuffer(1)
         let r = isab(ab)

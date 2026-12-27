@@ -124,7 +124,8 @@ function genSettle() {
 
 //copyByStream, 以串流複製單一檔案, 回傳Promise; 讀寫兩端皆關閉後才落定, 失敗reject最先出錯者之原值(注入之串流可以null等任意值出錯, 是否出錯以旗標判定)
 //  任一端出錯即銷毀兩端: pipe不會於來源出錯時關閉目的端, 亦不會於目的端出錯時關閉來源
-function copyByStream(fpSrc, fpTar, { fs }) {
+//  excl為true者以排他方式('wx')建立fpTar, 已存在者以EEXIST失敗; seen(選配)之errWrite記寫入端最先之錯誤(含建立寫入流時拋出者), 供呼叫端分辨fpTar是否為本次所建立
+function copyByStream(fpSrc, fpTar, { fs, excl = false, seen = { errWrite: null } }) {
     return new Promise((resolve, reject) => {
         let streamRead = null
         let streamWrite = null
@@ -165,7 +166,13 @@ function copyByStream(fpSrc, fpTar, { fs }) {
 
             //streamRead, streamWrite
             streamRead = watchClose(fs.createReadStream(fpSrc))
-            streamWrite = watchClose(fs.createWriteStream(fpTar))
+            try {
+                streamWrite = watchClose(fs.createWriteStream(fpTar, ...(excl ? [{ flags: 'wx' }] : [])))
+            }
+            catch (err) {
+                seen.errWrite = err
+                throw err
+            }
 
             //on, 內容已全部寫出之後, 讀取流之錯誤不影響結果: 先end才銷毀讀取流, 銷毀可使其同步再發出錯誤
             streamRead.on('error', (err) => {
@@ -173,7 +180,12 @@ function copyByStream(fpSrc, fpTar, { fs }) {
                     fail(err)
                 }
             })
-            streamWrite.on('error', fail)
+            streamWrite.on('error', (err) => {
+                if (seen.errWrite === null) {
+                    seen.errWrite = err
+                }
+                fail(err)
+            })
             streamWrite.on('finish', () => {
                 end()
                 destroyStream(streamRead)
