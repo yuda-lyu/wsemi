@@ -128,4 +128,77 @@ describe(`domShowImages`, function() {
         assert.strict.deepStrictEqual(String(await got(pm)).includes('SECRET'), false)
     })
 
+    describe('opt.onImageError', function() {
+
+        //mkImage, 檢視器所建立之圖片元素之樣貌: 已接於頁面而載入失敗
+        let mkImage = (extra = {}) => {
+            let hs = []
+            return { isConnected: true, complete: true, naturalWidth: 0, addEventListener: (type, f) => hs.push([type, f]), fire: () => hs.filter((h) => h[0] === 'error').forEach((h) => h[1]()), hs, ...extra }
+        }
+        let wait = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+        it('should notify once with the index and both image elements when the image being viewed fails to load', async function() {
+            let ms = []
+            let self = {}
+            let seen = []
+            domShowImages(new El(), null, {
+                onImageError: (m) => ms.push(m),
+                view: function (ev) {
+                    seen.push([this === self, ev.detail.index])
+                    return 'given'
+                },
+            })
+            let { opts } = stub().viewers[0]
+            assert.strict.deepStrictEqual('onImageError' in opts, false) //不交給檢視器
+            let image = mkImage()
+            let originalImage = {}
+            assert.strict.deepStrictEqual(opts.view.call(self, { detail: { image, index: 2, originalImage } }), 'given') //使用端原給之view照常
+            assert.strict.deepStrictEqual(seen, [[true, 2]])
+            assert.strict.deepStrictEqual(ms, [])
+            image.fire()
+            image.fire()
+            await wait()
+            assert.strict.deepStrictEqual(ms.length, 1)
+            assert.strict.ok(ms[0].image === image && ms[0].originalImage === originalImage && ms[0].index === 2)
+        })
+
+        it('should not notify when another source is being tried, the image was replaced, it finally loaded, or the viewer is closed', async function() {
+            let ms = []
+            domShowImages(new El(), null, { onImageError: (m) => ms.push(m) })
+            let { opts } = stub().viewers[0]
+            for (let extra of [{ complete: false }, { isConnected: false }, { naturalWidth: 5 }]) {
+                let image = mkImage(extra)
+                opts.view({ detail: { image, index: 0, originalImage: {} } })
+                image.fire()
+                await wait()
+                assert.strict.deepStrictEqual(ms.length, 0, JSON.stringify(extra))
+                //其後確定失敗者才通知
+                Object.assign(image, { complete: true, isConnected: true, naturalWidth: 0 })
+                image.fire()
+                await wait()
+                assert.strict.deepStrictEqual(ms.length, 1)
+                ms = []
+            }
+            let image = mkImage()
+            opts.view({ detail: { image, index: 0, originalImage: {} } })
+            image.fire()
+            opts.hide()
+            await wait()
+            assert.strict.deepStrictEqual(ms.length, 0)
+        })
+
+        it('should leave opt.view as given when it is not a function or not given', async function() {
+            let view = () => {}
+            for (let v of [undefined, null, 'x', {}, 1]) {
+                resetStub()
+                stub().viewerEle = new El()
+                domShowImages(new El(), null, { onImageError: v, view })
+                assert.strict.ok(stub().viewers[0].opts.view === view)
+                domShowImages(new El(), null, { onImageError: v })
+                assert.strict.deepStrictEqual('view' in stub().viewers[1].opts, false)
+            }
+        })
+
+    })
+
 })

@@ -7,6 +7,7 @@
 import getOptReader from './getOptReader.mjs'
 import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
+import isThenable from './isThenable.mjs'
 import execSysRoot from './_execSysRoot.mjs'
 import execSpawnError from './_execSpawnError.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
@@ -369,7 +370,7 @@ function list(fn, opt) {
             let cmd = begin()
             let res = callExec(cmd)
             let native = isNativePm(res) //原生Promise(含原型為null、跨realm)於判定時即標記已處理
-            if (native || (res !== null && typeof res === 'object' && typeof res.then === 'function')) {
+            if (native || isThenable(res)) {
                 //同步模式無法等待, 先標記已處理再視為失敗, 免其rejection成為未處理
                 if (!native) {
                     try {

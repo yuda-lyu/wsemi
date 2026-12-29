@@ -6,6 +6,33 @@
 
 ## 索引(哪類查哪檔)
 
+### 2026-12-29 一批(接 1.9.129,晚於 1.9.129 之版本起生效,進行中):
+
+- **已做**: 新增 `isThenable`,本套件 3 處改用(R-THENABLE-01).
+- **測試檔**: 新增 `isThenable.test.mjs`.
+- **最近一次驗證**: 見下一節(同一工作樹).
+
+### wa1929(2026-12-29;接上一節,同版生效):
+
+- **已做**(外部程序與計時): `execProcess` 結束子程序之標準輸入、`opt.env`、`exec` 模式之參數引號(R-EXEC-STDIN-01、R-EXEC-QUOTE-01);`pmTimeout` 之 `opt.signal`.
+- **已做**(檔案): 連結目標之同意選項(R-FS-ATOMIC-03、R-FS-DELETE-LINK-01、R-FS-ENTRYKIND-01 規則 8);`fsRealPath` 之 `..`;列舉線性化與錯誤之 `rel`(R-FS-LIST-01 規則 14、15);`fsIsPathOverlap` 之 `opt.returnDetail`;`fsCopyFile` 之 `opt.funLog` 第 3 引數與 `fsCopyFolder` 同形;`fsWatchFolder` 五點(`rulebook_watch.md`);`fsChkFileTarget` 之 `opt.chkReadOnly`;`genTmpFilePath` 之前綴.
+- **破壞性變更**: 第 203～210 項(`rulebook_breaking_171on.md`;第 210 項之 `W_BIN_CACHE` 由第 211 項取代).
+- **測試檔**: 新增 `_execShellQuote`、`execProcessStdinEnv`、`pmTimeoutSignal`、`fsFollowLink`、`fsPathTreeDetail`、`fsWatchFolderRoot` 各 `.test.mjs`.
+- **待下游配合**: `w-data-syncer` 之 `WDataSourceFromCsv`(根為連結時開始監看,而其 `select()` 仍拒絕;見 R-WATCH-ROOT-LINK-01).
+- **已知缺口**: `execCli` 之子程序於呼叫端被強制結束後不保證執行完畢(未提供選項,見 `sgud/exp/experience.md`).
+- **最近一次驗證**: 全套 `npm test` 42130 passing／21 pending／0 failing(Windows,Node 26.15.1,2026-12-29).未給新選項之行為以 942 個呼叫與 1.9.129 對拍,0 處不同;機械變異 301 項(抽樣),未殺者 4 項為等價.`fsWatchFolder.mjs` 可變異之 78 行只驗到 45 行.檔案與行程類測試另於 Linux 容器(Node 24)實跑,失敗者於 1.9.129 同樣失敗.
+
+### wb1930(2026-12-29;接上一節,同版生效):
+
+- **已做**(選項與診斷): `getOptReader` 之 `spec.max`、`rd.strictBol`、`rd.strictFun`、`rd.strictObj`、`ropt.names`、`rd.pick`(R-OPT-READER-01 規則 30～33);遮罩之終端機色碼與剩餘堆疊(R-DIAG-01 規則 32～34);`getErrorMessage`、`strOneline`、`isErr`、`isHttpUrl`、`cloneData`、`chkOrmData`、`pmKeyMutex` 之新選項.
+- **已做**(資料與畫面): 封包之全部二進位種類(R-PKT-KIND-01);`chkReadable` 深探加速;`flattenTree` 主鍵 0;空資料之鍵清單檢查;選檔、Esc 取消拖曳、圖片載入失敗通報(R-DOM-PICK-01).
+- **已做**(外部程序與檔案): 管線之 `error` 一律接住(R-EXEC-FAIL-01 規則 17、R-BIN-ENSURE-01 規則 26);`exec` 模式於 Linux、macOS 之離開碼(R-EXEC-POSIX-01);複製與同步之 `..`(R-FS-OVERLAP-01 規則 6);`fsWatchFile` 之連結與寫入中之檔;`pmTimeout` 之定案.
+- **破壞性變更**: 第 211～225 項(`rulebook_breaking_211on.md`).
+- **測試檔**: 新增 `getOptReaderNames`、`cloneDataOpt`、`chkOrmDataOwnKeys`、`u8arr2objKinds`、`chkReadableDeep`、`isHttpUrlBase`、`pmKeyMutexStartNow`、`pmTimeoutSettle`、`getErrorMessageOpt`、`maskDiagErrRoom`、`maskDiagTextColorKey`、`execStreamErr`、`execProcessExecTail`、`fsEnsureBinsExtractFail`、`fsUpSeg`、`fsWatchFileFirstScan`、`domPickAndViewBrowser` 各 `.test.mjs`.
+- **待做**(已裁定,下一輪): 工作目錄過長時執行函數之訊息寫明原因(回饋 #416);`ltdtkeys2mat` 於空資料時仍檢查鍵清單(#417);`fsReadJson`、`fsReadJsonCore` 路徑無效之 `state` 改為 `'invalid'`(#418).
+- **刻意不做**: 列舉類函數於 Linux、macOS 回傳之路徑依字面組成(#415,有使用端提出再議);`maskDiagErr` 於循環處維持 `'[Circular]'`(#419).
+- **最近一次驗證**: 2026-12-30 全套 42,408 通過、25 略過、0 紅;下游試跑 20 個套件,須隨本版調整者 3 個:`w-conver-hapi` 之 `api-vanishingOutput`(釘住型別陣列之舊行為)、`w-batch` 之時限案(以讀標準輸入之程式代表不會結束者)、`w-data-syncer` 之連結案(R-WATCH-ROOT-LINK-01).機械變異:封包 268 項、遮罩 60 項(抽樣),存活者經逐項判讀為等價;`_watchHold.mjs` 存活 1 項已補案(同名資料夾再出現時不重複通知).
+
 ### ws129a(2026-12-27;接 1.9.128,晚於 1.9.128 之版本起生效):
 
 - **已做**: `estimateTicks` 之 `opt.inRange`,與未給時取位後仍等距(R-TICKS-01);`getOptReader` 之 `rd.arr`、`rd.strictArr`、`rd.warn` 之 `lead`、`ropt.nested`、`ropt.warned`(R-OPT-READER-01 規則 25～28);`fsReadJson`、`fsReadJsonCore` 失敗結果之 `state`(R-FS-JSON-STATE-01);`fsGetEntryKind` 之 `opt.tooLongAsNone`(R-FS-ENTRYKIND-01 規則 7);`chkPath` 之 `opt.winName`、`opt.platform`(R-CHKPATH-01 規則 6);`isab` 先排除原始值;`cache` 交出之值以 `cloneData` 複製(R-CLONE-DATA-01);`.jsdoc` 之外掛改用 w-package-tools 所附者.

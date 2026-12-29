@@ -1,0 +1,11 @@
+//fsFollowLinkFns.mjs: fsFollowLink.test.mjs所測之函數(對外函數與注入相依之Core), 逐檔匯入而不經index(index含瀏覽器用之模組, 於node不能直接載入)
+export { default as fsGetEntryKind } from '../../src/fsGetEntryKind.mjs'
+export { default as fsGetEntryKindCore } from '../../src/fsGetEntryKindCore.mjs'
+export { default as fsWriteTextAtomic } from '../../src/fsWriteTextAtomic.mjs'
+export { default as fsWriteTextAtomicCore } from '../../src/fsWriteTextAtomicCore.mjs'
+export { default as fsWriteBufferAtomic } from '../../src/fsWriteBufferAtomic.mjs'
+export { default as fsWriteBufferAtomicCore } from '../../src/fsWriteBufferAtomicCore.mjs'
+export { default as fsRenameFileSafe } from '../../src/fsRenameFileSafe.mjs'
+export { default as fsRenameFileSafeCore } from '../../src/fsRenameFileSafeCore.mjs'
+export { default as fsDeleteFile } from '../../src/fsDeleteFile.mjs'
+export { default as fsDeleteFileCore } from '../../src/fsDeleteFileCore.mjs'

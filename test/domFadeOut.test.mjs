@@ -114,6 +114,41 @@ describe(`domFadeOut`, function() {
         })
     }
 
+    //spec(JSDoc): 動畫進行中更新元素失敗即停止該次動畫, 診斷經getDiag(opt)之出口: 預設只有固定詞彙與安全摘要, 不直接印出錯誤; 給funLog者只交給它
+    it(`should report a failure during the animation through getDiag(opt) without printing the error itself`, function() {
+        let run = (opt) => {
+            let ele = env.mk('div')
+            let logs = []
+            let n = 0
+            let raw = console.log
+            console.log = (...a) => logs.push(a)
+            try {
+                domFadeOut(ele, opt)
+                ele.getAttribute = () => {
+                    n++
+                    let err = new Error('boom token=abc')
+                    err.code = 'ENOENT'
+                    throw err
+                }
+                for (let i = 0; i < 100; i++) { //逐毫秒推進: 計時器內另起之計時器須於其後之推進才觸發
+                    mock.timers.tick(1)
+                }
+            }
+            finally {
+                console.log = raw
+            }
+            return { logs: logs.map((a) => [a[0], a[1] instanceof Error ? a[1] : { ...a[1] }]), n }
+        }
+        let label = 'domFadeOut timer failed'
+        let safe = { errType: 'Error', errCode: 'ENOENT' }
+        assert.strict.deepStrictEqual(run({}), { logs: [[label, safe]], n: 1 }) //n為1: 失敗後即停止
+        let got = []
+        assert.strict.deepStrictEqual(run({ funLog: (...a) => got.push(a) }), { logs: [], n: 1 })
+        assert.strict.deepStrictEqual(got.map((a) => [a[0], { ...a[1] }, a[2].message]), [[label, safe, 'boom token=***']])
+        let r = run({ logDetail: true })
+        assert.strict.deepStrictEqual(r.logs.map((a) => [a[0], a[1].message]), [[label, 'boom token=***']])
+    })
+
     //spec(R-DOM-OPT-01規則5): 同一元素後起之淡入淡出取代前一次: 前一次即停止計時器, 不再寫opacity、不移除後起者之標記
     it(`should stop writing opacity and keep the tag once another fade has replaced its tag`, function() {
         assert.strict.deepStrictEqual(fadeStale(mock, domFadeOut, env), ['mark', 'tag-other', 1])

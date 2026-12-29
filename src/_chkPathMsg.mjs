@@ -48,17 +48,18 @@ function isWin32(platform) {
  *
  * 之所以不放在chkPath.mjs: getOptReader需用本判定而chkPath需用getOptReader讀opt, 放在chkPath內會成為循環匯入; 故由呼叫端傳入已建立之讀取函數rd(getOptReader('wsemi chkPath', opt)之回傳), 本檔不匯入getOptReader; 受保護路徑之判定取自不匯入任何模組之_fsProtected(不取自_fsLink: 其匯入鏈經getClearPathName回到getOptReader, 且會使getOptReader之打包帶入整個_fsLink), getOptReader之靜態匯入閉包由test/getOptReaderEnumPath.test.mjs守門
  *
- * 判定與訊息見chkPath之JSDoc(R-CHKPATH-01); name於此淨化(控制字元、零寬與方向控制字元換成?, 至多64字元, 非字串或空字串時用'value'); 不拋錯
+ * 判定與訊息見chkPath之JSDoc(R-CHKPATH-01); name於此淨化(控制字元、零寬與方向控制字元換成?, 至多nameMax字元, 非字串或空字串時用'value'); 不拋錯
  *
  * @param {*} v 輸入路徑或名稱
  * @param {*} name 輸入參數名稱(用於訊息)
  * @param {Function} rd 輸入getOptReader('wsemi chkPath', opt)之回傳(讀segment、nonBlank、file、winName、platform)
+ * @param {Number} [nameMax=64] 輸入參數名稱至多取之字元數, 預設64(chkPath所用); rd.strictPath之名稱已各自截斷, 給較大者
  * @returns {String} 回傳說明字串, 有效為''
  */
-function chkPathMsg(v, name, rd) {
+function chkPathMsg(v, name, rd, nameMax = 64) {
 
     //nm
-    let nm = safeText(name, 64, 'value')
+    let nm = safeText(name, nameMax, 'value')
 
     //segment, nonBlank, file, winName, platform
     let segment = rd('segment', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true

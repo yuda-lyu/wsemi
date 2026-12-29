@@ -3,6 +3,7 @@ import isEle from './isEle.mjs'
 import isenum from './isenum.mjs'
 import genID from './genID.mjs'
 import optVal from './_optVal.mjs'
+import diagIfAsked from './_diagIfAsked.mjs'
 
 
 //opt.duration: opt類參數, 須為有效數字且大於等於0(isenum, use: 'nonnegative', 0為瞬間完成), 非預期(含負數、Infinity、'0x10'、包裝物件等)視為未給、改用預設500, 不報錯
@@ -21,10 +22,13 @@ let RULE_OPACITY_INI = { fn: 'domFadeOut', name: 'opt.opacityIni', kind: 'enum',
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/domFadeOut.test.mjs Github}
  * @memberOf wsemi
  * @param {HTMLElement} ele 輸入取得dom函數
+ * 動畫進行中更新元素失敗(元素被換成無法寫入者等)時即停止該次動畫，診斷經getDiag(opt)之出口輸出固定詞彙'domFadeOut timer failed'與安全摘要{ errType, errCode }，不直接印出錯誤
+ *
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Number|String} [opt.duration=500] 輸入動畫持續時間毫秒，opt類參數(有效數字，大於等於0，可帶小數，數字字串亦可，去頭尾空白後取值)，非預期之輸入(非有效數字、負數、Infinity、'0x10'、包裝物件等)視為未給而改用預設，不報錯，預設500
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.duration、opt.delay、opt.opacityIni為非預期之輸入而改用預設時輸出警告，非布林視為false，警告為固定詞彙(不含傳入之值)，同一參數每個行程只警告一次，預設false
- * @param {Function} [opt.funLog=null] 輸入警告出口函數，以(msg, { fn, reason, key })呼叫，未給則用console.warn，預設null
+ * @param {Function} [opt.funLog=null] 輸入警告出口函數，以(msg, { fn, reason, key })呼叫，未給則用console.warn；動畫進行中之診斷亦交給它，以(label, safe, detail)呼叫，未給則用console.log，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入動畫進行中之診斷輸出至console時是否改列遮罩後之錯誤細節，須恰為true才生效，預設false
  * @param {Number|String} [opt.delay=0] 輸入動畫延遲啟動時間毫秒，opt類參數(有效數字，0至2147483647，可帶小數，數字字串亦可，去頭尾空白後取值)，非預期之輸入(非有效數字、負數、超過2147483647、Infinity、'0x10'、包裝物件等)視為未給而改用預設，不夾限、不報錯，預設0
  * @param {Number|String} [opt.opacityIni=1] 輸入初始透明度，opt類參數(有效數字，介於0至1之間，數字字串亦可)，非預期之輸入(非有效數字、小於0或大於1、Infinity、'0x10'、包裝物件等)視為未給而改用預設，不夾限、不報錯，預設1；元素現行style.opacity為有效數字時改以其為漸變起點
  * @example
@@ -100,8 +104,8 @@ function domFadeOut(ele, opt = {}) {
 
             }
             catch (err) {
-                console.log(err)
                 clearInterval(t)
+                diagIfAsked(opt, 'domFadeOut timer failed', err, true)
             }
 
         }, ss)

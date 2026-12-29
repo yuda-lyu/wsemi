@@ -84,6 +84,25 @@
 - **測試**: `test/isPlainObj.test.mjs`(P1 一般物件 18 種、P2 偽標籤與讀標籤拋錯、原始值、非一般物件 23 種、他 realm 之 constructor 判準 5 種、P3 惡意值集與判型拋錯 4 種、P4 陷阱計數與存取器不呼叫、P5 全域改寫);`test/getOptReader.test.mjs`(rd.opt 與 `isPlainObj` 同一判定);`test/ltdtmerge.test.mjs`(判型拋錯之 Proxy 直接取用、他 realm 與偽標籤依鍵合併)、`test/importResources.test.mjs`(`protoNullProto` 拒收);`test/isThrowFree.test.mjs`(本函數之例外).變異 M17～M21、M28、M29 全殺.
 - **變更紀錄**: 2026-11-30 a774 新建(破壞性變更第 97 項).2026-12-01 ws801(第 792 項): `_numOpt`、`_cellText` 改用(上表);修前紅 5/5(isenum 2、iseint 2、elemLevelRulesB3 1),變異 2/2 殺(還原標籤判定: `_numOpt` 使 isenum／iseint 之第792項案紅 2、`_cellText` 使 elemLevelRulesB3 紅 1);破壞性變更第 99 項.
 
+## R-THENABLE-01 「`await` 會等待之值」之單一判定 `isThenable(v)`(使用者 2026-12-29 裁定收錄)
+
+- **依據**: 收錄判準 R-SCOPE-01 之 1、2.15 個套件 26 處與本套件 4 處各自手寫 `v && typeof v.then === 'function'` 之變體: 有的漏掉帶 `then` 之函數,有的於 `then` 讀取拋錯時整個拋出.
+- **規則**:
+  1. 物件或函數,且其 `then` 為函數者為 `true`(與語言之 `await` 相同);原始值一律 `false`,不看其原型上之 `then`.
+  2. `then` 只讀取一次、不呼叫,不讀其他屬性(不看標籤,不看 `subscribe`).
+  3. 任何輸入皆不拋錯(R-JUDGE-NOTHROW-01): 讀取 `then` 即拋錯者(會拋錯之 getter、已撤銷之 Proxy)回 `false`;此與 `await` 不同,`await` 會因該錯誤而拒絕.
+- **何時用哪一個**:
+  | 情形 | 用法 |
+  |---|---|
+  | 可在非同步函數內直接等待 | 直接 `await`,不先判斷(`await` 一般值即得原值) |
+  | 對方回傳一般值時須維持同步;不等待結果但須接住其拒絕;只支援同步而須拒收非同步之結果 | `isThenable` |
+  | 須辨認原生 Promise 之標籤 | `ispm`(維持標籤判定,R-JUDGE-NATIVE-01 規則 3;自訂 thenable、資料庫查詢建構器、第三方 Promise 函式庫之物件為 `false`) |
+- **站點**: `src/isThenable.mjs`(對外).使用: `src/_execPortPids.mjs`(`driveSync`)、`src/_execProcList.mjs`(同步模式)、`src/_numOpt.mjs`(`warnOnce`).`src/ispm.mjs` 之 `then` 為標籤判定之一部分,刻意不套.
+- **改用後之差異**: 注入之 `opt.exec` 於同步模式回傳帶 `then` 之函數者,訊息由 `result is not an object` 改為 `exec returned a Promise, which the sync version cannot wait for`;回傳之物件讀取 `then` 即拋錯而其他屬性可讀者,訊息由該錯誤之文字改為 `code[null]`.兩者改前改後皆為失敗;其餘 64 格(17 種回傳值 × 2 函數 × 同步與非同步)不變.
+- **盤點指令**: `Grep "\.then === 'function'" src/`,預期只有 `isThenable.mjs`、`ispm.mjs`.
+- **測試**: `test/isThenable.test.mjs`(以語言之 `await` 為對照: 會等待者 14 種、得原值者 25 種;讀取即拋錯;只讀一次而不呼叫;原始值不看原型;與 `ispm` 之分別;入口匯出),`test/isThrowFree.test.mjs` 自動入表.變異 11 項殺 10,餘 1 項(不先排除 `null`)等價: 讀取拋錯後同樣回 `false`.
+- **變更紀錄**: 2026-12-29 新建(只新增函數,非破壞性變更).
+
 ## R-CHKPATH-01 路徑參數與路徑之一段之單一判定 `chkPath(v, name, { segment })`(排程第 770 項②;2026-11-30 a774)
 
 - **依據**: ws774 審計報告 §3.2;收錄(dspec〈wsemi收錄原則〉)判準 1(使用端 Gitea 方案所列兩個資料下載套件各自寫一份「非空字串、不含 NUL、一段另經 `isFileName` 之 Windows 嚴格規則」之判定,布林判定相同)、判準 2(延伸 `_chkFsPath`〔R-FS-INVALID-PATH-01〕與 `isFileName`).

@@ -4,6 +4,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import { MSG_RENAME_OVERLAP, isOverlap } from './_fsOverlap.mjs'
+import realUp from './_fsUpSeg.mjs'
 import { fsStateErr } from './_fsErrMsg.mjs'
 import { rePipe, isProtectedPath } from './_fsLink.mjs'
 import { trimSep, readCoreOpt, entryOf, wantErr, targetKind, sameEntryId, renameSameEntry, backupPathOf, commitReplace, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
@@ -69,7 +70,9 @@ function work(fdOld, fdNew, opt, st, fixed) {
 
     //check, 新舊路徑相同或互相包含拒收(經實際路徑判定, R-FS-OVERLAP-01之判定): 新路徑在原資料夾內者不得先建其上層, 取代時新路徑包含原資料夾者移開即帶走原資料夾
     //  新路徑為原路徑同一目錄項之另一寫法(如Windows之只差大小寫)者不屬重疊, 直接改名(不依opt.overwrite, 不移開舊目標、不呼叫opt.backupName)
-    let tar = trimSep(fdNew, path)
+    //  posix之路徑含'..'者先展開為實際位置(同fsCopyFolderCore), 其後皆用之; 成功訊息仍為所給之路徑
+    fdOld = realUp(fdOld, { fs, path })
+    let tar = realUp(trimSep(fdNew, path), { fs, path })
     if (isOverlap(fdOld, tar, { fs, path })) {
         let id = sameEntryId(fdOld, tar, true, { fs, path })
         if (id === null) {

@@ -2,6 +2,28 @@ import assert from 'assert'
 import flattenTree from '../src/flattenTree.mjs'
 
 
+//規格(flattenTree之JSDoc): 沒有主鍵之節點連同其子節點略過; 數字0為有效主鍵, ''、null、undefined、false、NaN或沒有該欄者為沒有主鍵
+describe('flattenTree 主鍵之有無', function() {
+
+    it('主鍵為數字0之節點照列, 其子節點亦列出', function() {
+        let r = flattenTree([{ id: 0, text: 'a', children: [{ id: 1 }, { id: 0 }] }, { id: 2 }])
+        assert.strict.deepStrictEqual(r.map((v) => [v.id, v.level, v.nk]), [[0, 0, [0]], [1, 1, [0, 'children', 0]], [0, 1, [0, 'children', 1]], [2, 0, [1]]])
+        assert.strict.deepStrictEqual(flattenTree({ id: 0, text: 'a' }), { id: 0, text: 'a', level: 0, nk: [0] })
+        assert.strict.deepStrictEqual(flattenTree([{ key: 0, sub: [{ key: 5 }] }], { bindKey: 'key', bindChildren: 'sub' }).map((v) => v.key), [0, 5])
+        assert.strict.deepStrictEqual(flattenTree([{ id: -0 }, { id: 0n }, { id: '0' }]).length, 3)
+    })
+
+    it('沒有主鍵之節點連同其子節點略過', function() {
+        for (let pk of ['', null, undefined, false, NaN]) {
+            assert.strict.deepStrictEqual(flattenTree([{ id: pk, children: [{ id: 1 }] }, { id: 2 }]).map((v) => v.id), [2], String(pk))
+        }
+        assert.strict.deepStrictEqual(flattenTree([{ children: [{ id: 1 }] }, { id: 2 }]).map((v) => v.id), [2])
+        assert.strict.deepStrictEqual(flattenTree({ id: '' }), undefined)
+    })
+
+})
+
+
 describe(`flattenTree 偽稱Array之根節點視為物件(R-OBJ-ITER-01 候選10)`, function() {
 
     //以Symbol.toStringTag偽稱'Array'之根節點(isarr為真而非真陣列): 結果須同無標籤之相同鍵物件(標籤不可寫者不展開進節點)

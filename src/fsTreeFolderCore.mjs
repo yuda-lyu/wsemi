@@ -81,7 +81,7 @@ function linkKindOf(fd, item, fp, stat, statCode, { fs, useUnknown }) {
  * @param {Boolean} [opt.useLinkKindUnknown=false] 輸入opt.useLinkKind為true時，「是連結但目標是否存在判不出」(statSync之錯誤碼不是ENOENT、ENOTDIR、ELOOP，如無權限之EPERM)之項目其linkKind是否改報'unknown'布林值，只有原始true生效，未給以外之非布林值視為未給(opt.debug為true時警告)，預設false(歸'file')；useLinkKind未開啟時本參數不作用
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit、opt.useLinkKind或opt.useLinkKindUnknown為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
- * @returns {Array} 回傳列舉檔案或資料夾陣列，若fd不是資料夾則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值；不存在者code為'ENOENT'，檔案、連結與特殊項目為'ENOTDIR')；根資料夾(fd)於入口檢查之後、列舉之前被移除或替換時同樣同步拋出該Error，不回傳空陣列；列舉途中消失之項目：種類尚未得知者不列，已得知為子資料夾而其後消失或不再是資料夾者仍列出該子資料夾而不列其內容，皆不拋錯；有此情形者於回傳前核對清單仍完整：略去之項目其後又出現(如他程式移開後放回，含判定種類之途中)者，同步拋出訊息為'operation failed (code ENOENT)'、code為'ENOENT'之Error，fd本身已不存在或已不是資料夾者拋出上述fd不是資料夾之Error(code為'ENOENT'或'ENOTDIR')，不回傳不完整之清單；名稱無法以字串還原之項目(Windows為含單獨之surrogate者，其他平台為不是有效UTF-8者；Node以U+FFFD代替，以該字串取不到狀態)不是消失而照列，種類依上層之列舉，其為須進入之子資料夾者讀不到內容，每次皆同步拋出訊息為'operation failed (code ENOENT)'之Error；讀不到根資料夾或須進入之子資料夾(因opt.levelLimit、opt.excludeNames而不進入者不計)之狀態、實際位置或內容(如無權限、同時開啟之檔案過多)者同步拋出Error，其訊息為固定詞彙加錯誤碼'operation failed (code EPERM)'(原生錯誤之訊息帶出路徑，不回傳原文；保留其code)，不當成不存在，亦不回傳不完整之清單；逐項取狀態失敗而由上層之列舉仍判不出是否為資料夾者亦同；路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；連結之列法：目錄連結(含junction、掛載點型junction與指向資料夾之符號連結)列為資料夾(isFolder為true)但不走入其內容，指向檔案之連結與懸空連結(指向之目標不存在)列為檔案(isFolder為false)，目標已刪除之掛載點型junction亦同列為檔案；欲區分連結與否者用opt.useLinkKind
+ * @returns {Array} 回傳列舉檔案或資料夾陣列，若fd不是資料夾則同步拋出Error(訊息為'invalid fd: must be an existing folder'，不帶輸入值；不存在者code為'ENOENT'，檔案、連結與特殊項目為'ENOTDIR')；根資料夾(fd)於入口檢查之後、列舉之前被移除或替換時同樣同步拋出該Error，不回傳空陣列；列舉途中消失之項目：種類尚未得知者不列，已得知為子資料夾而其後消失或不再是資料夾者仍列出該子資料夾而不列其內容，皆不拋錯；有此情形者於回傳前核對清單仍完整：略去之項目其後又出現(如他程式移開後放回，含判定種類之途中)者，同步拋出訊息為'operation failed (code ENOENT)'、code為'ENOENT'之Error，fd本身已不存在或已不是資料夾者拋出上述fd不是資料夾之Error(code為'ENOENT'或'ENOTDIR')，不回傳不完整之清單；名稱無法以字串還原之項目(Windows為含單獨之surrogate者，其他平台為不是有效UTF-8者；Node以U+FFFD代替，以該字串取不到狀態)不是消失而照列，種類依上層之列舉，其為須進入之子資料夾者讀不到內容，每次皆同步拋出訊息為'operation failed (code ENOENT)'之Error；讀不到根資料夾或須進入之子資料夾(因opt.levelLimit、opt.excludeNames而不進入者不計)之狀態、實際位置或內容(如無權限、同時開啟之檔案過多)者同步拋出Error，其訊息為固定詞彙加錯誤碼'operation failed (code EPERM)'(原生錯誤之訊息帶出路徑，不回傳原文；保留其code)，不當成不存在，亦不回傳不完整之清單；逐項取狀態失敗而由上層之列舉仍判不出是否為資料夾者亦同；路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；連結之列法：目錄連結(含junction、掛載點型junction與指向資料夾之符號連結)列為資料夾(isFolder為true)但不走入其內容，指向檔案之連結與懸空連結(指向之目標不存在)列為檔案(isFolder為false)，目標已刪除之掛載點型junction亦同列為檔案；欲區分連結與否者用opt.useLinkKind；讀不到之子項目為fd本身以外者，該Error另有鍵rel為其相對於fd之路徑(各名稱以'/'相接，如'a/b')，可據以指出是哪一個子資料夾
  * @example
  * //need test in nodejs
  *
@@ -125,14 +125,22 @@ function fsTreeFolderCore(fd, opt = {}) {
     }
     let excluded = ex.names
 
+    //relErr, 讀不到子項目之錯誤err附上其相對於fd之路徑rel(名稱以'/'相接, 不分平台), 供呼叫端指出是哪一個; 根資料夾本身(rel為'')不附; 注入之fs所拋而不可附加者照原樣
+    let relErr = (err, rel) => {
+        if (rel !== '' && err instanceof Error && Object.isExtensible(err)) {
+            err.rel = rel
+        }
+        return err
+    }
+
     //canEnter, 進入資料夾fdNow之前以一次取狀態判定(R-FS-STATE-01): 實體資料夾為true; 讀不到狀態者拋出該錯誤(固定詞彙加錯誤碼), 不當成空資料夾; 其餘(不存在、檔案、連結、特殊項目)為根資料夾者拋固定訊息之狀態不合, 為子資料夾者false而略過其內容, 其中非連結者(取狀態時為資料夾, 已消失或換成他種)記為略去(連結本不走入, 由呼叫端之連結核對拒收)
-    let canEnter = (fdNow, isRoot) => {
+    let canEnter = (fdNow, isRoot, rel) => {
         let e = entryOf(fdNow, { fs })
         if (e.kind === 'dir') {
             return true
         }
         if (isRoot || e.kind === 'unknown') {
-            throw fsErrSan(wantErr(e, 'folder', MSG_FD))
+            throw relErr(fsErrSan(wantErr(e, 'folder', MSG_FD)), rel)
         }
         if (e.kind !== 'link') {
             gone(fdNow)
@@ -141,7 +149,7 @@ function fsTreeFolderCore(fd, opt = {}) {
     }
 
     //check
-    canEnter(fd, true)
+    canEnter(fd, true, '')
 
     //levelLimit, opt.levelLimit以iseint判定(帳本G17、R-OPT-VAL-01、R-LEVEL-LIMIT-02): 須為有效整數且為個數並大於等於1, 有效則取Number(v)而限定層數, 未給或非預期(含null、0、負數、小數、Infinity、'0x10'、包裝物件)視為未給、改用預設null(不限層數, 窮舉全部; K3)
     //debug警告: 來源為內部呼叫端轉交之opt.optDbg(對外函數之opt), 未轉交者為本函數之opt; 只在非預期時讀一次debug(V11)
@@ -190,7 +198,7 @@ function fsTreeFolderCore(fd, opt = {}) {
     }
 
     //isDirOf, 項目(名稱item、路徑fp)取不到statSync之狀態時是否為資料夾: 依lstatSync(已不存在者為否), 亦取不到者依上層之列舉(entOf), 仍判不出者拋出lstatSync之錯誤
-    let isDirOf = (item, fp, entOf) => {
+    let isDirOf = (item, fp, entOf, rel) => {
         try {
             let s = statOrNull(fp, { fs })
             return s !== null && s.isDirectory()
@@ -198,7 +206,7 @@ function fsTreeFolderCore(fd, opt = {}) {
         catch (err) {
             let ent = entOf(item)
             if (ent === undefined || typeof ent.isDirectory !== 'function') {
-                throw fsErrSan(err)
+                throw relErr(fsErrSan(err), rel)
             }
             return ent.isDirectory()
         }
@@ -210,13 +218,15 @@ function fsTreeFolderCore(fd, opt = {}) {
         return ent !== undefined && typeof ent[name] === 'function' && ent[name]()
     }
 
-    //tree
-    function tree(fd, isRoot) {
-        let rs = []
+    //rs, 全部層共用之結果陣列: 各層依走訪次序直接加入(不逐層複製, 耗時隨項目數線性)
+    let rs = []
 
-        //check, 根資料夾於入口檢查後、列舉前被移除或替換(競態)者同步拋出Error(同入口檢查), 不回傳空陣列偽裝成空資料夾; 子資料夾於列舉途中消失或換成他種者略過其內容(回傳[])
-        if (!canEnter(fd, isRoot)) {
-            return rs
+    //tree, 列舉資料夾fd之內容加入rs; relFd為fd相對於根資料夾之路徑(根為'')
+    function tree(fd, isRoot, relFd) {
+
+        //check, 根資料夾於入口檢查後、列舉前被移除或替換(競態)者同步拋出Error(同入口檢查), 不回傳空陣列偽裝成空資料夾; 子資料夾於列舉途中消失或換成他種者略過其內容(不加入)
+        if (!canEnter(fd, isRoot, relFd)) {
+            return
         }
 
         //readdirSync, 原生錯誤(EPERM等)之訊息帶出路徑, 改拋固定詞彙加錯誤碼之Error(R-FS-ERRMSG-01); 子資料夾於進入後、讀取前消失者同上略過
@@ -227,9 +237,9 @@ function fsTreeFolderCore(fd, opt = {}) {
         catch (err) {
             if (!isRoot && statAfter(err, fd) === null) {
                 gone(fd)
-                return rs
+                return
             }
-            throw fsErrSan(err)
+            throw relErr(fsErrSan(err), relFd)
         }
 
         //entOf
@@ -246,6 +256,9 @@ function fsTreeFolderCore(fd, opt = {}) {
             //fp
             let fp = path.resolve(fd, item)
 
+            //rel, 相對於根資料夾之路徑
+            let rel = isRoot ? item : `${relFd}/${item}`
+
             //stat
             let stat = null
             let statCode = null
@@ -257,7 +270,7 @@ function fsTreeFolderCore(fd, opt = {}) {
             }
             catch (err) {
                 statCode = fsErrCode(err)
-                isDir = !CODES_NOT_DIR.includes(statCode) && isDirOf(item, fp, entOf)
+                isDir = !CODES_NOT_DIR.includes(statCode) && isDirOf(item, fp, entOf, rel)
                 sAfter = statAfter(err, fp)
                 if (sAfter === null && entOf(item) !== undefined && !entIs(item, entOf, 'isSymbolicLink')) {
                     sAfter = statAfter(err, fp) //上層仍列有該名: 再取一次, 取得者為其間又出現
@@ -300,7 +313,7 @@ function fsTreeFolderCore(fd, opt = {}) {
                 //tree
                 level += 1
                 if (levelLimit === null || level <= levelLimit) {
-                    rs = rs.concat(tree(fp, false))
+                    tree(fp, false, rel)
                 }
 
                 level -= 1
@@ -320,11 +333,9 @@ function fsTreeFolderCore(fd, opt = {}) {
             }
 
         })
-
-        return rs
     }
 
-    let rs = tree(fd, true)
+    tree(fd, true, '')
 
     //check, 有略去者核對清單仍完整(R-FS-LIST-01規則7)
     chkGone(fd, fpsGone, { fs, path })

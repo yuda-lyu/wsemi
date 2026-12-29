@@ -8,6 +8,8 @@ import isEle from './isEle.mjs'
 import iseobj from './iseobj.mjs'
 import genPm from './genPm.mjs'
 import waitFun from './waitFun.mjs'
+import isfun from './isfun.mjs'
+import getOptReader from './getOptReader.mjs'
 import optVal from './_optVal.mjs'
 
 
@@ -61,8 +63,32 @@ function optMuti() {
 }
 
 
+//genView, 建立viewer.js之view事件處理: 於其所建立之圖片載入失敗且不再改用其他來源時, 以onImageError通報一次; view為使用端原給之處理, 照常先呼叫; isClosed()為檢視器是否已關閉
+//  viewer.js沒有載入失敗之事件, 但view事件帶其所建立之圖片元素; 該元素之error事件可能發生兩次(viewer.js先改用縮圖之來源再試), 亦可能由其清空來源而生(切換至他張), 故延後判定: 仍為顯示中之圖片且已確定失敗者才通報
+function genView(onImageError, view, isClosed) {
+    return function (ev) {
+        let { image, index, originalImage } = get(ev, 'detail', {})
+        let done = false
+        image.addEventListener('error', () => {
+            setTimeout(() => {
+                if (done || isClosed() || !image.isConnected || !image.complete || image.naturalWidth !== 0) {
+                    return
+                }
+                done = true
+                onImageError({ index, originalImage, image })
+            }, 0)
+        })
+        if (isfun(view)) {
+            return view.call(this, ev)
+        }
+    }
+}
+
+
 /**
  * 前端呼叫viewer.js顯示指定元素內圖片或圖片陣列
+ *
+ * 圖片無法載入時(回應404、連線失敗、內容不是圖片等)檢視器仍開啟，載入中圖示於失敗時消失而畫面上沒有圖片，回傳之Promise仍於關閉後才resolve；要得知者給opt.onImageError。伺服器一直不回應者瀏覽器不發出失敗，載入中圖示持續顯示，無從得知
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/domShowImages.test.mjs Github}
  * @memberOf wsemi
@@ -70,6 +96,7 @@ function optMuti() {
  * @param {HTMLElement} [eleGroup=null] 輸入元素內含有多圖片元素，須為元素，非預期之輸入(非元素，含undefined、null、字串、數字、物件等)視為未給而改用預設null(單圖模式)，不reject；為元素但其內無任何img則reject固定字串'invalid eleGroup: must contain at least one img element'，預設null
  * @param {Object} [opt={}] 輸入viewerjs設定物件，預設使用optOne或optMuti，若img僅一個則使用optOne，反之使用optMuti
  * @param {Integer} [opt.disTouchMoveToHide=4] 輸入手機touch觸發移動距離視為可隱藏整數，單位px，須為0至4294967295之有效整數(可為數字字串)，非預期之輸入(負數、小數、Infinity、'0x10'、包裝物件等)視為未給而改用預設，不報錯(給Infinity不代表永不因移動而隱藏)，預設4
+ * @param {Function} [opt.onImageError=null] 輸入圖片無法載入時之通知函數，格式為(msg)=>{}，msg為{ index, originalImage, image }：index為圖片於群組內之順位(自0起)，originalImage為頁面上之圖片元素，image為檢視器內之圖片元素；每次檢視一張而失敗者通知一次，切換至他張或關閉後才失敗者不通知。其內拋錯不攔截，非函數者視為未給，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.disTouchMoveToHide為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @returns {Promise} 回傳Promise，resolve回傳close訊息，reject回傳固定錯誤訊息字串(不含輸入值)
@@ -138,6 +165,14 @@ async function domShowImages(eleImg, eleGroup = null, opt = {}) {
     let cOpt = cloneDeep(opt)
     useOpt = merge(useOpt, cOpt)
     col.flush(cOpt) //debug、funLog取自複本(cloneDeep已讀過呼叫端之opt一次, 不重讀; 函數值之funLog保留同一參照)
+
+    //onImageError, 給了才掛view事件; 不交給viewer.js
+    let bHide = false
+    let onImageError = getOptReader('wsemi domShowImages', cOpt, { keys: ['onImageError'] })('onImageError', null, isfun, 'a function', 'null')
+    delete useOpt.onImageError
+    if (onImageError !== null) {
+        useOpt.view = genView(onImageError, useOpt.view, () => bHide)
+    }
 
     //shown
     useOpt.shown = function () {
@@ -275,7 +310,6 @@ async function domShowImages(eleImg, eleGroup = null, opt = {}) {
     }
 
     //hide
-    let bHide = false
     useOpt.hide = function () {
         // console.log('hide')
 

@@ -12,6 +12,7 @@ import { useSyncOf } from './_readUseSync.mjs'
 import { copyByStream } from './_fsStreamDone.mjs'
 import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, dirKind, kindByLstat, chkCopyTree, detachHardLink, copyFileErr, statFollowOrNull, fileId } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap, relNamesInside } from './_fsOverlap.mjs'
+import realUp from './_fsUpSeg.mjs'
 import { entryOf, wantErr } from './_fsSafe.mjs'
 import copyAtomic, { ATOMIC_KEY } from './_fsCopyAtomic.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
@@ -439,7 +440,7 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt, dctx) {
  *
  * Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
  *
- * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderCore.test.mjs Github}
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolder.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fpSrc 輸入來源資料夾路徑字串
  * @param {String} fpTar 輸入目的資料夾路徑字串，須不存在，或為資料夾、指向資料夾之連結；為檔案、特殊項目或指向已不存在處之連結者，於讀取來源之前即回傳error，其訊息為'invalid fpTar: must be a folder or not exist'(code：'ENOTDIR')，來源為空資料夾時亦同
@@ -522,12 +523,25 @@ function fsCopyFolderCore(fpSrc, fpTar, opt = {}) {
         return useSync ? rErr : Promise.resolve(rErr)
     }
 
+    //src, tar, posix之路徑含'..'者先展開為實際位置, 使列舉、判定與組各項目之路徑為同一位置(R-FS-OVERLAP-01規則6); 成功訊息仍為所給之路徑
+    let src = realUp(fpSrc, { fs, path })
+    let tar = realUp(fpTar, { fs, path })
+    let asGiven = (r) => {
+        if (tar !== fpTar && r.success) {
+            r.success = 'done: ' + fpTar
+        }
+        return r
+    }
+
     let r = ''
     if (useSync) {
-        r = fsCopyFolderCoreSync(fpSrc, fpTar, { path, fs, funSkip }, dctx)
+        r = asGiven(fsCopyFolderCoreSync(src, tar, { path, fs, funSkip }, dctx))
     }
     else {
-        r = fsCopyFolderCoreAsync(fpSrc, fpTar, { path, fs, funSkip, atomic: dep[ATOMIC_KEY] }, dctx)
+        r = fsCopyFolderCoreAsync(src, tar, { path, fs, funSkip, atomic: dep[ATOMIC_KEY] }, dctx)
+        if (tar !== fpTar) {
+            r = r.then(asGiven)
+        }
     }
 
     return r

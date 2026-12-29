@@ -26,7 +26,7 @@ import ensureBinsOpt from './_ensureBinsOpt.mjs'
  * @param {String} opt.pkgRoot 輸入套件根目錄, 必填
  * @param {Object} [opt.callerOpt=undefined] 輸入使用者給套件之ensureBins(opt)之opt原樣, 同fsEnsureBins(未給與不給相同; 一般物件者其自有屬性視同直接給在opt; 非一般物件或不可讀同步拋出E_ARG, 訊息恰為'invalid opt: must be a readable object')
  * @param {String|Array} [opt.names=null] 輸入只計部分檔之名稱或其陣列, 預設null為全部, 空陣列回傳0
- * @param {String} [opt.mirror=undefined] 輸入鏡像, 給了即優先於W_BIN_MIRROR(空字串為不使用鏡像), 使用鏡像者每個來源另加1次
+ * @param {String} [opt.mirror=undefined] 輸入鏡像, 給了即優先於W_BIN_MIRROR(空字串或只有空白者為不使用鏡像), 使用鏡像者每個來源另加1次
  * @param {Boolean} [opt.offline=undefined] 輸入是否離線, 給了即優先於W_BIN_OFFLINE, 離線者不加取主幹清單之上限
  * @param {Number} [opt.totalMs=600000] 輸入每個檔下載之整體時間上限毫秒數, 規則同fsEnsureBins
  * @param {Number} [opt.stallMs=30000] 輸入停滯毫秒數(主幹模式取主幹清單之上限), 規則同fsEnsureBins

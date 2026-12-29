@@ -1,6 +1,7 @@
 import cp from 'child_process'
 import isbol from './isbol.mjs'
 import isfun from './isfun.mjs'
+import isThenable from './isThenable.mjs'
 import isestr from './isestr.mjs'
 import execSysRoot from './_execSysRoot.mjs'
 import iseint from './iseint.mjs'
@@ -791,7 +792,7 @@ function driveSync(g, exec, timeout) {
         let out = null
         try {
             out = exec(cmd.prog, cmd.args, { src, timeout, maxBuffer: MAX_BUFFER })
-            if (out !== null && typeof out === 'object' && typeof out.then === 'function') {
+            if (isThenable(out)) {
                 try {
                     out.then(null, () => {})
                 }

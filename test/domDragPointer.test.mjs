@@ -848,4 +848,101 @@ describe(`domDragPointer`, function() {
         }
     })
 
+    describe('opt.useEscToCancel', function() {
+
+        let on = { useEscToCancel: true }
+        let esc = (extra = {}) => ({ key: 'Escape', isComposing: false, ...extra })
+
+        it('should end the drag with free(cancel) and keep the key from the rest of the page, for mouse, touch and pen', function() {
+            //規格: 拖曳中按Esc即解鎖並發free(reason為'cancel', event為該次keydown); 該次按鍵取消預設行為並停止傳遞; 其後至放開不再發事件
+            let cases = [
+                ['mouse', md(10), mm(20), mm(30), mu()],
+                ['touch', td(2, 10), tm(2, 20), tm(2, 30), tu(2)],
+                ['pen', td(2, 10, true, 'pen'), tm(2, 20, 'pen'), tm(2, 30, 'pen'), tu(2, 'pen')],
+            ]
+            for (let [type, down, move, move2, up] of cases) {
+                for (let key of ['Escape', 'Esc']) {
+                    let t = mk(on)
+                    t.ele.dispatch('pointerdown', down)
+                    t.win.dispatch('pointermove', move)
+                    let e = t.win.dispatch('keydown', esc({ key }))
+                    assert.strict.deepStrictEqual([e.defaultPrevented, e.propagationStopped], [true, true])
+                    t.win.dispatch('pointermove', move2)
+                    t.win.dispatch('pointerup', up)
+                    assert.strict.deepStrictEqual(t.seq, ['press:10', 'drag:20', 'free'], type)
+                    let m = t.full[2][1]
+                    assert.strict.deepStrictEqual([m.pointerType, m.reason], [type, 'cancel'])
+                    assert.strict.ok(m.event === e)
+                    //取消後可再拖曳
+                    t.ele.dispatch('pointerdown', down)
+                    assert.strict.deepStrictEqual(t.seq.slice(3), ['press:10'])
+                }
+            }
+        })
+
+        it('should leave the key alone when not dragging, after the end of a drag, while composing, and for other keys', function() {
+            let t = mk(on)
+            let key = (init) => {
+                let e = t.win.dispatch('keydown', init)
+                return e.defaultPrevented || e.propagationStopped
+            }
+            assert.strict.deepStrictEqual(key(esc()), false)
+            t.ele.dispatch('pointerdown', md(10))
+            assert.strict.deepStrictEqual([key(esc({ isComposing: true })), key({ key: 'Enter' }), key({ key: 'e' })], [false, false, false])
+            assert.strict.deepStrictEqual(t.seq, ['press:10'])
+            t.win.dispatch('pointerup', mu())
+            assert.strict.deepStrictEqual(key(esc()), false)
+            t.ele.dispatch('pointerdown', md(10))
+            t.win.dispatch('pointercancel', { pointerType: 'mouse', pointerId: 1 })
+            assert.strict.deepStrictEqual(key(esc()), false)
+            t.ele.dispatch('pointerdown', md(10))
+            t.win.dispatch('keydown', esc())
+            assert.strict.deepStrictEqual(key(esc()), false) //取消後再按者交給頁面
+            assert.strict.deepStrictEqual(t.seq, ['press:10', 'free', 'press:10', 'free', 'press:10', 'free'])
+        })
+
+        it('should not take the key after the window lost focus until the pointer moves again with a button held', function() {
+            //規格: 視窗失去焦點者可能收不到放開, 殘留之鎖不攔截頁面之Esc
+            let t = mk(on)
+            t.ele.dispatch('pointerdown', md(10))
+            t.win.dispatch('blur')
+            let e = t.win.dispatch('keydown', esc())
+            assert.strict.deepStrictEqual([e.defaultPrevented, e.propagationStopped, t.seq], [false, false, ['press:10']])
+            t.win.dispatch('pointermove', mm(20))
+            t.win.dispatch('keydown', esc())
+            assert.strict.deepStrictEqual(t.seq, ['press:10', 'drag:20', 'free'])
+        })
+
+        it('should remove its listeners on clear, and leave the key alone afterwards', function() {
+            let t = mk(on)
+            assert.strict.deepStrictEqual([t.win.types().includes('keydown'), t.win.types().includes('blur')], [true, true])
+            assert.strict.deepStrictEqual(t.win.hs.keydown.map((h) => h.opts), [{ capture: true }]) //內層元素停止傳遞時仍收得到, 並先於頁面之處理
+            t.ele.dispatch('pointerdown', md(10))
+            t.dp.clear()
+            assert.strict.deepStrictEqual([t.ele.nListeners(), t.win.nListeners()], [0, 0])
+            let e = t.win.dispatch('keydown', esc())
+            assert.strict.deepStrictEqual([e.defaultPrevented, t.seq], [false, ['press:10']])
+        })
+
+        it('should tell once with opt.debug that an invalid value is replaced by the default', function() {
+            let got = []
+            mk({ useEscToCancel: 'yes', debug: true, funLog: (msg) => got.push(msg) })
+            assert.strict.deepStrictEqual(got, ['[wsemi domDragPointer] invalid opt.useEscToCancel: must be a boolean, using default false'])
+        })
+
+        it('should not listen to the keyboard unless the option is exactly true', function() {
+            let bads = [undefined, null, false, 1, 'true', {}, new Boolean(true)] // eslint-disable-line no-new-wrappers
+            for (let v of bads) {
+                let t = mk({ useEscToCancel: v })
+                assert.strict.deepStrictEqual(t.win.types(), ['pointercancel', 'pointermove', 'pointerup'])
+                t.ele.dispatch('pointerdown', md(10))
+                assert.strict.deepStrictEqual(t.win.dispatch('keydown', esc()).defaultPrevented, false)
+                assert.strict.deepStrictEqual(t.seq, ['press:10'])
+            }
+            assert.strict.deepStrictEqual(mk(undefined).win.types(), ['pointercancel', 'pointermove', 'pointerup'])
+            assert.strict.deepStrictEqual(mk(Object.create({ useEscToCancel: true })).win.types(), ['pointercancel', 'pointermove', 'pointerup'])
+        })
+
+    })
+
 })

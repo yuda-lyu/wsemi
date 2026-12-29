@@ -395,6 +395,7 @@ let B = {}
         { key: 'cbStderr', poison: (h) => h.rec('cbStderr'), go: async () => await ep({}, 'process.stderr.write("e")') },
         { key: 'codeCmd', poison: () => 'big5', go: async () => await ep({}, SC_BIG5) },
         { key: 'cwd', poison: () => NOFOLDER, go: async () => await ep({}, SC_CWD) },
+        { key: 'env', poison: () => ({ WSEMI_OWNOPT_POISON: 'p' }), go: async () => await ep({}, SC_ENV) },
         { key: 'onTrace', poison: (h) => h.rec('onTrace'), go: async () => await ep({}) },
         { key: 'debug', poison: () => true, go: async () => await ep({ codeCmd: 'no-such-encoding-zz' }) },
         { key: 'funLog', poison: (h) => h.rec('funLog'), go: async () => await ep({ debug: true, codeCmd: 'no-such-encoding-zz' }) },

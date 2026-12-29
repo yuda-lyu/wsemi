@@ -274,7 +274,7 @@ describe(`getDiagBriefErr format error`, function() {
     it(`should build 'operation failed (code E_...)' for the fixed codes of this package, while the fs error helpers keep the message of such errors`, function() {
         //規則27: 本套件之固定代碼在允許集合內; fs系之錯誤轉換(fsErrCode)不認E_*, 本套件自建錯誤之訊息(固定詞彙)不被改寫為operation failed
         let cs = CODES.WSEMI.filter((c) => c.startsWith('E_'))
-        assert.strict.deepStrictEqual(cs.length, 18)
+        assert.strict.deepStrictEqual(cs.length, 22)
         for (let c of cs) {
             let e = mk(`fixed words of ${c}`, c)
             let r = fe(e)

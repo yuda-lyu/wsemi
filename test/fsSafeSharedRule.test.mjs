@@ -473,7 +473,7 @@ describe(`Safe系Core之opt鍵: 只讀所支援者且依序預讀(readCoreOpt)`,
     let readsOf = (core) => {
         let reads = []
         let o = {}
-        for (let [k, v] of Object.entries({ fs, path, onTrace: null, retries: 0, overwrite: false, useBackupFallback: false, backupFallbackCodes: [], backupName: null, createParent: true, funLog: null, logDetail: false })) {
+        for (let [k, v] of Object.entries({ fs, path, onTrace: null, retries: 0, overwrite: false, useBackupFallback: false, backupFallbackCodes: [], backupName: null, createParent: true, followLink: false, name: 'a', nameOld: 'b', nameNew: 'c', funLog: null, logDetail: false })) {
             Object.defineProperty(o, k, {
                 enumerable: true,
                 get() {
@@ -492,8 +492,9 @@ describe(`Safe系Core之opt鍵: 只讀所支援者且依序預讀(readCoreOpt)`,
     for (let [name, core, mid] of [
         ['fsCopyFileSafeCore', fsCopyFileSafeCore, []],
         ['fsCopyFolderSafeCore', fsCopyFolderSafeCore, ['overwrite']],
-        ['fsRenameFileSafeCore', fsRenameFileSafeCore, ['overwrite', 'useBackupFallback', 'backupFallbackCodes', 'backupName']],
+        ['fsRenameFileSafeCore', fsRenameFileSafeCore, ['overwrite', 'useBackupFallback', 'backupFallbackCodes', 'backupName', 'followLink', 'nameOld', 'nameNew']],
         ['fsRenameFolderSafeCore', fsRenameFolderSafeCore, ['overwrite', 'backupName']],
+        ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, ['createParent', 'followLink', 'name']],
     ]) {
         it(`should read the supported opt keys of ${name} once each in order, and no others`, function() {
             assert.deepStrictEqual(readsOf(core), [...HEAD_KEYS, ...mid, ...TAIL_KEYS])

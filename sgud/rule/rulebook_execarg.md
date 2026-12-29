@@ -4,7 +4,7 @@
 
 ## R-EXEC-ARG-01 外部程序三函數之輸入檢測:必須參數先於任何程序之建立或殺程序、不轉型、訊息固定且不回顯值
 
-- **依據**: 輸入規格 `C:\opensrcOper\dspec\輸入參數之檢測機制.md` K1(種類由程式碼宣告)、K2(必須參數)、K3(opt 鍵非預期視為未給)、K4(檢測之值即使用之值)、K5(不互轉)、K6(安全整數)、K7(數字字串)、K9/V20(訊息不回顯輸入值)、V8(轉傳之鍵由下游檢)、V17(檢測先於副作用)、V19(訊息格式)、§5.1(Promise 者 reject,不同步拋)、§11(安全相關 fail-closed);盤點報告 `wsinv-審計報告.md` 〈不符清單〉`execProcess`、`execProcessKillPid`、`execJsCode` 三列與 W-05;專案原則 14(不做舊版相容).
+- **依據**: 輸入規格《輸入參數之檢測機制》 K1(種類由程式碼宣告)、K2(必須參數)、K3(opt 鍵非預期視為未給)、K4(檢測之值即使用之值)、K5(不互轉)、K6(安全整數)、K7(數字字串)、K9/V20(訊息不回顯輸入值)、V8(轉傳之鍵由下游檢)、V17(檢測先於副作用)、V19(訊息格式)、§5.1(Promise 者 reject,不同步拋)、§11(安全相關 fail-closed);盤點報告 `wsinv-審計報告.md` 〈不符清單〉`execProcess`、`execProcessKillPid`、`execJsCode` 三列與 W-05;專案原則 14(不做舊版相容).
 - **原缺陷(2026-11-18 以子行程「攔截替身」於 HEAD 實測,替身阻擋、未真的建立程序或殺程序)**:
   - `execProcessKillPid` 以 `Number()` 轉型後交 `tree-kill`:`null`、`''`、`' '`、`0`、`-0`、`[]` 皆得 pid 0(Windows 為 `taskkill /pid 0 /T /F`,POSIX 為 `kill(0)` 殺本行程群組),`-1` 照交(POSIX `kill(-1)` 殺所有可殺之程序),`true` 得 1,`'0x10'` 得 16,`1.5` 經 `parseInt` 得 1,`4294967294` 經 int 轉換環繞為 -2(POSIX 殺行程群組);39 種無效形中 **29 種於修前會呼叫 tree-kill**;訊息回顯原值(`pid[abc] kill failed: pid must be a number`).
   - `execProcess` 之 `prog`:spawn／execFile 模式由 node 拒收(原生訊息),**exec 模式 `quote()` 內 `String()` 把 `undefined`、`null`、物件、數字轉成字串當指令,空字串 `''` 時 `args[0]` 成為被執行之指令**(`execProcess('', ['x'], { mode: 'exec' })` 執行 `x`);95 格(19 種無效 prog × 5 模式組合)中 **91 格於修前會建立程序**、args 無效 145 格中 89 格;`args` 元素 `undefined`／`null`／`true`／物件被 node 轉成 `'undefined'`／`'null'`／`'true'`／`'[object Object]'` 照常傳給程式;原生錯誤與引號訊息回顯 prog;`codeCmd` 不支援時 reject 並回顯標籤.
@@ -22,3 +22,29 @@
 - **盤點指令**: Grep `src/` 之 `execProcess\(|execProcessKillPid\(|execJsCode\(`(wsemi 內部呼叫端:`execCli`、`execCliSession` 之 `execProcessKillPid(proc.pid)` 與 `execProcess` 之逾時 `execProcessKillPid(r.pid)`,引數皆為子進程之 pid 數字,不受影響);下游自有套件見破壞性變更第 73 項;`execCli`、`execCliSession`、`execCliJsonRpc`、`execProcessPortPids*` **不在本規則**(`execSpawnError` 不傳 `fixed` 者行為不變).
 - **已知限制 / 待裁示**: ①`execProcess` 之 `opt.cwd` 不存在之訊息仍回顯 cwd(`spawn[ENOENT]:\ncwd is not an existing folder: <cwd>`),V20 嚴格解讀應去值,但使用端 w-data-mseed 之測試(`test/api-WDataMseed.test.mjs:347`)與 JSDoc 比對該整句,且派工僅列 prog、args、env,未改;`execCli`／`execCliSession` 同形(`ENOENT: cwd is not an existing folder: <cwd>`)待後批統一.②args 元素之種類「字串或有限數字」為本批所宣告(原 node 轉任何值為字串,含數字);改「僅字串」為一行改動(`typeof v === 'number'` 分支移除),會使傳數字之呼叫端(如 `['/pid', pid]`)改為 reject.③`execJsCode` 載入錯誤之固定詞彙使「目標檔所依賴之套件不存在」之診斷失去套件名(呼叫端仍可由 `code` 得知為 `ERR_MODULE_NOT_FOUND`).④`execProcessKillPid` 之 tree-kill 失敗訊息(Windows 為 taskkill 之系統字碼頁輸出,含 pid)未改固定詞彙(`fsErrCode` 僅收字串之 code,tree-kill 之錯誤 code 為數字).⑤`execProcess` 之 `mode` 以外之 `opt` 鍵(`cbStdout`、`cbStderr`、`useChcp`、`cwd` 等)非預期時靜默改預設,`opt.debug` 只對 `timeout`、`codeCmd` 警告(同修前,未擴).
 - **變更紀錄**: 2026-11-18(ws492f)新增本規則;破壞性變更第 73 項.
+
+## R-EXEC-STDIN-01 `execProcess` 三種模式皆於啟動後立即結束子程序之標準輸入
+
+- **依據**: 使用端回報(2026-12-29,晚於 1.9.129): 會讀標準輸入之程式於 `execProcess` 下永久停住.實測改前三種模式皆停住至 `opt.timeout`,未給 `opt.timeout` 者不落定;`execCli` 本即結束標準輸入.
+- **規則**:
+  1. 子程序建立後先對 `r.stdin` 掛 `'error'` 監聽再 `end()`,子程序讀到的是空內容.先掛監聽: 子程序先結束或未能啟動時寫端會發出 `'error'`(如 `EPIPE`),沒有監聽即成未捕捉之例外.
+  2. `r.stdin` 可能不存在(`EMFILE`、`ENFILE` 時 Node 未建立),須先判定.
+  3. 不提供餵入標準輸入之選項: 要餵者用 `execCli` 之 `opt.input`,要持續往來者用 `execCliSession`.
+- **已知限制**: 以標準輸入結束作為停止訊號之程式會立即結束;其輸出照常收取.
+- **測試**: `test/execProcessStdinEnv.test.mjs`(三種模式讀到空內容即結束、子程序先結束、未能啟動、寫端出錯不成未捕捉例外).
+- **盤點指令**: Grep `src/execProcess.mjs` 之 `stdin`: `on('error'` 與 `end()` 各一處,位於三種模式共用之段落.
+- **變更紀錄**: 2026-12-29 wa1929 新增;破壞性變更第 203 項.
+
+## R-EXEC-QUOTE-01 `execProcess` 之 `exec` 模式,陣列型 `args` 之每個元素恰為一個參數
+
+- **依據**: 使用端之外審(2026-12-29,晚於 1.9.129).改前只對含空白者加引號,`a&b` 之後半被當成另一條指令執行.
+- **規則**(單一實作 `src/_execShellQuote.mjs`,平台以引數給定供測試):
+  1. 已含雙引號之元素視為呼叫端自行處理,原樣串接(兩平台相同).
+  2. **Windows(`cmd.exe`)**: 空字串寫成 `""`;含空白或 `& | < > ^ ( ) % , ; =` 任一者以雙引號包住,尾端連續之反斜線加倍(否則該反斜線使收尾之引號成為參數之內容).清單以真實 `cmd.exe` 對每個 ASCII 符號逐一實測: 對執行檔有影響者為空白與 `& | < > ^`,對批次檔另有 `, ; =`;`( )` 於指令群組內為語法,`%` 包住後展開之內容不再被拆開.
+  3. **Windows 之換行**: `cmd.exe` 之參數內無法表示換行(其後之指令全部不執行而離開碼仍為 0),含 `\r`、`\n` 之元素於建立任何子程序之前以 `invalid args[i]: must not contain a line break in exec mode` 拒絕.字串型 `args` 與其他兩種模式不檢查.
+  4. **其他平台(`sh`)**: 只含英數字與 `_ @ % + = : , . / -` 者原樣,其餘(含空字串與換行)以單引號包住,內容之單引號寫成 `'\''`;變數、萬用字元、反引號皆不展開.
+  5. 字串型 `args` 為呼叫端自組之指令列,原樣串接.`prog` 只在含空白時加引號(可為 shell 語法),不套本規則.
+- **已知限制**: ①`%名稱%` 於雙引號內仍會被 `cmd.exe` 展開(該變數存在時),沒有可靠之寫法可擋;內容不可預知者用 `spawn` 或 `execFile`.②延遲展開開啟時(登錄檔設定)`!名稱!` 亦會展開.③程式名含空白以外之特殊字元者由呼叫端自行加引號.
+- **測試**: `test/_execShellQuote.test.mjs`(兩平台之規則表;真實 `cmd.exe`、`sh` 往返: 執行檔與批次檔收到之參數與原值相同).
+- **盤點指令**: Grep `src` 之 `quoteShellArg`: 定義一處,使用一處(`execProcess`).Grep 下游 `src` 之 `mode:\s*['"]exec['"]`: 2026-12-29 為 0 處,只有一個套件把使用者給之 `mode` 與 `args` 轉交.
+- **變更紀錄**: 2026-12-29 wa1929 新增;破壞性變更第 204 項.

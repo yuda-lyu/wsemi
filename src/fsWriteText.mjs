@@ -17,7 +17,7 @@ import pickDiagOpt from './pickDiagOpt.mjs'
  * @param {Object} [opt={}] 輸入設定物件，只讀取其logDetail與funLog鍵(fs固定為Node內建)，讀取拋錯或非物件者視為未給，預設{}
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsWriteTextCore
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsWriteText] can not write file'，detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsWriteTextCore
- * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(寫檔或建立上層資料夾之Error物件，上層路徑之某一段為檔案者code為'ENOTDIR')，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fp: must be a file path'，不建立上層資料夾亦不寫檔(本機之Windows具名管道照常寫入，細節見fsWriteTextCore)；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
+ * @returns {Object} 回傳結果物件，提供鍵success代表寫入之檔案路徑字串，提供鍵error代表錯誤訊息(寫檔或建立上層資料夾之Error物件，上層路徑之某一段為檔案者code為'ENOTDIR')，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不查狀態即回傳error說明字串'invalid fp: must be a file path'，不建立上層資料夾亦不寫檔(本機之Windows具名管道照常寫入，細節見fsWriteTextCore)；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；寫入過程遇Node原生錯誤(讀寫、建立資料夾之失敗，error之訊息因此為固定詞彙加錯誤碼)者，結果物件另有不可列舉之cause為原錯誤，供程式判斷或診斷，引數無效、狀態不合等本套件自身之訊息則沒有；cause含路徑，不可原樣寫入記錄或回應
  * @example
  * need test in nodejs.
  *

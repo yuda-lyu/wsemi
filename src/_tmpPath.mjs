@@ -2,6 +2,7 @@ import getOptReader from './getOptReader.mjs'
 import { headBytes } from './_tmpName.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
 import randStr from './_randStr.mjs'
+import isFileName from './isFileName.mjs'
 
 
 //本檔為內部使用, 不由index匯出: genTmpFilePath之實作, 相依(fs、path、os、亂數、pid)由呼叫端注入, 供測試以替身驗證重試與失敗路徑(排程第920項b輪)
@@ -65,8 +66,13 @@ function tmpPathWith(ext, opt, deps) {
     //opt
     let rd = getOptReader('wsemi genTmpFilePath', opt, { keys: ['prefix', 'fd', 'posix', 'reserve'] })
 
-    //prefix, 一般之鍵(K3): 非字串或含不收之字元者視為未給
-    let prefix = rd('prefix', '', (v) => typeof v === 'string' && !reBadPrefix.test(v), 'a string without path separators, characters <>:"|?* or control characters', '\'\'')
+    //isPrefix, 前綴是否可用: 不含不收之字元, 且與其後之pid等組成之檔名合於檔名規則(isFileName之Windows嚴格規則, 不分平台): 孤立之代理碼元、組成後為保留裝置名(如'con.')者不可用
+    let isPrefix = (v) => {
+        return typeof v === 'string' && !reBadPrefix.test(v) && isFileName(`${headBytes(v, PREFIX_MAX)}${pid}.a`, { platform: 'win32', win32Strict: true })
+    }
+
+    //prefix, 一般之鍵(K3): 不可用者視為未給
+    let prefix = rd('prefix', '', isPrefix, 'a string without path separators, characters <>:"|?* or control characters, that makes a valid file name on every platform', '\'\'')
 
     //posix、reserve, 一般之鍵(K3): 須恰為布林
     let posix = rd('posix', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true

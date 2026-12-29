@@ -32,6 +32,7 @@
   3. `ps` 須為陣列(`Array.isArray`)且每個元素皆為非空、不含 NUL 之字串(只有一個元素時亦檢查);`length` 經 `readLength`(R-ARRAY-LENGTH-01,少報者不得略過其後路徑)、元素各只讀一次;不合或讀取拋錯一律同步拋 `Error('invalid ps: must be an array of non-empty strings without NUL characters')`;先於相依檢查.
   4. **判不出即拋錯,不回 `false`**: 任一路徑之實際位置無從判定(無權限、某段為懸空連結;只有一個路徑亦取其實際位置;其他路徑已重疊亦拋)為 `Error('invalid ps: must be paths whose real location can be read')`,`code` 為原錯誤之系統錯誤碼(懸空連結為 `EINVAL`;注入之 fs 所拋沒有代碼者不設);注入之 `path` 方法拋錯為 `invalid opt.path: must be an object whose methods do not throw`.訊息固定,不帶輸入值與原錯誤.身分判定之取狀態失敗同此:每一對之兩個方向皆判定完才回傳,不提早回 `true`,故結果與陣列順序無關(`['./a', './a/b']` 與對調一律相同).
   5. 沒有任兩個(空陣列、一個元素)回 `false`.
+  5a. **`opt.returnDetail`**(2026-12-29,晚於 1.9.129): 恰為 `true` 時回 `{ overlap, indexes }`,`indexes` 為重疊之兩個元素於 `ps` 之索引(由小到大;多對者取第 1 個索引最小、其次第 2 個最小者;沒有為 `null`),規則 4 所拋之 Error 另帶 `index`(取不到位置或狀態之元素).仍判定完全部各對才回傳.未給者之回傳與錯誤之屬性不變.測試: `test/fsPathTreeDetail.test.mjs`.
   6. Core 相依依 R-FS-DEPS-01 判斷類(缺漏同步拋出):`fs` 須 `statSync`、`realpathSync`、`lstatSync`;`path` 須 `relative`、`isAbsolute`、`resolve`、`dirname`、`basename`、非空字串 `sep`.
 - **不處理**: 判定依呼叫當下之檔案系統(之後連結被改指向者不在其內);硬連結之兩檔名視為同一檔(同 `isPathInside` 之身分判定);注入之 `path.relative` 回非字串者同 `isPathInside` 視為不在內(僅注入情境).
 - **收錄依據**: 收錄原則判準 1(使用端 4 套件需要,其中 2 套件各自以路徑文字比對而漏判經連結之重疊)與判準 2(延伸自 `isPathInside` 之 `opt.real`).

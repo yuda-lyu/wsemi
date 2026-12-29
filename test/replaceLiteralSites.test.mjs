@@ -16,6 +16,7 @@ let dirSrc = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src'
 //(c)刻意之$樣式站點全集(檔名\t取代字串之值); 新增或變更須同步更新規則帳本R-REPLACE-LITERAL-01之站點全集
 let INTENDED = [
     '_diagKit.mjs\t\\$&', //escRe: 正規式元字元跳脫(取代值\$&, 於字面文字前加反斜線)
+    '_execShellQuote.mjs\t$&$&', //quoteWin: /\\+$/ 之比對文字$&(尾端反斜線加倍)
     'cfinancial.mjs\t$1,$2', //千分位: /(\d+)(\d{3})/ 之捕獲群$1,$2
     'execCliCore.mjs\t$1$1\\"', //escapeWinArg: /(\\*)"/g 之捕獲群$1(反斜線加倍)
     'execCliCore.mjs\t$1$1', //escapeWinArg: /(\\*)$/ 之捕獲群$1(尾端反斜線加倍)

@@ -421,7 +421,13 @@ function isPlainEnv(v) {
  * @returns {Object} 回傳可交給spawn之env物件
  */
 function buildSpawnEnv(envExtra = undefined) {
-    let envSpawn = { ...process.env, PYTHONIOENCODING: 'utf-8' }
+    return mergeEnv({ ...process.env, PYTHONIOENCODING: 'utf-8' }, envExtra)
+}
+
+
+//mergeEnv, 把envExtra併入env底本envBase(同名以envExtra為準, Windows不分大小寫), 回傳新物件; envExtra非一般物件者視為未給; 供buildSpawnEnv與execProcess之opt.env共用
+function mergeEnv(envBase, envExtra) {
+    let envSpawn = { ...envBase }
     if (isPlainEnv(envExtra)) {
         if (process.platform === 'win32') {
             let ks = Object.keys(envExtra).map((k) => k.toLowerCase())
@@ -471,4 +477,5 @@ let execCliCore = {
 }
 
 
+export { mergeEnv }
 export default execCliCore

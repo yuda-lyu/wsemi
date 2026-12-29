@@ -410,7 +410,7 @@ describe('chkReadable', function() {
             }
             assert.strict.deepStrictEqual(chkReadable(o, { elements: 'all' }), '')
             assert.strict.deepStrictEqual(chkReadable(o, { elements: 'first' }), '')
-            // 偽造標籤之物件: first依標籤判陣列(同isarr)而讀length, 但length為存取器不呼叫; all依Array.isArray不讀
+            // 偽造標籤之物件: first與all皆依Array.isArray判陣列, 不讀其length與元素
             let forged = {
                 [Symbol.toStringTag]: 'Array',
                 get length() {
@@ -420,7 +420,7 @@ describe('chkReadable', function() {
             assert.strict.deepStrictEqual(chkReadable(forged, { elements: 'first' }), '')
             assert.strict.deepStrictEqual(chkReadable(forged, { elements: 'all' }), '')
             assert.strict.deepStrictEqual(n, 0)
-            assert.strict.deepStrictEqual(isarr(forged), true) // 同源: isarr亦依標籤
+            assert.strict.deepStrictEqual(isarr(forged), true) // isarr依標籤, 與本函數不同
         })
         it('first: reads [0] directly only when length is 1, calling an accessor exactly once; other lengths and all, deep never call it', function() {
             //R-READABLE-01: elements為'first'者同isearr. 每列: [說明, 產生陣列(f為[0]之getter), first之結果, first呼叫次數]
@@ -433,7 +433,7 @@ describe('chkReadable', function() {
                 ['one element, getter throws', (f) => withAcc([0], f), bad, ELEM, 1],
                 ['one element, getter is fine', (f) => withAcc([0], f), ok, '', 1],
                 ['two elements, getter throws', (f) => withAcc([0, 1], f), bad, '', 0],
-                ['forged tag with length 1, getter throws', (f) => withAcc({ [Symbol.toStringTag]: 'Array', length: 1 }, f), bad, ELEM, 1],
+                ['forged tag with length 1, getter throws', (f) => withAcc({ [Symbol.toStringTag]: 'Array', length: 1 }, f), bad, '', 0], //偽稱Array之物件不是陣列, 不讀
                 ['Proxy of a one-element array, getter throws', (f) => new Proxy(withAcc([0], f), {}), bad, ELEM, 1],
             ]
             for (let [lab, mk, f, exp, cntExp] of rows) {

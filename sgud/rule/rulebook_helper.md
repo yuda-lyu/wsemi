@@ -35,7 +35,7 @@
   1. **名稱**: `prefix(截至 150 個 UTF-8 位元組) + pid + '.' + 8 碼英數 + ('.' + ext)`;截短與既有暫存名截短共用 `src/_tmpName.mjs` 之 `headBytes`(依碼位,不拆代理對、不切多位元組字元;孤立代理碼元以 3 位元組計).一段至多 150 + 10 + 1 + 8 + 1 + 32 = 202 位元組.
   2. **亂數**: `crypto.randomBytes` 拒絕取樣(位元組 ≥ 248 捨棄,`% 62`),無模偏差;位元組轉字元為內部 `src/_randStr.mjs` 之單一實作,與 `genID` 共用(2026-12-24 抽出,行為不變;來源不同: 本函數為 Node 之 `randomBytes`,`genID` 為 Web Crypto,見 R-PRNG-01 規則 2 之 a).
   3. **ext**: 可帶一個開頭之點;以點分隔之英數、`_`、`-` 段,至多 32 字元;未給(undefined、null、`''`)無副檔名;給了而無效同步拋錯(固定訊息).
-  4. **opt**: `prefix`、`posix`、`reserve` 為一般之鍵(K3,非預期 → 預設);`prefix` 不收路徑分隔字元(`/`、`\`)、Windows 檔名禁用字元(`< > : " | ? *`,同 `isFileName` 之 Windows 字元集;不分平台、遠端亦同,使同一前綴之結果不依執行平台)與控制字元(含 NUL、DEL)(排程第920項b輪外審補 `< > " | ? *`);`fd` 為寫入目標(`rd.strict`:給了而非「非空且不含 NUL 之字串」即拋;opt 非一般物件亦拋).
+  4. **opt**: `prefix`、`posix`、`reserve` 為一般之鍵(K3,非預期 → 預設);`prefix` 不收路徑分隔字元(`/`、`\`)、Windows 檔名禁用字元(`< > : " | ? *`,同 `isFileName` 之 Windows 字元集;不分平台、遠端亦同,使同一前綴之結果不依執行平台)與控制字元(含 NUL、DEL)(排程第920項b輪外審補 `< > " | ? *`);另須使組成之檔名合於 `isFileName(…, { platform: 'win32', win32Strict: true })`(2026-12-29,晚於 1.9.129;不分平台):孤立之代理碼元、組成後為保留裝置名者(`con.`、`NUL.x`、`com` 加 pid 為 1～9)不可用.先截短再判定.不可用者整個前綴略去而不淨化(同本函數其他一般之鍵),以外來檔名為前綴者由使用端先經 `sanitizeFileName`;`fd` 為寫入目標(`rd.strict`:給了而非「非空且不含 NUL 之字串」即拋;opt 非一般物件亦拋).
   5. **本機**(預設): `path.resolve(fd ?? os.tmpdir(), 名稱)`;不建資料夾.
   6. **遠端**(`posix: true`): `path.posix.join(fd, 名稱)`,不碰本機檔案系統;須給 `fd`;不可與 `reserve` 併用(皆拋錯).
   7. **預留**(`reserve: true`): `openSync(路徑, 'wx')` 後關閉;`EEXIST` 換名重試至多 5 次(用盡拋 `operation failed (code EEXIST)`);其他錯誤即拋(經 `fsErrSan`,不帶路徑);關閉失敗先刪本次建立之檔再拋.
@@ -50,6 +50,7 @@
   2. `maxLen` 為有效整數(`iseint(…, { use: 'count' })`,0~4294967295,數字字串可)時委派 `strTruncate`(UTF-16 碼元計長、超長補 `'...'`、不切開代理對〔R-STR-CUT-01〕);未給或非預期 → 不截斷(K3),不拋錯.
   3. 非原始字串 → `''`;永不拋錯.
   4. `execCliFailDetail` 之 stderr 壓行與截斷改為 `strOneline(stderr, n)`:對修前不拋錯之全部輸入逐位相同;修前於 `n` 為大於 4294967295 之安全整數且 stderr 壓行後非空時經 `strTruncate` 拋 `invalid maxLen`(違其「永不拋錯」),現回完整壓行後之文字(既有缺陷之修正,列為待裁示).
+  5. **`opt.useCleanCtl`(第 3 引數,預設 `false`;2026-12-29,wb1930,晚於 1.9.129)**: 為 `true` 時,先把控制字元(C0、DEL、C1)與改變文字方向之字元換成空白,再依規則 1 壓行.供外來文字寫入單行紀錄: 未換者可在終端機改寫已輸出之內容.未給者逐位同前.
 - **測試**: `test/strOneline.test.mjs`(行為表 4 列;與「壓行後交 `strTruncate`」於 0~110 各長度同值);`test/execCliFailDetail.test.mjs`(既有 + 大 n 不拋錯一案).
 
 ## R-STR-CUT-01 截斷字串而輸出給人看或寫檔者,切點不得落在一對代理碼元中間
@@ -101,7 +102,8 @@
 - **不判斷**: 主機是否存在或為內部位址、是否允許查詢字串與片段(使用端自判);反斜線依 URL 標準視同 `/`,依主機放行者須比對 `new URL(v).hostname`.
 - **執行環境**: ④以所在環境之 URL 實作為準(Node 24 與 Chromium 159 對拍約 5700 筆判定一致,少數 `hostname` 寫法不同).
 - **刻意不改用**: 內部 `_binRules`(只收 https)、`fsDownloadFileCore`、`fsDownloadFileVerifyCore`、`fsEnsureBinsCore` 之網址檢查各有自己之契約(收前後空白或只收 https 等),改用非逐位相同,故不改.
-- **測試**: `test/isHttpUrl.test.mjs`(規格範例表、各列、`opt`).
+- **測試**: `test/isHttpUrl.test.mjs`(規格範例表、各列、`opt`)、`test/isHttpUrlBase.test.mjs`.
+- **`opt.base`(2026-12-29,wb1930,晚於 1.9.129)**: 給了有效之 http／https 絕對網址者,`v` 亦可為相對網址: 以 `new URL(v, base)` 解析,結果須仍為 http／https,其餘條件(空白、控制字元、`noAuth`)照舊判定.供判定轉址之 `Location` 標頭、網頁內之連結.`base` 無效者視為未給(K3),即只收絕對網址,不會因此放寬.未給者固定種子 33,000 組與修改前 0 差異.
 
 ## R-ENC-RFC5987-01 `encodeRfc5987(s)` 依 RFC 8187 之 attr-char
 
@@ -165,7 +167,7 @@
 
 ## R-CLONE-DATA-01 複製使用端之任意資料後交出者,一律經公開函數 `cloneData`
 
-- **依據**: 打包後之 CommonJS 環境內,lodash 之 `cloneDeep` 以 `buffer.slice()` 複製 `Buffer`,得到的是同一塊記憶體;且對最外層之 `Error`、`URL`、`Blob`、函數、`BigInt64Array`、`SharedArrayBuffer` 回空物件.`cache` 因而交出與快取共用記憶體之值,或把值變成 `{}`(晚於 1.9.128).使用者 2026-12-27 裁定公開為 `cloneData(data)`: 任何值皆收,沒有無效輸入,沒有選項.
+- **依據**: 打包後之 CommonJS 環境內,lodash 之 `cloneDeep` 以 `buffer.slice()` 複製 `Buffer`,得到的是同一塊記憶體;且對最外層之 `Error`、`URL`、`Blob`、函數、`BigInt64Array`、`SharedArrayBuffer` 回空物件.`cache` 因而交出與快取共用記憶體之值,或把值變成 `{}`(晚於 1.9.128).使用者 2026-12-27 裁定公開為 `cloneData(data)`: 任何值皆收,沒有無效輸入,沒有選項(2026-12-29 wb1930 起有一選項,見規則 7).
 - **規則**:
   1. 位元組值(`Buffer`、全部型別陣列、`DataView`、`ArrayBuffer`、`SharedArrayBuffer`)整塊複製而不共用記憶體,種類與原型不變;指向一段者只複製該段(複本之 `byteOffset` 為 0);同一物件出現多次者共用同一份複本;另掛於其上之屬性(含子類別之實例欄位)不複製: 得知有無須列舉全部索引鍵,1 MB 約需 50 毫秒以上,而複製本身約 0.3 毫秒.
   2. 無法複製者(`Error`、`URL`、`Blob`、函數、`Promise`、`WeakMap`、緩衝區已分離或縮小至不足之 `DataView` 等)不論在最外層或內層皆交回原物件.
@@ -173,6 +175,10 @@
   4. 執行環境沒有 `Buffer`、`SharedArrayBuffer`、`Float16Array` 者照常運作: 種類以內部槽判定,不取用全域之 `Buffer`.沒有 `SharedArrayBuffer` 而仍由 WebAssembly 取得共用記憶體者,其緩衝區本身無從認出而交回原物件(已知限制),指向其上之型別陣列照常複製.
   5. **使用處之判準**: 值可能為使用端之任意資料而複製後交出(或複製後改寫再交出)者用 `cloneData`;只複製本套件自己產生之純資料,或複本不交出者,沿用 lodash 之 `cloneDeep`.新增使用處須先依此判定.
   6. **說明之用字**: 不寫「完全獨立」「深層複製一切」: 無法複製者交回原物件,位元組值上之自訂屬性不複製,`Map` 之鍵為原參照.
+  7. **`opt.keepInstance`(預設 `false`;2026-12-29,wb1930,晚於 1.9.129)**: 為 `true` 時,類別實例(原型鏈不是該種類之原型與 `Object.prototype` 兩層者,含內建容器之子類別)不論在最外層或內層皆交回原物件: 含私有欄位或系統資源(連線、檔案代碼)之實例,複本之方法呼叫即拋錯.一般物件、陣列、`Map`、`Set`、`Date` 與位元組值照常複製,他執行環境者亦同.
+  8. **偽造標籤者交回原物件**(同上): 以 `Symbol.toStringTag` 之存取器自稱內建種類而內部槽不符者,`cloneDeep` 拋錯或得空物件,故先以內部槽確認(`isBrand`).
+  9. `opt` 有給物件才讀取: 本函數常於大量資料逐一呼叫,建立讀取器較複製小物件本身為慢.`isErr`、`getErrorMessage` 之選項同此作法.
 - **站點全集**(`cloneData` 11 檔 17 處): `cache` 2、`filepathToTree` 5、`composeToTree` 2、`alive`、`arr2dt`、`arrGroupByMaxmin`、`arrLookupByMaxmin`、`arrPull`、`arrPullAt`、`arrReverse`、`dtmapping` 各 1.**刻意不套**(`cloneDeep` 7 檔 8 處): `arrFilterByNum`、`arrFilterByPnum`(複本只供篩選,只交出轉換後之數字)、`arrSort`(本檔自建之 `{ key, value }`)、`domShowImages`(顯示選項,內含之函數須保留原參照)、`flattenToConn`(`treeObj` 所給之鍵路徑)、`fsTask`(紀錄檔讀出之 JSON 字典)、`treeObj`(本檔自建之鍵路徑,2 處).盤點指令: `Grep "\bcloneData\(|\bcloneDeep\(" src`.
+- **規則 7、8 之測試**: `test/cloneDataOpt.test.mjs`;未給選項者與修改前逐值相同: 固定種子 5,500 組 0 差異.
 - **測試**: `test/cloneData.test.mjs`(`src`、打包後之 UMD〔測試時自行打包〕、沒有 `Buffer` 與 `SharedArrayBuffer` 之環境)、`test/cloneDataUses.test.mjs`(規則 5: 10 個函數於 `src` 與打包後之 CommonJS 各以內含 `Buffer`、`Error`、函數之值核對;使用 `cloneDeep` 之檔須與上列「刻意不套」相同).**只測 `src` 看不出共用記憶體**: ES 模組形式之 lodash 取不到 `Buffer`,走的是另一支;打包後之案另以自備之 `shareDeep`(`buffer.slice()`)作對照,證明檢查方法測得出共用;同時斷言打包後之 `cloneDeep` 亦不再共用(w-package-tools 1.1.44 起於打包時修正).
 - **變更紀錄**: 2026-12-28 公開(原內部檔 `_cloneData`),增規則 5、6,10 檔改用(破壞性變更第 193 項);2026-12-27 新建(破壞性變更第 190 項).

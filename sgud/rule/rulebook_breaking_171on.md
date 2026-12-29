@@ -161,3 +161,45 @@
    - **以前**: 整次以 `invalid fp: must be an existing file`(`EINVAL`)失敗;`fsTask` 每輪皆為 `error` 事件而不派發任何變更.
    - **現在**: 該連結以所指檔案之內容計算雜湊,其餘檔案照常;`fsTask` 於所指檔案之內容改變時派發 `diff`.
    - **使用端要做什麼**: 不必改;原先避開此種資料夾之作法可移除.
+
+203.(2026-12-29 wa1929,晚於 1.9.129;R-EXEC-STDIN-01)`execProcess` 之子程序標準輸入,舊 → 新:
+   - **以前**: 三種模式皆不結束,會讀標準輸入之程式永久停住(或至 `opt.timeout`).
+   - **現在**: 啟動後立即結束,程式讀到空內容.
+   - **使用端要做什麼**: 不必改;要餵內容者用 `execCli` 之 `opt.input`,要保持開啟者用 `execCliSession`.
+
+204.(同上輪;R-EXEC-QUOTE-01)`execProcess` 之 `exec` 模式,陣列型 `args` 之元素,舊 → 新:
+   - **以前**: 只對含空白者加雙引號;`a&b`、`a>b` 之後半為另一條指令或導向,空字串消失,以反斜線結尾而含空白者吃掉收尾之引號,換行之後全部不執行而離開碼仍為 0;非 Windows 之 `$名稱`、萬用字元會展開.
+   - **現在**: 每個元素恰為一個參數;Windows 上含換行者 reject `invalid args[i]: must not contain a line break in exec mode`.已含雙引號者、字串型 `args`、`prog` 與另兩種模式不變.
+   - **使用端要做什麼**: 刻意以陣列元素傳 shell 語法(`|`、`>`、`&&`、`$名稱`、萬用字元)者,改以字串型 `args` 給整段指令列.
+
+205.(同上輪;R-FS-REALPATH-01 規則 7)Linux、macOS 上 `fsRealPath` 對含 `..` 之路徑,舊 → 新:
+   - **以前**: 先依字面消去 `..` 才解析,`link/../x` 得連結所在資料夾之 `x`.
+   - **現在**: 依作業系統之次序,得連結所指處上層之 `x`,與實際開檔之位置相同.Windows 不變.
+   - **使用端要做什麼**: 不必改;要字面結果者先自行 `path.resolve`.
+
+206.(同上輪;R-FS-LIST-01 規則 14)列舉資料夾之函數讀不到某一子資料夾時之錯誤,舊 → 新:
+   - **以前**: 只有訊息與 `code`,看不出是哪一夾.
+   - **現在**: 另帶 `rel`(相對於起點、以 `/` 相接,起點本身為 `''`):`fsTreeFolder`、`fsGetFilesInFolder`、`fsGetFoldersInFolder`、`fsTreeFolderWithHash`、`fsGetFilesWithHashInFolder`、`fsGetFolderBasicHash`、`fsSyncFolder`(與其 Core).訊息與 `code` 不變.
+   - **使用端要做什麼**: 比對錯誤之全部屬性之測試須更新;不可記錄相對路徑之處不整個輸出該錯誤.
+
+207.(同上輪;R-FS-DIAG-01 規則 5)`fsCopyFile`、`fsCopyFileCore` 之 `opt.funLog` 第 3 引數與 `opt.logDetail` 之輸出,舊 → 新:
+   - **以前**: 原錯誤本身.
+   - **現在**: `{ rel: '', err }`,與 `fsCopyFolder` 相同.
+   - **使用端要做什麼**: 由 `detail.err` 取錯誤.
+
+208.(同上輪;R-WATCH-ROOT-LINK-01、R-WATCH-ROOT-REPLACE-01、R-WATCH-DENIED-01、R-WATCH-ROOT-NAME-01、R-WATCH-WRITE-01)`fsWatchFolder`(與內部使用它之 `fsEvem`),舊 → 新:
+   - **以前**: ①監看路徑為連結者不監看而沒有通報;②監看路徑於兩次輪詢之間換成另一個資料夾者仍監看舊夾,初次掃描期間者 `ready` 可能不到;③夾內沒有權限列舉之子資料夾只有 `addDir`;④根之名稱如 `data~`、`.x.swp` 者沒有任何檔案事件;⑤初次掃描所得之檔一律於 `ready` 之前通知 `add`,寫到一半者內容不完整.
+   - **現在**: ①照常監看所指之資料夾;②派發 `unlinkDir` 後重新監看;③另派發 `error`: `{ fun: 'watcher', msg, fp }`;④照常派發;⑤修改時間不足 2 秒者待其寫完才通知,可能晚於 `ready`.
+   - **使用端要做什麼**: 不可把 `ready` 當成「全部檔案皆已通知」;等待寫完期間即被刪除之檔,`add` 與 `unlink` 皆不通知;監聽 `error`;不希望經連結監看者先以 `fsGetEntryKind` 判定.
+   - **下游**: 直接使用者只有 `w-data-syncer`,其相關測試 420 案中 2 案轉紅(根為連結;以剛寫入之檔之 `unlink` 作同步點),1.9.129 皆為綠;須由該套件配合,見 R-WATCH-ROOT-LINK-01、R-WATCH-WRITE-01.
+
+209.(同上輪;R-TMP-PATH-01 規則 4)`genTmpFilePath` 之 `opt.prefix` 使檔名於 Windows 不可用者(孤立之代理碼元、組成後為保留裝置名如 `con.`),舊 → 新:
+   - **以前**: 照用,所得之路徑寫不出檔案或指到裝置.
+   - **現在**: 與其他不可用之前綴相同,整個略去.`opt.debug` 之警告文字改為 `… or control characters, that makes a valid file name on every platform …`.
+   - **使用端要做什麼**: 以外來之檔名為前綴者先經 `sanitizeFileName`.
+
+210.(同上輪;R-BIN-ENSURE-01)`fsEnsureBins`、`fsEnsureBinsBudget` 之環境變數與鏡像網址,舊 → 新:
+   - (2026-12-29 wb1930: 本項關於 `W_BIN_CACHE` 首尾空白之敘述由第 211 項取代,仍去除首尾空白;`mirrorPath` 之敘述不變.)
+   - **以前**: `W_BIN_CACHE` 先去除首尾空白;`missing` 之 `mirrorPath` 以所給之鏡像字串組成,與實際請求之網址可能不同.
+   - **現在**: `W_BIN_CACHE` 與 `opt.cacheDir` 同一判定,Windows 上以空白結尾者為 `E_ARG`;`mirrorPath` 為正規化後之網址.
+   - **使用端要做什麼**: 命令提示字元寫 `set "W_BIN_CACHE=C:\cache"`,不寫 `set W_BIN_CACHE=C:\cache && …`(後者之值以空白結尾).

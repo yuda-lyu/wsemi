@@ -79,10 +79,17 @@ const RE_VAL = new RegExp(`(\\\\*)(["'])|(\\[)|((?:(?:${CRED_SCHEME_SRC})\\s+)?[
 const RE_JSON_KEY = /(?<!\\)(\\*)(["'])\s*:\s*$/
 const RE_JSON_LIT = /(?:null|true|false|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?=\s*(?:[,}\]\\]|$))/y
 
-//credKind為1(複數之tokens等)者其無引號值為數量者(12345、1,234、12.5k、100/200、12k/200k、null、true), 不是憑證; 前後可有終端機色碼, 其後可接跳脫之換行(內嵌之JSON)
+//終端機色碼(SGR): 跳脫字元本身, 或已成文字者(JSON、util.inspect、shell之\u001b、\x1b、\033、\e, 前可有任意個反斜線; 單行化與maskDiagCtrl換成之?)
+//  反斜線之前不可再有反斜線(lookbehind): 免得自一長串反斜線之每一個起各掃一次
+const SGR_SRC = '(?:[\\u001b?]|(?<!\\\\)\\\\+(?:u001b|x1b|033|e))\\[[0-9;:]*m'
+const RE_SGR = new RegExp(SGR_SRC, 'gi')
+
+//值起於上一個無引號值之內而超出該值者: 引號值(其前可有反斜線)、陣列、「方案 憑證」(addPairs用)
+const RE_VAL_OUT = new RegExp(`\\\\*["']|\\[|(?:${CRED_SCHEME_SRC})\\s`, 'iy')
+
+//credKind為1(複數之tokens等)者其無引號值為數量者(12345、1,234、12.5k、100/200、12k/200k、null、true), 不是憑證; 其後可接跳脫之換行(內嵌之JSON)
 //  須比對至值之結尾(數量之後另有其他字元者照遮); 各段之起首字元互不相同, 使成本為線性
-const SGR_SRC = '\\u001b\\[[0-9;]*m'
-const RE_QTY = new RegExp(`^(?:${SGR_SRC})*(?:[~<>=+-]{0,3}[0-9][0-9.,_/%+-]*(?:[kKmMbB](?:/[0-9][0-9.,_]*(?:[kKmMbB][,.]*)?|[,.]*))?|(?:null|true|false)[,.]*)(?:\\)[,.]*)?(?:(?:${SGR_SRC}|\\\\+[nrt])[,.]*)*$`)
+const RE_QTY = /^(?:[~<>=+-]{0,3}[0-9][0-9.,_/%+-]*(?:[kKmMbB](?:\/[0-9][0-9.,_]*(?:[kKmMbB][,.]*)?|[,.]*))?|(?:null|true|false)[,.]*)(?:\)[,.]*)?(?:\\+[nrt][,.]*)*$/
 
 //文字內以連字號相連之名稱緊接埠號或行號者(token-service:3000、src/token-utils:12): 主機名稱或檔名, 不是鍵
 const RE_KEY_COLON = /[A-Za-z0-9_-]:$/
@@ -256,7 +263,7 @@ let isObjLike = (v) => {
 }
 
 
-//readOpt, 讀設定之一個鍵(含繼承; 各鍵自try: 非物件、讀取拋錯〔拋錯之getter、已撤銷之Proxy〕或不存在為undefined), 供_diagEmitCore與pickDiagOpt共用
+//readOpt, 讀設定之一個鍵(含繼承; 各鍵自try: 非物件、讀取拋錯〔拋錯之getter、已撤銷之Proxy〕或不存在為undefined), 供_diagEmitCore用
 let readOpt = (o, k) => {
     try {
         if (!isObjLike(o)) {
@@ -1342,21 +1349,86 @@ let textKind = (s, i, key, tail) => {
 }
 
 
-//addPairs, 憑證鍵值對與Bearer之區間(只遮值, 保留鍵、分隔與引號)
+//stripSgr, 去掉終端機色碼之文字: 無色碼者回null, 否則{ t(去掉後之文字), at(t之位置換算為s之位置) }; at之查找為二分, 總成本為線性乘對數
+let stripSgr = (s) => {
+    let ps = [] //各段保留文字於t之起點
+    let ds = [] //各段之位移(s之位置減t之位置)
+    let t = ''
+    let i = 0
+    for (let m of s.matchAll(RE_SGR)) {
+        if (m.index > i) {
+            ps.push(t.length)
+            ds.push(i - t.length)
+            t += s.slice(i, m.index)
+        }
+        i = m.index + m[0].length
+    }
+    if (i === 0) {
+        return null
+    }
+    ps.push(t.length)
+    ds.push(i - t.length)
+    t += s.slice(i)
+    let at = (p) => {
+        let a = 0
+        let b = ps.length - 1
+        while (a < b) {
+            let c = (a + b + 1) >> 1
+            if (ps[c] <= p) {
+                a = c
+            }
+            else {
+                b = c - 1
+            }
+        }
+        return p + ds[a]
+    }
+    return { t, at }
+}
+
+
+//addPairs, 憑證鍵值對與Bearer之區間: 文字含終端機色碼者於去掉色碼之文字上比對, 再換算回原位置(色碼可在鍵名之內、鍵與值之間、引號之外; 值前後之色碼照留, 夾在值內者一併遮掉)
+let addPairs = (s, ivs, ext) => {
+    let c = stripSgr(s)
+    if (c === null) {
+        addPairsCore(s, ivs, ext)
+        return
+    }
+    let a = []
+    let b = ext ? [] : undefined
+    addPairsCore(c.t, a, b)
+    let end = (x) => (x[1] > x[0] ? c.at(x[1] - 1) + 1 : c.at(x[0]))
+    for (let x of a) {
+        ivs.push([c.at(x[0]), end(x), x[2], x[3]])
+    }
+    for (let x of b || []) {
+        ext.push([c.at(x[0]), x[1] === c.t.length ? s.length : end(x)])
+    }
+}
+
+
+//addPairsCore, 憑證鍵值對與Bearer之區間(只遮值, 保留鍵、分隔與引號)
 //cookie之值段內可能另有憑證鍵(cookie: none; token: x、{useCookie:true,password:"x"}), 而該鍵之值在段外: 遮罩區間照取整段, 續找位置則退回第一段之結尾
 //(無引號值之第一段止於空白、;、&、}、]或引號之前; 引號值與陣列值之第一段為整個值), 第一段內另有非cookie之憑證鍵者退回該鍵之起點, 使其後之憑證鍵與無此cookie鍵時一樣被找到; 相交之區間由applyIvs合併
-//值起於上一個cookie值段(止於oq.ve)內之cookie鍵不另取區間(各值段不重疊, 總成本為線性)
+//值起於上一個cookie值段(止於oq.ve)內之cookie鍵, 其值整個在該段內者不另取區間(各值段不重疊, 總成本為線性); 引號值與陣列之內容在段外者照取
+//無引號值之第一段(止於oq.ue)可能含後一欄之鍵(無空白之{token:abc,password:"x"}、{useCookie:true,cookie:"x"}): 自該值之起點續找, 該段內之鍵其值為引號值、陣列、「方案 憑證」或起於段尾者照取, 其餘之值已在該段內而略過(各段不重複掃描, 總成本為線性)
 //ext(選用)收整段命中範圍(鍵起至值與其結尾引號或']'止; 串流遮罩器之切點不得落在其內, 否則鍵與值被分在兩段而值不被遮)
-let addPairs = (s, ivs, ext) => {
+let addPairsCore = (s, ivs, ext) => {
     let re = RE_KEY //模組內共用之比對式(同步使用, 先重設lastIndex)
     re.lastIndex = 0
     let sc = { qf: 0 } //陣列值之掃描狀態(arrEnd)
-    let oq = { p: 0, le: -1, qs: [], qf: 0, ve: 0, nk: -1 } //外層引號之掃描狀態(outerEnd), 上一個cookie值段之結尾(ve), 下一個非cookie憑證鍵(nextKey)
+    let oq = { p: 0, le: -1, qs: [], qf: 0, ve: 0, ue: 0, ae: 0, nk: -1 } //外層引號之掃描狀態(outerEnd), 上一個cookie值段之結尾(ve), 上一個cookie陣列值之結尾(ae), 上一個無引號值第一段之結尾(ue), 下一個非cookie憑證鍵(nextKey)
     let m
     while ((m = re.exec(s)) !== null) {
         let st = m.index + m[0].length
         let isCk = m[1] === undefined
         let kind = textKind(s, m.index, m[0], m[1])
+        let nested = m.index < oq.ue //鍵在上一個無引號值之第一段內
+        RE_VAL_OUT.lastIndex = st
+        if (nested && st < (isCk ? oq.ve : oq.ue) && !RE_VAL_OUT.test(s)) {
+            re.lastIndex = kind === 0 ? m.index + 1 : st
+            continue
+        }
         RE_VAL.lastIndex = st
         let v = kind === 0 || (m[1] && s[st] === '{') ? null : RE_VAL.exec(s) //憑證字之後另有字元之鍵(tokenInfo、tokens)其值為物件者, 由其內各鍵各自判定
         if (v === null || (kind === 1 && v[4] !== undefined && RE_QTY.test(v[4]))) {
@@ -1365,8 +1437,13 @@ let addPairs = (s, ivs, ext) => {
         }
         let end = st + v[0].length
         let endExt = -1
-        if (isCk && st < oq.ve) {
-            re.lastIndex = Math.min(end, nextKey(s, st, oq))
+        let ae = v[3] !== undefined && !(isCk && st < oq.ae) ? arrEnd(s, st, sc) : -1 //陣列值之結尾(上一個cookie陣列值之內者已在其內而不找)
+        if (isCk && v[3] !== undefined) {
+            oq.ae = Math.max(oq.ae, ae)
+        }
+        if (isCk && st < oq.ve && Math.max(end, ae + 1) <= oq.ve) { //值(引號值只看其開引號)整個在上一個cookie值段內
+            re.lastIndex = v[4] === undefined ? Math.min(end, nextKey(s, st, oq)) : st
+            oq.ue = v[4] === undefined ? oq.ue : Math.max(oq.ue, Math.min(end, oq.ve))
             continue
         }
         let seg = end //第一段之結尾
@@ -1389,9 +1466,8 @@ let addPairs = (s, ivs, ext) => {
         }
         else if (v[3] !== undefined) {
             //陣列值取至對應之']'(巢狀陣列與引號內之']'不提早結束)
-            let e = arrEnd(s, st, sc)
-            ivs.push([st + 1, e])
-            end = Math.min(s.length, e + 1)
+            ivs.push([st < oq.ue ? st : st + 1, ae]) //起於上一個無引號值之內者連同[遮掉, 使兩區間合併為一個遮罩字樣
+            end = Math.min(s.length, ae + 1)
             seg = end
         }
         else {
@@ -1403,9 +1479,15 @@ let addPairs = (s, ivs, ext) => {
             ivs.push([st, end])
         }
         re.lastIndex = end //自值之後續找, 掃描總成本為線性
+        if (v[4] !== undefined && lit === null) {
+            oq.ue = Math.max(oq.ue, Math.min(seg, end)) //cookie之值段止於列尾或所在引號者, 其後不在遮罩範圍
+            re.lastIndex = st //其內可能另有鍵
+        }
+        else if (isCk) {
+            re.lastIndex = Math.min(end, nextKey(s, st, oq))
+        }
         if (isCk) {
-            oq.ve = end
-            re.lastIndex = Math.min(end, seg, nextKey(s, st, oq))
+            oq.ve = Math.max(oq.ve, end)
         }
         if (ext) {
             ext.push([m.index, Math.max(end, endExt)])

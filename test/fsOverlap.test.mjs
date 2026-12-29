@@ -256,14 +256,13 @@ describe(`重疊: 記憶體fs(R-FS-OVERLAP-01)`, function() {
         assert.strictEqual(r.error && r.error.code, 'EIO')
     })
 
-    it(`判定以實際操作之組法(path.resolve, 未提供者path.join)正規化後取實際路徑: 含'..'而實體解析指向他處者依正規化結果判定(規則1)`, async function() {
+    it(`含'..'之路徑: posix(path.sep為'/')依作業系統之次序展開後判定與操作(規則6), 其餘依path.join或path.resolve之結果(規則1)`, async function() {
         let m = makeMemFs(px, { files: { '/r/src/x': 'X', '/r/x/y/z': 'Z' }, links: { '/r/lnk': '/r/x/y' } })
-        //posix之實體解析: '/r/lnk/../src/sub'為'/r/x/src/sub'; path.resolve與path.join之結果(寫入所用)為'/r/src/sub'
-        let fsx = { ...m.fs, realpathSync: (v) => (v === '/r/lnk/../src/sub' ? '/r/x/src/sub' : m.fs.realpathSync(v)) }
-        for (let p of [px, { dirname: px.dirname, join: px.join }]) {
-            assert.deepStrictEqual(await fsCopyFolderCore('/r/src', '/r/lnk/../src/sub', { fs: fsx, path: p, useSync: false }), { error: MSG_C })
-        }
+        //posix之實體解析: '/r/lnk/../src/sub'為'/r/x/src/sub'; path.resolve與path.join之結果為'/r/src/sub'
+        assert.deepStrictEqual(await fsCopyFolderCore('/r/src', '/r/lnk/../src/sub', { fs: m.fs, path: { dirname: px.dirname, join: px.join }, useSync: false }), { error: MSG_C })
         assert.deepStrictEqual(m.ops, [])
+        assert.deepStrictEqual(await fsCopyFolderCore('/r/src', '/r/lnk/../src/sub', { fs: m.fs, path: px, useSync: false }), { success: 'done: /r/lnk/../src/sub' })
+        assert.deepStrictEqual([m.read('/r/x/src/sub/x'), m.has('/r/src/sub')], ['X', false])
     })
 
     it(`整份複製分支於事前判定之後才重疊(由複製端發現): 以同步之訊息reject(規則1)`, async function() {

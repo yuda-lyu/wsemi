@@ -243,6 +243,7 @@ let rows = [
     },
     {
         id: 'C-fsCopyFileCore',
+        rel: '',
         label: lb('fsCopyFile', 'copy file'),
         run: (o) => {
             let root = mk('C-cpf')
@@ -253,6 +254,7 @@ let rows = [
     },
     {
         id: 'C-fsCopyFileCore(async)',
+        rel: '',
         label: lb('fsCopyFile', 'copy file'),
         run: (o) => {
             let root = mk('C-cpf-a')
@@ -458,6 +460,7 @@ let rows = [
     },
     {
         id: 'W-fsCopyFile',
+        rel: '',
         origCode: 'EEXIST', //上層為檔案: 系統之碼為EEXIST, 結果改ENOTDIR(R-FS-MKDIR-CHK-01規則2)
         label: lb('fsCopyFile', 'copy file'),
         run: (o) => {
@@ -468,6 +471,7 @@ let rows = [
     },
     {
         id: 'W-fsCopyFile(opt throws)',
+        rel: '',
         label: lb('fsCopyFile', 'copy file'),
         run: (o) => {
             let root = mk('W-cpf-o')
@@ -1560,18 +1564,21 @@ describe(`R-FS-DIAG-01 corrections after the external reviews (ws1043b)`, functi
         assert.strict.deepStrictEqual(fs.readFileSync(fd, 'utf8'), 'f')
     })
 
-    //C1(外審C第2條, 判為不屬實之依據): 對外函數一律由原opt取診斷兩鍵(包裝經pickDiagOpt, fsWriteJson經fsDiagCtx), 類別實例之opt亦讀; Core以正規化後之opt取(見T4)
-    it(`C1 public functions read the diag keys of a class-instance opt alike: fsWriteText (wrapper) and fsWriteJson call funLog once`, function() {
+    //C1(外審C第2條, 判為不屬實之依據): 對外函數一律由原opt取診斷兩鍵(包裝經pickDiagOpt, fsWriteJson經fsDiagCtx), 兩者一致; Core以正規化後之opt取(見T4)
+    //  R-DIAG-01規則34(破壞性變更第225項): 只讀一般物件之自有鍵, 類別實例之opt與只在原型上之鍵視為未給(兩者一致); 對照為一般物件
+    it(`C1 public functions read the diag keys of opt alike: fsWriteText (wrapper) and fsWriteJson call funLog once for a plain object, and never for a class instance or an inherited key`, function() {
         class Opt {}
         let root = mk('C1')
         put(root, { 'isdir.txt': null, 'isdir.json': null })
         let got = []
         for (let run of [(o) => fsWriteText(path.join(root, 'isdir.txt'), 'x', o), (o) => fsWriteJson(path.join(root, 'isdir.json'), { a: 1 }, o)]) {
-            let lg = mkLog()
-            let r = run(Object.assign(new Opt(), { funLog: lg.funLog }))
-            got.push([r.error.code, lg.calls.length])
+            for (let mkOpt of [(o) => o, (o) => Object.assign(new Opt(), o), (o) => Object.create(o)]) {
+                let lg = mkLog()
+                let r = run(mkOpt({ funLog: lg.funLog }))
+                got.push([r.error.code, lg.calls.length])
+            }
         }
-        assert.strict.deepStrictEqual(got, [['EISDIR', 1], ['EISDIR', 1]])
+        assert.strict.deepStrictEqual(got, [['EISDIR', 1], ['EISDIR', 0], ['EISDIR', 0], ['EISDIR', 1], ['EISDIR', 0], ['EISDIR', 0]])
     })
 
     //C3(外審C第6條): 上層資料夾無法建立時, 固定訊息之判定仍優先(R-FS-MERGE-CHK-01: 切片之核對先於建立上層資料夾; 尚不存在之切片不論是否為輸出之另一寫法, 皆為「須為既存檔案」)

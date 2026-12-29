@@ -88,7 +88,53 @@ describe(`fsReadJsonCore`, function() {
             assert.strict.deepStrictEqual((await run('a\0b')).state, 'unreadable')
             assert.strict.deepStrictEqual(Object.keys(await run(fp('obj.json'))), ['success'])
         }
-        assert.strict.deepStrictEqual(fsReadJsonCore(fp('obj.json'), {}).state, 'unreadable') //相依無效
+    })
+
+    it(`state is invalid when opt.fs is missing or lacks the reading method, in both modes, so a mistake of the caller is not taken for a file in use`, async function() {
+        let S = 'invalid opt.fs: must be an object providing readFileSync'
+        let A = 'invalid opt.fs: must be an object providing promises.readFile'
+        for (let opt of [{}, undefined, null, { fs: null }, { fs: {} }, Object.create({ fs })]) {
+            assert.strict.deepStrictEqual(fsReadJsonCore(fp('obj.json'), opt), { error: S, state: 'invalid' })
+        }
+        for (let opt of [{ useSync: false }, { fs: {}, useSync: false }]) {
+            assert.strict.deepStrictEqual(await fsReadJsonCore(fp('obj.json'), opt), { error: A, state: 'invalid' })
+        }
+        //注入之fs拋出同文字之字串者為讀檔失敗, 不以訊息文字分辨
+        let r = fsReadJsonCore(fp('obj.json'), {
+            fs: {
+                readFileSync: () => {
+                    throw S // eslint-disable-line no-throw-literal
+                }
+            }
+        })
+        assert.strict.deepStrictEqual(r, { error: S, state: 'unreadable' })
+    })
+
+    it(`a failure carries the original error in the non-enumerable cause (read failure and JSON syntax); no cause for an invalid argument or a success`, async function() {
+        let e = Object.assign(new Error('EBUSY: resource busy or locked, open C:/x/a.json'), { code: 'EBUSY', path: 'C:/x/a.json' })
+        let fail = () => {
+            throw e
+        }
+        let fsx = { readFileSync: fail, promises: { readFile: async () => fail() } }
+        for (let r of [fsReadJsonCore('/a.json', { fs: fsx }), await fsReadJsonCore('/a.json', { fs: fsx, useSync: false })]) {
+            assert.strict.ok(r.cause === e)
+            assert.strict.deepStrictEqual(Object.keys(r), ['error', 'state'])
+            assert.strict.deepStrictEqual(JSON.stringify(r).includes('C:/x'), false)
+            assert.strict.deepStrictEqual([r.error.message, r.state], ['operation failed (code EBUSY)', 'unreadable'])
+        }
+        let bad = fsReadJsonCore('/a.json', { fs: { readFileSync: () => '{"k": secret' } })
+        assert.strict.ok(bad.cause instanceof SyntaxError)
+        assert.strict.deepStrictEqual([bad.error.message, bad.state, Object.keys(bad)], ['invalid json: must be a valid JSON text', 'corrupt', ['error', 'state']])
+        assert.strict.notDeepStrictEqual(bad.cause.message, bad.error.message)
+        //兩種失敗之cause其屬性形式相同: 不可列舉, 可改寫, 可刪除(同Error之cause)
+        for (let r of [fsReadJsonCore('/a.json', { fs: fsx }), bad]) {
+            let { enumerable, writable, configurable } = Object.getOwnPropertyDescriptor(r, 'cause')
+            assert.strict.deepStrictEqual({ enumerable, writable, configurable }, { enumerable: false, writable: true, configurable: true })
+        }
+        for (let r of [fsReadJsonCore('', { fs }), fsReadJsonCore('/a.json', {}), fsReadJson(fp('obj.json'))]) {
+            assert.strict.deepStrictEqual('cause' in r, false)
+        }
+        assert.strict.deepStrictEqual(fsReadJson(fp('nope.json')).cause.code, 'ENOENT')
     })
 
     it(`reads through the injected fs only: readFileSync in the sync mode, promises.readFile in the async mode`, async function() {
@@ -136,14 +182,14 @@ describe(`fsReadJsonCore`, function() {
         it(`readFileSync that gives ${lab} instead of a string: returns { error }, does not throw`, function() {
             let logs = []
             let r = fsReadJsonCore('/a.json', { fs: { readFileSync: mk }, funLog: (...args) => logs.push(args) })
-            assert.strict.deepStrictEqual(r, { error: 'invalid opt.fs: must be an object providing readFileSync returning a string', state: 'unreadable' })
+            assert.strict.deepStrictEqual(r, { error: 'invalid opt.fs: must be an object providing readFileSync returning a string', state: 'invalid' })
             assert.strict.deepStrictEqual(logs, [])
         })
         if (lab !== 'a Promise') {
             it(`promises.readFile that gives ${lab} instead of a string: resolves { error }, does not reject`, async function() {
                 let logs = []
                 let r = await fsReadJsonCore('/a.json', { fs: { promises: { readFile: async () => mk() } }, useSync: false, funLog: (...args) => logs.push(args) })
-                assert.strict.deepStrictEqual(r, { error: 'invalid opt.fs: must be an object providing promises.readFile returning a string', state: 'unreadable' })
+                assert.strict.deepStrictEqual(r, { error: 'invalid opt.fs: must be an object providing promises.readFile returning a string', state: 'invalid' })
                 assert.strict.deepStrictEqual(logs, [])
             })
         }

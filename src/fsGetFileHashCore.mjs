@@ -6,7 +6,7 @@ import run from './_fsGetFileHashRun.mjs'
  *
  * 同步模式期間整個執行緒不能處理其他事(含計時器與I/O回調)，一般情況用非同步；僅供行程之exit、signal處理器等不可非同步之處使用。同步模式不支援'xxhash64'(Node之crypto.getHashes()不含，其wasm須非同步載入)，指定時拋Error，不默默改用非同步
  *
- * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFileHashCore.test.mjs Github}
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFileHash.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入檔案路徑字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)

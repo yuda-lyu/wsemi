@@ -1,6 +1,7 @@
 import get from 'lodash-es/get.js'
 import { statFollowOrNull, fileId } from './_fsLink.mjs'
 import { realLocation } from './_fsRealLocation.mjs'
+import realUp from './_fsUpSeg.mjs'
 
 
 //資料夾複製與同步之來源與目標重疊判定, 內部共用不對外(R-FS-OVERLAP-01): 以實際路徑判定兩者相同或一方位於另一方之內
@@ -48,9 +49,10 @@ function holds(outer, inner, { fs, path }) {
 
 
 //isOverlap, 來源資料夾與目標是否相同或互相包含: 目標(尚不存在者取其最近之既存上層)即來源或在其內, 或既存之目標包含來源
+//  posix之路徑含'..'者先依作業系統之次序展開(realUp), 不依字面消去
 function isOverlap(fdSrc, fdTar, { fs, path }) {
-    let s = realLocation(fdSrc, { fs, path })
-    let t = realLocation(fdTar, { fs, path })
+    let s = realLocation(realUp(fdSrc, { fs, path }), { fs, path })
+    let t = realLocation(realUp(fdTar, { fs, path }), { fs, path })
     if (s === null || t === null) {
         return false
     }
@@ -67,7 +69,8 @@ function relNamesInside(fdSrc, fdTar, { fs, path }) {
     if (typeof get(path, 'basename') !== 'function') {
         return null
     }
-    let s = realLocation(fdSrc, { fs, path })
+    fdTar = realUp(fdTar, { fs, path }) //同isOverlap
+    let s = realLocation(realUp(fdSrc, { fs, path }), { fs, path })
     let t = realLocation(fdTar, { fs, path })
     if (s === null || t === null || !s.whole || (t.whole && holds(t.real, s.real, { fs, path }))) {
         return null

@@ -17,8 +17,9 @@ import { chkTargetWith } from './fsChkFileTargetCore.mjs'
  * ⑥ 不存在，且最近之既存上層(跟進連結)為資料夾：''(上層資料夾不存在者由寫入函數建立)
  * ⑦ 不存在，且上層為檔案(含間接)、跟進不到之連結(不論錯誤碼)或取不到狀態，或往上到根皆無既存項目：'invalid <name>: must be under a folder'
  * ⑧ 判不出者不放行：本身取不到狀態(ENOENT、ENOTDIR以外之錯誤，如權限不足、被占用；上層為連結循環者依⑦)：'invalid <name>: must be a file or not exist'
+ * ⑨ opt.chkReadOnly為true，且既存之一般檔(跟進連結)為唯讀：'invalid <name>: must not be read-only'；預設不檢查
  *
- * 判定之界線：只反映呼叫當下之狀態，其後他方改變路徑者不在此限；不檢查寫入權限、唯讀屬性、是否被占用與磁碟空間(唯取不到狀態者依⑤⑦⑧拒收)，亦不檢查整段路徑之長度，上層各段之檔名只依②檢查；'..'依作業系統之解讀(POSIX先解開連結)
+ * 判定之界線：只反映呼叫當下之狀態，其後他方改變路徑者不在此限；不檢查寫入權限、唯讀屬性(opt.chkReadOnly為true者除外)、是否被占用與磁碟空間(唯取不到狀態者依⑤⑦⑧拒收)，亦不檢查整段路徑之長度，上層各段之檔名只依②檢查；'..'依作業系統之解讀(POSIX先解開連結)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsChkFileTarget.test.mjs Github}
  * @memberOf wsemi
@@ -26,6 +27,7 @@ import { chkTargetWith } from './fsChkFileTargetCore.mjs'
  * @param {String} [name='fp'] 輸入參數名稱(用於訊息)，如'fp'、'fpOut'、'opt.fpLog'，淨化同chkPath(控制字元、零寬與方向控制字元換成?，至多64字元)，給了而非非空字串時視為未給、用'fp'，預設'fp'
  * @param {Object} [opt={}] 輸入設定物件，只讀一般物件之自有屬性，非一般物件或不可讀時各鍵取預設，預設{}
  * @param {Boolean} [opt.nameMax=true] 輸入是否檢查最末段檔名之長度上限，須恰為false才關閉，未給或非布林取預設true(opt.debug為true時另輸出警告)，預設true
+ * @param {Boolean} [opt.chkReadOnly=false] 輸入是否拒收唯讀之既存檔，須恰為true才生效，供長時間工作(下載、轉檔)於開始前得知最後之寫入必然失敗。只看權限位元：Windows為唯讀屬性，此時直接寫入與以改名取代(fsWriteTextAtomic、fsRenameFileSafe等)皆失敗；其他平台為擁有者、群組、其他人皆無寫入位，此時直接寫入失敗，但以改名取代只需資料夾之寫入權限而仍會成功，故以改名取代者宜只於Windows給true。不判斷存取控制清單與擁有者，預設false
  * @param {Boolean} [opt.debug=false] 輸入opt之鍵非預期時是否輸出警告，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，同getOptReader，預設null
  * @returns {String} 回傳說明字串，可寫入為''

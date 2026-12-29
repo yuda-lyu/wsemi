@@ -21,7 +21,7 @@ import { tmpPathWith } from './_tmpPath.mjs'
  * @memberOf wsemi
  * @param {String} [ext=''] 輸入副檔名字串，可帶一個開頭之點(如'png'或'.png')，須為以點分隔之英數、底線、減號段(如'tar.gz')且至多32字元；未給(undefined、null、'')為無副檔名，給了而無效同步拋出Error(訊息為'invalid ext: must be a file extension of letters, digits, _ or - parts separated by dots, at most 32 characters')
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(只讀其自有屬性)，給了而非一般物件同步拋出Error('invalid opt: must be a readable object')，預設{}
- * @param {String} [opt.prefix=''] 輸入檔名前綴字串，不可含路徑分隔字元('/'、'\')、Windows檔名禁用字元('<>:"|?*'，不分平台)與控制字元(含NUL)，超過150個UTF-8位元組者截短，非預期之輸入視為未給，預設''
+ * @param {String} [opt.prefix=''] 輸入檔名前綴字串，不可含路徑分隔字元('/'、'\')、Windows檔名禁用字元('<>:"|?*'，不分平台)、控制字元(含NUL、DEL)與孤立之代理碼元，亦不可使組成之檔名成為Windows保留裝置名(如'con.')，皆不分平台；超過150個UTF-8位元組者截短；不合者視為未給(整個前綴略去，不淨化；opt.debug為true時輸出警告)，以外來之檔名為前綴者請先經sanitizeFileName，預設''
  * @param {String} [opt.fd=os.tmpdir()] 輸入資料夾字串，須為非空字串且不含NUL，給了而無效同步拋出Error('invalid opt.fd: must be a non-empty string without NUL')；本機時未給為os.tmpdir()，opt.posix為true時必給
  * @param {Boolean} [opt.posix=false] 輸入是否產生遠端posix路徑布林值，須恰為true才生效，非預期之輸入視為未給，預設false
  * @param {Boolean} [opt.reserve=false] 輸入是否以排他建立空檔預留布林值(僅本機)，須恰為true才生效，非預期之輸入視為未給，預設false

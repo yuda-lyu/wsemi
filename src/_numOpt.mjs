@@ -1,5 +1,6 @@
 //本檔為內部使用, 不由index匯出
 import isPlainObj from './isPlainObj.mjs'
+import isThenable from './isThenable.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
 
 
@@ -209,7 +210,7 @@ function warnOnce(id, msg, info, funLog, store = warned) {
             let r = funLog(msg, info)
 
             //出口回傳thenable(如async函數)時, 其rejection一律忽略, 否則成為unhandledRejection而使行程崩潰
-            if (r !== null && r !== undefined && typeof r.then === 'function') {
+            if (isThenable(r)) {
                 r.then(undefined, () => {})
             }
         }

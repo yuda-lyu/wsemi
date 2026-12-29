@@ -22,7 +22,7 @@ import pickOpt from './_pickOpt.mjs'
  * @param {*} [opt.emptyHead=''] 輸入kphead有給但缺某鍵之對應時給予之表頭(原樣放入)，函數視為null，預設''
  * @param {*} [opt.empty=''] 輸入資料列缺該欄或其值為undefined時給予之值(轉交ltdtkeys2mat之opt.empty)，函數視為null，預設''
  * @param {Boolean} [opt.returnWithStateAndMsg=false] 輸入是否回傳含狀態與訊息物件布林值，若為true則回傳{ state, msg }物件，state為'success'或'error'，msg於success時為回傳結果、於error時為錯誤訊息字串，預設false
- * @returns {Array|Object} 回傳資料陣列，ltdt為空陣列(合法資料，不含表頭列)、無效、keys無效或任一列非物件時回傳空陣列；若opt.returnWithStateAndMsg為true則回傳{ state, msg }物件，ltdt為空陣列時為{ state: 'success', msg: [] }，ltdt無效、keys無效或任一列非物件時為{ state: 'error', msg }
+ * @returns {Array|Object} 回傳資料陣列，ltdt為空陣列(合法資料，不含表頭列)、無效、keys無效或任一列非物件時回傳空陣列；若opt.returnWithStateAndMsg為true則回傳{ state, msg }物件，ltdt為空陣列而keys有效或未給時為{ state: 'success', msg: [] }，ltdt無效、keys無效(ltdt為空陣列時亦判定)或任一列非物件時為{ state: 'error', msg }
  * 失敗之辨識：預設模式於本函數所偵測之失敗(輸入無效或轉換失敗)時不拋錯而回傳空陣列[]，而空陣列[]亦為合法輸入之結果(如ltdtkeysheads2mat([]))，故不可由回傳值判斷成敗；須辨識失敗時請設opt.returnWithStateAndMsg為true，以回傳之state === 'error'判定(只涵蓋本函數所偵測之失敗，msg為錯誤訊息)
  * @example
  *
@@ -66,8 +66,14 @@ function ltdtkeysheads2mat(ltdt, keys = [], kphead = {}, opt = {}) {
         }
     }
 
-    //空陣列為合法資料, 不是失敗, 轉出空陣列(不含表頭列, 每次新陣列)
+    //空陣列為合法資料, 不是失敗, 轉出空陣列(不含表頭列, 每次新陣列); 已給之keys無效者與有資料時同一判定(呼叫端寫錯keys時不因當下無資料而不報)
     if (isarr(ltdt) && ltdt.length === 0) {
+        if (!_ltdtkeys2matCore.isAutoKeys(keys)) {
+            let rk = _ltdtkeys2matCore.chkKeys(keys)
+            if (rk.state === 'error') {
+                return retError(rk.msg)
+            }
+        }
         if (returnWithStateAndMsg) {
             return {
                 state: 'success',

@@ -7,8 +7,16 @@ import isobj from './isobj.mjs'
 import isobj0 from './isobj0.mjs'
 
 
+//hasPk, 節點有無主鍵: 數字與BigInt之0為有效主鍵; ''、null、undefined、false、NaN為沒有主鍵
+function hasPk(pk) {
+    return Boolean(pk) || pk === 0 || typeof pk === 'bigint'
+}
+
+
 /**
  * 展平樹狀物件或陣列，以Symbol.toStringTag偽稱Array之物件視為物件
+ *
+ * 沒有主鍵之節點連同其子節點略過：主鍵(opt.bindKey之欄)為''、null、undefined、false、NaN或沒有該欄者為沒有主鍵，數字0為有效主鍵
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/flattenTree.test.mjs Github}
  * @memberOf wsemi
@@ -131,7 +139,7 @@ function flattenTree(data, opt = {}) {
         let children = get(value, bindChildren, null)
 
         //push
-        if (pk) {
+        if (hasPk(pk)) {
             let nkt = getNk([...nk, key])
             nodes.push({
                 ...value,

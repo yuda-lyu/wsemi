@@ -102,6 +102,13 @@ function chkAncestor(fp, { fs, path }) {
 }
 
 
+//isReadOnly, 既存項目(跟進連結)之權限位元是否全無寫入位: Windows為唯讀屬性, 其他平台為擁有者、群組、其他人皆不可寫; 不存在者為否
+function isReadOnly(fp, fs) {
+    let s = statFollowOrNull(fp, { fs })
+    return s !== null && (Number(s.mode) & 0o222) === 0
+}
+
+
 //chkState, 依路徑目前之狀態判定, 回傳''、'file'(不得作為檔案路徑)或'under'(上層不合); 判不出者不放行
 function chkState(fp, { fs, path }) {
     let k = followKind(fp, fs)
@@ -137,6 +144,7 @@ function chkState(fp, { fs, path }) {
  * @param {Object} opt.fs 輸入fs物件，須提供statSync與lstatSync
  * @param {Object} opt.path 輸入path物件，須提供dirname、basename與非空字串sep(sep為反斜線者視為Windows，檔名長度以UTF-16碼元計)
  * @param {Boolean} [opt.nameMax=true] 輸入是否檢查最末段檔名之長度上限，同fsChkFileTarget，預設true
+ * @param {Boolean} [opt.chkReadOnly=false] 輸入是否拒收唯讀之既存檔，同fsChkFileTarget，預設false
  * @param {Boolean} [opt.debug=false] 輸入opt之鍵非預期時是否輸出警告，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，同getOptReader，預設null
  * @returns {String} 回傳說明字串，可寫入為''，訊息同fsChkFileTarget；fp字面不合者先回其訊息(不檢查相依)，其後opt.fs或opt.path缺漏或缺少必要成員者同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'或'invalid opt.path: must be an object providing dirname, basename, sep'，不帶輸入值)
@@ -161,6 +169,7 @@ function chkTargetWith(fp, name, opt, fixed) {
     let dep = fsDepsOpt(opt, fixed !== null ? [] : ['fs', 'path'])
     let rd = getOptReader('wsemi fsChkFileTarget', dep.opt)
     let nameMax = rd('nameMax', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false
+    let chkReadOnly = rd('chkReadOnly', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
 
     //check, 字面判定(chkPath之nonBlank與file), 先於相依檢查與任何fs查詢
     let msg = chkPath(fp, nm, { nonBlank: true, file: true })
@@ -199,6 +208,11 @@ function chkTargetWith(fp, name, opt, fixed) {
         }
         if (r === 'under') {
             return `invalid ${nm}: must be under a folder`
+        }
+
+        //check, 既存之檔為唯讀
+        if (chkReadOnly && isReadOnly(fp, fs)) {
+            return `invalid ${nm}: must not be read-only`
         }
 
     }

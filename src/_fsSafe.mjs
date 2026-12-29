@@ -10,6 +10,8 @@ import { fsStateErr, fsErrSan } from './_fsErrMsg.mjs'
 import { opFailedErr } from './_opFailed.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
+import safeText from './_safeText.mjs'
+import { realPathWith } from './fsRealPathCore.mjs'
 import { rePipe, isMissing, statOrNull, dirKind, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
 import { fsLastName } from './_fsParentDir.mjs'
 import holdsCwd, { MSG_CWD } from './_fsHoldsCwd.mjs'
@@ -241,9 +243,10 @@ function readCodes(rd) {
 //  fixed為對外函數固定之{ fs, path }(Node內建): 給定時不讀opt.fs、opt.path(存取器亦不被呼叫), Core為null(fs、path取自opt; withPath為false者不讀path而為null)
 //  retries: 見readRetries; overwrite: withOverwrite為true者才讀, 只有原始布林true才為true(會取代既有目標); onTrace經getTrace之規則(非函數為null)
 //  createParent: withCreate為true者(原子寫入家族, 排程第917項)才讀, 只有原始布林false才為false(不建立上層資料夾), 未給或非預期者為true(預設自動建立, 同前版)
+//  names: 原子寫入家族與檔案改名版給訊息所用之參數名稱之鍵與預設名(如{ name: 'fp' }), 給定時於createParent之後另讀followLink(只有原始布林true才為true: 目標為連結時寫入其所指之檔)與各名稱鍵(經safeText淨化, 同chkPath之name; 非非空字串者取預設名), 皆放入回傳物件; 其餘為null而不讀
 //  dctx: 診斷出口之快照(R-FS-DIAG-01規則7, 主控裁示2): funLog、logDetail與opt.debug之警告共用同一次讀取(funLog兼收警告與診斷), label為'[wsemi <fn>] can not <ACT[fn]>'
 //  回傳{ fs, path, trace, retries, overwrite, createParent, dctx }(withBackup者另有backupName、backupErr, withFallback者另有useBackupFallback); 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
-function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate = false, withBackup = false, withFallback = false) {
+function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate = false, withBackup = false, withFallback = false, names = null) {
     let keys = fixed ? [] : (withPath ? ['fs', 'path'] : ['fs'])
     keys.push('onTrace', 'retries')
     if (withOverwrite) {
@@ -258,6 +261,9 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
     if (withCreate) {
         keys.push('createParent')
     }
+    if (names !== null) {
+        keys.push('followLink', ...Object.keys(names))
+    }
     keys.push('funLog', 'logDetail')
     let rd = getOptReader(`wsemi ${fn}`, opt, { keys })
     let fs = fixed ? fixed.fs : rd.read('fs')
@@ -270,6 +276,12 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
     let createParent = withCreate ? rd('createParent', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false : true
     let dctx = fsDiagCtxRd(rd, fn, ACT[fn], true) //延後送出: 收尾(finish、deleteSafe)於結果物件定稿後依序送出(R-FS-DIAG-01規則8, 外審B F05)
     let r = { fs, path, trace, retries, overwrite, createParent, dctx }
+    if (names !== null) {
+        r.followLink = readBool(rd, 'followLink')
+        for (let k of Object.keys(names)) {
+            r[k] = safeText(rd.read(k), 64, names[k])
+        }
+    }
     if (withFallback) {
         r.useBackupFallback = useBackupFallback
         r.backupFallbackCodes = backupFallbackCodes
@@ -470,6 +482,18 @@ function targetKind(fp, { fs }) {
     }
     return kindOne(fp, fs)
 }
+
+
+//followTarget, opt.followLink為true時之實際寫入位置(R-FS-ATOMIC-03): fp本身為連結(種類'link')者回其所指之實際位置(逐層解析; 所指尚不存在者為其將建立之處, 同一般寫入), 其餘回原值; 解不出者(連結循環、指向具名管道、解析途中無權限)回null而由呼叫端拒收
+//  只解一次, 其後之種類判定、暫存檔、就位與就位前之重判皆以此位置為準(連結於其間改指他處者不跟著改)
+function followTarget(fp, { fs, path }) {
+    return targetKind(fp, { fs }) === 'link' ? realPathWith(fp, null, { fs, path }) : fp
+}
+
+
+//FOLLOW_FS、FOLLOW_PATH, followTarget所需之相依方法(供呼叫端於相依檢查一次檢完, R-FS-DEPS-01)
+let FOLLOW_FS = ['realpathSync', 'readlinkSync']
+let FOLLOW_PATH = ['resolve', 'dirname', 'basename', 'join']
 
 
 //sameEntryId, 新舊路徑是否為同一目錄項之兩種寫法(如Windows之只差大小寫、8.3短名與長名; R-FS-SAFE-01規則18, 改名類四函數共用): 是者回傳其識別鍵(供就位前比對), 否者回null
@@ -892,6 +916,9 @@ export {
     listedReader,
     chkGone,
     targetKind,
+    followTarget,
+    FOLLOW_FS,
+    FOLLOW_PATH,
     sameEntryId,
     renameSameEntry,
     removeEntry,

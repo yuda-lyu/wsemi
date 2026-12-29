@@ -22,8 +22,11 @@ let strValueOf = call.bind(String.prototype.valueOf)
 let isSafeInt = Number.isSafeInteger
 let NewWeakSet = WeakSet
 let NewWeakMap = WeakMap
-let seenAdd = call.bind(WeakSet.prototype.add)
-let seenHas = call.bind(WeakSet.prototype.has)
+let NewSet = Set
+let setAdd = call.bind(Set.prototype.add)
+let setHas = call.bind(Set.prototype.has)
+let weakAdd = call.bind(WeakSet.prototype.add)
+let weakHas = call.bind(WeakSet.prototype.has)
 let wmGet = call.bind(WeakMap.prototype.get)
 let wmSet = call.bind(WeakMap.prototype.set)
 let symTag = Symbol.toStringTag
@@ -145,12 +148,21 @@ let readData = (v, k) => {
 }
 
 
+//isToJSON, toJSON之描述子是否為可呼叫者或存取器
+let isToJSON = (d) => (hasOwn(d, 'value') && typeof d.value === 'function') || (hasOwn(d, 'get') && d.get !== undefined)
+
+
 //hasToJSON, 沿原型鏈查toJSON(只看描述子, 不讀值、不呼叫); 查詢拋錯視為無
+//  節點本身只查不記(每個節點只走訪一次), 其原型以上才記入cache: 逐節點記錄者, 大量小物件之走訪時間會加倍
 let hasToJSON = (x, cache) => {
     try {
+        let d0 = rGetDesc(x, 'toJSON')
+        if (d0 !== undefined) {
+            return isToJSON(d0)
+        }
         let chain = []
-        let p = x
-        let n = 0
+        let p = rGetProto(x)
+        let n = 1
         while (p !== null && p !== undefined && n < PROTO_MAX) {
             let c = wmGet(cache, p)
             if (c !== undefined) {
@@ -162,7 +174,7 @@ let hasToJSON = (x, cache) => {
             chain.push(p)
             let d = rGetDesc(p, 'toJSON')
             if (d !== undefined) {
-                let r = (hasOwn(d, 'value') && typeof d.value === 'function') || (hasOwn(d, 'get') && d.get !== undefined)
+                let r = isToJSON(d)
                 for (let q of chain) {
                     wmSet(cache, q, r)
                 }
@@ -184,10 +196,14 @@ let hasToJSON = (x, cache) => {
 
 //isVirtualKeyed, 自有索引鍵為虛擬者: 型別陣列(含Buffer)、DataView與String包裝物件; 其索引鍵不存在於物件中, Reflect.ownKeys會一次配置全部索引字串(長度大時耗盡記憶體), 且非Proxy之此類物件讀鍵與描述子不可能拋錯, 故不列舉(有界)
 //  以內部槽判定(ArrayBuffer.isView、String.prototype.valueOf), 偽造Symbol.toStringTag者不受影響; Proxy包裝者非此類(其鍵經陷阱讀取, 為呼叫端之程式, 無從先行得知大小), 照常讀取
-let isVirtualKeyed = (x) => {
+//  tag為x之內部標籤(未給者不據以略過): 沒有自訂標籤而內部標籤不是[object String]者必非String包裝物件, 不進入以拋錯分辨之內部槽判定(逐一物件皆拋錯者, 大量小物件之走訪時間為數倍)
+let isVirtualKeyed = (x, tag) => {
     try {
         if (isView(x)) {
             return true
+        }
+        if (tag !== undefined && tag !== '[object String]' && !(symTag in x)) {
+            return false
         }
         strValueOf(x)
         return true
@@ -270,23 +286,45 @@ let readElements = (v, mode, max) => {
 }
 
 
-//readDeep, 深探: 迭代堆疊走訪(不遞迴), WeakSet去重(循環與共享參照不算不可讀), 走訪範圍對齊序列化器會走到者
+//mkSeen, 已走訪者之紀錄: 以Set記(大量物件時較WeakSet快數倍; 走訪為同步, 不延長其存活), 逾Set之容量上限(拋RangeError)者其後改記於WeakSet
+let mkSeen = () => {
+    let s = new NewSet()
+    let w = null
+    return {
+        has: (x) => setHas(s, x) || (w !== null && weakHas(w, x)),
+        add: (x) => {
+            if (w === null) {
+                try {
+                    setAdd(s, x)
+                    return
+                }
+                catch (err) {
+                    w = new NewWeakSet()
+                }
+            }
+            weakAdd(w, x)
+        },
+    }
+}
+
+
+//readDeep, 深探: 迭代堆疊走訪(不遞迴), 去重(循環與共享參照不算不可讀), 走訪範圍對齊序列化器會走到者
 //  葉節點(不展開): 函數、型別陣列與DataView、ArrayBuffer、SharedArrayBuffer、Error、DOMException、有toJSON者; 陣列逐元素(含長度檢查), 其他物件取自有可列舉字串鍵之資料屬性值; 存取器不呼叫、其回傳值不在範圍
 let readDeep = (root, max, maxReads) => {
     let reads = 0
-    let seen = new NewWeakSet()
+    let seen = mkSeen()
     let cache = new NewWeakMap()
     let stack = [root]
     while (stack.length > 0) {
         let x = stack.pop()
-        if (seenHas(seen, x)) {
+        if (seen.has(x)) {
             continue
         }
         reads++
         if (reads > maxReads) {
             return R.large
         }
-        seenAdd(seen, x)
+        seen.add(x)
         let tag = ''
         try {
             tag = toStr(x)
@@ -299,7 +337,7 @@ let readDeep = (root, max, maxReads) => {
         }
         let leaf = false
         try {
-            leaf = isView(x) || tag === '[object ArrayBuffer]' || tag === '[object SharedArrayBuffer]' || tag === '[object Error]' || tag === '[object DOMException]' || isVirtualKeyed(x) //String包裝物件(序列化器取其原始字串)亦為葉節點, 其虛擬索引鍵不列舉(有界)
+            leaf = isView(x) || tag === '[object ArrayBuffer]' || tag === '[object SharedArrayBuffer]' || tag === '[object Error]' || tag === '[object DOMException]' || isVirtualKeyed(x, tag) //String包裝物件(序列化器取其原始字串)亦為葉節點, 其虛擬索引鍵不列舉(有界)
         }
         catch (err) {
             leaf = false
@@ -396,8 +434,8 @@ let readDeep = (root, max, maxReads) => {
  * 5. opt.fun：另做函數型之讀取(lodash isFunction之讀取，唯不讀Symbol.toStringTag之值、不暫時改寫)，即Symbol.toStringTag之has與描述子；不可讀回'function type is unreadable'。供仍以標籤判函數型者(如lodash之isFunction)事先探測；isfun以typeof判定，不做此讀取(函數之Proxy即使此處不可讀，isfun仍為true)。lodash之getRawTag另會暫時改寫與刪除Symbol.toStringTag，本函數不做(不改寫受檢物)，故僅壞set或deleteProperty陷阱之Proxy，lodash isFunction為false而本函數回''。
  * 6. opt.has：對各鍵k做k in v(haskey之讀取，觸發Proxy之has陷阱)；不可讀回'key is unreadable'；只收字串、Symbol與數字之鍵(數字同haskey轉為字串鍵)、至多1000個。
  * 7. opt.ownKeys：讀自有鍵(Reflect.ownKeys，觸發ownKeys陷阱)；標籤為[object Object]者另沿原型鏈逐層讀自有鍵與全部自有鍵(字串與Symbol)之描述子(觸發getPrototypeOf、getOwnPropertyDescriptor陷阱，涵蓋自有鍵與原型鏈各層自有鍵之描述子；因讀取拋錯而使iseobj為false、本函數卻回''者，只有自身無鍵而getOwnPropertyDescriptor陷阱拋錯之Proxy(受檢物本身或位於其原型鏈上)；原型鏈超過1000層視為不可讀)；不可讀回'keys are unreadable'。列舉有界：型別陣列(含Buffer)、DataView與String包裝物件之索引鍵為虛擬(Reflect.ownKeys會一次配置全部索引字串，長度大時耗盡記憶體)，且非Proxy之此類物件讀鍵不可能拋錯，故以內部槽判定後不列舉(原型鏈上之此類物件亦同，偽造Symbol.toStringTag者不受影響；Proxy包裝者照常經陷阱讀取)；描述子之讀取總量超過opt.maxReads回'structure is too large'。
- * 8. opt.elements：陣列之長度與元素。'none'(預設)不讀；'first'同isearr(讀length，為1時直接讀第0個元素，其為存取器者會被呼叫一次，拋錯即不可讀；長度非1者不讀任何元素)；'all'讀length(須為非負安全整數，否則回'length is not a non-negative safe integer'，超過opt.maxElements回'too many elements')並逐一讀取各元素(洞與存取器元素略過)。length不可讀回'length is unreadable'、元素不可讀回'element is unreadable'。'first'依內部標籤判陣列(同isarr)，'all'依Array.isArray；'first'對length以描述子加取值讀取，對Proxy較isearr(只讀length與[0])多觸發一次getOwnPropertyDescriptor陷阱；[0]之讀取與isearr相同。
- * 9. opt.deep：深探，迭代堆疊走訪(不遞迴，深層不致堆疊溢位)，WeakSet去重(循環與共享參照不算不可讀)；走訪範圍對齊序列化器會走到者：葉節點(函數、型別陣列與DataView、String包裝物件、ArrayBuffer、SharedArrayBuffer、Error、DOMException、有toJSON者)不展開，陣列逐元素(同opt.elements='all'，含長度檢查)，其他物件取自有可列舉字串鍵之資料屬性值(先取描述子，資料屬性再經Reflect.get取值，Proxy之get陷阱拋錯即不可讀，與序列化器經[[Get]]讀取同；Symbol鍵、不可列舉鍵、存取器略過)；葉節點依內部標籤判定，偽造Symbol.toStringTag者其子圖不被走訪(同序列化器，已知限制)；走訪之讀取總量(節點、陣列元素、物件鍵各計一次)超過opt.maxReads回'structure is too large'；不可讀回'tag is unreadable'、'keys are unreadable'、'property is unreadable'、'length is unreadable'、'element is unreadable'等。opt.fun、opt.has、opt.ownKeys、opt.elements只作用於頂層之v，深探走訪之節點只讀標籤、陣列長度與元素。
+ * 8. opt.elements：陣列之長度與元素。'none'(預設)不讀；'first'同isearr(讀length，為1時直接讀第0個元素，其為存取器者會被呼叫一次，拋錯即不可讀；長度非1者不讀任何元素)；'all'讀length(須為非負安全整數，否則回'length is not a non-negative safe integer'，超過opt.maxElements回'too many elements')並逐一讀取各元素(洞與存取器元素略過)。length不可讀回'length is unreadable'、元素不可讀回'element is unreadable'。'first'與'all'皆以實際陣列(Array.isArray)判定，不看內部標籤：偽稱Array之物件不讀，自訂其他標籤之陣列照讀；'first'對length以描述子加取值讀取，對Proxy較isearr(只讀length與[0])多觸發一次getOwnPropertyDescriptor陷阱；[0]之讀取與isearr相同。
+ * 9. opt.deep：深探，迭代堆疊走訪(不遞迴，深層不致堆疊溢位)，同一物件只走訪一次(循環與共享參照不算不可讀)；走訪範圍對齊序列化器會走到者：葉節點(函數、型別陣列與DataView、String包裝物件、ArrayBuffer、SharedArrayBuffer、Error、DOMException、有toJSON者)不展開，陣列逐元素(同opt.elements='all'，含長度檢查)，其他物件取自有可列舉字串鍵之資料屬性值(先取描述子，資料屬性再經Reflect.get取值，Proxy之get陷阱拋錯即不可讀，與序列化器經[[Get]]讀取同；Symbol鍵、不可列舉鍵、存取器略過)；葉節點依內部標籤判定，偽造Symbol.toStringTag者其子圖不被走訪(同序列化器，已知限制)；走訪之讀取總量(節點、陣列元素、物件鍵各計一次)超過opt.maxReads回'structure is too large'；不可讀回'tag is unreadable'、'keys are unreadable'、'property is unreadable'、'length is unreadable'、'element is unreadable'等。opt.fun、opt.has、opt.ownKeys、opt.elements只作用於頂層之v，深探走訪之節點只讀標籤、陣列長度與元素。
  * 10. 原因字串為固定詞彙，不回顯輸入值與原例外訊息，供呼叫端組成'invalid args[1]: must be a readable value'等訊息。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/chkReadable.test.mjs Github}
@@ -498,16 +536,11 @@ function chkReadable(v, opt = {}) {
         //elements
         if (o.elements !== 'none') {
             let isArr = false
-            if (o.elements === 'first') {
-                isArr = tag === '[object Array]'
+            try {
+                isArr = isArray(v)
             }
-            else {
-                try {
-                    isArr = isArray(v)
-                }
-                catch (err) {
-                    return R.tag
-                }
+            catch (err) {
+                return R.tag
             }
             if (isArr) {
                 let r = readElements(v, o.elements, o.maxElements)

@@ -5,7 +5,7 @@ import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import isu8arr from './isu8arr.mjs'
 import { isProtectedFilePath, statFollowOrNull } from './_fsLink.mjs'
-import { codeOf, tmpPathOf, readCoreOpt, wantErr, targetKind, commitTmp, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
+import { codeOf, tmpPathOf, readCoreOpt, wantErr, targetKind, followTarget, FOLLOW_FS, FOLLOW_PATH, commitTmp, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
 //原子寫入(暫存檔加rename)之單一實作, 內部共用不對外(R-FS-ATOMIC-01、R-FS-ATOMIC-02): fsWriteTextAtomic(Core)(utf-8文字)與fsWriteBufferAtomic(Core)(二進位)皆經此, 不各寫一份
@@ -23,12 +23,12 @@ let taLength = getDesc('byteLength').get
 let taKeys = taProto.keys
 
 
-//MSG_KIND, 目標種類不合(資料夾、連結、特殊項目; 同fsCopyFileSafeCore之fpTar)
-let MSG_KIND = 'invalid fp: must be a file or not exist'
+//msgKindOf, 目標種類不合(資料夾、連結、特殊項目; 同fsCopyFileSafeCore之fpTar); nm為訊息所用之參數名稱(opt.name, 預設'fp')
+let msgKindOf = (nm) => `invalid ${nm}: must be a file or not exist`
 
 
-//MSG_PARENT, opt.createParent為false而上層資料夾不存在(或不是資料夾)
-let MSG_PARENT = 'invalid fp: must be in an existing folder'
+//msgParentOf, opt.createParent為false而上層資料夾不存在(或不是資料夾)
+let msgParentOf = (nm) => `invalid ${nm}: must be in an existing folder`
 
 
 //readView, buf之可讀檢視: 以內建keys判可讀(已分離之ArrayBuffer、可變長ArrayBuffer縮小後之越界檢視與長度追蹤越界皆拋TypeError), 再以內建存取器取buffer、byteOffset、byteLength重建一份Uint8Array供寫入(子類覆寫之byteLength、檢查後之再改寫皆不影響寫入之範圍); 不可讀回null
@@ -71,21 +71,22 @@ let KIND_BUF = {
 //work, 寫入主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsWriteAtomic統一轉為結果物件與收尾
 function work(fp, c, opt, st, kind, fixed) {
 
-    //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙): fs、path(對外函數固定為內建)、onTrace、retries、createParent(排程第917項)
-    let o = readCoreOpt(kind.fn, opt, fixed, false, true, true)
+    //opt, 經readCoreOpt(不拋錯; opt非一般物件或不可讀者各鍵視為未給, V4丙): fs、path(對外函數固定為內建)、onTrace、retries、createParent(排程第917項)、followLink、name(R-FS-ATOMIC-03)
+    let o = readCoreOpt(kind.fn, opt, fixed, false, true, true, false, false, { name: 'fp' })
     let fs = o.fs
+    let nm = o.name
     st.fs = fs
     st.trace = o.trace
     st.retries = o.retries
     st.dctx = o.dctx //診斷出口之快照(R-FS-DIAG-01, 與警告同一次讀取; label依kind.fn)
 
     //check, fp為必須參數(非字串、空字串、含NUL; R-FS-INVALID-PATH-01), 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收; 不回顯輸入值
-    let msgFp = chkFsPath(fp, 'fp')
+    let msgFp = chkFsPath(fp, nm)
     if (msgFp) {
         return { error: msgFp }
     }
     if (isProtectedFilePath(fp)) {
-        return { error: 'invalid fp: must be a file path' }
+        return { error: `invalid ${nm}: must be a file path` }
     }
 
     //check, 內容(文字為字串, 二進位為可讀之Uint8Array), 先於相依檢查與任何檔案作業
@@ -94,27 +95,41 @@ function work(fp, c, opt, st, kind, fixed) {
         return { error: ck.msg }
     }
 
-    //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; lstatSync供判目標種類與暫存檔之識別, unlinkSync供失敗時清除暫存檔; opt.createParent為false者另需statSync(上層資料夾之判定跟進連結)
-    let msgDeps = chkFsDeps({ fs }, { fs: o.createParent ? ['lstatSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'unlinkSync'] : ['lstatSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'unlinkSync', 'statSync'] })
+    //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; lstatSync供判目標種類與暫存檔之識別, unlinkSync供失敗時清除暫存檔; opt.createParent為false者另需statSync(上層資料夾之判定跟進連結), opt.followLink為true者另需解析連結之方法與path
+    let needFs = ['lstatSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'unlinkSync', ...(o.createParent ? [] : ['statSync']), ...(o.followLink ? FOLLOW_FS : [])]
+    let msgDeps = chkFsDeps({ fs, path: o.path }, o.followLink ? { fs: needFs, path: FOLLOW_PATH } : { fs: needFs })
     if (msgDeps) {
         return { error: msgDeps }
     }
 
     //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
-    let msgName = chkFsWinName(fp, 'fp', { path: o.path })
+    let msgName = chkFsWinName(fp, nm, { path: o.path })
     if (msgName) {
         return { error: msgName }
     }
 
-    //check, 目標須不存在或為一般檔案(含硬連結: 改名只取代此一目錄項); 資料夾、連結(符號連結、junction、掛載點型目錄連結: 不經連結寫入其指向, 亦不取代連結本身)、特殊項目拒收, 不重試(同fsCopyFileSafeCore)
-    let kindTar = targetKind(fp, { fs })
+    //tar, 實際寫入位置: opt.followLink為true而fp為連結者為其所指之位置(連結本身保留), 其餘即fp; 解不出者(循環等)照連結拒收, 所指之位置同樣檢查名稱(其目標尚不存在時將於該處建立)
+    let tar = fp
+    if (o.followLink) {
+        tar = followTarget(fp, { fs, path: o.path })
+        if (tar === null) {
+            return { error: wantErr({ kind: 'link' }, 'file', msgKindOf(nm)) }
+        }
+        let msgTar = chkFsWinName(tar, nm, { path: o.path })
+        if (msgTar) {
+            return { error: msgTar }
+        }
+    }
+
+    //check, 目標須不存在或為一般檔案(含硬連結: 改名只取代此一目錄項); 資料夾、連結(符號連結、junction、掛載點型目錄連結: 不經連結寫入其指向, 亦不取代連結本身; opt.followLink為true者已換成其所指之位置)、特殊項目拒收, 不重試(同fsCopyFileSafeCore)
+    let kindTar = targetKind(tar, { fs })
     if (kindTar !== 'none' && kindTar !== 'file') {
-        return { error: wantErr({ kind: kindTar }, 'file', MSG_KIND) }
+        return { error: wantErr({ kind: kindTar }, 'file', msgKindOf(nm)) }
     }
 
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(recursive: 已存在之資料夾或指向資料夾之連結不視為錯誤; 沒有要建立之資料夾(純檔名即本進程工作目錄、UNC根)時為''而不建立), 失敗即回報建立之錯誤
-    //  opt.createParent為false者不建立(排程第917項, gm916b裁5): 上層須為資料夾(跟進連結, 只取statSync), 否則回報MSG_PARENT(不存在為ENOENT, 為檔案等為ENOTDIR), 讀不到狀態者拋原錯誤(R-FS-STATE-01), 皆不建立任何項目
-    let fd = fsParentDir(fp, { path: o.path })
+    //  opt.createParent為false者不建立(排程第917項, gm916b裁5): 上層須為資料夾(跟進連結, 只取statSync), 否則回報msgParentOf(不存在為ENOENT, 為檔案等為ENOTDIR), 讀不到狀態者拋原錯誤(R-FS-STATE-01), 皆不建立任何項目
+    let fd = fsParentDir(tar, { path: o.path })
     if (fd !== '') {
         if (o.createParent) {
             mkdirDeep(fd, fs)
@@ -122,7 +137,7 @@ function work(fp, c, opt, st, kind, fixed) {
         else {
             let s = statFollowOrNull(fd, { fs })
             if (s === null || !s.isDirectory()) {
-                return { error: wantErr({ kind: s === null ? 'none' : 'other' }, 'folder', MSG_PARENT) }
+                return { error: wantErr({ kind: s === null ? 'none' : 'other' }, 'folder', msgParentOf(nm)) }
             }
         }
     }
@@ -134,7 +149,7 @@ function work(fp, c, opt, st, kind, fixed) {
     }
 
     //write, 以排他方式(flag 'wx')建立與目標同資料夾之暫存檔(暫存名之格式見_fsSafe之tmpPathOf): 同名項目已存在(EEXIST, 含預放之硬連結或連結)者非本次建立, 不經之寫入亦不清除; 其他失敗由收尾清除
-    let tmp = tmpPathOf(fp)
+    let tmp = tmpPathOf(tar)
     st.why = 'write'
     st.tmp = tmp
     try {
@@ -153,7 +168,7 @@ function work(fp, c, opt, st, kind, fixed) {
 
     //commit, 以暫存檔改名取代目標檔(取代目錄項, 不就地覆寫; commitTmp: 每次嘗試前重判目標種類與暫存檔之識別), 占用類錯誤重試(step 'commit'), 其餘錯誤立即停止; 用盡即失敗, 不退回就地覆寫
     st.why = 'rename'
-    commitTmp(tmp, fp, st, MSG_KIND)
+    commitTmp(tmp, tar, st, msgKindOf(nm))
     st.tmp = '' //暫存檔已成為目標檔
     st.why = 'renamed'
 

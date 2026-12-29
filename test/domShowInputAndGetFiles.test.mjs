@@ -266,4 +266,43 @@ describe(`domShowInputAndGetFiles 觀察回調(R-TRACE-01)`, function() {
         }
     })
 
+    it(`should keep the input of another pending call when a new call starts, and when either of them ends`, async function() {
+        //規格: 各次呼叫各自建立選檔用之input並於結束時只移除自己所建立者, 同頁多處同時呼叫互不影響
+        for (let order of [[0, 1], [1, 0]]) {
+            let pms = [domShowInputAndGetFiles(), domShowInputAndGetFiles({ multiple: true })]
+            let boxes = env.body.children.slice()
+            assert.strict.deepStrictEqual(boxes.length, 2)
+            let inps = boxes.map((b) => b.children[0])
+            for (let i of order) {
+                inps[i].files = [mkFile(`${i}.txt`)]
+                inps[i].dispatchEvent({ type: 'change' })
+                assert.strict.deepStrictEqual(nameOf(await pms[i]), [`${i}.txt`])
+                assert.strict.ok(!env.body.children.includes(boxes[i]))
+                assert.strict.deepStrictEqual(env.body.children.includes(boxes[1 - i]), i === order[0])
+            }
+            assert.strict.deepStrictEqual([env.body.children.length, env.window.nListeners('focus')], [0, 0])
+        }
+    })
+
+    it(`should not remove the input of a later call when an earlier one is judged as cancelled by focus`, async function() {
+        //規格同上: 前一次於focus後1500ms判定取消時, 其間開始之後一次仍可選檔
+        let clock = useFakeClock()
+        try {
+            let pm1 = domShowInputAndGetFiles()
+            env.window.dispatch('focus')
+            await clock.advance(1000)
+            let pm2 = domShowInputAndGetFiles()
+            let box2 = env.body.children[1]
+            await clock.advance(500)
+            assert.strict.deepStrictEqual((await pm1).files, [])
+            assert.strict.deepStrictEqual(env.body.children, [box2])
+            box2.children[0].files = [mkFile('b.txt')]
+            box2.children[0].dispatchEvent({ type: 'change' })
+            assert.strict.deepStrictEqual(nameOf(await pm2), ['b.txt'])
+        }
+        finally {
+            clock.restore()
+        }
+    })
+
 })

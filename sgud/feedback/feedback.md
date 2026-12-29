@@ -404,3 +404,24 @@
 | 2026-12-28 | 全域技能 | skill[role-coder-for-test] | #398 建議補一條: 斷言大型 `Buffer`、型別陣列相同時比長度與雜湊,不用 `deepEqual`;不同時測試框架逐元素產生差異,可耗盡記憶體而使整個行程無訊息結束. | `sgud/exp/experience.md` 2026-12-28 |
 | 2026-12-28 | 自有套件 | wsemi `maskDiagText` | #399 帶終端機色碼之輸出仍有兩種寫法未遮(1.9.128 即如此,本次未改): ①欄名本身夾有色碼;②值以引號包住而色碼在引號之外(`util.inspect` 開啟 `colors` 之輸出即此形),只遮掉色碼,引號內之值仍在.建議另立一項,比對前先把色碼排除於欄名與值之外. | 實跑: `password: ESC[32m'zzz'ESC[39m` 得 `password: ***'zzz'ESC[39m`(`ESC` 表跳脫字元) |
 | 2026-12-28 | 自有套件 | wsemi `maskDiagText` | #400 沒有空白、鍵也沒有引號之物件文字內,前一欄之鍵名含 cookie 而後一欄之鍵恰為 cookie 者,後者之引號值未遮(1.9.128 即如此,本次未改).JSON 與有空白之寫法皆會遮.建議與 #399 同一項處理. | 實跑: `{useCookie:true,cookie:"sid=1"}` 得 `{useCookie:***"sid=1"}`;`_diagKit.mjs` 之 `addPairs`(值起於上一個 cookie 值段結尾之 cookie 鍵) |
+| 2026-12-29 | 自有套件 | wsemi `test/getUserAgentUmd.test.mjs`、`test/evem.test.mjs`(處置,承接 #350、#363) | #401 已做: 分別改以 `createRequire(import.meta.url).resolve` 定位與以套件名匯入. | wa1929 |
+| 2026-12-29 | 自有套件 | wsemi `fsWatchFolder`(處置,承接 #397 之 `fsWatchFolder` 部分) | #402 已做: 根為連結、根被換成另一個資料夾、無權列舉之子資料夾、根之名稱符合固定略過之樣式、初次掃描時尚未寫完之檔. | `sgud/rule/rulebook_watch.md`;破壞性變更第 208 項 |
+| 2026-12-29 | 自有套件 | wsemi `execProcess` 之 `exec` 模式(非 Windows) | #403 指令尾端固定加 `& exit`,於 `sh` 使程式轉為背景執行: 離開碼恆為 0(失敗者亦 resolve),逾時之樹殺亦可能找不到已脫離之程式.改前即如此,本輪未改.建議只於 Windows 加該尾碼. | Linux 容器實測: 子程序以 3 結束,`spawn`、`execFile` 為 `code[3]`,`exec` 為 resolve |
+| 2026-12-29 | 自有套件 | wsemi `src/_fsOverlap.mjs` 之 `realLocation` | #404 posix 上仍先以 `path.resolve` 依字面消去 `..`,複製與同步之重疊判定遇「連結之後接 `..`」者位置不同;`fsRealPath` 已於本輪改正.建議同改. | R-FS-REALPATH-01 規則 7 與〈已知限制〉① |
+| 2026-12-29 | 自有套件 | wsemi `fsWatchFile` | #405 監看路徑為連結、初次讀取時尚未寫完兩點未比照 `fsWatchFolder` 查證與處理. | 讀碼;未實測 |
+| 2026-12-29 | 自有套件 | wsemi `execCli`(子程序於呼叫端被強制結束後仍執行完畢) | #406 未加選項: 可靠之作法須另起中介行程並另定輸出之保存位置與清除時機.要做則建議為獨立之介面,不作為 `execCli` 之布林選項. | `sgud/exp/experience.md` 2026-12-29 |
+| 2026-12-29 | 自有套件 | wsemi `genTmpFilePath` | #407 使用端另提議增一個選項,由本函數把外來之檔名淨化後作為前綴;本輪只做檢查,不合者略去並於 JSDoc 指向 `sanitizeFileName`. | R-TMP-PATH-01 規則 4 |
+| 2026-12-29 | 全域技能 | role-handler-for-command-windows | #408 建議補一條: 命令提示字元之 `set X=值 && 指令` 會把 `&&` 前之空白納入變數值,作為路徑時資料夾名以空白結尾;應寫成 `set "X=值"`. | `fsEnsureBins` 之 `W_BIN_CACHE` 實測 |
+| 2026-12-29 | 全域技能 | role-coder-for-test | #409 建議補一條: 只替換部分方法之注入 fs 其餘仍為真實 fs,測試路徑一律在夾具內;用虛構絕對路徑時未替換之 `mkdirSync` 等會動到磁碟根. | wa1929 測試撰寫時實際發生(磁碟根已存在,未產生檔案) |
+| 2026-12-29 | 自有套件 | wsemi `maskDiagText`(處置,承接 #399、#400) | #410 已做: 欄名內之色碼、引號外之色碼、名稱含 cookie 之欄位後之 cookie 皆遮. | R-DIAG-01 規則 32;破壞性變更第 223 項;`test/maskDiagTextColorKey.test.mjs` |
+| 2026-12-29 | 自有套件 | wsemi `execProcess` 之 `exec` 模式(處置,承接 #403) | #411 已做: 尾端只於 Windows 加,Linux 之離開碼如實回報(容器實測). | R-EXEC-POSIX-01;破壞性變更第 213 項 |
+| 2026-12-29 | 自有套件 | wsemi 複製與同步之重疊判定(處置,承接 #404) | #412 已做: posix 之 `..` 於入口先展開,判定、列舉與組路徑為同一位置. | R-FS-OVERLAP-01 規則 6;破壞性變更第 214 項 |
+| 2026-12-29 | 自有套件 | wsemi `fsWatchFile`(處置,承接 #405) | #413 已做: 實測兩點皆成立(連結沒有事件;寫入中者 0.1 秒即通知),已比照 `fsWatchFolder`. | R-WATCH-ROOT-LINK-01、R-WATCH-WRITE-01;破壞性變更第 215 項 |
+| 2026-12-29 | 自有套件 | wsemi `domFadeIn`、`domFadeOut`(處置,承接 #349) | #414 已做: 計時器內之錯誤改經診斷出口,預設不輸出. | R-DIAG-01 規則 20;破壞性變更第 225 項 |
+| 2026-12-29 | 自有套件 | wsemi 列舉類函數(`fsTreeFolder`、`fsGetFilesInFolder` 等)於 Linux、macOS | #415 起點含「連結之後接 `..`」者,列舉之位置依作業系統(正確),回傳之路徑則以 `path.join` 依字面組成,兩者可能不是同一位置.本輪只改寫入與刪除類;要改者於入口套同一支 `realUp`,但回傳之路徑字樣會改變,須先裁定. | 讀碼;複製與同步之同一成因已於容器實測 |
+| 2026-12-29 | 自有套件 | wsemi `execProcess`、`execCli`、`execCliSession` | #416 工作目錄過長而起不來者,訊息為找不到執行檔(`ENOENT` 之固定說明),看不出是工作目錄之故;`fsEnsureBins` 已另行寫明.可比照於 Windows 上工作目錄逾 258 字元時改寫訊息. | 實測 cwd 260、300 字元 |
+| 2026-12-29 | 自有套件 | wsemi `ltdtkeys2mat` | #417 與 `ltdtkeysheads2mat` 同形: `ltdt` 為空陣列時不檢查 `keys`.本輪只改任務所列之後者;要一致則同改,為破壞性變更. | `src/_ltdtkeys2matCore.mjs` |
+| 2026-12-29 | 自有套件 | wsemi `fsReadJsonCore`、`fsReadJson` | #418 路徑無效(非字串、空字串、含 NUL)之 `state` 仍為 `'unreadable'`,與相依缺漏之 `'invalid'` 不同.要一致則兩者一併改為 `'invalid'`,為破壞性變更.`fsReadTextCore`、`fsReadText` 之結果沒有 `state`,不涉及. | 實跑兩者;`test/fsReadJsonCore.test.mjs` |
+| 2026-12-29 | 自有套件 | wsemi `maskDiagErr`、`maskDiagCopy` | #419 ①經一般物件回到祖先錯誤之循環,該處為 `'[Circular]'` 而非指向副本;②`maskDiagCopy` 於堆疊將盡時仍可能部分為 `'[Uncopyable]'`. | R-DIAG-01 規則 33 已知限制 |
+| 2026-12-29 | 自有套件 | wsemi `sgud/state/state.md`、`sgud/feedback/feedback.md` | #420 兩檔已逾 50 KB、228 KB,須另行整理(依類型拆出、已有處置列之舊列抽出). | `wc -c` |
+| 2026-12-29 | 全域技能 | role-coder-for-test 之 mutation.md | #421 建議補一條: 開跑前先看基準之單案耗時,逾 `--test-timeout` 之半者先縮短或移除;基準有紅案即整組中止,摘要不列紅案名稱(在輸出夾之 `run.json`). | 本輪兩組於基準中止 |

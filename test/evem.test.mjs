@@ -1,5 +1,5 @@
 import assert from 'assert'
-import EventEmitter from '../node_modules/eventemitter3/index.mjs'
+import EventEmitter from 'eventemitter3'
 import evem from '../src/evem.mjs'
 
 

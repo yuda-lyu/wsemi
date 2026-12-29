@@ -253,7 +253,43 @@ let textDirty = (v, c) => {
 }
 
 
+//stackOf, 內建stack存取器(自有屬性描述子d)之文字: 可安全讀取時讀之(V8首次讀取時以當時之message格式化並快取, 其後改message即與快取不一致);
+//不可讀(使用端之prepareStackTrace等)時依設計前提視為由已檢查之name、message與程式位置組成而回''; 不是內建stack存取器者回null
+let stackOf = (v, k, d) => {
+    if (k !== 'stack' || STACK_GETTER === null || d.get !== STACK_GETTER) {
+        return null
+    }
+    let s = stackReadable(v) ? STACK_GETTER.call(v) : ''
+    return typeof s === 'string' ? s : ''
+}
+
+
+//errVals, 錯誤視為一般物件時須檢查之各值(outDirty用; 不呼叫錯誤自帶之toJSON): 自有屬性(含不可列舉之message、stack)與只在原型存取器上之name、message、code、cause、errors; 已知須處理或無從確認者回null
+let errVals = (v, c) => {
+    let ms = [...Object.values(accOf(v, c)), ...stdOf(v, c).map((x) => x[1])].filter((x) => x !== null)
+    let ks = Reflect.ownKeys(v)
+    c.tn += ks.length + 1
+    if (ms.some((x) => !x.ok) || c.tn > LIM.nodes) {
+        return null
+    }
+    let rs = ms.map((x) => x.val)
+    for (let k of ks) {
+        let d = gd(v, k)
+        if (d === undefined) {
+            continue
+        }
+        let s = hasOwn(d, 'value') ? d.value : stackOf(v, k, d)
+        if ((s === null && !hasOwn(d, 'value')) || keyDirty(k, false, c.ctx) || isCredVal(k, s)) {
+            return null
+        }
+        rs.push(s)
+    }
+    return rs
+}
+
+
 //outDirty, 方法之回傳值所成之文字是否含應遮罩者: 原始值直接檢查; 物件依JSON.stringify之走訪範圍(自有可列舉之字串鍵; 內層物件有toJSON者取其回傳值, 函數略去)逐鍵逐值檢查
+//其內之錯誤先換成一般物件(errVals)再檢查, 不呼叫其toJSON(同錯誤在其他位置之處理)
 //不實際序列化: 內層物件之方法亦只呼叫一次、循環與深度不使其拋錯、成本有上限、憑證鍵名之空值(如{ token: null })不誤判
 //存取器、可偵測之Proxy、內容無法以文字檢查者(二進位、不透明物件)與超過上限者為需處理; 節點另計(c.tn, 上限LIM.nodes), 不耗用物件自身檢查之預算
 let outDirty = (val, c) => {
@@ -271,6 +307,15 @@ let outDirty = (val, c) => {
         let kind = typeof x === 'function' && !isProxy(x) ? 'function' : kindOf(x)
         if (['proxy', 'masked', 'binary', 'opaque'].includes(kind)) {
             return true
+        }
+        if (kind === 'error') {
+            let vs = seen.has(x) ? [] : errVals(x, c)
+            if (vs === null) {
+                return true
+            }
+            seen.add(x)
+            xs.push(...vs.map((y) => ({ x: y, raw: false })))
+            continue
         }
         if (!raw) {
             let a = textOf(x, 'toJSON', c)
@@ -438,18 +483,11 @@ let dirtyCore = (v, c, depth) => {
                 continue
             }
             if (!hasOwn(d, 'value')) {
-                if (k === 'stack' && kind === 'error' && STACK_GETTER !== null && d.get === STACK_GETTER) {
-                    //內建stack存取器: 可安全讀取時讀之檢查(V8首次讀取時以當時之message格式化並快取, 其後改message即與快取不一致);
-                    //不可讀(使用端之prepareStackTrace等)時依設計前提視為由已檢查之name、message與程式位置組成
-                    if (stackReadable(v)) {
-                        let s = STACK_GETTER.call(v)
-                        if (typeof s === 'string' && valDirty(s, ctx)) {
-                            return true
-                        }
-                    }
-                    continue
+                let s = kind === 'error' ? stackOf(v, k, d) : null
+                if (s === null || valDirty(s, ctx)) {
+                    return true
                 }
-                return true
+                continue
             }
             if (isCredVal(k, d.value) || dirty(d.value, c, depth + 1)) {
                 return true
@@ -731,6 +769,14 @@ let fix = (v, c, depth, isItem = false) => {
 }
 
 
+//needRoom, 確認目前可用之堆疊足以完成一次處理, 不足即拋RangeError(由maskDiagErr回固定之錯誤): 走訪深度有上限而所需之堆疊有界, 先確認者不致中途溢位;
+//  中途溢位者會被逐節點之try接住而成為部分截斷之副本, 其內容隨當下可用之堆疊而異. 各層帶多個引數使每層佔用固定之空間, 合計約為實際所需之數倍
+const ROOM = 300
+let needRoom = (n, a, b, c, d, e, f, g, h) => {
+    return n > 0 ? 1 + needRoom(n - 1, a, b, c, d, e, f, g, h) : 0
+}
+
+
 /**
  * 對外錯誤值之憑證移除：套件以reject、throw、'error'事件、結果物件之逐筆err交出外來值(後端、驅動、使用端回呼拋出或reject之值)前使用，回傳不含憑證之值
  *
@@ -750,7 +796,9 @@ let fix = (v, c, depth, isItem = false) => {
  * 不沿用原型之元素：內建類別及其子類別(內容在內部欄位者，如繼承Map、Buffer、URL者)、原型鏈含可偵測之Proxy或超過32層者、類別名稱含應遮罩者或不是字串資料屬性(如靜態存取器)者(util.inspect與console會讀取並印出類別名稱)、繼承Error.prototype而不是內建錯誤(如util.inherits之舊式寫法)且其原型鏈上之name、message、stack任一不是字串資料屬性或含應遮罩者(util.inspect與console會讀取這三個欄位)，依maskDiagCopy同規則複製；元素之深度超過上限者，該陣列整個以maskDiagCopy同規則複製(各筆皆為一般副本)；鍵數已達上限而無法完整複製之元素為'[Truncated]'；置於需處理之一般物件、Map、Set內之陣列依該物件之規則複製(各筆皆為一般副本)
  *
  * 錯誤以外之物件另以其toJSON、toString(自有或繼承；Object、Function、Date、RegExp之內建者除外)所得之文字檢查，兩者各至多呼叫一次(會執行使用端之該兩方法；陣列、Map、Set之此兩方法不檢查)：文字含應遮罩者、呼叫拋錯者，回傳不含該兩函數之一般副本(依maskDiagCopy之規則，不沿用原型；自有之函數為'[Function]'字樣，惟自有之toString、Symbol.toPrimitive不帶入)；
- * 該鍵為存取器、方法為可偵測之Proxy、原型鏈遇可偵測之Proxy或超過32層而無從確認者不呼叫而視為需處理；文字不含應遮罩者仍為原物件。方法回傳物件者，依JSON.stringify之走訪範圍(自有可列舉之字串鍵，內層物件取其toJSON之回傳值)逐鍵逐值檢查，節點另計(合計上限5000，超過者視為需處理)；回傳或拋出之原生Promise標記已處理(其文字為'{}')
+ * 該鍵為存取器、方法為可偵測之Proxy、原型鏈遇可偵測之Proxy或超過32層而無從確認者不呼叫而視為需處理；文字不含應遮罩者仍為原物件。方法回傳物件者，依JSON.stringify之走訪範圍(自有可列舉之字串鍵，內層物件取其toJSON之回傳值)逐鍵逐值檢查，其內之錯誤先換成一般物件再檢查(不呼叫錯誤自帶之toJSON；含不可列舉之message、stack與只在原型存取器上之name、message、code、cause、errors)，節點另計(合計上限5000，超過者視為需處理)；回傳或拋出之原生Promise標記已處理(其文字為'{}')
+ *
+ * 結果不隨可用之堆疊而異：循環經一般物件回到錯誤而含應遮罩者(如e.cause = { x: e })，副本為有界之樹，循環處為'[Circular]'(只經錯誤與陣列之循環指向副本)；呼叫當下剩餘之堆疊不足以完成處理者(如遞迴將溢位時)回傳固定之new Error('***')，不交出部分截斷之副本
  *
  * 自有之toString、Symbol.toPrimitive不使副本取String()與樣板字串時拋錯(原物件即拋錯者除外)：各層副本(含錯誤與陣列)皆不帶入其中之存取器與被替換為字樣之函數(本身不需處理之函數照帶，字串等資料之toString照帶遮罩後之值)，該鍵原本所遮住之類別自訂方法(可能取自閉包或私有欄位)亦以不可列舉之自有鍵遮住，取得之文字改為內建者(錯誤為遮罩後之「名稱: 訊息」)；副本因而沒有可取文字之方法者(如toString為字串而原物件以valueOf取文字)，以不可列舉之Symbol.toPrimitive補上固定之文字'[object Object]'
  * 此保證只及於自有之該兩鍵：最外層之值與各層錯誤之副本沿用類別之原型，原物件以類別自訂之toString、valueOf、Symbol.toPrimitive取文字而該方法讀取私有欄位者，副本取String()仍拋TypeError
@@ -817,6 +865,7 @@ function maskDiagErr(v, secrets, opt) {
         if (isProxy(v)) {
             return new Error(MASK)
         }
+        needRoom(ROOM)
         let c = {
             ctx,
             list,

@@ -7,6 +7,7 @@ import chkFsWinName from './_chkFsWinName.mjs'
 import { fsStateErr } from './_fsErrMsg.mjs'
 import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, rePipe, isProtectedPath, chkCopyTree } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
+import realUp from './_fsUpSeg.mjs'
 import { trimSep, tmpPathOf, readCoreOpt, entryOf, wantErr, targetKind, commitReplace, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
@@ -60,7 +61,9 @@ function work(fpSrc, fpTar, opt, st, fixed) {
     }
 
     //check, 來源與目標相同或互相包含拒收(R-FS-OVERLAP-01; 暫存資料夾與移開之舊目標同在目標之上層, 不在來源之內)
-    let tar = trimSep(fpTar, path)
+    //  posix之路徑含'..'者先展開為實際位置(同fsCopyFolderCore), 其後皆用之; 成功訊息仍為所給之路徑
+    fpSrc = realUp(fpSrc, { fs, path })
+    let tar = realUp(trimSep(fpTar, path), { fs, path })
     if (isOverlap(fpSrc, tar, { fs, path })) {
         return { error: fsStateErr(MSG_COPY_OVERLAP, 'EINVAL') }
     }

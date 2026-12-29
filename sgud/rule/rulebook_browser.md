@@ -102,3 +102,11 @@
 
 - `test/domConvertToPic.test.mjs`(29 案,真 Chromium;基建見 `rulebook_test.md` R-TEST-BROWSER-01): 輸出(尺寸、`opt.scale`、`opt.picType`、`opt.toBase64`、外距)、DOM 殘留與並行、截圖失敗與無效輸入、canvas(紅藍區塊顏色、位圖尺寸≠CSS 尺寸、`scale`、元素本身為 canvas、多 canvas 巢狀、原 canvas 不被改動、跨源污染、OffscreenCanvas)、表單現值(select 以屬性設定 = 以 `selected` 設定之輸出像素雜湊相同,含元素本身為 select;input／checkbox／radio／textarea／range 同)、單選鈕(頁面上同名原件之勾選不被改動、複本之勾選仍呈現)、壞圖高度(10 個新頁面之首次呼叫、同頁第 2 次起)、已載入圖片、無 `src` 之 `<img>`、遠端 lazy 圖、永不載入之圖(上限).**不比對標準圖**,改以尺寸、指定區塊平均色與非白像素數、同次執行內兩輸出之像素雜湊.
 - 修前紅(以改前之 `src/domConvertToPic.mjs` 取代頁面載入之檔,環境變數 `WSEMI_DOMCONVERTTOPIC_SRC`): 29 案中 11 案紅(截圖失敗之殘留 1、canvas 5、select 2、單選鈕原件勾選 1、壞圖首次呼叫 1〔機率性,每輪 10 頁約 76%,實測兩輪皆紅〕與第 2 次起 1〔確定性〕).變異 14 項(`tmp` 內單點變異,以同一環境變數載入)中 12 項被殺、2 項存活皆為等價: ①複選 select 亦複製選取(其選取不呈現於輸出,見規則 1);②單選鈕只改名已勾選者(未勾選者加入同名群組不影響原件之勾選,可觀察行為相同;現行實作改名全部有名稱者,較單純).`complete` 過濾之變異須有「無 `src` 之 img」案才被殺(首輪存活,補案後被殺).
+
+## R-DOM-PICK-01 選檔、拖曳、檢視圖片之元素與監聽器只屬於該次呼叫
+
+- **規則**(2026-12-29,wb1930,晚於 1.9.129):
+  1. **`domShowInputAndGetFiles`(與 `…U8Arrs`)**: 結束時只移除本次所建立之元素,不以名稱查找移除;改前再次呼叫即移除前一次仍開著之輸入元素,前一次永不落定.取消時不派發 `cancel` 之舊瀏覽器,該次之隱藏元素留在頁面,而其以視窗取得焦點為準之備援為全視窗共用(已知限制).
+  2. **`domDragPointer` 之 `opt.useEscToCancel`(預設 `false`)**: 拖曳中按 Esc 以理由 `'cancel'` 結束,`onEnd` 之第 2 引數為該鍵盤事件.只於本次拖曳進行中攔截: 起手與每次有效之移動時開啟,視窗失去焦點時關閉(其後可能收不到放開),結束即移除監聽器.攔截之按鍵不交給頁面其他元素(於 `window` 之 capture 階段以 `domCancelEvent` 停止傳遞並取消預設行為),先攔截再通知,監聽器拋錯時亦然;輸入法組字中之 Esc 不處理.
+  3. **`domShowImages` 之 `opt.onImageError(msg)`**: 圖片載入失敗且不再改用其他來源時通報一次,`msg` 為 `{ index, originalImage, image }`.viewer.js 沒有此事件,且其 `error` 可能發生兩次(先改用縮圖之來源再試)或因切換圖片而清空來源所生,故延後判定: 仍為顯示中之圖片且確定失敗者才通報.未給者不掛事件,使用端自給之 `view` 照常先呼叫.伺服器一直不回應者不通報(已知限制).本回呼屬 R-CALLBACK-01 規則 2(拋錯不攔截).
+- **測試**: `test/domShowInputAndGetFiles.test.mjs`、`test/domDragPointer.test.mjs`、`test/domShowImages.test.mjs`(模擬 DOM)與 `test/domPickAndViewBrowser.test.mjs`(無頭瀏覽器 3 案).破壞性變更第 222 項.

@@ -8,6 +8,43 @@ import _cellText from './_cellText.mjs'
 //本檔為內部使用, 不由index匯出
 
 
+//isAutoKeys, keys是否為由ltdt提取(null、undefined或[])
+function isAutoKeys(keys) {
+    return keys === null || keys === undefined || (isarr(keys) && keys.length === 0)
+}
+
+
+/**
+ * keys之判定(已給keys者; 單一擁有者, 供chkRowsKeys與ltdtkeysheads2mat之空陣列)，規格見chkRowsKeys
+ *
+ * @param {*} keys 輸入keys
+ * @returns {Object} 回傳{ state, msg }, success時msg為正規化後之欄位名陣列(BigInt元素原樣保留, 見函數內註解)
+ */
+function chkKeys(keys) {
+
+    //keys非陣列無效; 元素無效者該欄略過, 全被略過視同無效
+    if (!isarr(keys)) {
+        return { state: 'error', msg: 'invalid keys: must be an array' }
+    }
+    let ks = []
+    for (let j = 0; j < keys.length; j++) {
+        let kv = keys[j]
+        if (typeof kv === 'bigint') {
+            ks.push(kv) //裁定表〈四〉未列BigInt: 同修前保留該欄而取值恆為缺值(修前haskey不收BigInt鍵)、表頭為原BigInt(ws430c2外審T4)
+            continue
+        }
+        let k = _normKey.field(kv)
+        if (k !== null) {
+            ks.push(k)
+        }
+    }
+    if (ks.length === 0) {
+        return { state: 'error', msg: 'invalid keys: must contain at least one non-empty string or finite number' }
+    }
+    return { state: 'success', msg: ks }
+}
+
+
 /**
  * ltdtkeys2mat之列與keys之判定(單一擁有者, 供ltdtkeys2mat與ltdtkeysheads2mat共用同一判定)
  *
@@ -34,7 +71,7 @@ function chkRowsKeys(ltdt, keys) {
     }
 
     //keys為null、undefined或[]時由ltdt提取
-    if (keys === null || keys === undefined || (isarr(keys) && keys.length === 0)) {
+    if (isAutoKeys(keys)) {
         let ks = getltdtkeys(rows)
         if (ks.length === 0) {
             return { state: 'error', msg: 'invalid keys: must be a non-empty array when no key can be extracted from ltdt' }
@@ -42,26 +79,12 @@ function chkRowsKeys(ltdt, keys) {
         return { state: 'success', msg: ks, rows }
     }
 
-    //keys非陣列無效; 元素無效者該欄略過, 全被略過視同無效
-    if (!isarr(keys)) {
-        return { state: 'error', msg: 'invalid keys: must be an array' }
+    //已給keys
+    let rk = chkKeys(keys)
+    if (rk.state === 'error') {
+        return rk
     }
-    let ks = []
-    for (let j = 0; j < keys.length; j++) {
-        let kv = keys[j]
-        if (typeof kv === 'bigint') {
-            ks.push(kv) //裁定表〈四〉未列BigInt: 同修前保留該欄而取值恆為缺值(修前haskey不收BigInt鍵)、表頭為原BigInt(ws430c2外審T4)
-            continue
-        }
-        let k = _normKey.field(kv)
-        if (k !== null) {
-            ks.push(k)
-        }
-    }
-    if (ks.length === 0) {
-        return { state: 'error', msg: 'invalid keys: must contain at least one non-empty string or finite number' }
-    }
-    return { state: 'success', msg: ks, rows }
+    return { state: 'success', msg: rk.msg, rows }
 }
 
 
@@ -90,6 +113,8 @@ function toMat(ltdt, ks, empty) {
 
 
 let _ltdtkeys2matCore = {
+    isAutoKeys,
+    chkKeys,
     chkRowsKeys,
     toMat,
 }

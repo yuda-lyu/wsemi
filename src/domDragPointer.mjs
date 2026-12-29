@@ -5,6 +5,7 @@ import isfun from './isfun.mjs'
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import domCancelEvent from './domCancelEvent.mjs'
+import getOptReader from './getOptReader.mjs'
 import isGenObj from './_isGenObj.mjs'
 import { callPolicy, rethrowLater } from './_callUser.mjs'
 import { pmOnRejected } from './_pmMarkHandled.mjs'
@@ -23,6 +24,8 @@ import { pmOnRejected } from './_pmMarkHandled.mjs'
  *
  * 本函數不對pointerdown與touchstart呼叫preventDefault亦不stopPropagation，故相容之mousedown、mouseup與click照常發出(輕點後瀏覽器仍產生click)，內層元素可自行stopPropagation pointerdown以排除自己。pointerType未知(合成事件或瀏覽器無法判定裝置)者視為滑鼠
  *
+ * opt.useEscToCancel為true時，拖曳中按Esc即解鎖並發free(reason為'cancel'，event為該次keydown事件)，其後至放開為止之移動與放開不再發事件；該次按鍵不交給頁面其他元素(取消預設行為並停止傳遞，故不會同時關閉所在之彈窗)，未拖曳時、輸入法組字中與其他按鍵不處理。於window之capture階段監聽；拖曳中視窗失去焦點者(可能收不到放開)，至指標仍按住而再次移動之前不處理Esc，使殘留之鎖不攔截頁面之Esc。焦點位於內嵌框架(iframe)時按鍵不送達本視窗，無法取消；取消後放開指標，瀏覽器仍可能產生click
+ *
  * 已知限制：拖曳中呼叫clear只停止而不補發free；clear只移除DOM監聽，不移除以on掛上之監聽器；已按住其他鍵時再按下主鍵，瀏覽器只發pointermove不發pointerdown，故無法起手；需瀏覽器支援Pointer Events(Safari與iOS 13以上、Chrome 55以上、Firefox 59以上、IE11)，不支援者收不到事件亦不拋錯
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/domDragPointer.test.mjs Github}
@@ -32,7 +35,8 @@ import { pmOnRejected } from './_pmMarkHandled.mjs'
  * @param {Function} [opt.canPress=()=>true] 輸入是否可按下之判斷函數，於每次pointerdown時(含已上鎖時)呼叫一次並帶入事件，回傳false即忽略該次按下，既不上鎖亦不影響既有之鎖，供呼叫端判斷可編輯狀態或排除特定元素，須為純判斷且拖曳中不重新評估，拋錯時不上鎖且錯誤外拋(已撤銷之函數Proxy亦同，其TypeError外拋)；回傳generator物件(async function*或function*，本體未執行)視同拋錯，錯誤為'invalid opt.canPress: must not return a generator object'；須為同步函數(async函數之回傳Promise為真值而一律放行，其拒絕以微任務重拋)，預設()=>true
  * @param {Boolean|Function} [opt.cancelTouchMove=true] 輸入是否於觸控或觸控筆上鎖時取消eleTouchMove之touchmove事件布林值或函數，函數時帶入事件並回傳布林值，為false時不掛touchmove監聽，拋錯或回傳generator物件時依預設值true取消(避免瀏覽器接手捲動而中斷拖曳)，錯誤以微任務原樣重拋(仍為未捕捉例外)，async函數之拒絕亦同，預設true
  * @param {HTMLElement|Array} [opt.eleTouchMove=ele] 輸入掛touchmove監聽之元素或元素陣列，預設為ele；把手位於大面板內時可指定把手，使非被動監聽不掛於整個面板而拖慢其內容之觸控捲動，預設ele
- * @returns {Object} 回傳物件，可使用on與clear函數，on可監聽press、drag、free事件，clear為釋放監聽。press與drag帶{clientX,clientY,pointerType,event}，free帶{pointerType,reason,event}，pointerType為'mouse'、'touch'或'pen'，reason為'up'(放開)、'cancel'(被系統取消)、'buttonsLost'(接觸位元消失之自癒)、'takeover'(被新按下接手)之一，event為觸發之原始事件
+ * @param {Boolean} [opt.useEscToCancel=false] 輸入是否於拖曳中按Esc時取消本次拖曳布林值，恰為true才生效，行為見上，預設false
+ * @returns {Object} 回傳物件，可使用on與clear函數，on可監聽press、drag、free事件，clear為釋放監聽。press與drag帶{clientX,clientY,pointerType,event}，free帶{pointerType,reason,event}，pointerType為'mouse'、'touch'或'pen'，reason為'up'(放開)、'cancel'(被系統取消，或opt.useEscToCancel為true時按Esc取消，後者event.type為'keydown')、'buttonsLost'(接觸位元消失之自癒)、'takeover'(被新按下接手)之一，event為觸發之原始事件
  * @example
  * need test in browser
  *
@@ -78,6 +82,9 @@ function domDragPointer(ele, opt = {}) {
         elesTouchMove = eles
     }
 
+    //useEscToCancel
+    let useEscToCancel = getOptReader('wsemi domDragPointer', opt, { keys: ['useEscToCancel'] })('useEscToCancel', false, isbol, 'a boolean', 'false')
+
     //ev
     let ev = evem()
 
@@ -86,6 +93,9 @@ function domDragPointer(ele, opt = {}) {
 
     //pressId, 上鎖指標之pointerId; 起手事件未帶pointerId時為null
     let pressId = null
+
+    //isEscOn, 本次拖曳是否處理Esc: 起手與每次有效之移動開啟, 視窗失去焦點時關閉(其後可能收不到放開, 殘留之鎖不得攔截頁面之Esc)
+    let isEscOn = false
 
     //lastPointerdown, 最近一次處理之pointerdown事件; 多元素時同一事件經冒泡會送達多個元素, 以物件身分去重
     let lastPointerdown = null
@@ -179,12 +189,14 @@ function domDragPointer(ele, opt = {}) {
     function lock(type, id) {
         pressType = type
         pressId = id
+        isEscOn = true
     }
 
     //unlock, 解鎖之唯一寫法, 全部狀態成套歸零
     function unlock() {
         pressType = ''
         pressId = null
+        isEscOn = false
     }
 
     //getMsg
@@ -291,6 +303,9 @@ function domDragPointer(ele, opt = {}) {
             return
         }
 
+        //isEscOn
+        isEscOn = true
+
         //emit
         ev.emit('drag', getMsg(e))
 
@@ -311,6 +326,20 @@ function domDragPointer(ele, opt = {}) {
 
         free(e, (get(e, 'type', '') === 'pointercancel') ? 'cancel' : 'up')
 
+    }
+
+    //funKeydown, 拖曳中按Esc取消(opt.useEscToCancel); 先使該次按鍵不交給頁面其他元素再發free, 監聽器拋錯時亦然
+    let funKeydown = (e) => {
+        if (!isEscOn || e.isComposing || (e.key !== 'Escape' && e.key !== 'Esc')) {
+            return
+        }
+        domCancelEvent(e)
+        free(e, 'cancel')
+    }
+
+    //funBlur, 視窗失去焦點
+    let funBlur = () => {
+        isEscOn = false
     }
 
     //funTouchmove, 捲動抑制墊片, 不含任何狀態邏輯; 非touch類上鎖時不擋, 否則元素上起手之一般頁面捲動會失效
@@ -356,6 +385,12 @@ function domDragPointer(ele, opt = {}) {
         listen(window, 'pointermove', funPointermove, { capture: true })
         listen(window, 'pointerup', funPointerup, { capture: true })
         listen(window, 'pointercancel', funPointerup, { capture: true })
+
+        //useEscToCancel
+        if (useEscToCancel) {
+            listen(window, 'keydown', funKeydown, { capture: true })
+            listen(window, 'blur', funBlur)
+        }
 
     }
 

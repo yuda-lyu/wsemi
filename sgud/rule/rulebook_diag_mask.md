@@ -47,3 +47,11 @@
      - 盤點指令: `Grep "credKind\(|isCredKey\(|textKind\(" src/_diagKit.mjs`;新增憑證字只改 `CRED_KEY_NC_SRC`,新增說明字只改 `CRED_GENERAL`.測試: `test/maskDiagKeyName.test.mjs`〔欄名 × 期望〕全表,文字、物件、串流三者逐格同結果.
   31. **JSON 之 `null`、布林、數字只取代該值(同上)**: 有引號之憑證鍵,其值為無引號之 JSON 字面值者,取代為以同一引號包住之遮罩字樣,其後之逗號與括號不動: `{"password":null,"b":1}` 得 `{"password":"***","b":1}`(原得 `{"password":***"b":1}`,不是合法之 JSON);任意層跳脫之 JSON 沿用該層之反斜線.鍵沒有引號者(`password: 1234`)照舊取代至空白或分隔字元.
      - 測試: `test/maskDiagKeyName.test.mjs`〈JSON〉(取代後以 `JSON.parse` 核對)、`test/maskDiagText.test.mjs`.
+  32. **終端機色碼不得使憑證鍵值對漏遮(2026-12-29,wb1930,晚於 1.9.129;破壞性變更第 223 項)**: 鍵值對與 `Bearer` 於去掉色碼(SGR)之文字上比對,再換算回原位置(`src/_diagKit.mjs` 之 `stripSgr`、`addPairs`),故色碼在鍵名之內、鍵與值之間、引號之外、值之前後者皆遮;值前後之色碼照留,夾在值內者一併遮掉.已成文字之色碼(`\u001b[32m`、`\x1b[32m`、`\033[32m`、`\e[32m`,前可有反斜線)同.`util.inspect(v, { colors: true })` 之輸出即屬此類.
+     - 名稱含 `cookie` 之欄位(`useCookie: true`)後之 `cookie` 亦遮: 改前後者被當成前者之值而略過.
+     - 成本為線性(換算位置以二分查找).固定種子 30,000 組 × 文字、物件、串流: 漏遮由 19,008 處降為 0,多遮 0.
+     - 測試: `test/maskDiagTextColorKey.test.mjs`.
+  33. **對外錯誤值之結果不隨剩餘堆疊而變,`toJSON` 所給之錯誤亦檢查(2026-12-29,wb1930;破壞性變更第 224 項)**: ①`maskDiagErr` 於處理前先確認堆疊足以完成一次處理(`needRoom`),不足者回固定之 `new Error('***')`;改前中途溢位被逐節點之 `try` 接住,交出部分截斷之副本.②物件之 `toJSON` 所回傳者內含 `Error` 時,先取該錯誤之各值(不呼叫其自帶之 `toJSON`)再檢查,同錯誤在其他位置之處理.③新增之遞迴處理須先估其深度上限並入 `needRoom` 之估計.
+     - 已知限制: 經一般物件回到祖先錯誤之循環,該處為 `'[Circular]'`(只經錯誤與陣列之循環則指向副本);`maskDiagCopy` 未套用本條,堆疊將盡時仍可能部分為 `'[Uncopyable]'`(只用於診斷輸出).
+     - 測試: `test/maskDiagErrRoom.test.mjs`.
+  34. **`pickDiagOpt` 只讀一般物件之自有鍵(2026-12-29,wb1930;規則 18 之修訂;破壞性變更第 225 項)**: 與其他 opt 之讀法一致(dspec V4);改前連繼承鍵與類別實例之 `opt` 亦取用,受污染之 `Object.prototype` 會使細節外流至他人之 `funLog`;以本函數取兩鍵之內部站點(`fsDiagCtx`、`_evEmitCore`、`_diagIfAsked` 與 `fs*` 包裝)同步改變.測試: `test/pickDiagOpt.test.mjs`、`test/fsDiagOut.test.mjs` 之 C1.

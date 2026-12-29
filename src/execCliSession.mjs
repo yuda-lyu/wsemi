@@ -50,7 +50,7 @@ let RULE_STDERR_KEEP = { fn: 'execCliSession', name: 'opt.stderrKeep', kind: 'ei
  * @param {Function} [opt.onStderr=undefined] 輸入stderr片段回調函數，格式為(chunk)=>{}，預設undefined
  * @param {Function} [opt.onExit=undefined] 輸入子進程結束回調函數，格式為(result)=>{}，result同stop()之回傳，預設undefined。onLine、onStdout、onStderr、onExit內拋出之錯誤不會被攔截，將成為未捕捉例外，請於回調內自行處理(該錯誤於回調返回後立即(微任務)原樣重拋，不影響其餘回調之送達、stop()之落定與結果)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'write'時為一次寫入stdin定案(含ok為是否寫入成功、len為字元數；因已結束、已stop()或stdin不可寫而拒絕者len為null，已settle後之寫入不通知)，'stop'時為首次呼叫stop()而即將關閉stdin並起算寬限(含ms為exitGraceMs；已settle或未能spawn者不通知，重複呼叫不通知)，'grace'時為寬限期已到而子進程仍未退出，即將樹殺(含ms為exitGraceMs)，'timeout'時為timeoutMs整體逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺並起算killWaitMs(含pid、ms為killWaitMs)，'settle'時為工作階段即將定案而於onExit與stop()落定之前通知(含code為離開碼數字或null、signal為終止訊號字串或null、exited、timeout、killed、error字串，欄位同結果物件，exited為false代表樹殺後逾killWaitMs仍未退出)；輸入不可讀、command無效、spawn失敗者只有settle事件；opt.onTrace屬性本身不可讀(getter拋錯)與其他回調相同，視為輸入不可讀；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響工作階段，預設null
- * @returns {Object} 回傳工作階段物件s，內含pid(子進程pid，spawn失敗為null)、exited(是否已結束布林值)、write(str)(寫入stdin，回傳Promise，resolve為是否寫入成功布林值，子進程已結束時靜默resolve(false))、writeLine(str)(補換行後寫入，str無法轉為字串時resolve(false))、stop()(關閉stdin並等待結束，回傳Promise，resolve回傳結果物件，內含code、signal、exited、timeout、killed、error、stderr、durationMs、pid；多次呼叫回傳同一Promise)
+ * @returns {Object} 回傳工作階段物件s，內含pid(子進程pid，spawn失敗為null)、exited(是否已結束布林值)、write(str)(寫入stdin，回傳Promise，resolve為是否寫入成功布林值，子進程已結束時靜默resolve(false))、writeLine(str)(補換行後寫入，str無法轉為字串時resolve(false))、stop()(關閉stdin並等待結束，回傳Promise，resolve回傳結果物件，內含code、signal、exited、timeout、killed、error、stderr、durationMs、pid；多次呼叫回傳同一Promise；子進程執行中其stdout或stderr管線讀取失敗(罕見)時以失敗定案並結束子進程)
  * @example
  * //need test in nodejs
  *
@@ -333,10 +333,11 @@ function execCliSession(command, args = [], opt = {}) {
 
     //error, 須於存取stdio前監聽: node對EMFILE、ENFILE不建立stdio即於nextTick發出'error', 先存取會拋TypeError且'error'無人監聽而拉倒程序
     //  可能為'找不到可執行檔'(ENOENT), '權限不足', '系統資源用盡'等, 訊息經execSpawnError去除參數值
-    proc.on('error', (err) => {
+    let onErr = (err) => {
         let e = execSpawnError(err, { cwd })
         settle({ error: `${e.code}: ${e.message}` })
-    })
+    }
+    proc.on('error', onErr)
 
     //stdio, EMFILE、ENFILE時node未建立(undefined), 由上方error回報
     if (!proc.stdout || !proc.stderr || !proc.stdin) {
@@ -344,6 +345,18 @@ function execCliSession(command, args = [], opt = {}) {
         s.writeLine = async () => false
         s.stop = stopNoProc
         return s
+    }
+
+    //stdout與stderr之error, 同execCli: 無法啟動時另發於管線者已由上方定案; 執行中之讀取失敗(罕見)以失敗定案並結束子進程
+    for (let s1 of [proc.stdout, proc.stderr]) {
+        s1.on('error', (err) => {
+            if (settled) {
+                return
+            }
+            onErr(err)
+            execProcessKillPid(proc.pid)
+                .catch(() => {}) //pid可能已結束, 忽略error
+        })
     }
 
     //TextDecoder, 跨chunk邊界正確解碼UTF-8, 避免多位元組中文字元被切成亂碼(U+FFFD)

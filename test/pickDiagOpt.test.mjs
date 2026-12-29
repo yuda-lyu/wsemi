@@ -67,8 +67,37 @@ describe(`pickDiagOpt`, function() {
         })
         assert.strict.deepStrictEqual(pickDiagOpt(px), { logDetail: true, funLog: fl })
         assert.strict.deepStrictEqual(seen, ['logDetail', 'funLog'])
-        //繼承之鍵同getDiag之讀法(可讀得)
-        assert.strict.deepStrictEqual(pickDiagOpt(Object.create({ logDetail: true })).logDetail, true)
+    })
+
+    it(`P4: should read own keys of a plain object only: inherited keys, class instances, functions and arrays count as not given`, function() {
+        let fl = () => {}
+        let bad = { logDetail: true, funLog: fl }
+        class K {}
+        let none = { logDetail: false, funLog: null }
+        for (let [name, o] of [
+            ['inherited', Object.create(bad)],
+            ['class instance', Object.assign(new K(), bad)],
+            ['function', Object.assign(() => {}, bad)],
+            ['array', Object.assign([], bad)],
+            ['Map', Object.assign(new Map(), bad)],
+        ]) {
+            assert.strict.deepStrictEqual([name, pickDiagOpt(o)], [name, none])
+        }
+        //沒有原型之物件與自有之存取器照讀
+        assert.strict.deepStrictEqual(pickDiagOpt(Object.assign(Object.create(null), bad)), bad)
+        assert.strict.deepStrictEqual(pickDiagOpt({
+            get logDetail() {
+                return true
+            }
+        }).logDetail, true)
+        //Object.prototype被加上同名之鍵者不生效
+        Object.prototype.logDetail = true // eslint-disable-line no-extend-native
+        try {
+            assert.strict.deepStrictEqual(pickDiagOpt({}), none)
+        }
+        finally {
+            delete Object.prototype.logDetail
+        }
     })
 
     it(`readOpt should return the value of an own or inherited key, and undefined for a non-object or an unreadable key`, function() {

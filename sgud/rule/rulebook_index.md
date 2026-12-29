@@ -4,8 +4,8 @@
 
 以下各條原在 〈R-SCOPE-01〉 之下.
 
-- `破壞性變更紀錄` → `rulebook_breaking.md`(索引)、`rulebook_breaking_20261021.md`(第 1～38 項)、`rulebook_breaking_39to44.md`(第 39～44 項)、`rulebook_breaking_45to51.md`(第 45～51 項)、`rulebook_breaking_52on.md`(第 52～56 項)、`rulebook_breaking_57on.md`(第 57 項起;其後各檔見索引,第 171 項起為 `rulebook_breaking_171on.md`): 破壞性變更紀錄(2026-10-16,第 39 項,主控 run01 複審裁示)
-- `R-BIN-ENSURE-01` → `rulebook_bin.md`: R-BIN-ENSURE-01 外部執行檔之取得一律經 `fsEnsureBins`(清單校驗、快取→鏡像→GitHub、離線)〔2026-12-26 續拆:本檔現留 R-BIN-ENSURE-01、規則 23～25、變更紀錄;其餘見下列各列〕
+- `破壞性變更紀錄` → `rulebook_breaking.md`(索引)、`rulebook_breaking_211on.md`(第 211 項起)、`rulebook_breaking_20261021.md`(第 1～38 項)、`rulebook_breaking_39to44.md`(第 39～44 項)、`rulebook_breaking_45to51.md`(第 45～51 項)、`rulebook_breaking_52on.md`(第 52～56 項)、`rulebook_breaking_57on.md`(第 57 項起;其後各檔見索引,第 171 項起為 `rulebook_breaking_171on.md`): 破壞性變更紀錄(2026-10-16,第 39 項,主控 run01 複審裁示)
+- `R-BIN-ENSURE-01` → `rulebook_bin.md`: R-BIN-ENSURE-01 外部執行檔之取得一律經 `fsEnsureBins`(清單校驗、快取→鏡像→GitHub、離線)〔2026-12-26 續拆:本檔現留 R-BIN-ENSURE-01、規則 23～26、變更紀錄;其餘見下列各列〕
 - `R-BIN-ENSURE-01(規則 12～18)` → `rulebook_binbundle.md`: 外部執行檔取得(續): 檔案組、主幹模式之清單來源與重取、網址之釘選判定、回傳採用之清單項、leftovers、tgz 成員,及其盤點、已知限制⑭～㉔與測試
 - `R-BIN-ENSURE-01(規則 19～22)` → `rulebook_binlock.md`: 外部執行檔取得(續): 跨行程只下載一次之鎖、離線缺檔之清除、`fsEnsureBinsBudget` 與 `opt.concurrent`,及其測試
 - `R-BROWSER-OPEN-01` → `rulebook_browser.md`: R-BROWSER-OPEN-01 開分頁類函數(`browserView` 系、`openLink`):無效即同步拋錯且先於副作用、開不成即拋錯、Blob 網址延遲釋放、協定與類型不設白名單而以文件載明責任
@@ -123,6 +123,7 @@
 - `R-PORT-PIDS-01` → `rulebook_port.md`: R-PORT-PIDS-01 查詢「誰在監聽某 TCP 埠」一律經 `execProcessPortPids`: 不依狀態欄、Windows 以 PowerShell 呼叫 OS API(GetExtendedTcpTable)確認而 Get-NetTCPConnection 為退回、失敗與無人嚴格分開
 - `R-PROC-KILLSTART-01` → `rulebook_proc.md`: R-PROC-KILLSTART-01 終止查得之 PID 前核對起始時刻: `execProcessKillPid` 之 `opt.startMs`,相符才終止(2026-12-24)
 - `R-PRECISE-01` → `rulebook_judge.md`: R-PRECISE-01 `preciseNum` 以 decimal.js 之 12 位有效數字(`PRECISE_DIGITS`;使用者 2026-10-31 由 15 位改定)取代固定 `eps = 1e-9`(小數值不歸零;整數路徑不變〔**第 221 項第二批第一級發布 A 起整數路徑改為保留全部位數並正規化,見 R-OPT-VAL-01 規則 11**〕;`judge`、`estimateTicks` 隨之)
+- `R-PM-ABORT-01` → `rulebook_timer.md`: R-PM-ABORT-01 `pmTimeout` 之取消選項 `opt.signal`(2026-12-29)
 - `R-PM-ARG-01` → `rulebook_timer.md`: R-PM-ARG-01 計時與流程函數之函數參數檢測(dspec §11 W-15「甲」): ①建立或立即啟動者(`setTimeoutHp`、`setIntervalHp`、`cacheBd`、`pmHook`、`pmHookReject`)之 `fun` 無效同步拋固定訊息、先於任何副作用;②執行期提交之任務(`pmQueue`、`pmThrottle`、`pmKeyMutex`)reject 固定字串、不同步拋錯、`pmKeyMutex` 不排隊、`pmThrottle` 於執行點再驗(通過檢測後才撤銷者同以固定字串 reject、佇列續行);③清單元素(`pmChain`、`pmMap`、`pmSeries`)視為未給;函數判定經內部 `_isFunSafe`(已撤銷 Proxy 視為非函數;`pmChain` 同族一致);`importResources.pathItems` 進入時驗證並複製、無效 reject 固定字串(V19,`type` 明示優先於副檔名、只有未給／`null`／`''` 視為未給)、不改寫呼叫端輸入、載入事件內之 `func` 判定經 `isFunSafe`(第 492 項第 6 批 ws492g 與修正輪 ws492g2)
 - `R-PM-SETTLE-01` → `rulebook_timer.md`: R-PM-SETTLE-01 以呼叫端函數或 Promise 之結果決定流程者:必定 settle、不產生未處理之 rejection/例外、佇列必定續行、失敗路徑必清理且可重試
 - `R-REPLACE-LITERAL-01` → `rulebook_replace.md`: R-REPLACE-LITERAL-01 字串取代之取代值須字面化: `replace`／`replaceAll` 之取代值(第 2 引數)為函式、不含 `$` 之字面值,或刻意之 `$` 樣式(正規式捕獲群、`$&`);`replace(c, t, r)` 之 `r` 為字面文字,`replaceObj` 不再預先逸出 `$`
@@ -143,6 +144,7 @@
 - `R-C1C2-DEF-01` → `rulebook_judge_nothrow.md`: R-C1C2-DEF-01 C1／C2 之定義: `cbol` 依 B2、`isDate` 收嚴、`cint` 行為不改而 JSDoc 寫明失真(ws492i)
 - `R-C1-HOSTILE-01` → `rulebook_judge_nothrow.md`: R-C1-HOSTILE-01 轉型與驗證函數對惡意值不拋錯(`cstr`、`cint`/`isUserPw` 之 opt 取快照 `_pickOpt`;ws492k;2026-11-27 wsr2 擴及 62 個轉型／編碼／字串／時間字串轉換類函數與 fs 列舉同步 6 函數,state 模式 9 站之失敗訊息改固定詞彙)
 - `R-PLAIN-OBJ-01` → `rulebook_judge_nothrow.md`: R-PLAIN-OBJ-01 一般物件之判定只有一份: 對外 `isPlainObj`(內部 `_plainKind`),只看原型、不讀標籤、永不拋錯;wsemi 內自寫判定 6 處之改用與不改之理由(2026-11-30 a774)
+- `R-THENABLE-01` → `rulebook_judge_nothrow.md`: R-THENABLE-01 「`await` 會等待之值」之單一判定 `isThenable(v)`;與 `ispm`(標籤判定)之分別(2026-12-29)
 - `R-CHKPATH-01` → `rulebook_judge_nothrow.md`: R-CHKPATH-01 路徑參數與路徑之一段之單一判定 `chkPath(v, name, { segment })`(2026-11-30 a774;`nonBlank` 拒收純空白之段,2026-12-24;`winName` 與寫檔函數同一份名稱判定,2026-12-27)
 - `R-OPT-READER-01` → `rulebook_optreader.md`: R-OPT-READER-01 公開之 opt 讀取函數 `getOptReader(tag, opt, { keys })`(2026-11-30 a774 擴充: 一般物件、自有屬性、每鍵一次之快照、`rd.strict`／`rd.int`／`rd.status`／`rd.opt`;2026-12-02 ws805 增 `rd.strictInt`;2026-12-09 ft1209b 增 `rd.strictNum`;2026-12-13 第 1081 項增 `rd.enum`／`rd.strictEnum`／`rd.strictPath`、`check` 非函數同步拋錯、警告尾巴 `using the default`;2026-12-22 ws1443 增規則 20 `ropt.removed`〔已移除或改名之鍵給了即於建立時同步拋 `invalid <name>.<key>: removed, use <說明>`〕;2026-12-24 增規則 21～24 `ropt.prefix`／`ropt.rejectUnknown`／`rd.assertOpt`／`rd.rest`;讀取拋錯視為未給、給了就檢測、非預期取預設、`opt.debug` 警告同鍵每行程一次、`funLog` 出口;收錄評估與使用端對照;wsr2)
 - `R-JUDGE-NATIVE-01` → `rulebook_judge_nothrow.md`: R-JUDGE-NATIVE-01 判型改語言原生或內部槽(`isnull`/`isundefined`/`isbigint`/`isab`/`isu8arr`/`isu16arr`;`isarr`/`isobj`/`isblob`/`isfile` 停於該函數待裁示;ws492k)
@@ -150,3 +152,19 @@
 - `R-MSG-V19-01` 規則 9 → `rulebook_msg.md`: 失敗訊息固定詞彙化與診斷出口 `_diagIfAsked`(`o2j` 族、Excel 寫檔器、`fsEnsureBinsCore` 未知鍵名、`fsReadJson`、`execCliJsonFile` 結果檔;ws492k)
 - `R-XSS-01` → `rulebook_xss.md`: R-XSS-01 js-xss 之取得與設定單一出處;偵測回報清洗會轉義或刪除之可疑項目
 - `R-XSS-WALK-01` → `rulebook_xss.md`: R-XSS-WALK-01 clearXSS 之走訪: 顯式堆疊、來源物件只處理一次、複製後依終態清除、型別處置表
+- `R-EXEC-STDIN-01` → `rulebook_execarg.md`: R-EXEC-STDIN-01 `execProcess` 三種模式皆於啟動後立即結束子程序之標準輸入(2026-12-29)
+- `R-EXEC-QUOTE-01` → `rulebook_execarg.md`: R-EXEC-QUOTE-01 `execProcess` 之 `exec` 模式,陣列型 `args` 之每個元素恰為一個參數(`_execShellQuote`;Windows 之換行於啟動前拒絕;2026-12-29)
+- `R-FS-ATOMIC-03` → `rulebook_fslink.md`: R-FS-ATOMIC-03 `opt.followLink` 寫入連結所指之檔而保留連結;`opt.name`、`opt.nameOld`、`opt.nameNew` 為訊息所用之參數名稱(2026-12-29)
+- `R-FS-DELETE-LINK-01` → `rulebook_fslink.md`: R-FS-DELETE-LINK-01 `fsDeleteFile` 之 `opt.deleteLink` 只移除連結本身(2026-12-29)
+- `R-WATCH-ROOT-LINK-01` → `rulebook_watch.md`: R-WATCH-ROOT-LINK-01 監看路徑本身為連結者照常監看(2026-12-29)
+- `R-WATCH-ROOT-REPLACE-01` → `rulebook_watch.md`: R-WATCH-ROOT-REPLACE-01 監看路徑換成另一個資料夾者,視同消失後再出現(2026-12-29)
+- `R-WATCH-DENIED-01` → `rulebook_watch.md`: R-WATCH-DENIED-01 夾內沒有權限列舉之子資料夾以 `error` 事件通報(2026-12-29)
+- `R-WATCH-ROOT-NAME-01` → `rulebook_watch.md`: R-WATCH-ROOT-NAME-01 根之名稱符合監看套件固定略過之樣式者,仍監看其內項目(2026-12-29)
+- `R-WATCH-WRITE-01` → `rulebook_watch.md`: R-WATCH-WRITE-01 初次掃描所得之檔可能尚未寫完者,待其寫完才通知 `add`(2026-12-29)
+- `R-EXEC-POSIX-01` → `rulebook_proc.md`: R-EXEC-POSIX-01 `execProcess` 之 `mode: 'exec'` 於 Linux、macOS 須如實回報離開碼(2026-12-29)
+- `R-PKT-KIND-01` → `rulebook_data.md`: R-PKT-KIND-01 `obj2u8arr`／`u8arr2obj` 之二進位值以原種類、原數值還原;封包之格式只增不改(2026-12-29)
+- `R-PM-STARTNOW-01` → `rulebook_timer.md`: R-PM-STARTNOW-01 `pmKeyMutex` 之 `run` 之 `opt.startNow`(2026-12-29)
+- `R-TREE-KEY-ZERO-01` → `rulebook_struct7.md`: R-TREE-KEY-ZERO-01 節點之主鍵為數字 `0` 者為有效主鍵(2026-12-29)
+- `R-EMPTY-LTDT-KEYS-01` → `rulebook_struct7.md`: R-EMPTY-LTDT-KEYS-01 資料為空陣列時,鍵清單照樣檢查(2026-12-29)
+- `R-DOM-PICK-01` → `rulebook_browser.md`: R-DOM-PICK-01 選檔、拖曳、檢視圖片之元素與監聽器只屬於該次呼叫(2026-12-29)
+- `R-DIAG-01` 規則 32～34 → `rulebook_diag_mask.md`: 終端機色碼內外之憑證;對外錯誤值不隨剩餘堆疊而變;`pickDiagOpt` 只讀自有鍵(2026-12-29)

@@ -2,6 +2,7 @@ import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
 import vm from 'vm'
+import { createRequire } from 'module'
 
 
 //limit0、prep0, 載入本檔當下之Error.stackTraceLimit與Error.prepareStackTrace:
@@ -19,7 +20,8 @@ describe(`getUserAgent in UMD build`, function() {
 
     let fdTmp = path.resolve('./test/_tmp/getUserAgentUmd')
     let fdSrc = path.join(fdTmp, 'src')
-    let fpUa = path.resolve('./node_modules/ua-parser-js/dist/ua-parser.min.js')
+    //fpUa, ua-parser-js之瀏覽器版: 以模組解析定位套件根(相依可能裝在上層之node_modules); exports未列dist, 故由main之位置(<根>/src/main/)推得
+    let fpUa = path.resolve(path.dirname(createRequire(import.meta.url).resolve('ua-parser-js')), '../../dist/ua-parser.min.js')
     let ua = 'Mozilla/5.0 (compatible; Konqueror/4.1; OpenBSD) KHTML/4.1.4 (like Gecko)'
     let rr = {
         browsername: 'Konqueror',

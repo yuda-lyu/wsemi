@@ -661,7 +661,7 @@ describe(`fsGetEntryKind、fsGetEntryKindCore(第1081項⑧, R-FS-ENTRYKIND-01)`
         it(`種類之判定只經_fsSafe之kindOne: Core檔不自行呼叫lstatSync、statSync、realpathSync、readdirSync, 且自_fsSafe匯入kindOne`, function() {
             let s = src('fsGetEntryKindCore.mjs')
             let code = s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-            assert.ok(/import \{ kindOne \} from '\.\/_fsSafe\.mjs'/.test(code))
+            assert.ok(/import \{[^}]*\bkindOne\b[^}]*\} from '\.\/_fsSafe\.mjs'/.test(code))
             assert.strict.deepStrictEqual(code.match(/\.(lstatSync|statSync|realpathSync|readdirSync)\b/g), null) //相依檢查之名稱字串('lstatSync')不是呼叫
             assert.ok(/kindOne\(fp, fs, dep\.tooLongAsNone === true\)/.test(code))
         })

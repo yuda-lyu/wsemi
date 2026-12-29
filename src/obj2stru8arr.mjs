@@ -11,7 +11,22 @@ import isu8arr from './isu8arr.mjs'
 import isu16arr from './isu16arr.mjs'
 import isab from './isab.mjs'
 import pickOpt from './_pickOpt.mjs'
+import { typedArrayName } from './_slotKind.mjs'
 //import treeObj from './treeObj.mjs'
+
+
+//rawBuffer, JSON.stringify先呼叫Buffer之toJSON, 交給replacer之value已為{ type: 'Buffer', data }: 由其所在之物件取回原Buffer(只看描述子, 不重讀存取器), 不是此情形者為null
+function rawBuffer(holder, key, value) {
+    if (typeof value !== 'object' || value === null) {
+        return null
+    }
+    let d = Object.getOwnPropertyDescriptor(holder, key)
+    let raw = d === undefined ? undefined : d.value
+    if (raw === value || !isu8arr(raw)) {
+        return null
+    }
+    return value.type === 'Buffer' && Array.isArray(value.data) ? raw : null
+}
 
 
 /**
@@ -59,6 +74,12 @@ import pickOpt from './_pickOpt.mjs'
  *
  */
 function obj2stru8arr(o, opt = {}) {
+    return toStru8arr(o, opt, false)
+}
+
+
+//toStru8arr, obj2stru8arr與obj2u8arr共用之單一實作: allKinds為true者(obj2u8arr)其餘型別陣列、DataView與Buffer亦分離為二進位, 於results內同以Uint8Array之標記代表, 其種類記於結果之kinds(與binarys逐項對應, ''為標記本身所代表之種類)
+function toStru8arr(o, opt, allKinds) {
 
     //opt, 取快照: 讀取拋錯(已撤銷之Proxy、getter拋錯、陷阱拋錯)之opt或其鍵視為未給, 不拋錯(C1/K3: 無法轉型回預設值, 不拋錯)
     let optSnap = pickOpt(opt, ['returnWithStateAndMsg'], [])
@@ -104,11 +125,22 @@ function obj2stru8arr(o, opt = {}) {
 
     let r = ''
     let bs = []
+    let kinds = []
     try {
 
         //分離u8a或u16a或ab出來
         let i = -1
         r = JSON.stringify(o, function(key, value) {
+            if (allKinds) {
+                let b = ArrayBuffer.isView(value) ? value : rawBuffer(this, key, value)
+                let kind = b === null ? '' : (b !== value ? 'Buffer' : (typedArrayName(b) || 'DataView'))
+                if (kind !== '' && kind !== 'Uint8Array' && kind !== 'Uint16Array') {
+                    i += 1
+                    bs.push(b)
+                    kinds[i] = kind
+                    return `[BlazeForUint8Array]::${i}`
+                }
+            }
             //console.log(key, value)
             if (isu8arr(value)) {
                 i += 1
@@ -175,7 +207,8 @@ function obj2stru8arr(o, opt = {}) {
             state: 'success',
             msg: {
                 results: r,
-                binarys: bs
+                binarys: bs,
+                ...(allKinds ? { kinds } : {}),
             },
         }
     }
@@ -188,4 +221,5 @@ function obj2stru8arr(o, opt = {}) {
 }
 
 
+export { toStru8arr }
 export default obj2stru8arr

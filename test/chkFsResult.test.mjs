@@ -123,7 +123,7 @@ describe(`chkFsResult`, function() {
             //錯誤由本套件之函數產生(注入之fs、fetch, 不連網), 不由測試自建
             let triggers = genWsemiCodeTriggers(fdt)
             let codes = CODES.WSEMI.filter((c) => c.startsWith('E_'))
-            assert.strict.deepStrictEqual(codes.length, 18)
+            assert.strict.deepStrictEqual(codes.length, 22)
             for (let code of codes) {
                 let error = await triggers[code]()
                 assert.strict.deepStrictEqual([code, error instanceof Error], [code, true])

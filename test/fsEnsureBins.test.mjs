@@ -14,6 +14,7 @@ import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
 import fsEnsureBinsBudget from '../src/fsEnsureBinsBudget.mjs'
 import zipStore from './tools/zipStore.mjs'
 import { traceRec, useFakeClock } from './tools/timeKit.mjs'
+import { resetWarned } from './tools/numOptKit.mjs'
 
 
 //防懸置上限用模組載入時保存之真實計時器: 假時鐘(useFakeClock)會取代globalThis.setTimeout/clearTimeout(規格P5③)
@@ -1263,6 +1264,9 @@ describe(`fsEnsureBins with a local server`, function() {
         ['cacheDir an object', { cacheDir: {} }, 'invalid opt.cacheDir: must be a non-empty string'],
         ['cacheDir a String wrapper', { cacheDir: new String('x') }, 'invalid opt.cacheDir: must be a non-empty string'], // eslint-disable-line no-new-wrappers
         ['cacheDir an empty string', { cacheDir: '' }, 'invalid opt.cacheDir: must be a non-empty string'],
+        ['cacheDir only spaces', { cacheDir: '   ' }, 'invalid opt.cacheDir: must be a non-empty string'],
+        ['cacheDir a tab', { cacheDir: '\t' }, 'invalid opt.cacheDir: must be a non-empty string'],
+        ['cacheDir a full-width space', { cacheDir: '\u{3000}' }, 'invalid opt.cacheDir: must be a non-empty string'],
         ['cacheDir with a NUL character', { cacheDir: 'c\u{0}d' }, 'invalid opt.cacheDir: must not contain a NUL character'],
     ]
     for (let [label, o, msg] of argBadsCache) {
@@ -1275,6 +1279,87 @@ describe(`fsEnsureBins with a local server`, function() {
             assert.strict.deepStrictEqual(fs.readdirSync(root), []) //未建<pkgRoot>/bin-cache亦未建W_BIN_CACHE之夾
         })
     }
+
+    it(`should remove the spaces at both ends of W_BIN_CACHE, W_BIN_MIRROR and W_BIN_OFFLINE, and take a blank one as not given`, async function() {
+        let root = fx('argcache2')
+        let shared = path.join(root, 'shared')
+        let one = async (o) => await catchErr(ens(mf([fTool()]), { pkgRoot: root, offline: true, fetch: failFetch, ...o }))
+        for (let v of [shared, `${shared} `, `  ${shared}\t`, `\u{3000}${shared}\r\n`]) {
+            let e = await one({ env: { W_BIN_CACHE: v } })
+            assert.strict.deepStrictEqual([e.code, e.missing[0].cachePath], ['E_OFFLINE_MISSING', path.join(shared, 'w-t', sha(tool), 'tool.exe')])
+        }
+        for (let v of ['', '   ', '\t', '\u{3000}']) {
+            let e = await one({ env: { W_BIN_CACHE: v, W_BIN_MIRROR: v } })
+            assert.strict.deepStrictEqual([e.missing[0].cachePath, e.missing[0].mirrorPath], [cachePath(root, tool, 'tool.exe'), null])
+        }
+        assert.strict.deepStrictEqual(fs.readdirSync(root), [])
+        let e = await catchErr(ens(mf([fTool()]), { pkgRoot: root, fetch: failFetch, env: { W_BIN_MIRROR: ` ${shared} `, W_BIN_OFFLINE: ' 1 ' } }))
+        assert.strict.deepStrictEqual([e.code, e.missing[0].mirrorPath], ['E_OFFLINE_MISSING', path.join(shared, 'w-t', sha(tool), 'tool.exe')])
+        //去除後仍為Windows無法使用之名稱者照舊拒收
+        if (process.platform === 'win32') {
+            let e2 = await one({ env: { W_BIN_CACHE: `${shared}. ` } })
+            assert.strict.deepStrictEqual([e2.code, e2.message], ['E_ARG', 'fsEnsureBins: invalid W_BIN_CACHE: must not contain a name that is reserved on Windows or ends with a dot or space'])
+        }
+    })
+
+    it(`should use opt.mirror as given: blank means no mirror, a folder name keeps its spaces, a url with a leading space is refused`, async function() {
+        let root = fx('argmirror')
+        let shared = path.join(root, 'shared')
+        let one = async (mirror) => await catchErr(ens(mf([fTool()]), { pkgRoot: root, offline: true, fetch: failFetch, env: { W_BIN_MIRROR: shared }, mirror }))
+        for (let v of ['', '  ', '\t', '\u{3000}']) {
+            assert.strict.deepStrictEqual((await one(v)).missing[0].mirrorPath, null)
+        }
+        let sp = path.join(root, ' m')
+        assert.strict.deepStrictEqual((await one(sp)).missing[0].mirrorPath, path.join(sp, 'w-t', sha(tool), 'tool.exe'))
+        assert.strict.deepStrictEqual((await one(' m')).missing[0].mirrorPath, path.join(path.resolve(' m'), 'w-t', sha(tool), 'tool.exe'))
+        assert.strict.deepStrictEqual((await one('http://127.0.0.1:9/m ')).missing[0].mirrorPath, `http://127.0.0.1:9/m/w-t/${sha(tool)}/tool.exe`)
+        for (let v of [' http://127.0.0.1:9/m', '\thttps://host/m']) {
+            let e = await one(v)
+            assert.strict.deepStrictEqual([e.code, e.message], ['E_ARG', 'fsEnsureBins: invalid opt.mirror (or W_BIN_MIRROR): must be a local folder or an http(s) url'])
+        }
+    })
+
+    it(`should warn once for each invalid number option when debug is true, maxAttempts and retryDelayMs included`, async function() {
+        let root = fx('argdebug')
+        let run = async (o) => {
+            resetWarned()
+            let msgs = []
+            await catchErr(ens(mf([fTool()]), { pkgRoot: root, offline: true, fetch: failFetch, funLog: (m, info) => msgs.push([m, info.key]), ...o }))
+            return msgs
+        }
+        let bad = { maxAttempts: 0, retryDelayMs: -1, stallMs: 0, totalMs: 'x' }
+        assert.strict.deepStrictEqual((await run({ ...bad, debug: true })).sort(), [
+            ['[wsemi fsEnsureBins] invalid opt.maxAttempts: must be a valid integer (use \'count\', min 1), using default 3', 'opt.maxAttempts'],
+            ['[wsemi fsEnsureBins] invalid opt.retryDelayMs: must be a valid number (use \'timer\'), using default 1000', 'opt.retryDelayMs'],
+            ['[wsemi fsEnsureBins] invalid opt.stallMs: must be a valid number (use \'timer\', gt 0), using default 30000', 'opt.stallMs'],
+            ['[wsemi fsEnsureBins] invalid opt.totalMs: must be a valid number (use \'timer\', gt 0), using default 600000', 'opt.totalMs'],
+        ])
+        assert.strict.deepStrictEqual(await run(bad), [])
+        assert.strict.deepStrictEqual(await run({ maxAttempts: '2', retryDelayMs: 0, debug: true }), [])
+        //實際下載時, 下載核心不另警告(同一鍵只一次)
+        resetWarned()
+        let msgs = []
+        let r = await ens(mf([fTool()]), { pkgRoot: fx('argdebug2'), maxAttempts: 0, retryDelayMs: 'x', debug: true, funLog: (m, info) => msgs.push(info.key) })
+        assert.strict.deepStrictEqual([sha(fs.readFileSync(r['tool.exe'])), msgs.sort()], [sha(tool), ['opt.maxAttempts', 'opt.retryDelayMs']])
+    })
+
+    it(`should give the mirrorPath of an http mirror as the url that is requested`, async function() {
+        let root = fx('mirrorurl')
+        for (let [mirror, base] of [
+            ['http://127.0.0.1:9/m\\\u{4e2d}\u{6587} \u{5340}/', 'http://127.0.0.1:9/m/%E4%B8%AD%E6%96%87%20%E5%8D%80'],
+            ['HTTP://127.0.0.1:9/a/../b//', 'http://127.0.0.1:9/b'],
+            ['http://127.0.0.1:9', 'http://127.0.0.1:9'],
+        ]) {
+            let seen = []
+            let fetch = async (u) => {
+                seen.push(String(u))
+                return new Response('nf', { status: 404 })
+            }
+            let e = await catchErr(ens(mf([fTool()]), { pkgRoot: root, mirror, offline: true, maxAttempts: 1, fetch }))
+            assert.strict.equal(e.code, 'E_OFFLINE_MISSING')
+            assert.strict.deepStrictEqual([e.missing[0].mirrorPath, seen[0]], [`${base}/w-t/${sha(tool)}/tool.exe`, `${base}/w-t/${sha(tool)}/tool.exe`])
+        }
+    })
 
     //非安全相關opt(onProgress)非預期之型別視為未給, 不報錯而改用預設(舊為E_ARG; W-09, K3)
     let argIgnored = [
@@ -1834,6 +1919,17 @@ describe(`fsEnsureBins with a local server`, function() {
         let e = await catchErr(ens(mf([fTool()]), { pkgRoot: root, mirror, fs: fsFull }))
         assert.strict.deepStrictEqual([e.code, e.source, e.bin], ['E_FS', 'mirror', 'tool.exe'])
         assert.strict.deepStrictEqual(fetchCalls, [])
+    })
+
+    it(`should apply the rule for names that Windows can not use by the given opt.path, not by the platform (R-FS-WINNAME-01)`, async function() {
+        //以其後才檢查之無效mirror得知名稱之檢查已通過; 皆於入口拒絕, 不建立資料夾、不連網
+        let name = 'must not contain a name that is reserved on Windows or ends with a dot or space'
+        let msg = async (p, opt) => (await catchErr(ens(mf([fTool()]), { path: p, pkgRoot: '/x/con', mirror: 1, ...opt }))).message
+        for (let opt of [{}, { cacheDir: '/x/con' }]) {
+            assert.strict.deepStrictEqual(await msg(path.posix, opt), 'fsEnsureBins: invalid opt.mirror: must be a string')
+        }
+        assert.strict.deepStrictEqual(await msg(path.win32, {}), `fsEnsureBins: invalid opt.pkgRoot: ${name}`)
+        assert.strict.deepStrictEqual(await msg(path.win32, { cacheDir: '/x/con' }), `fsEnsureBins: invalid opt.cacheDir: ${name}`)
     })
 
     it(`should treat opt.cacheDir undefined and null as not given (the default cache location), while '' is rejected (D3, 第802項①)`, async function() {

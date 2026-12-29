@@ -1,6 +1,6 @@
-import { readTextWith } from './fsReadTextCore.mjs'
+import { readTextWith, isDepsErr } from './fsReadTextCore.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
-import { fsDiagCtx } from './_fsDiag.mjs'
+import { fsDiagCtx, withCause } from './_fsDiag.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { useSyncOf } from './_readUseSync.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
@@ -23,7 +23,7 @@ import { fsErrCode } from './_fsErrMsg.mjs'
  * @param {Boolean} [opt.useSync=true] 輸入是否同步讀取布林值，須恰為false才改為非同步讀取並回傳Promise(只讀自有屬性)，給了而非布林(如'false'、0、null)或讀取拋錯者視為未給取預設true(同步)，同步模式期間整個執行緒不能處理其他事，檔案大或數量多時用非同步(false)，預設true
  * @param {Boolean} [opt.logDetail=false] 輸入讀檔失敗(Node原生錯誤被改為固定詞彙時)或JSON解析失敗時是否於console.log輸出遮罩後之細節(讀檔之原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)；解析之原SyntaxError之位置與堆疊)布林值(經getDiag之出口)，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，格式為(label, safe, detail)=>{}(同getDiag；safe為{ errType, errCode })，給予時診斷只交給它而不寫console：讀檔失敗(Node原生錯誤被改為固定詞彙時)之label為'[wsemi fsReadJson] can not read file'(detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，JSON解析失敗之label為'[wsemi fsReadJson] can not parse json'；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
- * @returns {Object|Promise} 回傳結果物件(opt.useSync為false時回傳Promise，一律resolve同形之結果物件，含參數與相依無效者)，提供鍵success代表解析後之物件或陣列，提供鍵error代表錯誤訊息並提供鍵state代表失敗之種類(讀檔之錯誤：Node原生錯誤(如ENOENT)改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code)；JSON解析失敗為固定訊息'invalid json: must be a valid JSON text'之SyntaxError，不帶檔案內容片段)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；state為'missing'(檔案或其上層不存在，或上層是檔案：錯誤碼為ENOENT或ENOTDIR)、'corrupt'(讀得內容而不是合法JSON，含空檔)或'unreadable'(其餘：路徑為資料夾、權限不足、被占用、路徑或相依無效等)，成功之結果不含state
+ * @returns {Object|Promise} 回傳結果物件(opt.useSync為false時回傳Promise，一律resolve同形之結果物件，含參數與相依無效者)，提供鍵success代表解析後之物件或陣列，提供鍵error代表錯誤訊息並提供鍵state代表失敗之種類(讀檔之錯誤：Node原生錯誤(如ENOENT)改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code)；JSON解析失敗為固定訊息'invalid json: must be a valid JSON text'之SyntaxError，不帶檔案內容片段)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；state為'missing'(檔案或其上層不存在，或上層是檔案：錯誤碼為ENOENT或ENOTDIR)、'corrupt'(讀得內容而不是合法JSON，含空檔)、'invalid'(opt.fs缺漏或無效，為呼叫端之程式錯誤，不是檔案之狀態)或'unreadable'(其餘：路徑為資料夾、權限不足、被占用、路徑無效等)，成功之結果不含state；讀檔失敗(Node原生錯誤)與JSON解析失敗者，原錯誤另附於不可列舉之cause(JSON.stringify與展開不含；含路徑或檔案內容片段，只供程式內使用，不可原樣寫入記錄或回應)
  * @example
  * need test in nodejs.
  *
@@ -59,13 +59,17 @@ function fsReadJsonCore(fp, opt = {}) {
 function parse(rj, dctx) {
     let errTemp = null
 
-    //check, 讀檔失敗: state依錯誤碼分為不存在(ENOENT; 上層是檔案者於Windows為ENOENT, 其他平台為ENOTDIR)與其餘(資料夾、權限、占用、路徑或相依無效)
+    //check, 讀檔失敗: state依錯誤碼分為不存在(ENOENT; 上層是檔案者於Windows為ENOENT, 其他平台為ENOTDIR)與其餘(資料夾、權限、占用、路徑無效), 相依無效另為'invalid'
     if (rj.error) {
         let code = fsErrCode(rj.error)
-        return {
-            error: rj.error,
-            state: code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'unreadable',
+        let state = code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'unreadable'
+        if (isDepsErr(rj)) {
+            state = 'invalid' //相依無效為呼叫端之程式錯誤, 不與占用等檔案之狀態混同
         }
+        return withCause({
+            error: rj.error,
+            state,
+        })
     }
 
     //j, 恆為字串(內容非字串者已於readTextWith回報)
@@ -78,19 +82,21 @@ function parse(rj, dctx) {
 
     //parse
     let r = null
+    let errOrig = null
     try {
         r = JSON.parse(j)
     }
     catch (err) {
+        errOrig = err
         errTemp = new SyntaxError('invalid json: must be a valid JSON text') //JSON.parse之SyntaxError訊息帶有檔案內容片段(V20), 改為固定訊息
         diagIfAsked(dctx.diag, '[wsemi fsReadJson] can not parse json', err) //原SyntaxError(位置、堆疊)之細節經opt之診斷出口(預設靜默; 用入口之快照)
     }
 
     if (errTemp !== null) {
-        return {
+        return Object.defineProperty({
             error: errTemp,
             state: 'corrupt', //已讀得內容而不是合法JSON(含空檔)
-        }
+        }, 'cause', { value: errOrig, enumerable: false, writable: true, configurable: true }) //屬性之形式同withCause
     }
     return {
         success: r,

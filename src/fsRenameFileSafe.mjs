@@ -20,11 +20,14 @@ import { runCore } from './fsRenameFileSafeCore.mjs'
  * @param {String} fpNew 輸入檔案更名路徑非空字串，必須給定；上層資料夾不存在時自動建立
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.overwrite=false] 輸入fpNew已存在時是否取代布林值，只有原始布林true才啟用，預設false
+ * @param {Boolean} [opt.followLink=false] 輸入fpNew為連結時是否取代其所指之檔布林值，只有原始布林true才生效，僅於opt.overwrite為true時有作用，預設false(連結一律回傳error)；生效時連結本身保留，fpOld改名至其所指之位置，success仍以所給之fpNew呈現：①所指尚不存在(懸空)者即改名至該位置；②連結循環、解析途中無權限者回傳error，其訊息為'invalid fpNew: must be a file or not exist'(code：'EINVAL')；③所指為資料夾者同訊息(code：'EISDIR')；④所指即fpOld者回傳error，其訊息為'invalid fpNew: must not be the same file as fpOld'(code：'EINVAL')；⑤所指與fpOld不在同一磁碟區者同一般改名(錯誤碼EXDEV，不退回複製)；連結於呼叫之初解析一次；fpOld為連結者不受本鍵影響(仍回傳error)
+ * @param {String} [opt.nameOld='fpOld'] 輸入訊息內fpOld之參數名稱，供使用端以自己之參數名回報，不影響判定；淨化同chkPath(控制字元、零寬與方向控制字元換成?，至多64字元)，非非空字串者視為未給，預設'fpOld'
+ * @param {String} [opt.nameNew='fpNew'] 輸入訊息內fpNew之參數名稱，同opt.nameOld，預設'fpNew'
  * @param {Boolean} [opt.useBackupFallback=false] 輸入是否開啟上述覆蓋退路布林值，只有原始布林true才開啟，僅於opt.overwrite為true時有作用，預設false(重試用盡即回傳error，原檔與目標檔皆不動)
  * @param {Array} [opt.backupFallbackCodes=[]] 輸入覆蓋退路另容許之錯誤碼非空字串陣列(如['EEXIST'])，只擴大不取代占用類(EPERM、EBUSY、EACCES)，僅於opt.useBackupFallback開啟時有作用，非陣列或含非非空字串元素者視為未給，預設[]，細節見fsRenameFileSafeCore
  * @param {Function} [opt.backupName=null] 輸入覆蓋退路移開舊目標時之命名函數(fpTarget)=>備份之檔名(不含路徑，置於fpNew之同一上層資料夾)，opt.overwrite與opt.useBackupFallback皆為true且fpNew已是一般檔案者於任何寫入之前呼叫；回傳非檔名或該名稱已有項目者回傳error，其訊息為'invalid opt.backupName: …'(非檔名者為說明字串，該名稱已有項目者為code為'EEXIST'之Error物件)而不改名(目標檔名為Windows保留裝置名而回傳名亦屬保留名且與目標名不同者前加'_')，細節見fsRenameFileSafeCore，預設null
  * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite、opt.useBackupFallback、opt.backupFallbackCodes為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite、opt.followLink、opt.useBackupFallback、opt.backupFallbackCodes為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsRenameFileSafe] can not rename file'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定、上層資料夾之建立)、'backup'(覆蓋退路移開舊目標)、'commit'(改名、覆蓋退路就位))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；結果物件之leftovers每一項另各呼叫一次(step為'restore'或'cleanup')；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之診斷細節布林值(經getDiag之出口，label與detail同opt.funLog之診斷)，須為true才生效(給了opt.funLog者只交給opt.funLog)，入口取快照，預設false(未給opt.funLog時靜默)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsRenameFileSafeCore，預設null

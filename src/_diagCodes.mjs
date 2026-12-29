@@ -53,11 +53,11 @@ const CODES = {
 
     //本套件函數所產生之錯誤代碼(NODE限以Node或undici實證者, 故另立; 逐一明列, 各以真實呼叫實證, 見test/getDiagBriefErr.test.mjs):
     //  TIMEOUT(pmTimeout逾時, 其message含呼叫端之label故不輸出, 只列代碼供辨別為逾時); 固定詞彙, 不夾帶資料值
-    //  E_*(檔案、下載與外部執行檔之函數設於錯誤之code者): 收錄條件為固定字面、由本套件之函數設於code、有真實觸發; src新增此類代碼時須同時列入(掃描src核對, 未列者測試轉紅)
+    //  E_*(檔案、下載與外部執行檔之函數設於錯誤之code者, 與u8arr2obj設於失敗結果之code者): 收錄條件為固定字面、由本套件之函數設於code、有真實觸發; src新增此類代碼時須同時列入(掃描src核對, 未列者測試轉紅)
     //  不以E_起首之樣式收錄: 使用端自訂之E_*不收; E_UNKNOWN只是訊息之文字(原錯誤無code時), 不設於code, 不收
     WSEMI: sp(`TIMEOUT
-        E_ARG E_EXPECTED E_EXTRACT E_FS E_HASH_MISMATCH E_HTTP E_LOCK_TIMEOUT E_MANIFEST E_NETWORK E_NO_ID E_OFFLINE_MISSING E_READ_TAIL E_RENAME
-        E_REPLACED E_SIZE_MISMATCH E_TIMEOUT E_TIMEOUT_TOTAL E_WRITE_PARTIAL`),
+        E_ARG E_EXPECTED E_EXTRACT E_FS E_HASH_MISMATCH E_HTTP E_KIND E_LOCK_TIMEOUT E_MANIFEST E_MAX_NODES E_NETWORK E_NO_ID E_OFFLINE_MISSING E_PACKET
+        E_READ E_READ_TAIL E_RENAME E_REPLACED E_SIZE_MISMATCH E_TIMEOUT E_TIMEOUT_TOTAL E_WRITE_PARTIAL`),
 
     //PostgreSQL之SQLSTATE(官方附錄A)
     sqlstate: sp(`00000 01000 0100C 01008 01003 01007 01006 01004 01P01 02000 02001 03000 08000 08003 08006 08001 08004 08007 08P01 09000 0A000 0B000 0F000

@@ -151,12 +151,15 @@ let sweepKind = (v) => {
 //readAcc, 存取器屬性之值(以descriptor取得getter, 呼叫一次; 無getter為undefined)
 let readAcc = (d, recv) => (d.get === undefined ? undefined : reflectApply(d.get, recv, []))
 
-//readChain, 沿原型鏈取第一個同名屬性之值(存取器呼叫一次); Error之message在實例上、name常在原型上
-let readChain = (v, k) => {
+//readChain, 沿原型鏈取第一個同名屬性之值(存取器呼叫一次; ownAcc為true者不呼叫原型上之存取器, 視為無值); Error之message在實例上、name常在原型上
+let readChain = (v, k, ownAcc) => {
     for (let q = v; q !== null; q = getProto(q)) {
         let d = getDesc(q, k)
         if (d !== undefined) {
-            return hasOwn(d, 'value') ? d.value : readAcc(d, v)
+            if (hasOwn(d, 'value')) {
+                return d.value
+            }
+            return ownAcc && q !== v ? undefined : readAcc(d, v)
         }
     }
     return undefined
@@ -209,6 +212,8 @@ let textOf = (v) => {
  *
  * 7. 會呼叫可列舉存取器(含繼承者)，後端應於獨立複本上走訪：存取器之getter以被走訪者為this執行，其副作用可能改動被走訪之同一份複本——例如繼承之存取器把已檢查之欄位改成不合格字串，或把主鍵改指向既有他列——使其後寫入或刪除的不是被檢查之值(cloneDeep保留原型而不讀繼承存取器，故複製後存取器仍在)。後端須另做一份獨立複本(如再cloneDeep一次)供本函數走訪，寫入用複本不被走訪；交給事件訂閱者之物件亦須為獨立快照(訂閱者的改動不得影響其後各筆)，訂閱函數拋錯不得影響操作。此作法擋得住存取器對寫入複本的直接改動，但擋不住存取器『修好』走訪用複本中的不合格值(寫入用複本仍帶原值而通過檢核)；要連此一併杜絕，須在檢核前把存取器固定為資料(每個可列舉屬性含繼承者只讀一次，產生不含存取器之資料)，檢核並寫入同一份固定後之資料。契約案例表增補案例next之toctou組(inh-getter-*、event-shared*、listener-throws)驗證獨立複本與事件快照；『修好』之情形尚無案例，列為已知限制。
  *
+ * 8. opt.onlyOwnKeys為true時只走自有可列舉字串鍵：第1點所列之繼承鍵(鍵名與值)一律不檢查，原型上之存取器不執行(自有之存取器仍呼叫一次)；Error之name、message、cause取自原型上之存取器者不檢查(取自原型上之資料屬性者照檢)。供後端只寫入自有鍵，或原型來自呼叫端而不可執行其程式者使用；後端會寫入繼承鍵者不可用，否則不合格之鍵名與值會漏檢。執行環境未提供Error.isError者，判定物件是否為Error時仍讀取Symbol.toStringTag。
+ *
  * 後端依回傳組成訊息：invalid data: reason at [path]；w-orm系列契約案例表見wsemi/src/_cvOrmStrCases.mjs。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/chkOrmData.test.mjs Github}
@@ -217,6 +222,7 @@ let textOf = (v) => {
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.nul=false] 輸入是否一併檢查鍵名與字串值之NUL布林值，僅嚴格等於true時檢查，預設false
  * @param {String} [opt.root='data'] 輸入path之起始標籤字串，如data[1]，預設'data'
+ * @param {Boolean} [opt.onlyOwnKeys=false] 輸入是否只走自有可列舉字串鍵而不執行原型上之存取器布林值，僅嚴格等於true時生效，見第8點，預設false
  * @returns {null|Object} 回傳null(合格)，或{ reason, path }
  * @example
  *
@@ -228,6 +234,10 @@ let textOf = (v) => {
  *
  * console.log(chkOrmData({ id: 'a', ['k\uD800']: 1 }, { root: 'data[2]' }))
  * // => { reason: 'string contains lone surrogate', path: 'data[2].<invalid key>' }
+ *
+ * let inh = Object.create({ note: 'b\uD800' }, { id: { value: 'a', enumerable: true } })
+ * console.log(chkOrmData(inh), chkOrmData(inh, { onlyOwnKeys: true }))
+ * // => { reason: 'string contains lone surrogate', path: 'data.note' } null
  *
  * console.log(chkOrmData({ name: 'a\u0000b' }))
  * // => null
@@ -241,7 +251,12 @@ function chkOrmData(data, opt) {
     //opt, 只讀自有資料屬性(以屬性描述子, 同chkOrmStr之紀律)
     let nul = false
     let root = 'data'
+    let onlyOwnKeys = false
     if (opt !== undefined && opt !== null) {
+        let dk = getDesc(opt, 'onlyOwnKeys')
+        if (dk !== undefined && hasOwn(dk, 'value') && dk.value === true) {
+            onlyOwnKeys = true
+        }
         let dn = getDesc(opt, 'nul')
         if (dn !== undefined && hasOwn(dn, 'value') && dn.value === true) {
             nul = true
@@ -355,7 +370,8 @@ function chkOrmData(data, opt) {
             m += 2
         }
         //繼承之可列舉屬性: lodash merge(save合併)、sequelize update、mdb之get皆經原型鏈取值; 自有同名(含不可列舉)與較近原型同名(含不可列舉)者遮蔽之; Object.prototype不走訪
-        let proto = getProto(v)
+        //onlyOwnKeys者不走訪
+        let proto = onlyOwnKeys ? null : getProto(v)
         if (proto !== objProto && proto !== null) {
             let shadow = null
             let nearer = null
@@ -468,7 +484,7 @@ function chkOrmData(data, opt) {
             let ns = setProto([], null)
             let m = 0
             for (let i = 0; i < names.length; i++) {
-                let x = c === 5 ? reSource(v) : readChain(v, names[i])
+                let x = c === 5 ? reSource(v) : readChain(v, names[i], onlyOwnKeys)
                 if (x !== undefined) {
                     vs[m] = x
                     ns[m] = { up: p, k: names[i], t: T_KEY }

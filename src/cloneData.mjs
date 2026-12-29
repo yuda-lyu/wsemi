@@ -1,4 +1,7 @@
 import cloneDeepWith from 'lodash-es/cloneDeepWith.js'
+import getTag from 'lodash-es/_getTag.js' //cloneDeepWith內部所用之標籤判定, 用以得知它將以何種類處理
+import getOptReader from './getOptReader.mjs'
+import plainKind from './_plainKind.mjs'
 import { isArrayBuffer, typedArrayName } from './_slotKind.mjs'
 
 
@@ -81,6 +84,59 @@ function copyView(v) {
 }
 
 
+//brands, 內部標籤 -> 以內部槽確認該種類之函數(非該種類者拋錯或回false); cloneDeepWith依標籤選擇複製方式之內建種類(位元組值另行複製, 不在此列)
+let brands = {
+    '[object Array]': (v) => Array.isArray(v),
+    '[object Map]': /*#__PURE__*/getterOf(() => Map.prototype, 'size'),
+    '[object Set]': /*#__PURE__*/getterOf(() => Set.prototype, 'size'),
+    '[object Date]': Date.prototype.getTime,
+    '[object RegExp]': /*#__PURE__*/getterOf(() => RegExp.prototype, 'source'),
+    '[object Boolean]': Boolean.prototype.valueOf,
+    '[object Number]': Number.prototype.valueOf,
+    '[object String]': String.prototype.valueOf,
+    '[object Symbol]': Symbol.prototype.valueOf,
+}
+
+
+//isBrand, 物件v是否確為標籤tag之內建種類
+function isBrand(v, tag) {
+    try {
+        return tag === '[object Array]' ? Array.isArray(v) : (brands[tag].call(v), true)
+    }
+    catch (err) {
+        return false
+    }
+}
+
+
+//reByteTag, 位元組值之標籤
+let reByteTag = /^\[object (?:ArrayBuffer|DataView|[A-Za-z0-9]+Array)\]$/
+
+
+//isForged, cloneDeepWith是否會把v誤認為另一種內建種類: 以存取器自訂標籤者, cloneDeepWith無從暫時移除其標籤, 依標籤處理而拋錯或得到空物件
+function isForged(v) {
+    if (!(Symbol.toStringTag in v)) {
+        return false
+    }
+    let tag = getTag(v)
+    if (Object.prototype.hasOwnProperty.call(brands, tag)) {
+        return !isBrand(v, tag)
+    }
+    return reByteTag.test(tag) //真正之位元組值已先行複製
+}
+
+
+//isBuiltin, 是否為內建容器或包裝物件本身(非其子類別之實例, 含他執行環境者): 內部槽符合, 且原型鏈恰為該種類之原型與Object.prototype兩層
+function isBuiltin(v) {
+    let p = Object.getPrototypeOf(v)
+    let pp = p === null ? null : Object.getPrototypeOf(p)
+    if (pp === null || Object.getPrototypeOf(pp) !== null) {
+        return false
+    }
+    return Object.keys(brands).some((tag) => isBrand(v, tag))
+}
+
+
 /**
  * 深複製資料，供交出內部所存之值或保留輸入之快照
  *
@@ -92,6 +148,12 @@ function copyView(v) {
  * - 上列第2點之各種值: 複本內者即原物件，修改其屬性會影響原資料
  * - Map之鍵: 同cloneDeep，為原物件(值則複製)
  * - 位元組值上另外加掛之屬性(含子類別之實例欄位): 不複製而遺失。要得知有無須列舉全部索引鍵，1 MB約需50毫秒以上，而複製本身不到1毫秒
+ * - 以存取器自訂Symbol.toStringTag之物件(如類別內之get [Symbol.toStringTag])，不論在最外層或內層: 標籤為'Object'或'Arguments'者照常複製，其餘交回原物件
+ *
+ * 下列會複製，但複本不可用:
+ * - 握有原生資源之類別實例(如原生模組所建之資料庫、串流、圖片物件，與以#私有欄位存放狀態之類別實例): 複本只有同原型與相同之自有屬性，沒有內部槽、私有欄位與原生資源，呼叫其方法即拋錯。資料內可能含此類實例者給opt.keepInstance為true，一律交回原物件
+ *
+ * 緩衝區已分離之型別陣列與ArrayBuffer，其長度為0，複本為長度0之同類值而不拋錯。他執行環境(vm、iframe)之值，複本保留其原型(仍屬該執行環境)；無原型之物件(Object.create(null))，複本為一般物件。
  *
  * 指向緩衝區一部分之型別陣列只複製該部分，複本之byteOffset為0；同一個位元組值出現多次者共用同一份複本，但指向同一緩衝區之不同檢視各自複製而不再共用；可改變長度之緩衝區(resizable、growable)，其複本為固定長度。
  * 執行環境不提供SharedArrayBuffer者(未隔離之網頁)，WebAssembly共用記憶體之緩衝區本身無從認出而交回原物件，指向其上之型別陣列照常複製。
@@ -99,6 +161,8 @@ function copyView(v) {
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/cloneData.test.mjs Github}
  * @memberOf wsemi
  * @param {*} data 輸入任意資料
+ * @param {Object} [opt={}] 輸入設定物件，非一般物件者(如直接交給陣列之map時所收到之索引)視為未給，預設{}
+ * @param {Boolean} [opt.keepInstance=false] 輸入是否不複製類別實例而交回原物件布林值，恰為true才生效：為true時只複製一般物件、陣列、Map、Set、Date、RegExp、原始值之包裝物件與位元組值，其餘物件(類別實例，含Map等之子類別)不論在最外層或內層皆交回原物件，其內容不再走訪，預設false
  * @returns {*} 回傳複製後之資料，原始值與無法複製者為輸入值本身
  * @example
  *
@@ -115,12 +179,31 @@ function copyView(v) {
  * console.log(cloneData(err) === err, cloneData({ err }).err === err)
  * // => true true
  *
+ * class Db {
+ *     #open = true
+ *     isOpen() {
+ *         return this.#open
+ *     }
+ * }
+ * let conn = { name: 'a', db: new Db() }
+ * let c = cloneData(conn, { keepInstance: true })
+ * console.log(c === conn, c.db === conn.db, c.db.isOpen())
+ * // => false true true
+ *
  * let k = { id: 1 }
  * console.log([...cloneData(new Map([[k, { n: 1 }]])).keys()][0] === k)
  * // => true
  *
  */
-function cloneData(data) {
+function cloneData(data, opt) {
+
+    //keepInstance, 有給物件才讀取(本函數常於大量資料逐一呼叫)
+    let keepInstance = false
+    if (typeof opt === 'object' && opt !== null) {
+        let rd = getOptReader('wsemi cloneData', opt, { keys: ['keepInstance'] })
+        keepInstance = rd('keepInstance', false, (x) => typeof x === 'boolean', 'a boolean', 'false')
+    }
+
     let seen = new Map() //已複製之位元組值, 使同一物件出現多次者對應同一份複本
     let customize = (x) => {
         if (typeof x !== 'object' || x === null) {
@@ -128,6 +211,9 @@ function cloneData(data) {
         }
         let isView = ArrayBuffer.isView(x)
         if (!isView && !isBuf(x)) {
+            if (isForged(x) || (keepInstance && plainKind(x) === 'other' && !isBuiltin(x))) {
+                return x
+            }
             return undefined
         }
         let r = seen.get(x)

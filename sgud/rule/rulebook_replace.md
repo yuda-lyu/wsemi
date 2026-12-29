@@ -35,6 +35,7 @@
   | `execCliCore.mjs:219` | `'^$&'` | 同上(`escapeWinCmd`) |
   | `replacePlus.mjs:67` | `'\\$&'` | `not` 字元類別內逸出 `\ ] [ ^ -` |
   | `_diagKit.mjs:718` | `'\\$&'` | `escRe`: 正規式元字元跳脫 |
+  | `_execShellQuote.mjs`(2026-12-29 增) | `'$&$&'` | `/\\+$/` 之比對文字,加引號時尾端反斜線加倍(R-EXEC-QUOTE-01) |
 
   `lit` 54 站點之檔案分布(站點數): `_diagCases` 1、`_diagKit` 3(`:797,1016,1192`)、`_filterXSS` 1、`b642u8arr` 2、`color` 3、`detectXSS` 1、`domCompareText` 1、`execCliCore` 1(`:103`)、`execCliFailDetail` 1、`filepathToTree` 2、`fsEnsureBinsCore` 3、`fsSrlog` 2、`fsSyncFolderCore` 2、`getClearPathName` 2、`getDiagSecrets` 13、`getDiagShape` 1、`lowerFind` 1、`lowerFindEq` 1、`strCompare` 2、`strDiff` 4、`strDiffToHtml` 7;逐站取代值見 `scanReplaceSites` 輸出.
 - **未改而判定為正確者(依據)**: 正規式取代且取代值為字面常數(`''`、`'?'`、`'/'`、`'\n'`、`' '` 等)者,常數不含 `$`,無展開問題;`strDiffToHtml.mjs:164,167,170` 之 HTML 片段含 `#`、`:` 但無 `$`.`fsSrlog.mjs:213`、`fsSyncFolderCore.mjs:100` 之 `replace(fdSys|fpRep, '')` 其變數在 pattern 位置(字面搜尋,不展開),取代值為 `''`.

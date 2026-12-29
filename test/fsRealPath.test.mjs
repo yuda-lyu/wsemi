@@ -14,7 +14,7 @@ import { hostileValues } from './tools/hostileValues.mjs'
 //規格: 排程第920項b輪 fsRealPath(p) 與 fsRealPathCore(p, { fs, path }) 之行為表(R-FS-REALPATH-01, sgud/rule/rulebook_fspath.md); 每案標明對應之列
 //  列1 p非字串、空字串、含NUL → null(先於相依檢查); Windows具名管道 → null, 不取狀態
 //  列2 本身可解析 → realpathSync.native之結果(展開8.3、解開junction與符號連結、還原大小寫、去除'\\?\')
-//  列3 本身不存在 → 最近之既存上層之實際位置接上其餘段(其餘段依所給之寫法); 相對路徑以工作目錄解析, '.'與'..'依字面消去
+//  列3 本身不存在 → 最近之既存上層之實際位置接上其餘段(其餘段依所給之寫法); 相對路徑以工作目錄解析, '.'與'..'依字面消去(Linux、macOS上經連結之'..'依作業系統之次序, 見fsPathTreeDetail.test.mjs)
 //  列4 懸空連結(連結存在而目標不存在) → 依連結之目標續解(相對目標以連結所在之實際資料夾為基準)再接其餘段; 至多續解40次(讀目標至多40次), 其後又遇懸空連結(循環) → null
 //  列5 '\\?\X:\'前綴先去除(含磁碟根: realpathSync.native對'\\?\C:\'拋EISDIR)
 //  列6 無法取得(各層皆不存在、ENOENT與ENOTDIR以外之錯誤、注入之fs與path回傳不合) → null, 不拋錯

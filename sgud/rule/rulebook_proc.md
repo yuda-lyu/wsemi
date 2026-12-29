@@ -87,7 +87,17 @@
 - 測試: `test/fsEnsureBins.test.mjs`(排程第 903 項之 5 案,含假平台 `linux`、原名只讀一次).
 - **值為 `undefined` 之鍵(2026-12-07 ws917b,排程第 912 項)**: 相符之鍵之值為 `undefined` 者,`_envLookup` 預設視為未設定(回 `null`;Node 傳子行程時略過該鍵,win32 下同名之其他大小寫變體亦不傳——鍵存在即排除他種寫法);`getEnvValue` 之 `opt.keepUndefined: true`(經 `rd`,非布林視為未給、debug 時警告)改回 `{ key, value: undefined }`,供合併環境物件之呼叫端分辨「鍵在而值為 `undefined`」與「無此鍵」.`_envLookup(env, name, win32, keepUndefined = false)` 之第 4 參數只由 `getEnvValue` 傳入;其他呼叫者(`execCliCore` 之 `envGet`、`fsEnsureBinsCore` 之 `envStr`)不傳,行為不變.測試: `test/getEnvValue.test.mjs` 之「opt.keepUndefined」(兩平台、預設與非布林、debug 警告;修前紅 2 案).`opt.keepUndefined` 於查找 `env` 之前讀取(各函數先讀完 opt 之通例);opt 為 Proxy 而其陷阱於此時改寫 `env` 者,結果依改寫後之 `env`(外審 ws917b-sol#7 記下,不改:存取器與 Proxy 之副作用不在 opt 之契約內).
 
+## R-EXEC-POSIX-01 `execProcess` 之 `mode: 'exec'` 於 Linux、macOS 須如實回報離開碼
+
+- **原缺陷**(2026-12-29 以 Linux 容器實測): 指令列尾端一律加 `& exit`.`cmd.exe` 之 `&` 為依序執行,`sh` 之 `&` 為轉至背景執行,故離開碼恆為 0: 指令失敗、被信號結束、找不到程式皆 resolve.
+- **規則**: 尾端只於 `process.platform === 'win32'` 時加;其他平台之指令列原樣交給 shell.離開碼非 0 者 reject,與 `spawn`、`fork` 兩模式相同.被信號結束者為 shell 所給之離開碼(`SIGKILL` 為 137、`SIGTERM` 為 143),找不到程式者為 127.指令含管線者以最後一段之離開碼為準(shell 之規則).
+- **站點**: `src/execProcess.mjs` 之 `ctail`.盤點指令: Grep `src/` 之 `& exit`(1 處).新增以字串組成指令列者須先確認兩種 shell 之語意相同.
+- **測試**: `test/execProcessExecTail.test.mjs`(離開碼 0、非 0、信號、找不到程式、管線;Windows 之指令列不變).於 Linux 容器另跑一次: 於 Windows 只驗得到指令列之組成.
+- 破壞性變更第 213 項.
+
 ## 變更紀錄
+
+- 2026-12-29 wb1930(晚於 1.9.129): 增 R-EXEC-POSIX-01.
 
 - 2026-12-24: R-PROC-KILLSTART-01 規則 6: 非同步模式之 Windows 到期而未得知核對結果者,讀完子指令已輸出之內容才定案.
 - 2026-12-24: 新增 R-PROC-KILLSTART-01(`execProcessKillPid` 之 `opt.startMs`、明細之 `mismatch`、事件 `verify`);R-PROC-LIST-01 之 `result` 事件增 `errorCode`;移除舊名 `execProcessListSync`(R-SYNC-ASYNC-01 規則 9).

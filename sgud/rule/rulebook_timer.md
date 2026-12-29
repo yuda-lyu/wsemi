@@ -66,6 +66,27 @@
 - 變更紀錄:
   - 2026-10-14: 依 w-converhp 之 `建議wsemi修正.md`(pmConvertResolve 之敵意拒絕值)與主控 run01 複審(依類別一次修完),見本條規則 1~10;可觀察之變更:pmQueue 任務之取消由 `''` 改為 `{ reason: 'cancelled' }`;`throw null` 之任務由成功改為失敗;pmMap 之 fun 可回傳一般值、同步拋錯改 reject;pmHook 之 before cb 與 fun 同步拋錯改 reject(cb 隨後收到 afterCatch);waitFun 輪詢中拋錯改 reject 並停止(原為無限未處理);ispm 對讀取即拋錯之值回 false(waitFun 之謂詞回傳此類值改為輪詢至逾次、pmTimeout 之錯誤訊息改 `invalid pm`);importResources 載入中之後到者與首位同成敗、失敗後可重新載入(原為假成功 `'loaded'`);pmDebounce、debounce、setIntervalHp、setTimeoutHp 之任務失敗以 console.log 記錄;文件:pmDebounce 無回傳值、waitFun 逾次為 reject、pmChain 為函數陣列、setIntervalHp/setTimeoutHp 之回傳值.
 
+## R-PM-ABORT-01 `pmTimeout` 之取消選項 `opt.signal`(晚於 1.9.129;2026-12-29)
+
+- **依據**: 使用端於請求中斷後,`pmTimeout` 之計時器仍留到逾時才釋放.
+- **規則**:
+  1. `opt.signal` 只收 `AbortSignal`(以 `isAbortSignal` 判定);給了而無效者 reject,訊息為固定詞彙,不視為未給,因為呼叫端以為可以取消.未給與 `undefined` 相同.
+  2. 檢測次序為 `pm`、`ms`、`signal`;任一無效皆不啟動計時器.
+  3. 取消時同步清除計時器,並以 `signal.reason` 原值拒絕(不包裝).呼叫時已中止者不啟動計時器.
+  4. `pm` 或逾時先定案者,其後之取消不改變結果;落定後移除監聽器.
+  5. 取消只結束等待,不中止 `pm` 本身;其後 `pm` 之拒絕不成為未處理之拒絕.
+  6. trace 之 `settle` 事件,`by` 為 `'abort'`.
+  7. **定案只有一次,且先於任何通知**(2026-12-29,wb1930): `pm` 之結果於其回呼內同步定案,與取消、逾時共用同一個「已定案」旗標;`settle` 事件之 `by`、`ok` 取自定案時之值.改前 `pm` 落定與 `signal` 中止於同一段同步程式發生時,事件所載可能與實際結果不符.
+  8. **不再等待 `pm` 而拒絕者(`ms` 或 `signal` 無效、呼叫時已中止),`pm` 其後之拒絕亦須接住**(規則 5 之適用範圍;同上).原生 Promise 以 `_pmMarkHandled` 標記,不讀取其 `then`;其他 thenable 照原樣承接.破壞性變更第 221 項.
+- **站點**: `src/pmTimeout.mjs`.其他 `pm*` 函數沒有此選項;要加者照本條.
+- **測試**: `test/pmTimeoutSignal.test.mjs`;規則 7、8 為 `test/pmTimeoutSettle.test.mjs`.
+
+## R-PM-STARTNOW-01 `pmKeyMutex` 之 `run` 之 `opt.startNow`(2026-12-29,wb1930,晚於 1.9.129)
+
+- **依據**: 使用端須於呼叫當下即開始(同一段同步程式內接著讀取 `fn` 已改之狀態),原一律於微任務開始.
+- **規則**: ①恰為 `true` 且同 key 沒有執行中或排隊者時,`fn` 於 `run` 之呼叫內開始;其餘照排隊,先後次序不變.②`fn` 同步拋錯仍為所回傳之 Promise 之拒絕,不由 `run` 同步拋出.③`fn` 內以同 key 再呼叫者排在本次之後(計數與鏈結之更新先於呼叫 `fn`).④已開始者不設等候時限之計時器,不使行程多存活.⑤未給者之時序與事件逐位同前.
+- **測試**: `test/pmKeyMutexStartNow.test.mjs`.
+
 ## R-PM-ARG-01 計時與流程函數之函數參數檢測、importResources 之 pathItems 檢測(排程第 492 項第 6 批,ws492g,2026-11-18)
 
 依 dspec〈輸入參數之檢測機制〉§11(使用者 2026-11-16「W-15：甲」,推翻 2026-10-16 裁示 U2 之「其餘寫入 JSDoc」;`importResources` 為第 4 批交件時主控裁定併入),依參數性質分三種處理;`R-PM-SETTLE-01` 規則 12 隨之改寫.

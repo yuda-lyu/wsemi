@@ -223,4 +223,35 @@ describe(`fsReadTextCore opt.useSync`, function() {
         assert.strict.deepStrictEqual(calls, [['given', '[wsemi fsReadText] can not read file', { errType: 'Error', errCode: 'EACCES' }]])
     })
 
+    //原錯誤由結果物件之cause取得(不可列舉), 錯誤碼照樣保留; 過長之檔案以替身所拋之Node錯誤碼驗證(不建立實際大檔)
+    let longs = [
+        ['a file longer than the string limit', 'ERR_STRING_TOO_LONG', `Cannot create a string longer than 0x1fffffe8 characters`],
+        ['a file larger than 2 GiB', 'ERR_FS_FILE_TOO_LARGE', `File size (3000000000) is greater than 2 GiB`],
+        ['a file without permission', 'EACCES', `EACCES: permission denied, open 'C:\\secret\\a.txt'`],
+    ]
+    for (let [lab, code, msg] of longs) {
+        it(`${lab}: both modes give { error } with the code ${code}, and the original error in the non-enumerable cause`, async function() {
+            let e = Object.assign(new Error(msg), { code })
+            let r1 = fsReadTextCore('/a.txt', {
+                fs: {
+                    readFileSync: () => {
+                        throw e
+                    },
+                },
+            })
+            let r2 = await fsReadTextCore('/a.txt', { fs: mkFs(() => Promise.reject(e)), useSync: false })
+            for (let r of [r1, r2]) {
+                assert.strict.deepStrictEqual([r.error.message, r.error.code], [`operation failed (code ${code})`, code])
+                assert.strict.ok(r.cause === e)
+                assert.strict.deepStrictEqual([Object.keys(r), 'cause' in { ...r }], [['error'], false])
+            }
+        })
+    }
+
+    it(`the public fsReadText gives the cause as well; an invalid path and a success have none`, function() {
+        let r = fsReadText(fp('nope.txt'))
+        assert.strict.deepStrictEqual([r.error.message, r.cause.code, r.cause.path], ['operation failed (code ENOENT)', 'ENOENT', fp('nope.txt')])
+        assert.strict.deepStrictEqual(['cause' in fsReadText(''), 'cause' in fsReadText(fp('a.txt'))], [false, false])
+    })
+
 })

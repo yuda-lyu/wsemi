@@ -214,6 +214,7 @@ describe(`fsWatchFolder`, function() {
         fsDeleteFolder(fd)
         fsCreateFolder(fd)
         fs.writeFileSync(`${fd}/a.txt`, 'abc', 'utf8')
+        fs.utimesSync(`${fd}/a.txt`, new Date(Date.now() - 60000), new Date(Date.now() - 60000)) //較早寫入者於初次掃描即通知(近期寫入者須待其寫完, R-WATCH-WRITE-01)
         let ms = []
         let tr = traceRec({ guard })
         let ev = fsWatchFolder(fd, { onTrace: tr.on, timeInterval: 20 })
@@ -500,8 +501,8 @@ describe(`fsWatchFolder`, function() {
         assert.strict.deepStrictEqual(rec.events.length > 0, true)
     })
 
-    it(`should listen to ready only when onTrace is a function, and otherwise attach the same listeners as before (fake chokidar)`, async function() {
-        //P3: 為取得ready而多掛之監聽器只在傳了onTrace時才掛, 不改變原行為(all、error各一個)
+    it(`should attach the same listeners (all, error, ready) with or without onTrace (fake chokidar)`, async function() {
+        //ready一律監聽: 初次掃描完成與否決定add是否等候寫入穩定(R-WATCH-WRITE-01), 與onTrace無關
         let fd = './_test_fsWatchFolder_f3'
         fsDeleteFolder(fd)
         fsCreateFolder(fd)
@@ -522,8 +523,7 @@ describe(`fsWatchFolder`, function() {
                     }
                 }
             })
-            //undefined、非函數(abc)不掛ready; 紀錄器、拋錯、回傳rejection皆為函數故掛
-            assert.strict.deepStrictEqual(counts, [[1, 1, 0], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 0]])
+            assert.strict.deepStrictEqual(counts, [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]])
         }
         finally {
             fsDeleteFolder(fd)

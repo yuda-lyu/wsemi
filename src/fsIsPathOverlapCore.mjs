@@ -30,7 +30,8 @@ let MSG_PATH_THROW = 'invalid opt.path: must be an object whose methods do not t
  * @param {Object} opt 輸入設定物件，Core不自行匯入fs與path，須由呼叫端注入；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)
  * @param {Object} opt.fs 輸入fs物件，須提供statSync、realpathSync(有realpathSync.native者用之)、lstatSync；缺漏(未給、null、非物件、缺少必要方法)為相依無效，同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, realpathSync, lstatSync'，不帶輸入值)
  * @param {Object} opt.path 輸入path物件，須提供relative、isAbsolute、resolve、dirname、basename與非空字串sep(path.win32、path.posix可指定平台語意)；缺漏為相依無效，同步拋出Error(訊息為'invalid opt.path: must be an object providing relative, isAbsolute, resolve, dirname, basename, sep')；其方法於判定中拋錯者同步拋出Error('invalid opt.path: must be an object whose methods do not throw')
- * @returns {Boolean} 回傳是否有任兩個路徑重疊布林值；無法判定與輸入無效一律拋錯而不回傳false
+ * @param {Boolean} [opt.returnDetail=false] 輸入是否改回傳明細物件布林值，須為true才生效(非預期之輸入視為未給)，內容同fsIsPathOverlap之該鍵，預設false
+ * @returns {Boolean|Object} 回傳是否有任兩個路徑重疊布林值，opt.returnDetail為true者回傳{ overlap, indexes }；無法判定與輸入無效一律拋錯而不回傳false
  * @example
  * need test in nodejs.
  *
@@ -102,7 +103,9 @@ function pathOverlapWith(ps, opt, fixed) {
     }
 
     //fs, path
-    let { fs, path } = fixed !== null ? fixed : fsDepsOpt(opt, ['fs', 'path'])
+    let dep = fsDepsOpt(opt, fixed !== null ? ['returnDetail'] : ['fs', 'path', 'returnDetail'])
+    let { fs, path } = fixed !== null ? fixed : dep
+    let returnDetail = dep.returnDetail === true //須恰為true(K3)
 
     //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 同步拋出Error
     let msgDeps = chkFsDeps({ fs, path }, { fs: ['statSync', 'realpathSync', 'lstatSync'], path: ['relative', 'isAbsolute', 'resolve', 'dirname', 'basename', 'sep:string'] })
@@ -111,31 +114,52 @@ function pathOverlapWith(ps, opt, fixed) {
     }
 
     //判定中任何拋錯皆不回false: fs失敗(含懸空連結)為MSG_REAL_FAIL, 其餘(path之方法拋錯)為MSG_PATH_THROW
+    //  iFail, 取不到實際位置或狀態之元素之索引(取實際位置時為該元素; 身分判定時為取不到狀態之一方: 一方之路徑本身失敗者為該方, 其餘為另一方之某一上層), 只於returnDetail附於錯誤
     let fsm = memoStat(fs)
+    let iFail = -1
     try {
         let sep = path.sep
 
         //reals, 每個路徑之實際位置只取一次
-        let reals = list.map((p) => realOf(absOf(sep === '\\' ? stripLongPrefix(p) : p, sep, path), fs, path))
+        let reals = list.map((p, i) => {
+            iFail = i
+            return realOf(absOf(sep === '\\' ? stripLongPrefix(p) : p, sep, path), fs, path)
+        })
+
+        //inside, 第b個是否位於第a個之內(includeSelf); insideById先取第a個之狀態, 再取第b個與其各上層之狀態
+        let inside = (a, b) => {
+            try {
+                return insideReal(reals[a], reals[b], true, fsm, path)
+            }
+            catch (err) {
+                iFail = isFsFail(err) && err.fp === reals[a] ? a : b
+                throw err
+            }
+        }
 
         //兩兩比對(includeSelf, 兩個方向: 任一方位於另一方之內或兩者相同); 每一對之兩個方向皆判定、不提早回傳: 身分判定取狀態失敗者一律拋錯, 不因陣列順序而改回true
-        let hit = false
+        //  hit, 重疊之兩個索引(由小到大), 多對重疊者取最先判得之一對(第1個索引最小, 其次第2個索引最小), 沒有者為null
+        let hit = null
         for (let i = 0; i < reals.length; i++) {
             for (let j = i + 1; j < reals.length; j++) {
-                let ab = insideReal(reals[i], reals[j], true, fsm, path)
-                let ba = insideReal(reals[j], reals[i], true, fsm, path)
-                if (ab || ba) {
-                    hit = true
+                let ab = inside(i, j)
+                let ba = inside(j, i)
+                if ((ab || ba) && hit === null) {
+                    hit = [i, j]
                 }
             }
         }
-        return hit
+        return returnDetail ? { overlap: hit !== null, indexes: hit } : hit !== null
     }
     catch (err) {
         if (!isFsFail(err)) {
             throw new Error(MSG_PATH_THROW)
         }
-        throw err.code !== null ? fsStateErr(MSG_REAL_FAIL, err.code) : new Error(MSG_REAL_FAIL) //原錯誤有錯誤碼者帶之(R-FS-STATE-01)
+        let e = err.code !== null ? fsStateErr(MSG_REAL_FAIL, err.code) : new Error(MSG_REAL_FAIL) //原錯誤有錯誤碼者帶之(R-FS-STATE-01)
+        if (returnDetail) {
+            e.index = iFail
+        }
+        throw e
     }
 }
 

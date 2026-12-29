@@ -3,6 +3,9 @@ import isbol from './isbol.mjs'
 import isestr from './isestr.mjs'
 import optVal from './_optVal.mjs'
 import unbox from './_unbox.mjs'
+import plainKind from './_plainKind.mjs'
+import { CODES } from './_diagCodes.mjs'
+import { opFailedMsg } from './_opFailed.mjs'
 import { NO_CAUSE } from './_errMsgKey.mjs'
 import { headCu } from './_strCp.mjs'
 
@@ -261,6 +264,15 @@ function readAggregate(err, o) {
 }
 
 
+//sysCodeOf, 錯誤或物件之系統錯誤碼(系統錯誤名與Node內部代碼, 同getDiagBriefErr所收者; 不含本套件之代碼, 其訊息本不含路徑), 無則''
+function sysCodeOf(err) {
+    let c = attempt(() => {
+        return err.code
+    })
+    return c !== '' && (CODES.SYS.includes(c) || CODES.NODE.includes(c)) ? c : ''
+}
+
+
 //core, 候選階梯本體
 function core(err, o) {
 
@@ -288,11 +300,22 @@ function core(err, o) {
 
     //以下err必為object
 
+    //sc, 帶系統錯誤碼者以固定詞彙代替其訊息
+    let sc = o.useCodeMsg ? sysCodeOf(err) : ''
+
+    //一般物件整個序列化(序列化失敗者走後段)
+    if (o.useObjJson && sc === '' && plainKind(err) === 'plain') {
+        let j = unquote(jsonSafe(err, o.levelJsonMax, o.noCause))
+        if (j !== '') {
+            return j
+        }
+    }
+
     //階1, 取message, 全程只讀一次
     let raw = null
     let bMsg = false
     try {
-        raw = err.message
+        raw = sc !== '' ? opFailedMsg(sc) : err.message
         bMsg = true
     }
     catch (_err) {
@@ -397,6 +420,8 @@ function core(err, o) {
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.useCause=false] 輸入是否串接cause鏈布林值，若為true則將各層cause之訊息以' <- '串接(訊息為空之層略過)，預設false。惟外層message為空字串時，不論本項為何皆取cause，因該情形下無其他資訊來源
  * @param {Boolean} [opt.useAggregate=false] 輸入是否附加AggregateError之errors各項訊息布林值，若為true則以'; '串接後置於方括號內(errors讀不到者視為無，單項讀不到者略過該項)；沒有message者回傳各項訊息以'; '串接之文字(不加方括號)，預設false。惟message為空字串且取不到cause者，不論本項為何皆取errors各項(同上格式)，因該情形下無其他資訊來源(如連線localhost而各位址皆連不上)；各層cause亦同此規則(如fetch連線失敗，其cause為message空白之AggregateError，給opt.useCause為true即得各次連線之錯誤)
+ * @param {Boolean} [opt.useObjJson=false] 輸入一般物件是否整個序列化布林值，若為true則一般物件(Object.prototype或null為原型者)不論有無message皆回傳其JSON字串(含message、cause等全部欄位；序列化失敗者同未給)，Error與其他類別之實例照舊取其訊息，沿cause鏈與errors各項亦同此規則，非布林視為false，預設false
+ * @param {Boolean} [opt.useCodeMsg=false] 輸入帶系統錯誤碼者是否改回固定詞彙布林值，若為true則code為系統錯誤名(ENOENT、ECONNREFUSED等)或Node內部代碼(ERR_INVALID_ARG_TYPE、UND_ERR_SOCKET等)者以'operation failed (code <錯誤碼>)'代替其訊息(原訊息會帶出路徑、位址或輸入值；詞彙同getDiagBriefErr之opt.format為'error'者)，其餘(含本套件之TIMEOUT、E_*等)照其訊息，沿cause鏈與errors各項亦同此規則；優先於opt.useObjJson，非布林視為false，預設false
  * @param {Integer|String} [opt.levelCauseMax=8] 輸入cause鏈與errors之最大展開層數，opt類參數(有效整數，個數1~4294967295，數字字串亦可，去頭尾空白後取值)，非預期之輸入(0、負數、小數、Infinity、'0x10'、包裝物件、超出範圍等)視為未給而改用預設，不報錯，預設8
  * @param {Integer|String} [opt.levelJsonMax=6] 輸入序列化之最大巢狀深度，超過者以'[Deep]'表示，規則同opt.levelCauseMax，預設6
  * @param {Integer|String} [opt.lengthMessageMax=0] 輸入回傳字串之最大長度，以UTF-16碼元計，超過者截斷並以'...'標記，該標記計入本上限內，切點落在代理對(如表情符號)中間時該對整個不取，opt類參數(有效整數，個數0~4294967295，數字字串亦可)，非預期之輸入視為未給而改用預設，預設0代表不限制長度
@@ -533,6 +558,20 @@ function core(err, o) {
  * }
  * // => ENOENT: no such file or directory, open ...
  *
+ * try {
+ *     fs.readFileSync('definitely_not_exists_1234567890.txt')
+ * }
+ * catch (err) {
+ *     console.log(getErrorMessage(err, { useCodeMsg: true }))
+ * }
+ * // => operation failed (code ENOENT)
+ *
+ * console.log(getErrorMessage({ message: 'bad', id: 5 }))
+ * // => bad
+ *
+ * console.log(getErrorMessage({ message: 'bad', id: 5 }, { useObjJson: true }))
+ * // => {"message":"bad","id":5}
+ *
  * let o = { a: 1 }
  * o.self = o
  * console.log(getErrorMessage(o))
@@ -609,6 +648,12 @@ function getErrorMessage(err, opt = {}) {
         useAggregate = false
     }
 
+    //useObjJson
+    let useObjJson = get(opt, 'useObjJson', null) === true
+
+    //useCodeMsg
+    let useCodeMsg = get(opt, 'useCodeMsg', null) === true
+
     //levelCauseMax, 非預期改用預設8, 有效則取轉換值
     //  數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
     let col = optVal.defer()
@@ -630,6 +675,8 @@ function getErrorMessage(err, opt = {}) {
     let optCore = {
         useCause,
         useAggregate,
+        useObjJson,
+        useCodeMsg,
         useErrors: !noCause, //訊息為空者取errors各項; 內部模式(cvErr)不取, errors之項不再展開(readAggregate)
         levelCauseMax,
         levelJsonMax,

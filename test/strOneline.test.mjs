@@ -95,6 +95,42 @@ describe(`strOneline`, function() {
         }
     })
 
+    it(`useCleanCtl為true: 控制字元與雙向控制字元換為空白再壓行, 其他格式字元不動`, function() {
+        let on = { useCleanCtl: true }
+        let rows = [
+            ['a\u0000b\u0007\u001b[31mc\u007f\u0085d', 'a b [31mc d'],
+            ['x\u202Eabc\u202Cy \u2066z\u2069', 'x abc y z'],
+            ['\u061C\u200Ea\u200F', 'a'],
+            ['line1\r\n\tline2', 'line1 line2'],
+            ['\u{1F468}\u200D\u{1F469}\u200D\u{1F467} ok', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467} ok'], //U+200D組成之表情符號不被拆開
+            ['a\u00ADb\uFEFFc', 'a\u00ADb c'], //U+FEFF屬\s, 本即壓為空白
+        ]
+        assert.strict.deepStrictEqual(rows.map((r) => strOneline(r[0], undefined, on)), rows.map((r) => r[1]))
+        //先換後壓再截斷
+        assert.strict.deepStrictEqual(strOneline('ab\u0007\u0007cdef', 4, on), 'ab c...')
+        assert.strict.deepStrictEqual(strOneline(5, undefined, on), '')
+    })
+
+    it(`useCleanCtl未給、非true或opt不是一般物件者: 結果同未給opt`, function() {
+        let s = 'a\u0007b \u202Ec\n d'
+        let want = 'a\u0007b \u202Ec d'
+        class K {}
+        let thr = Object.defineProperty({}, 'useCleanCtl', {
+            get() {
+                throw new Error('x')
+            }
+        })
+        for (let o of [undefined, null, {}, { useCleanCtl: false }, { useCleanCtl: 'true' }, { useCleanCtl: 1 }, Object.create({ useCleanCtl: true }), Object.assign(new K(), { useCleanCtl: true }), Object.assign([], { useCleanCtl: true }), true, thr]) {
+            assert.strict.deepStrictEqual(strOneline(s, undefined, o), want)
+        }
+    })
+
+    it(`opt.debug為true時, useCleanCtl無效者告知一次, 訊息指明所須之種類與所用之預設`, function() {
+        let got = []
+        assert.strict.deepStrictEqual(strOneline('a\nb', undefined, { useCleanCtl: 'yes', debug: true, funLog: (msg) => got.push(msg) }), 'a b')
+        assert.strict.deepStrictEqual(got, ['[wsemi strOneline] invalid opt.useCleanCtl: must be a boolean, using default false'])
+    })
+
     it(`長輸入: 1MB之多行文字壓行與截斷`, function() {
         let s = 'ab\r\n'.repeat(262144)
         let r = strOneline(s)

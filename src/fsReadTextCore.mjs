@@ -1,9 +1,27 @@
-import { fsDiagCtx, toResultErrorDiag } from './_fsDiag.mjs'
+import { fsDiagCtx, toResultErrorDiag, withCause } from './_fsDiag.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { useSyncOf } from './_readUseSync.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
+
+
+//DEPS_ERR, 相依無效之結果物件(供fsReadJsonCore分辨相依無效與讀檔失敗, 不以訊息文字比對)
+let DEPS_ERR = new WeakSet()
+
+
+//depsErr, 建立相依無效之結果物件
+function depsErr(msg) {
+    let r = { error: msg }
+    DEPS_ERR.add(r)
+    return r
+}
+
+
+//isDepsErr, 是否為相依無效之結果物件
+function isDepsErr(r) {
+    return DEPS_ERR.has(r)
+}
 
 
 /**
@@ -19,7 +37,7 @@ import pmMarkHandled from './_pmMarkHandled.mjs'
  * @param {Boolean} [opt.useSync=true] 輸入是否同步讀取布林值，須恰為false才改為非同步讀取並回傳Promise(只讀自有屬性)，給了而非布林(如'false'、0、null)或讀取拋錯者視為未給取預設true(同步)，同步模式期間整個執行緒不能處理其他事，檔案大或數量多時用非同步(false)，預設true
  * @param {Boolean} [opt.logDetail=false] 輸入讀檔失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，讀檔失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsReadText] can not read file'，detail為原錯誤，其path於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
- * @returns {Object|Promise} 回傳結果物件(opt.useSync為false時回傳Promise，一律resolve同形之結果物件，含參數與相依無效者)，提供鍵success代表檔案內容utf-8字串，提供鍵error代表錯誤訊息(讀檔之錯誤：Node原生錯誤(如ENOENT)之訊息帶出路徑，改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；注入之fs拋出非Error之值時為其字串)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
+ * @returns {Object|Promise} 回傳結果物件(opt.useSync為false時回傳Promise，一律resolve同形之結果物件，含參數與相依無效者)，提供鍵success代表檔案內容utf-8字串，提供鍵error代表錯誤訊息(讀檔之錯誤：Node原生錯誤(如ENOENT)之訊息帶出路徑，改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得，或由結果物件之cause取得；cause只於此情形提供，為不可列舉之屬性(JSON.stringify與展開不含)，含路徑等原生屬性，只供程式內使用，不可原樣寫入記錄或回應；檔案超過字串長度上限者錯誤碼為'ERR_STRING_TOO_LONG'(部分讀取方法於逾2 GiB時為'ERR_FS_FILE_TOO_LARGE')；注入之fs拋出非Error之值時為其字串)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)
  * @example
  * need test in nodejs.
  *
@@ -72,9 +90,9 @@ function readTextWith(fp, opt, dctx) {
 
     //fail, 讀檔失敗之結果(兩種模式共用)
     let fail = (err) => {
-        return {
+        return withCause({
             error: toResultErrorDiag(err, dctx), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤先經診斷出口(R-FS-DIAG-01)
-        }
+        })
     }
 
     let bErr = false //是否出錯以布林旗標判定, 不以errTemp是否為null判定(注入之fs可拋出null)
@@ -90,9 +108,7 @@ function readTextWith(fp, opt, dctx) {
         //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 以說明字串回報(不帶輸入值)
         let msgDeps = chkFsDeps({ fs }, { fs: [useSync ? 'readFileSync' : 'promises.readFile'] })
         if (msgDeps) {
-            return ret({
-                error: msgDeps,
-            })
+            return ret(depsErr(msgDeps))
         }
 
         //readFile, 非同步讀取
@@ -115,9 +131,7 @@ function readTextWith(fp, opt, dctx) {
     //check, 內容非字串(注入之fs不理會編碼參數而回傳位元組, 或其readFileSync為非同步函數)為相依無效, 不當成功回傳(此處只有同步模式, 非同步者於readAsync檢查); 該值為Promise者先標記為已處理, 其後之拒絕不成為未處理之rejection
     if (typeof j !== 'string') {
         pmMarkHandled(j)
-        return {
-            error: 'invalid opt.fs: must be an object providing readFileSync returning a string',
-        }
+        return depsErr('invalid opt.fs: must be an object providing readFileSync returning a string')
     }
 
     return {
@@ -131,9 +145,7 @@ async function readAsync(fp, fs, fail) {
     try {
         let j = await fs.promises.readFile(fp, 'utf8')
         if (typeof j !== 'string') {
-            return {
-                error: 'invalid opt.fs: must be an object providing promises.readFile returning a string',
-            }
+            return depsErr('invalid opt.fs: must be an object providing promises.readFile returning a string')
         }
         return {
             success: j,
@@ -145,5 +157,5 @@ async function readAsync(fp, fs, fail) {
 }
 
 
-export { readTextWith }
+export { readTextWith, isDepsErr }
 export default fsReadTextCore

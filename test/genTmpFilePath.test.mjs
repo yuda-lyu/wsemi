@@ -398,7 +398,7 @@ describe(`genTmpFilePath`, function() {
         }
         //逐字: 函數名、鍵、應為之種類與所用之預設
         assert.strict.deepStrictEqual(logs, [
-            '[wsemi genTmpFilePath] invalid opt.prefix: must be a string without path separators, characters <>:"|?* or control characters, using default \'\'',
+            '[wsemi genTmpFilePath] invalid opt.prefix: must be a string without path separators, characters <>:"|?* or control characters, that makes a valid file name on every platform, using default \'\'',
             '[wsemi genTmpFilePath] invalid opt.posix: must be a boolean, using default false',
             '[wsemi genTmpFilePath] invalid opt.reserve: must be a boolean, using default false',
         ])
@@ -432,6 +432,35 @@ describe(`genTmpFilePath`, function() {
         else {
             assert.strict.match(fp, /^\//)
         }
+    })
+
+})
+
+
+describe(`genTmpFilePath opt.prefix依檔名規則檢查`, function() {
+
+    let deps = (pid) => ({ fs, path, os, randomBytes: crypto.randomBytes, pid })
+    let base = (prefix, pid = 77, opt = {}) => path.posix.basename(tmpPathWith('txt', { prefix, fd: '/u', posix: true, ...opt }, deps(pid)))
+
+    //規格: 前綴與其後之pid等組成之檔名須於各平台皆可用(isFileName之Windows嚴格規則); 不合者同其他非預期之輸入, 整個前綴視為未給
+    for (let [prefix, pid] of [['con.', 77], ['NUL.x.', 77], ['com', 1], ['LPT', 9], ['x\u{d800}', 77], ['\u{dc00}x', 77], ['x\u{7f}', 77], ['a:b', 77], ['a/b', 77]]) {
+        it(`should leave out the prefix ${JSON.stringify(prefix)} with pid ${pid}, with a warning only when debug is true`, function() {
+            assert.strict.match(base(prefix, pid), new RegExp(`^${pid}\\.[A-Za-z0-9]{8}\\.txt$`))
+            let calls = []
+            getOptReader.resetWarned() //同一tag、key每行程只警告一次, 先重設
+            base(prefix, pid, { debug: true, funLog: (...a) => calls.push(a[0]) })
+            assert.strict.equal(calls.length, 1)
+            assert.strict.equal(calls[0].includes('prefix') && !calls[0].includes(prefix), true)
+        })
+    }
+
+    it(`should keep every prefix that makes a valid name`, function() {
+        for (let prefix of ['', 'a-', 'con', 'com', 'aux-', 'report.xlsx.', ' lead', '.', '..', '.hidden.', '\u{e9}\u{6f22}-', '\u{1f600}']) {
+            assert.strict.equal(base(prefix).startsWith(`${prefix}77.`), true, JSON.stringify(prefix))
+        }
+        //規格: 過長者先截短才判定
+        assert.strict.equal(base('x'.repeat(400)).startsWith(`${'x'.repeat(PREFIX_MAX)}77.`), true)
+        assert.strict.equal(base(`${'x'.repeat(PREFIX_MAX)}\u{d800}`).startsWith(`${'x'.repeat(PREFIX_MAX)}77.`), true) //孤立之代理碼元在截去之部分, 不進檔名
     })
 
 })

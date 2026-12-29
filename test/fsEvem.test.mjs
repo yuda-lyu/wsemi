@@ -83,6 +83,9 @@ describe(`fsEvem`, function() {
         fs.writeFileSync(`${fd}/bad.txt`, 'not json', 'utf8')
         fs.writeFileSync(`${fd}/num.txt`, '123', 'utf8')
         fs.writeFileSync(`${fd}/emp`, '', 'utf8')
+        for (let n of ['foo', 'bad.txt', 'num.txt', 'emp']) {
+            fs.utimesSync(`${fd}/${n}`, new Date(Date.now() - 60000), new Date(Date.now() - 60000)) //較早寫入者於初次掃描即通知(近期寫入者須待其寫完, R-WATCH-WRITE-01)
+        }
     }
 
     it(`should skip events of non add/change kinds or of content that is not a non-empty object, and emit the others to the local listeners after emit is notified`, async function() {
@@ -252,8 +255,8 @@ describe(`fsEvem`, function() {
         }
     })
 
-    it(`should not forward onTrace to the inner fsWatchFolder, and listen to its ready only when onTrace is a function (fake chokidar)`, async function() {
-        //P3: 事件流不混(只有本函數之type, 無內部之tick、watch等); 為取得ready而多掛之監聽器只在傳了onTrace時才掛
+    it(`should not forward onTrace to the inner fsWatchFolder, and attach the same watcher listeners whatever onTrace is (fake chokidar)`, async function() {
+        //P3: 事件流不混(只有本函數之type, 無內部之tick、watch等); ready一律監聽(內部據以分辨初次掃描, R-WATCH-WRITE-01), 不依onTrace而異
         let fd = './_test_fsEvem_f3'
         mkFx(fd)
         try {
@@ -275,8 +278,7 @@ describe(`fsEvem`, function() {
                     }
                 }
             })
-            //undefined、非函數(abc)不掛ready; 紀錄器、拋錯、回傳rejection皆為函數故掛
-            assert.strict.deepStrictEqual(counts, [[1, 1, 0], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 0]])
+            assert.strict.deepStrictEqual(counts, [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]])
             //紀錄器只收到本函數之type(ready與clear), 無內部fsWatchFolder之tick、watch、unwatch、closed等
             assert.strict.deepStrictEqual(rec.types(), ['ready', 'clear'])
         }

@@ -10,7 +10,7 @@ import holdsCwd, { MSG_CWD, ANY_CWD_KEY } from './_fsHoldsCwd.mjs'
 /**
  * 後端nodejs刪除資料夾
  *
- * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolderCore.test.mjs Github}
+ * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolder.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fd 輸入欲刪除資料夾路徑字串
  * @param {Object} opt 輸入設定物件，Core不自行匯入fs、path，須由呼叫端注入；opt須為一般物件(原型為Object.prototype或null)，相依只讀其自有屬性：非一般物件(陣列、函數、類別實例等)、相依為繼承而來或讀取拋錯(getter、已撤銷之Proxy)者同相依缺漏(R-FS-DEPS-01規則7)

@@ -19,6 +19,9 @@ import { PID_MAX } from './_execKillKit.mjs'
 //manifestMs, extractMs: 取自opt.stallMs與opt.totalMs, opt類參數, 有效數字且為大於0之計時毫秒(isenum, use: 'timer', gt: 0, 可帶小數), 非預期(含0、負數、Infinity、超過計時器上限、'0x10'、包裝物件等)視為未給、改用預設30000與600000, 不報錯、不夾至上限
 let RULE_STALL_MS = { fn: 'fsEnsureBins', name: 'opt.stallMs', kind: 'enum', chk: { use: 'timer', gt: 0 } }
 let RULE_TOTAL_MS = { fn: 'fsEnsureBins', name: 'opt.totalMs', kind: 'enum', chk: { use: 'timer', gt: 0 } }
+//maxAttempts、retryDelayMs之判定與預設同下載核心(原值照交, 由其採用); 此處只供opt.debug為true時警告(核心不收debug)
+let RULE_MAX_ATTEMPTS = { fn: 'fsEnsureBins', name: 'opt.maxAttempts', kind: 'eint', chk: { use: 'count', min: 1 } }
+let RULE_RETRY_DELAY_MS = { fn: 'fsEnsureBins', name: 'opt.retryDelayMs', kind: 'enum', chk: { use: 'timer' } }
 
 
 //GitHub原始檔網址之基底, 自有檔之網址為<RAW>/<repo>/<commit或master>/<path>
@@ -726,6 +729,7 @@ function buildCtx(opt, col) {
         //Windows之環境變數名不分大小寫, 但{...process.env}展開後之物件鍵分大小寫: 原名讀不到時, 他種大小寫之W_BIN_OFFLINE等須仍讀得到, 否則離線設定失效而連網
         //原名一律先直接取值(只讀一次, 同修前); 僅Windows且無原名之自有可列舉鍵時才找大小寫變體(查找規則同getEnvValue之內部_envLookup: 取字典序第一個, 即子行程實收者); 讀取拋錯照拋(本try以E_ARG回報, fail-closed)
         let win32Env = get(globalThis, 'process.platform') === 'win32'
+        //一律去除首尾空白(只有空白者視為未給): Windows命令列以set 名=值 && …設定者, 值尾常帶一個空白
         let envStr = (k) => {
             let v = get(env, k)
             if (v === undefined && win32Env && env !== undefined && !Object.prototype.propertyIsEnumerable.call(env, k)) {
@@ -761,6 +765,8 @@ function buildCtx(opt, col) {
         //數值類opt判定時只收集(col由呼叫端建立), 業務鍵全部讀完後才由呼叫端至多讀一次opt.debug(V11, 排程第437項①)
         o.manifestMs = col.take(o.stallMs, 30000, RULE_STALL_MS) //取主幹清單之上限同停滯毫秒數
         o.extractMs = col.take(o.totalMs, 600000, RULE_TOTAL_MS) //解壓之上限同每檔整體時間上限
+        col.take(o.maxAttempts, 3, RULE_MAX_ATTEMPTS)
+        col.take(o.retryDelayMs, 1000, RULE_RETRY_DELAY_MS)
         if (!isStr(o.pkgRoot)) {
             throw bad(`invalid opt.pkgRoot: must be a non-empty string`)
         }
@@ -768,9 +774,9 @@ function buildCtx(opt, col) {
             throw bad(`invalid opt.pkgRoot: must not contain a NUL character`)
         }
         //安全相關opt(影響是否連網、下載來源、取哪些檔: mirror、offline、fetch、names、floatingManifestUrl)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(W-09, 規則帳本R-BIN-ENSURE-01); 非安全opt(onProgress)非預期時視為未給而改用預設(K3), 不報錯
-        //cacheDir, 決定寫入目標(下載快取之寫入與解壓位置)之鍵, 為dspec K3之例外(主控裁定, 第802項①; 規則帳本R-OPT-WRITE-TARGET-01): 未給(undefined、null)改走W_BIN_CACHE或<pkgRoot>/bin-cache, 給了而無效(非原始字串〔含包裝String〕、空字串、含NUL)即E_ARG(V19, 不帶輸入值, 先於讀清單、連網與建立資料夾), 不靜默改走環境變數或預設夾
+        //cacheDir, 決定寫入目標(下載快取之寫入與解壓位置)之鍵, 為dspec K3之例外(主控裁定, 第802項①; 規則帳本R-OPT-WRITE-TARGET-01): 未給(undefined、null)改走W_BIN_CACHE或<pkgRoot>/bin-cache, 給了而無效(非原始字串〔含包裝String〕、空字串或只有空白、含NUL)即E_ARG(V19, 不帶輸入值, 先於讀清單、連網與建立資料夾), 不靜默改走環境變數或預設夾; 其餘採用原值, 不去除首尾空白
         if (given(o.cacheDir)) {
-            let msgCache = chkFsPath(o.cacheDir, 'opt.cacheDir') || chkFsWinName(o.cacheDir, 'opt.cacheDir', { path: pathRaw }) //含Windows上其他程式無法開啟或刪除之名稱者亦無效(R-FS-WINNAME-01)
+            let msgCache = chkFsPath(typeof o.cacheDir === 'string' && o.cacheDir.trim() === '' ? '' : o.cacheDir, 'opt.cacheDir') || chkFsWinName(o.cacheDir, 'opt.cacheDir', { path: pathRaw }) //含Windows上其他程式無法開啟或刪除之名稱者亦無效(R-FS-WINNAME-01)
             if (msgCache !== null) {
                 throw bad(msgCache)
             }
@@ -847,12 +853,16 @@ function buildCtx(opt, col) {
     //offline, 選項優先, 否則W_BIN_OFFLINE為1或true(不分大小寫)
     let offline = typeof o.offline === 'boolean' ? o.offline : /^(1|true)$/i.test(o.envOffline)
 
-    //mirror, 選項優先(空字串為不使用), 否則W_BIN_MIRROR; 本地資料夾或http(s)基底網址
-    let mirror = typeof o.mirror === 'string' ? o.mirror.trim() : o.envMirror
+    //mirror, 選項優先(空字串或只有空白為不使用; 其餘採用原值, 不去除首尾空白, 同opt.cacheDir), 否則W_BIN_MIRROR; 本地資料夾或http(s)基底網址
+    let mirror = typeof o.mirror === 'string' ? (o.mirror.trim() === '' ? '' : o.mirror) : o.envMirror
     let mirrorKind = ''
     let mirrorBase = ''
     if (mirror !== '') {
-        if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(mirror)) {
+        let reUrl = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//
+        if (!reUrl.test(mirror) && reUrl.test(mirror.trim())) { //網址之前帶空白: 原值不是網址, 若當成資料夾則一律讀不到而悄悄改從來源網址下載
+            throw bad('invalid opt.mirror (or W_BIN_MIRROR): must be a local folder or an http(s) url')
+        }
+        if (reUrl.test(mirror)) {
             let u = null
             try {
                 u = new URL(mirror)
@@ -870,7 +880,7 @@ function buildCtx(opt, col) {
                 throw bad('invalid opt.mirror (or W_BIN_MIRROR): the url must not contain credentials unless opt.fetch is given to handle them')
             }
             mirrorKind = 'http'
-            mirrorBase = mirror.replace(/\/+$/, '')
+            mirrorBase = u.href.replace(/\/+$/, '') //正規化後之網址(反斜線、空白、非ASCII字元之編碼), 使missing之mirrorPath與實際請求者相同
         }
         else {
             if (mirror.includes('\0')) { //含NUL者為無效路徑(同pkgRoot, R-FS-INVALID-PATH-01): 鏡像屬安全相關opt(下載來源), 不可等到讀取失敗後悄悄改從來源網址下載
@@ -1395,6 +1405,10 @@ async function concatFiles(ctx, fps, fpOut) {
 }
 
 
+//CWD_MAX, Windows子行程工作目錄之路徑長度上限(MAX_PATH 260, 扣除結尾之反斜線與NUL; 2026-12-29實測258可、259起ENOENT; tar.exe進入解壓夾之上限亦同)
+let CWD_MAX = 258
+
+
 //runTar, 執行解壓程式, 回傳{ code, stderr }、{ err, enoent }或{ timeout, exited }
 //逾時(ctx.extractMs)則終止之, 並等其結束至多KILL_WAIT_MS(結束前不回傳, 免得清理暫存夾時解壓程式仍在寫入), exited為是否確認已結束
 function runTar(ctx, name, prog, args, cwd) {
@@ -1428,6 +1442,12 @@ function runTar(ctx, name, prog, args, cwd) {
             }
             fin({ err, enoent: codeOf(err) === 'ENOENT' })
         })
+        //串流之錯誤不外拋(結果由error與close事件決定): 無法啟動時(如Windows之工作目錄達260字元)node除行程之error外, 另於已建立之管線發出error(ENOTCONN), 無人監聽即成未捕捉例外而結束本行程
+        for (let s of [cp.stdin, cp.stdout, cp.stderr]) {
+            if (s) {
+                s.on('error', () => {})
+            }
+        }
         if (cp.stderr) {
             cp.stderr.on('data', (d) => {
                 if (stderr.length < 2000) {
@@ -1514,6 +1534,10 @@ async function tarRun(ctx, e, cwd, arcRel, xRel, members, what) {
             //result: 'error'為解壓程式不存在或無法啟動, 'timeout'為逾時(exited為終止後是否確認已結束), 'exit'為已結束(code為其離開碼)
             let result = 'enoent' in r ? 'error' : r.timeout ? 'timeout' : 'exit'
             ctx.trace('extracted', { name: e.name, result, code: result === 'exit' && typeof r.code === 'number' ? r.code : null, exited: result === 'timeout' ? r.exited === true : result === 'exit' ? true : null })
+        }
+        if (ctx.win32 && ((r.enoent && cwd.length > CWD_MAX) || (typeof r.code === 'number' && r.code !== 0 && ctx.path.join(cwd, xRel).length > CWD_MAX))) {
+            //Windows之工作目錄過長: 無法啟動者以ENOENT回報(與解壓程式不存在同碼), 只有其下之解壓夾過長者可啟動而進不去(離開碼1); 路徑放cwd欄位, 不進訊息(V20)
+            throw extractErr(ctx, e, what, 'the path of the work folder is too long for the extraction program on Windows (see the cwd field of this error); use a shorter cache folder (opt.cacheDir or W_BIN_CACHE)', r.err, { ...more, cwd })
         }
         if (r.enoent) {
             throw extractErr(ctx, e, what, 'the extraction program is not available (Windows 10 1803 and later include tar.exe, other systems need bsdtar of libarchive)', r.err, more)
@@ -3348,7 +3372,7 @@ function setRejectText(e) {
  *
  * 併發: 同程序內同一最終檔且來源設定相同之併發呼叫共用同一次取得(其onProgress只通知最先呼叫者)。跨程序(及同程序內來源設定不同而不共用者)以快取資料夾內之鎖只取得一次(規則帳本R-BIN-ENSURE-01規則19; 位置、格式、等候、接手、上限與事件見fsEnsureBins): 鎖為<快取>/.lock-<鍵>資料夾(內含owner.json), 快取未命中時才取, 持鎖期間取得、校驗、發布, 成功、失敗、例外皆釋放; 他程序等候, 鎖釋放後重新檢查快取, 命中即用; 持有者已不在、逾其上限、紀錄無法解析者可接手(同一個鎖只有一個程序接手); 等候逾上限reject E_LOCK_TIMEOUT; 離線且無鏡像者只等候不建立; 無法建立鎖時不加鎖照舊取得; 持鎖時清除確定無主之暫存(.work-<pid>-*與<sha256>內之*.<pid>.*.part); 離線缺檔之清除只在離線且有鏡像時, 該單位之夾於持鎖時清、快取資料夾於reject前只刪空夾(規則20; 見fsEnsureBins)。取得預算見fsEnsureBinsBudget(同一算式)。跨程序仍以暫存檔與原子更名保證不讀到半檔, 更名失敗而最終檔已是期望內容視為成功。各檔依清單順序逐一取得。
  *
- * 錯誤: reject帶code之Error: 'E_ARG'(參數)、'E_MANIFEST'(清單, 帶field; 主幹清單與此版套件不符亦屬之: opt.names有名稱不在本次採用之清單, 本次採用者為主幹清單或其鏡像副本[非基準清單], 且該些名稱皆在基準清單內者, 為step 'manifest'、field 'names', 訊息'fsEnsureBins[<pkg>]: the trunk manifest does not match this version of the package: update the package or try again later', 不帶名稱、網址與路徑; 有名稱連基準清單亦無者仍為E_ARG, 兩類並存者取E_ARG, opt.names未給者不受影響)、'E_OFFLINE_MISSING'(離線缺檔, 帶missing)、'E_EXTRACT'(解壓)、'E_RENAME'(移入快取)、'E_LOCK_TIMEOUT'(等候他程序之取得逾上限, step為'lock', 另帶holderPid為持有者之PID或null; 訊息為固定詞彙, 不帶路徑與值), 以及fsDownloadFileVerify之code('E_HTTP'、'E_NETWORK'、'E_TIMEOUT'、'E_TIMEOUT_TOTAL'、'E_SIZE_MISMATCH'、'E_HASH_MISMATCH'、'E_FS'等, 訊息前綴fsEnsureBins[<pkg>] file[<name>] from <github|url>); 皆帶step, 屬某檔者另帶pkg與bin(檔名; 檔案組為組名, 另帶file[組內直接來源檔之錯誤與解出成員之不符為組內路徑; 組之壓縮檔與分割檔之取得錯誤為該壓縮檔或分割檔之檔名; 解壓失敗只在該批只有一個成員時帶其組內路徑], 訊息前綴fsEnsureBins[<pkg>] bundle[<組名>] file[<同file之值>])。訊息與欄位內之網址帳密一律遮蔽(鏡像網址帶帳密者須傳入opt.fetch處理認證, 否則E_ARG)。訊息一律不帶路徑、網址與輸入值(V20): 清單之來源、欄位之值、鏡像與清單網址之值、快取與暫存之路徑、sha256與大小皆不在訊息內(清單欄位以位置如files[0].sha256標示, 實際值與期望值見錯誤物件之expected、actual欄位); Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'), cause亦為只含固定詞彙與錯誤碼之Error。安全相關之選項(opt.mirror、opt.offline、opt.fetch、opt.names、opt.floatingManifestUrl與注入之fs、crypto、Readable、pipeline、spawn、path)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(包裝布林new Boolean亦無效); 非安全選項opt.onProgress非預期時視為未給而改用預設；決定寫入目標之opt.cacheDir給了(非undefined與null)而無效(非原始字串、空字串、含NUL字元)即E_ARG(不改走W_BIN_CACHE或預設位置)。錯誤物件另有rejectText(字串, 排程第917項): 格式'[錯誤碼] 訊息', 不含路徑、網址與sha256, 供使用端直接以字串reject; E_OFFLINE_MISSING者只列缺檔之名稱(檔案組為組名)與固定說明('[E_OFFLINE_MISSING] <名稱, …>: missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it'), 其餘為'[錯誤碼] '加message(多行者換行連同其前後空白換成一個空白而成一行); 既有欄位與message不變。
+ * 錯誤: reject帶code之Error: 'E_ARG'(參數)、'E_MANIFEST'(清單, 帶field; 主幹清單與此版套件不符亦屬之: opt.names有名稱不在本次採用之清單, 本次採用者為主幹清單或其鏡像副本[非基準清單], 且該些名稱皆在基準清單內者, 為step 'manifest'、field 'names', 訊息'fsEnsureBins[<pkg>]: the trunk manifest does not match this version of the package: update the package or try again later', 不帶名稱、網址與路徑; 有名稱連基準清單亦無者仍為E_ARG, 兩類並存者取E_ARG, opt.names未給者不受影響)、'E_OFFLINE_MISSING'(離線缺檔, 帶missing)、'E_EXTRACT'(解壓; 於Windows因工作資料夾之路徑過長[逾258字元]而解壓程式無法啟動或進不去解壓夾者, 訊息指出路徑過長並請改用較短之快取資料夾, 該路徑在錯誤之cwd欄位、不進訊息)、'E_RENAME'(移入快取)、'E_LOCK_TIMEOUT'(等候他程序之取得逾上限, step為'lock', 另帶holderPid為持有者之PID或null; 訊息為固定詞彙, 不帶路徑與值), 以及fsDownloadFileVerify之code('E_HTTP'、'E_NETWORK'、'E_TIMEOUT'、'E_TIMEOUT_TOTAL'、'E_SIZE_MISMATCH'、'E_HASH_MISMATCH'、'E_FS'等, 訊息前綴fsEnsureBins[<pkg>] file[<name>] from <github|url>); 皆帶step, 屬某檔者另帶pkg與bin(檔名; 檔案組為組名, 另帶file[組內直接來源檔之錯誤與解出成員之不符為組內路徑; 組之壓縮檔與分割檔之取得錯誤為該壓縮檔或分割檔之檔名; 解壓失敗只在該批只有一個成員時帶其組內路徑], 訊息前綴fsEnsureBins[<pkg>] bundle[<組名>] file[<同file之值>])。訊息與欄位內之網址帳密一律遮蔽(鏡像網址帶帳密者須傳入opt.fetch處理認證, 否則E_ARG)。訊息一律不帶路徑、網址與輸入值(V20): 清單之來源、欄位之值、鏡像與清單網址之值、快取與暫存之路徑、sha256與大小皆不在訊息內(清單欄位以位置如files[0].sha256標示, 實際值與期望值見錯誤物件之expected、actual欄位); Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'), cause亦為只含固定詞彙與錯誤碼之Error。安全相關之選項(opt.mirror、opt.offline、opt.fetch、opt.names、opt.floatingManifestUrl與注入之fs、crypto、Readable、pipeline、spawn、path)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(包裝布林new Boolean亦無效); 非安全選項opt.onProgress非預期時視為未給而改用預設；決定寫入目標之opt.cacheDir給了(非undefined與null)而無效(非原始字串、空字串、含NUL字元)即E_ARG(不改走W_BIN_CACHE或預設位置)。錯誤物件另有rejectText(字串, 排程第917項): 格式'[錯誤碼] 訊息', 不含路徑、網址與sha256, 供使用端直接以字串reject; E_OFFLINE_MISSING者只列缺檔之名稱(檔案組為組名)與固定說明('[E_OFFLINE_MISSING] <名稱, …>: missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it'), 其餘為'[錯誤碼] '加message(多行者換行連同其前後空白換成一個空白而成一行); 既有欄位與message不變。
  *
  * 破壞性變更(wsemi-run10, 規則帳本sgud/rule/rulebook_breaking_39to44.md第42項): 網址之釘選判定收緊(只收版本標籤之資產網址與40碼提交之原始檔網址); 名稱leftovers、manifest、entries、bundles拒收; 主幹模式於主幹清單取不到時先用鏡像之manifest-last.json, 取得之檔不符時另連api.github.com重取; E_OFFLINE_MISSING之missing各項另有bundle; 結果另有不可列舉之manifest、entries、bundles。
  *
@@ -3360,15 +3384,15 @@ function setRejectText(e) {
  * @param {Object} opt 輸入設定物件；opt非一般物件(陣列、函數、類別實例等)者視為未給任何鍵(同{}，R-FS-DEPS-01規則7)，不可讀(已撤銷之Proxy、鍵之存取器拋錯)者維持以固定訊息回報opt須可讀；opt.callerOpt由對外函數fsEnsureBins與fsEnsureBinsBudget於傳入本函數前合併進opt(src/_ensureBinsOpt.mjs, 規則帳本R-BIN-ENSURE-01規則24)，本函數不讀取；其不可讀者由對外函數以帶標記之錯誤經opt.fs之存取器交來，本函數於讀取opt.fs時回報E_ARG(訊息恰為'invalid opt: must be a readable object'，無前綴與cause)
  * @param {String} opt.pkgRoot 輸入套件根目錄, 必填
  * @param {String|Array} [opt.names=null] 輸入只取部分檔之名稱或其陣列, 預設null為全部; 安全相關opt(決定取哪些檔), 給了(非undefined與null)須為非空字串或由非空字串組成之陣列(逐一檢查元素, 稀疏陣列之洞無效), 否則E_ARG(不改用預設); 空陣列為合法之空資料(不取任何檔, 回傳空結果; 主幹模式亦不取主幹清單、不連網、不寫manifest-last.json)
- * @param {String} [opt.cacheDir] 輸入快取資料夾(其下為<sha256>/<name>), 優先於W_BIN_CACHE, 須為非空字串且不含NUL字元; 未給(undefined、null)時為W_BIN_CACHE之<W_BIN_CACHE>/<pkg>, 否則<opt.pkgRoot>/bin-cache; 決定寫入目標(下載快取之寫入與解壓位置)之鍵, 給了而無效即E_ARG, 不改用預設: 非原始字串(含包裝String)或空字串為'fsEnsureBins: invalid opt.cacheDir: must be a non-empty string', 含NUL字元為'fsEnsureBins: invalid opt.cacheDir: must not contain a NUL character'(不帶輸入值, 先於讀取清單、連網與建立資料夾)
- * @param {String} [opt.mirror=undefined] 輸入鏡像(本地資料夾或http(s)基底網址), 給了即優先於W_BIN_MIRROR(空字串為不使用鏡像); 安全相關opt(決定下載來源), 給了而非字串、或本地資料夾路徑含NUL字元即E_ARG(不改用預設)
+ * @param {String} [opt.cacheDir] 輸入快取資料夾(其下為<sha256>/<name>), 優先於W_BIN_CACHE, 須為非空字串且不含NUL字元; 未給(undefined、null)時為W_BIN_CACHE之<W_BIN_CACHE>/<pkg>, 否則<opt.pkgRoot>/bin-cache; 決定寫入目標(下載快取之寫入與解壓位置)之鍵, 給了而無效即E_ARG, 不改用預設: 非原始字串(含包裝String)、空字串或只有空白者為'fsEnsureBins: invalid opt.cacheDir: must be a non-empty string', 含NUL字元為'fsEnsureBins: invalid opt.cacheDir: must not contain a NUL character'(不帶輸入值, 先於讀取清單、連網與建立資料夾)
+ * @param {String} [opt.mirror=undefined] 輸入鏡像(本地資料夾或http(s)基底網址), 給了即優先於W_BIN_MIRROR(空字串或只有空白者為不使用鏡像); 本地資料夾採原值, 不去除首尾空白, 網址前帶空白者為E_ARG; 安全相關opt(決定下載來源), 給了而非字串、或本地資料夾路徑含NUL字元即E_ARG(不改用預設)
  * @param {Boolean} [opt.offline=undefined] 輸入是否離線, 給了即優先於W_BIN_OFFLINE; 安全相關opt(決定是否連網), 給了而非原始布林(含字串'yes'、new Boolean)即E_ARG(不改用預設, 否則離線之意圖會靜默變成連網)
  * @param {Function} [opt.fetch=null] 輸入fetch函數(測試注入或處理認證), 未給時用全域fetch; 安全相關opt(決定如何連網), 給了而非函數即E_ARG(不改用全域fetch)
  * @param {Function} [opt.onProgress=null] 輸入進度通知函數, 非函數視為未給(不通知), 收到{ pkg, step('manifest'、'cache'、'mirror'、'download'、'extract'、'publish'[檔案組整組發布]、'ready'、'cleanup'、'wait'[開始等候他程序持有之鎖, 含pid為持有者之PID或null]), name, ... }, 其拋錯皆忽略
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數, 於內部事件發生當下同步呼叫, 傳入一個凍結之事件物件{ type, ... }, 供測試以事件(而非等待時間)同步與診斷; 與onProgress(給使用者之進度)分開, 不轉傳給內部之下載核心。type與其欄位為: 'manifest'(本次採用之清單已確定, 含source為'base'[釘選模式之傳入清單]、'remote'[取得主幹清單]、'mirror-last'[主幹模式改用鏡像之manifest-last.json]、'baseline'[主幹模式退回傳入之基準清單], 與files為該清單之項數[單一檔與檔案組]; 重取主幹清單後再通知一次), 'mirrorlast'(鏡像之manifest-last.json, 含result為'ok'、'miss'、'rejected'與code), 'refetch'(取得之檔不符而重取主幹清單, 含phase為'start'[code為不符之錯誤碼]、'ok'、'fail'[code為重取失敗之錯誤碼或null]), 'publish'(檔案組整組發布, 含name與result為'placed'、'replaced'[替換不符之舊組]、'exists'[他方已發布且整組校驗通過]), 檔案組之直接來源檔之'mirror'、'download'、'downloaded'之file為組內路徑, 其壓縮檔與分割檔者為該壓縮檔或分割檔之檔名(本地鏡像無組資料夾時'mirror'之file為null), 其'extract'、'extracted'為每批tar各一次, 'trunk'(主幹清單, 含phase為'fetch'[開始取, 時限計時器已建立]、'ok'[取得且檢核通過]、'fail'[失敗, 逾opt.stallMs而放棄者code為'E_TIMEOUT'], 與code為失敗之錯誤碼或null), 'cancel'(已取消主幹清單回應之本體, 含why為'unread'[讀取中途被中止]、'late'[放棄等待後才落定之回應]、'settled'[逾時勝出時已落定而未交出之回應]、'status'[非2xx之回應]), 'last'(主幹清單副本寫入manifest-last.json, 含ok), 'job'(各檔取得之登記, 含name與mode為'new'[新開一次取得]、'join'[共用同程序已在進行之同一次取得, 該次取得之其餘事件只通知最先呼叫者]、'solo'[選項無法序列化而不共用]), 'cache'(快取校驗結果, 含name與hit), 'mirror'(鏡像嘗試, 含name、file與result為'ok'、'miss'、'rejected'), 'offline'(離線缺檔之判定, 含name), 'work'(已建本次專用暫存夾, 含name), 'download'(開始自GitHub或廠商網址下載, 含name與file), 'downloaded'(下載結束, 含name、file、ok與code), 'extract'(開始解壓, 含name), 'kill'(解壓逾opt.totalMs而即將終止解壓程式, 含name), 'extracted'(解壓程式已結束或放棄等待, 含name、result為'exit'、'timeout'、'error', code為離開碼或null, exited為是否確認已結束或null), 'place'(解出檔已移入快取, 含name), 'cleanup'(暫存夾刪除結果, 含name與ok; 刪不掉或因解壓程式未結束而保留者ok為false), 'ready'(該檔已就緒, 含name), 'fail'(該檔失敗[離線缺檔除外], 含name與code), 'tidy'(離線缺檔reject前清除本次新建之空資料夾, 含n為清除個數[含持鎖時已清除之該檔之夾]; 離線且無鏡像者n恆為0), 'settle'(整體結果, 含ok與code; ok為false時code為錯誤碼或null), 'lock-wait'(等候他方持有之跨程序鎖, 含name、phase為'start'、'end'[hit為其後重新檢查快取之結果]、'timeout', hit於start與timeout為null), 'lock-takeover'(接手可接手之鎖, 含name與why為'dead'、'expired'、'invalid'), 'lock-skip'(無法建立鎖而不加鎖, 含name與why為'fail'、'busy'), 'lock-orphan'(持鎖時清除了確定無主之暫存, 含name、work、part為清除之暫存夾數與暫存檔數); 鎖未被他方持有且建立成功時不通知鎖之事件, 取得鎖後重新檢查快取而命中時另通知一次'cache'(hit為true)。事件皆於對應動作之後、resolve或reject之前通知, 回調不帶接收者呼叫, 其拋錯與回傳值皆忽略, 不影響取得, 預設null
  * @param {String} [opt.floatingManifestUrl=null] 輸入主幹模式之清單網址, 須在https://raw.githubusercontent.com/<repo>/之下, 預設由清單之repo與manifestPath組成
- * @param {Integer} [opt.maxAttempts=3] 輸入下載之最多嘗試次數(交fsDownloadFileVerify)
- * @param {Number} [opt.retryDelayMs=1000] 輸入下載之重試間隔基數毫秒(交fsDownloadFileVerify)
+ * @param {Integer} [opt.maxAttempts=3] 輸入下載之最多嘗試次數(交fsDownloadFileVerify)，非預期之輸入(0、負數、小數、非數字等)視為未給而改用預設
+ * @param {Number} [opt.retryDelayMs=1000] 輸入下載之重試間隔基數毫秒(交fsDownloadFileVerify)，非預期之輸入視為未給而改用預設
  * @param {Number} [opt.stallMs=30000] 輸入下載之停滯毫秒數(交fsDownloadFileVerify)
  * @param {Number} [opt.totalMs=600000] 輸入每個檔下載之整體時間上限毫秒數(交fsDownloadFileVerify)
  * @param {Object} opt.fs 輸入fs, 須有mkdirSync、lstatSync、openSync、closeSync、writeSync、readFileSync、createReadStream、renameSync、unlinkSync、rmSync及fsDownloadFileVerifyCore所需者
@@ -3377,7 +3401,7 @@ function setRejectText(e) {
  * @param {Function} opt.Readable 輸入stream之Readable, 須有toWeb、fromWeb、from
  * @param {Function} opt.pipeline 輸入stream/promises之pipeline
  * @param {Function} opt.spawn 輸入child_process之spawn(解壓用)
- * @param {Object} [opt.env={}] 輸入環境變數物件(讀W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE、SystemRoot; 變數名於Windows不分大小寫、其他平台分大小寫, 查找規則同getEnvValue, 故{ ...process.env }展開之物件於Windows以他種大小寫設定者亦讀得到); 安全相關opt(其中之離線與鏡像設定決定是否連網與下載來源), 給了(非undefined)須為物件, null、數字、字串等無效值E_ARG(不當作未給而遮掉離線設定); 對外函數fsEnsureBins之undefined取process.env
+ * @param {Object} [opt.env={}] 輸入環境變數物件(讀W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE、SystemRoot; 變數名於Windows不分大小寫、其他平台分大小寫, 查找規則同getEnvValue, 故{ ...process.env }展開之物件於Windows以他種大小寫設定者亦讀得到; W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE皆去除首尾空白, 去除後為空者視為未給); 安全相關opt(其中之離線與鏡像設定決定是否連網與下載來源), 給了(非undefined)須為物件, null、數字、字串等無效值E_ARG(不當作未給而遮掉離線設定); 對外函數fsEnsureBins之undefined取process.env
  * @returns {Promise} 回傳Promise, resolve回傳物件{ [name]: 絕對路徑 }(檔案組為其組資料夾), 另有不可列舉之屬性: leftovers(刪不掉之暫存夾[{ name, fp, error }])、manifest(本次採用之清單, 凍結: { source('base'、'remote'、'mirror-last'、'baseline'), url(主幹清單或鏡像之manifest-last.json之位置, 否則null), refetched(是否重取主幹清單), pkg, mode, repo, commit, manifestPath, version, note })、entries(所取各項之清單項{ [name]: 依清單之形式, sha256為小寫 }, 凍結, 供呼叫端知所用版本)、bundles(各檔案組{ [name]: { dir, id, files: { [組內路徑]: 絕對路徑 } } }, 凍結), reject回傳帶code之Error
  * @example
  * //need test in nodejs

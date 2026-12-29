@@ -17,11 +17,13 @@ import nowMono from './_nowMono.mjs'
  *
  * 續行之時序：fn落定後，同key之下一個呼叫若緊接在後且會執行(未因逾waitMs而放棄)，其fn於微任務中即開始(其同步部分先執行)，先於本次呼叫端在await run(...)之後之續行(給waitMs時，下一個fn在其內之第一個await之後之部分亦可能先於該續行)；下一個為已放棄者時先略過之，其後之fn之開始與本次之續行孰先不保證；互斥只涵蓋fn本身，呼叫端於await之後之程式不在臨界區內，須於臨界區內完成之收尾(讀取時刻、寫入狀態、通知等)請放在fn之內。
  *
+ * run之第3引數可給opt.startNow為true：同key前面沒有呼叫(無執行中亦無排隊中)時，fn於run呼叫內即開始(其同步部分於run返回前執行完)，未給時fn一律於微任務中開始。供原為同步完成之函數改以本函數互斥時不改變開始時點；前面有呼叫者仍照排隊，互斥、結果與事件之種類及先後不變。fn於其同步部分再以同key呼叫run者，該呼叫排在本次之後，與未給時相同(於fn內等待它會互相等待)
+ *
  * run之第3引數可給觀察回調opt.onTrace(格式為(e)=>{}，e為凍結之事件物件{ type, ... }，同步且不帶接收者呼叫，回傳值、拋錯與rejection皆忽略，未給時行為同前，規則見sgud/rule/rulebook.md之R-TRACE-01)，只通知本次呼叫之事件：'queue'{ ahead }為排入該key之佇列(於run呼叫內同步通知，ahead為排在前面之呼叫數，含執行中與已放棄而輪次未到者)；'start'為即將呼叫fn；'done'{ ok }為fn已完成(resolve為true、reject或拋錯為false)，於本次呼叫之Promise落定之前；'timeout'{ ms, by }為逾opt.waitMs而放棄(ms即waitMs；by為'timer'代表等候計時器到期，'deadline'代表輪到時以單調時鐘判定已逾)，於reject之前；'skip'為放棄者之輪次到時略過(fn不執行；由計時器放棄者此時早已reject)。fn非函數者不排入佇列、不通知
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/pmKeyMutex.test.mjs Github}
  * @memberOf wsemi
- * @returns {Function} 回傳run函數，第1參數key為分組識別字串(相同key循序執行，不同key並行)，第2參數fn為待執行之非同步函數(回傳Promise)，第3參數opt為選填之設定物件{ waitMs, onTrace, debug, funLog }(waitMs為有效整數0~2147483647，數字字串亦可，非預期之輸入視為未給即不限等候；onTrace見上，非函數或讀取拋錯視為未給；debug、funLog同getOptReader)。run回傳為Promise，resolve回傳fn成功結果而reject回傳fn失敗結果；fn非函數時(執行期提交之工作，不同步拋錯)該次呼叫之Promise立即以固定字串'invalid fn: must be a function'被reject，不排入該key之佇列、不等待同key前面之呼叫、不影響同key其他呼叫(修前為排隊輪到時以引擎原生TypeError被reject)
+ * @returns {Function} 回傳run函數，第1參數key為分組識別字串(相同key循序執行，不同key並行)，第2參數fn為待執行之非同步函數(回傳Promise)，第3參數opt為選填之設定物件{ waitMs, startNow, onTrace, debug, funLog }(waitMs為有效整數0~2147483647，數字字串亦可，非預期之輸入視為未給即不限等候；startNow見上，恰為true才生效，預設false；onTrace見上，非函數或讀取拋錯視為未給；debug、funLog同getOptReader)。run回傳為Promise，resolve回傳fn成功結果而reject回傳fn失敗結果；fn非函數時(執行期提交之工作，不同步拋錯)該次呼叫之Promise立即以固定字串'invalid fn: must be a function'被reject，不排入該key之佇列、不等待同key前面之呼叫、不影響同key其他呼叫(修前為排隊輪到時以引擎原生TypeError被reject)
  * @example
  *
  * async function topAsync() {
@@ -102,6 +104,15 @@ import nowMono from './_nowMono.mjs'
  *     console.log(JSON.stringify(await Promise.all([p1, p2])))
  *     // ["w1","exceeded waitMs"]
  *
+ *     //前面沒有呼叫時於呼叫當下即開始
+ *     let ms = pmKeyMutex()
+ *     let vs = []
+ *     let p3 = ms('S', () => vs.push('fn'), { startNow: true })
+ *     vs.push('after run')
+ *     await p3
+ *     console.log(JSON.stringify(vs))
+ *     // ["fn","after run"]
+ *
  *     //觀察回調: 本次呼叫之事件
  *     let mt = pmKeyMutex()
  *     let es = []
@@ -145,11 +156,14 @@ function pmKeyMutex() {
 
             //waitMs, 等候上限(排程第895項B15): 有效整數計時毫秒(0~2147483647), 非預期視為未給(不限); opt只在給了第3引數時讀
             //trace, 觀察回調opt.onTrace(R-TRACE-01), 讀取拋錯者視為未給
+            //startNow, 前面沒有呼叫時於呼叫當下即開始, 恰為true才生效
             let waitMs = null
+            let startNow = false
             let trace = null
             if (opt !== undefined && opt !== null) {
                 let rd = getOptReader('wsemi pmKeyMutex', opt)
                 waitMs = rd.int('waitMs', null, { use: 'timer' }, 'an integer from 0 to 2147483647')
+                startNow = rd('startNow', false, (x) => typeof x === 'boolean', 'a boolean', 'false')
                 try {
                     trace = getTrace(opt)
                 }
@@ -208,7 +222,13 @@ function pmKeyMutex() {
 
             //新 caller 接在尾端: 不論 prev 成功或失敗, 都要輪到自己執行 fn
             //(prev 的成敗不該影響後續 caller 是否有機會跑)
-            let next = prev.then(work, work)
+            //startNow且前面沒有呼叫者: next先建立而於下方(chains與counts更新、queue事件之後)即呼叫work, 使fn內以同key再呼叫者排在本呼叫之後
+            let begin = null
+            let next = startNow && ahead === 0
+                ? new Promise((resolve) => {
+                    begin = () => resolve(work())
+                })
+                : prev.then(work, work)
 
             //把 chain 尾推進到自己; 用 .catch(() => {}) 包一層防止 unhandled rejection
             //(後續 caller 仍從原 next 取結果, 此包裝只影響「鏈尾 reference」)
@@ -220,6 +240,11 @@ function pmKeyMutex() {
             //queue事件於chains與counts更新之後通知: 回調內再以同key呼叫者排在本呼叫之後
             if (trace) {
                 trace('queue', { ahead })
+            }
+
+            //begin, work為非同步函數不會同步拋錯, fn之拋錯成為next之拒絕
+            if (begin !== null) {
+                begin()
             }
 
             //未限等候: 同前版
@@ -235,13 +260,16 @@ function pmKeyMutex() {
             //限等候: 計數於輪次結束(執行完或略過)時才減, 放棄者不使佇列提前清除(否則同key之後來者與執行中者並行)
             //等候計時器刻意不unref(排程第917項b輪): 保證等候中之呼叫於waitMs內落定, 前面之fn不佔事件迴圈時行程亦存活至到期並reject, 不帶著未落定之呼叫結束
             return new Promise((resolve, reject) => {
-                tmr = setTimeout(() => {
-                    tmr = null
-                    if (!started) {
-                        abandon('timer')
-                        reject('exceeded waitMs')
-                    }
-                }, waitMs)
+                //已開始者(startNow)沒有等候, 不設計時器(否則fn完成後行程仍存活至waitMs)
+                if (!started) {
+                    tmr = setTimeout(() => {
+                        tmr = null
+                        if (!started) {
+                            abandon('timer')
+                            reject('exceeded waitMs')
+                        }
+                    }, waitMs)
+                }
                 next.then((v) => {
                     release(key)
                     if (abandoned) {

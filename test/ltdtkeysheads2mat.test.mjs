@@ -3,6 +3,31 @@ import ltdtkeysheads2mat from '../src/ltdtkeysheads2mat.mjs'
 import { NON_ARR } from './tools/diffInputKit.mjs'
 
 
+//規格(ltdtkeysheads2mat之JSDoc): ltdt為空陣列時亦判定keys, 與有資料時同一判定
+describe('ltdtkeysheads2mat 空陣列時之keys', function() {
+
+    let D = { returnWithStateAndMsg: true }
+    let MSG_ARR = 'invalid keys: must be an array'
+    let MSG_NONE = 'invalid keys: must contain at least one non-empty string or finite number'
+    let bad = [['a', MSG_ARR], [{}, MSG_ARR], [0, MSG_ARR], [false, MSG_ARR], ['', MSG_ARR], [NaN, MSG_ARR], [new Set(['a']), MSG_ARR], [[null], MSG_NONE], [['', undefined, NaN, {}], MSG_NONE], [new Array(2), MSG_NONE]]
+
+    it('keys無效者為error, 訊息與有資料時相同; 預設模式仍回傳空陣列', function() {
+        for (let [keys, msg] of bad) {
+            assert.strict.deepStrictEqual(ltdtkeysheads2mat([], keys, {}, D), { state: 'error', msg })
+            assert.strict.deepStrictEqual(ltdtkeysheads2mat([{ a: 1 }], keys, {}, D), { state: 'error', msg })
+            assert.strict.deepStrictEqual(ltdtkeysheads2mat([], keys, {}), [])
+        }
+    })
+
+    it('keys有效或未給者為success', function() {
+        for (let keys of [undefined, null, [], ['a'], ['a', null], [0], [1n]]) {
+            assert.strict.deepStrictEqual(ltdtkeysheads2mat([], keys, { a: 'A' }, D), { state: 'success', msg: [] })
+        }
+    })
+
+})
+
+
 describe(`ltdtkeysheads2mat`, function() {
     let k
     let o = {}

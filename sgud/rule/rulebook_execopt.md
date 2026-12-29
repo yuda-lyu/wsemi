@@ -70,7 +70,7 @@
 | `execCliJsonRpc` | timeoutMs、cwd、env、exitGraceMs、debug、funLog、jsonrpc、continueOnError、onNotify、onServerRequest、onStderr、onTrace | 同上(經 `execCliSession` 者其鍵由其讀) |
 | `execCliJsonFile` | script、outputPath、args、exe、onProgress、progressPrefix、onTrace、timeoutMs、cwd、maxRetries、retryDelayMs、env、validate、stopRetryIf、beforeRetry、debug、funLog | `getOptReader` + `execOptRead`,建 `optCli` 自有鍵交 `execCli`(未給之鍵為 `undefined` 之自有鍵,遮蔽原型) |
 | `execCliCore.buildSpawnArgs` | cwd、env(僅 win32 路徑讀) | `getOptReader` + `execOptRead` |
-| `execProcess` | mode、cbStdout、cbStderr、codeCmd、useChcp、timeout、cwd、onTrace、debug、funLog | 同上;傳 `cwd`(可為 `undefined`)給 `spawn`,使 Node 不再讀繼承之 `cwd` |
+| `execProcess` | mode、cbStdout、cbStderr、codeCmd、useChcp、timeout、cwd、env(2026-12-29 起;合併與快照同 `execCli`〔`mergeEnv`、`snapEnv`〕,惟不另加 `PYTHONIOENCODING`)、onTrace、debug、funLog | 同上;傳 `cwd`(可為 `undefined`)給 `spawn`,使 Node 不再讀繼承之 `cwd` |
 | `execProcessKillPid`／`Sync` | returnDetail、useSync、timeout、startMs、onTrace、debug、funLog | `getOptReader`;`startMs` 為嚴格鍵,經 `_optNewKey`(R-PROC-KILLSTART-01);`onTrace` 以 `rd.read` 讀(不可讀視為未給,回調屬觀察用途不得改變行為) |
 | `execProcessPortPids`／`Sync` | timeout、useBoth、returnDetail、platform、exec、onTrace、debug、funLog | 共用核心 `_execPortPids.mjs` 以 `getOptReader` + `execOptRead` 改寫(`execProcessPortPids`／`Sync` 本身僅 JSDoc 補載) |
 | `execProcessList`／`Sync` | timeout、platform、exec、onTrace、debug、funLog | 共用核心 `_execProcList.mjs`,HEAD 即以 `getOptReader` 讀(合規),本輪只補測試鎖定 |

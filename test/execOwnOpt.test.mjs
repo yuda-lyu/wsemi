@@ -32,7 +32,7 @@ let DOC = {
     execCliJsonRpc: ['timeoutMs', 'cwd', 'env', 'exitGraceMs', 'debug', 'funLog', 'jsonrpc', 'continueOnError', 'onNotify', 'onServerRequest', 'onStderr', 'onTrace'],
     execCliJsonFile: ['script', 'outputPath', 'args', 'exe', 'onProgress', 'progressPrefix', 'onTrace', 'timeoutMs', 'cwd', 'maxRetries', 'retryDelayMs', 'env', 'validate', 'stopRetryIf', 'beforeRetry', 'debug', 'funLog'],
     buildSpawnArgs: ['cwd', 'env'],
-    execProcess: ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'onTrace', 'debug', 'funLog'],
+    execProcess: ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'env', 'onTrace', 'debug', 'funLog'],
     execProcessKillPid: ['returnDetail', 'startMs', 'timeout', 'onTrace', 'debug', 'funLog'],
     execProcessKillPidUseSync: ['returnDetail', 'startMs', 'timeout', 'onTrace', 'debug', 'funLog'],
     execProcessPortPids: ['timeout', 'useBoth', 'returnDetail', 'platform', 'exec', 'onTrace', 'debug', 'funLog'],

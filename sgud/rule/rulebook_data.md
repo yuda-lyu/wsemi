@@ -79,3 +79,16 @@
 - 盤點指令: `git grep -n -E "lodash-es/(isBoolean|isFunction)" -- src`(第 836 項起應為 0 站點;2026-11-22 只命中 `src/isfun.mjs:1`).
 - 測試: `test/isbol.test.mjs`、`test/isfun.test.mjs`;守門測試 `test/judgeSourceGuard.test.mjs`(2026-11-27 wsr1,排程第 599 項③;掃描器 `test/tools/judgeSourceScan.mjs` 以 acorn 解析、不計註解與字串;站點之形含單檔路徑之預設匯入〔含無副檔名、`lodash/`〕、自整包或彙整模組〔`lodash-es`／`lodash` 與其 `lodash.js`、`lodash.default.js`、`lang.js`、`lang.default.js`〕之具名匯入〔含別名與字串名〕、命名空間或預設匯入〔計為 `'*'`〕、獨立套件 `lodash.isfunction`／`lodash.isboolean`、上述來源之 re-export 與 `export *`、字面來源之動態 `import()` 與 require 類呼叫〔`require`、名稱含 require 者、`createRequire(...)` 之結果所賦之變數、`createRequire(...)(...)`〕;非字面之來源〔字串相加〕無法判定;附 26 正例與 10 反例之盲點自測(彙整模組、獨立套件與 require 類為獨立複審所補);掃描檔數須 ≥500,允許之站點以各檔釘住為 `{ 'isfun.mjs': ['isFunction'] }`(第 836 項起為 `{}`),新增或消失皆失敗;`WSEMI_JUDGE_SRC` 可改掃他資料夾供變異驗證).
 - 盤點指令(守門測試之外之人工核對)同上;2026-11-27 仍只命中 `src/isfun.mjs:1`.
+
+## R-PKT-KIND-01 `obj2u8arr`／`u8arr2obj` 之二進位值以原種類、原數值還原;封包之格式只增不改
+
+- **原缺陷**: 只有 `Uint8Array`、`Uint16Array`、`ArrayBuffer` 有標記,其他型別陣列與 `DataView` 經 JSON 成為以索引為鍵之一般物件,`Buffer` 成為 `{ type: 'Buffer', data: […] }`,而沒有錯誤(2026-12-29,wb1930,晚於 1.9.129).
+- **規則**:
+  1. **種類**: 全部型別陣列(含 `BigInt64Array`、`BigUint64Array`、`Float16Array`)、`DataView`、`Buffer` 逐位元組打包.種類以內部槽判定,不看 `Symbol.toStringTag`;指向一段者只打包該段.
+  2. **格式**: 分塊資訊(標頭之 JSON 陣列)內,原三種照舊只記長度;其餘記 `'種類:長度'` 之字串.**只含原三種之封包,位元組與 1.9.129 相同**;1.9.129 以前之解碼端遇字串以「非整數」拒收整個封包,不會當成 `Uint8Array` 還原.改格式者須守住這兩點.
+  3. **解碼**: 種類不在清單或執行環境沒有者(`Float16Array`)整包失敗(`E_KIND`);長度不是元素大小之倍數者為封包損毀(`E_PACKET`).沒有 `Buffer` 之環境還原為 `Uint8Array`.位元組順序為執行環境者(現行平台皆為小端).
+  4. **不依封包內容另行配置**: 種類就地取出(`splitPks`),不另建與分塊數等長之陣列;種類表只在有種類時才有項目.70 萬個零長度分塊之封包,解析之堆積用量與修改前相同(約 5.4 MB).
+  5. **失敗結果之代碼**(`returnWithStateAndMsg`): 不可列舉之 `code`,為 `E_ARG`(輸入或 `opt.maxNodes` 無效)、`E_MAX_NODES`、`E_KIND`、`E_PACKET`、`E_READ`(讀取輸入時拋錯).訊息字樣不變;不可列舉故逐鍵比對與 `JSON.stringify` 不變.皆收入 `src/_diagCodes.mjs` 之 WSEMI 集合(R-DIAG-01 規則 7),新增代碼者同時改該檔與 `test/tools/wsemiCodeKit.mjs`.
+- **站點**: `src/obj2stru8arr.mjs`(`toStru8arr`,`obj2u8arr` 共用)、`src/obj2u8arr.mjs`、`src/u8arr2obj.mjs`(`splitPks`、`checkKinds`、`restoreKind`).對外之 `obj2stru8arr` 行為不變: 其輸出沒有記種類之處,只分離原三種,其餘照舊經 JSON.
+- **測試**: `test/u8arr2objKinds.test.mjs`;與 1.9.129 之互通以固定種子 8,000 組核對: 只含原種類之 6,921 組封包逐位元組相同,含新種類之 1,079 組全被 1.9.129 拒收.
+- 破壞性變更第 216 項.

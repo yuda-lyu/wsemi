@@ -103,8 +103,10 @@ describe(`fsWatchFile`, function() {
             assert.strict.deepStrictEqual(tr.events.every((e) => e.type === 'tick' && e.watching === false && e.exists === false), true)
 
             //出現: 看到檔案之那次tick(watching:false, exists:true)之後緊接watch, 初始掃描之add早於ready, 其後之tick皆已有watcher(不再查檔案)
+            //規格: 監看開始時修改時間距當時不足2秒者可能仍在寫入而等候, 故改為1分鐘前
             let from = tr.mark()
             fs.writeFileSync(fp, 'abc', 'utf8')
+            fs.utimesSync(fp, new Date(Date.now() - 60000), new Date(Date.now() - 60000))
             await tr.wait((e) => e.type === 'ready', from)
             let rest = tr.events.slice(from)
             assert.strict.deepStrictEqual(rest.slice(0, 2).map((e) => e.type), ['tick', 'watch'])
@@ -130,9 +132,11 @@ describe(`fsWatchFile`, function() {
 
     it(`should notify nothing after clear (clear, unwatch, closed only) even for a write pending inside the watcher`, async function() {
         //JSDoc: clear為停止全部監聽, 其後不再通知(unwatch與closed為資源釋放之回報); 事件以clear事件斷言, 否定斷言保留一個略長於穩定期(約2.1秒)之觀察窗
+        //規格: 監看開始時修改時間距當時不足2秒者可能仍在寫入而等候, 故改為1分鐘前
         let fp = './_test_fsWatchFile_s2.txt'
         fsDeleteFile(fp)
         fs.writeFileSync(fp, 'abc', 'utf8')
+        fs.utimesSync(fp, new Date(Date.now() - 60000), new Date(Date.now() - 60000))
         let ms = []
         let tr = traceRec({ guard })
         let ev = fsWatchFile(fp, { onTrace: tr.on, timeInterval: 20 })
@@ -221,7 +225,7 @@ describe(`fsWatchFile`, function() {
                 await rec.wait((e) => e.type === 'watch')
                 let w = ws[0]
 
-                //chokidar.watch之引數與監聽器: all、error各一, 傳了onTrace才多監聽ready
+                //chokidar.watch之引數與監聽器: all、error、ready各一
                 assert.strict.deepStrictEqual([w.args[0], w.args[1].awaitWriteFinish, w.args[1].usePolling], [fp, true, false])
                 assert.strict.deepStrictEqual([w.listenerCount('all'), w.listenerCount('error'), w.listenerCount('ready')], [1, 1, 1])
 
@@ -344,8 +348,8 @@ describe(`fsWatchFile`, function() {
         assert.strict.deepStrictEqual(rec.events.length > 0, true)
     })
 
-    it(`should listen to ready only when onTrace is a function, and otherwise attach the same listeners as before (fake chokidar)`, async function() {
-        //P3: 為取得ready而多掛之監聽器只在傳了onTrace時才掛, 不改變原行為(all、error各一個)
+    it(`should attach one listener of all, error and ready whether or not onTrace is a function (fake chokidar)`, async function() {
+        //R-WATCH-WRITE-01: 判定初次掃描是否完成須監聽ready, 與onTrace無關
         let fp = './_test_fsWatchFile_f3.txt'
         fsDeleteFile(fp)
         fs.writeFileSync(fp, 'abc', 'utf8')
@@ -366,8 +370,7 @@ describe(`fsWatchFile`, function() {
                     }
                 }
             })
-            //undefined、非函數(abc)不掛ready; 紀錄器、拋錯、回傳rejection皆為函數故掛
-            assert.strict.deepStrictEqual(counts, [[1, 1, 0], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 0]])
+            assert.strict.deepStrictEqual(counts, [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]])
         }
         finally {
             fsDeleteFile(fp)

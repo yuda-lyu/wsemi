@@ -11,9 +11,9 @@ import { fsErrCode } from './_fsErrMsg.mjs'
 let FS_FAIL = new WeakSet()
 
 
-//fsFail, 建立內部標記{ err, code }: err為fs所拋之原錯誤(懸空連結者沒有原錯誤, 為null), code為可供對外之錯誤碼(原錯誤之系統錯誤碼, 懸空連結為'EINVAL', 無系統錯誤碼者為null)
-function fsFail(err, code) {
-    let e = { err, code }
+//fsFail, 建立內部標記{ err, code, fp }: fp為取不到狀態之路徑(只由idOf給, 供呼叫端判斷是哪一方), err為fs所拋之原錯誤(懸空連結者沒有原錯誤, 為null), code為可供對外之錯誤碼(原錯誤之系統錯誤碼, 懸空連結為'EINVAL', 無系統錯誤碼者為null)
+function fsFail(err, code, fp = null) {
+    let e = { err, code, fp }
     FS_FAIL.add(e)
     return e
 }
@@ -96,7 +96,7 @@ function idOf(fp, fs) {
         return statFollowOrNull(fp, { fs })
     }
     catch (err) {
-        throw fsFail(err, fsErrCode(err))
+        throw fsFail(err, fsErrCode(err), fp)
     }
 }
 

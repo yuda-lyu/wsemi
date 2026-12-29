@@ -132,6 +132,9 @@ function fsErrSan(err) {
     let c = fsErrCode(err)
     if (c !== null) {
         let e = opFailedErr(c)
+        if (SAN_ORIG.has(err) && typeof err.rel === 'string') {
+            e.rel = err.rel //列舉函數所附之出錯子項目(相對路徑, R-FS-LIST-01), 只帶過本套件所附者, 不帶過原生錯誤之同名屬性
+        }
         SAN_ORIG.set(e, SAN_ORIG.has(err) ? SAN_ORIG.get(err) : err) //淨化所得 → 最內層之原錯誤(內層已淨化而再淨化者接回原錯誤), 供診斷出口取原錯誤(R-FS-DIAG-01規則5)
         return e
     }

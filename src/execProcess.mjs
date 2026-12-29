@@ -18,6 +18,10 @@ import isArrayLengthOk from './_arrayLength.mjs'
 import optVal from './_optVal.mjs'
 import getOptReader from './getOptReader.mjs'
 import execOptRead, { execOptChk } from './_execOptRead.mjs'
+import isobj from './isobj.mjs'
+import { mergeEnv } from './execCliCore.mjs'
+import { unreadableMsg, snapEnv } from './_execSnap.mjs'
+import quoteShellArg, { hasLineBreak } from './_execShellQuote.mjs'
 
 
 //timeout: opt類參數(預設null=不限時), 有效數字且為大於0之計時毫秒(isenum, gt: 0, use: 'timer', 可帶小數; 交給setTimeout), 非預期(含Infinity、超過上限、0、負數)改用預設null(不限時)
@@ -32,17 +36,18 @@ let RULE_TIMEOUT = { fn: 'execProcess', name: 'opt.timeout', kind: 'enum', chk: 
  * @param {String} prog 輸入執行檔或程式語言位置字串，若為註冊系統的全域指令，例如可直接給'Python'，腳本需自行接收呼叫引數，並將回傳資料轉json字串後print/log到dos視窗，即可由nodejs接收。必須參數，須為非空之原始字串且不含NUL字元，三種模式一致：undefined、null、數字、物件、陣列、函數、包裝字串(new String)、空字串、含NUL字元者皆無效，不轉型(exec模式亦不再把非字串轉成字串當指令)；無效時於建立任何子程序之前reject固定訊息'invalid prog: must be a non-empty string'或'invalid prog: must not contain a NUL character'(不含prog之值)；spawn模式prog以引號起頭或結尾者亦於建立子程序之前reject'invalid prog: must not start or end with a quote in spawn mode'
  * @param {String|Array} args 輸入參數陣列或字串，例如腳本檔案位置字串，空陣列或空字串代表無參數。陣列元素須為字串(不含NUL字元，可為空字串)或有限數字(轉為十進位字串後使用)，不轉型其餘種類(undefined、null、布林、物件、陣列、函數、NaN、Infinity、BigInt、包裝字串皆無效)；字串型args不含NUL字元；非陣列亦非字串時reject'invalid args: must be an array or a string'，元素無效時reject'invalid args[i]: must be a string or a valid number'或'invalid args[i]: must not contain a NUL character'(i為元素索引，不含值)，字串型args含NUL字元時reject'invalid args: must not contain a NUL character'；args須為真陣列(Array.isArray，帶Symbol.toStringTag之偽陣列物件無效)，判型、讀取length或元素拋錯(已撤銷之Proxy、getter)視同型別不符而reject'invalid args: must be an array or a string'(非元素訊息)，陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者同此訊息(以ownKeys陷阱隱藏索引鍵者無從偵測)，每個元素只讀一次並以快照使用；皆於建立任何子程序之前，不拋錯
  * @param {Object} [opt={}] 輸入設定物件，只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給
- * @param {String} [opt.mode='spawn'] 輸入執行模式字串，可選'spawn'、'exec'、'execFile'，預設'spawn'。'spawn'不經shell直接執行，輸出以串流處理，適合大量輸出或長時間執行，prog與args不需也不可加引號；'exec'經shell執行，prog與args以空白串接成指令字串，適合須用到shell語法之情形，陣列型args之元素含空白且未含雙引號者會自動以雙引號包住，prog含空白亦同，已含雙引號者視為呼叫端自行處理而原樣串接，字串型args視為呼叫端已自組之指令列，原樣串接不加引號；'execFile'不經shell直接執行可執行檔，args須為陣列，給字串會被當成單一參數。三種模式之stdout與stderr皆以Buffer接收後走同一條解碼路徑；惟'exec'與'execFile'之stdout或stderr超過1MB(node之maxBuffer預設值)時子程序會被node終止，reject為`code[null]:\n訊息`，大量輸出請用'spawn'
+ * @param {String} [opt.mode='spawn'] 輸入執行模式字串，可選'spawn'、'exec'、'execFile'，預設'spawn'。'spawn'不經shell直接執行，輸出以串流處理，適合大量輸出或長時間執行，prog與args不需也不可加引號；'exec'經shell執行，prog與args以空白串接成指令字串，適合須用到shell語法之情形；陣列型args之每個元素自動加引號而成為一個參數：Windows(cmd.exe)為空字串、含空白或含`& | < > ^ ( ) % , ; =`任一者以雙引號包住(尾端之反斜線加倍)，含換行(CR、LF)者cmd.exe無法表示，於建立任何子程序之前reject'invalid args[i]: must not contain a line break in exec mode'，其他平台(sh)為含安全字元(英數字與`_ @ % + = : , . / -`)以外者以單引號包住而全部照字面傳入(變數、萬用字元不展開，可含換行)；元素已含雙引號者視為呼叫端自行處理而原樣串接(兩平台相同)；Windows之`%名稱%`於引號內仍會展開成環境變數之值，無法避免，須原樣傳入者請用'spawn'；要用到shell語法(管線、導向)者給字串型args，其視為呼叫端已自組之指令列，原樣串接不加引號；prog只於含空白且未含雙引號時以雙引號包住，其餘原樣；'execFile'不經shell直接執行可執行檔，args須為陣列，給字串會被當成單一參數。三種模式之stdout與stderr皆以Buffer接收後走同一條解碼路徑；惟'exec'與'execFile'之stdout或stderr任一串流超過1MB(1048576位元組，node之maxBuffer預設值，兩者各自計算，不可調整)時子程序會被node終止，reject為`code[null]:\n訊息`，大量輸出請用'spawn'；'spawn'不設上限，全部輸出累積於記憶體，要限制記憶體用量者用execCli之opt.maxBuffer。三種模式之標準輸入皆於啟動後立即關閉(子程序讀取即得結尾)，不提供輸入內容之方式，要傳入內容者用execCli之opt.input
  * @param {Function} [opt.cbStdout=null] 輸入回調stdout函數，預設null。收到的是經串流解碼之字串，多位元組字元跨chunk時會等到完整才給，故不會收到空字串；codeCmd為'auto'時回調為盡力判定，該串流首次遇到非utf-8位元組後才改用系統字碼頁，之前已回調之字串不追溯，最終結果以resolve或reject之字串為準。回調內拋出之錯誤不會被攔截，將成為未捕捉例外，請於回調內自行處理(該錯誤於回調返回後立即(微任務)原樣重拋，不影響本函數之落定與結果字串)
  * @param {Function} [opt.cbStderr=null] 輸入回調stderr函數，預設null，行為同cbStdout
  * @param {String} [opt.codeCmd='utf8'] 輸入解碼stdout與stderr之編碼字串，預設'utf8'。可給TextDecoder支援之標籤，例如'utf8'、'big5'、'gbk'、'gb18030'、'shift_jis'、'euc-kr'、'euc-jp'、'latin1'、'utf-16le'，亦可給Windows字碼頁編號寫法如'cp950'、'950'、'cp936'、'cp932'、'cp949'、'cp437'、'cp1252'；給'system'表示用當前作業系統字碼頁，win32以chcp查詢一次後快取，其他平台為utf-8；給'auto'表示先以utf-8嚴格解碼，遇非utf-8位元組之串流改用系統字碼頁，適合不確定子程序輸出編碼之情形，例如Windows原生指令與以ANSI字碼頁輸出之打包程式。非有效字串或不支援之編碼(非TextDecoder支援之標籤、非字碼頁編號寫法、非'system'與'auto')一律視為未設定而用預設值'utf8'(K3，不報錯、不回顯該標籤；opt.debug為true時警告一次)。輸出開頭之utf-8 BOM會被移除
  * @param {Boolean} [opt.useChcp=false] 輸入是否於指令前置chcp 65001，僅'exec'模式生效，預設false。可使主控台工具改以utf-8輸出，副作用是其訊息語言可能變為英文；使用時codeCmd請維持預設'utf8'或給'auto'，不要搭配'system'
- * @param {Number} [opt.timeout=null] 輸入逾時毫秒數，須為有效數字且大於0至2147483647(計時器上限)之內，可帶小數，數字字串亦可，預設null表示不限制；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設null(不限時，不報錯、不夾至上限；Infinity不代表有限的逾時)；逾時觸發時會調用execProcessKillPid強制關閉子進程及其子孫程序，並reject回傳逾時訊息；樹殺後3秒仍未收到子進程之close(例如子進程已結束而其衍生之行程仍握著管線、或樹殺失敗而子進程仍存活)時，不再等待，逕以同樣之逾時訊息(已收到之輸出)reject並銷毀管線，onTrace之settle事件同為reason 'timeout'(code為null)
+ * @param {Number} [opt.timeout=null] 輸入逾時毫秒數，須為有效數字且大於0至2147483647(計時器上限)之內，可帶小數，數字字串亦可，預設null表示不限制；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設null(不限時，不報錯、不夾至上限；Infinity不代表有限的逾時)；逾時觸發時會調用execProcessKillPid強制關閉子進程及其子孫程序，並reject回傳逾時訊息；樹殺後3秒仍未收到子進程之close(例如子進程已結束而其衍生之行程仍握著管線、或樹殺失敗而子進程仍存活)時，不再等待，逕以同樣之逾時訊息(已收到之輸出)reject並銷毀管線，onTrace之settle事件同為reason 'timeout'(code為null)；逾時為強制終止，子程序無從自行收尾，其暫存檔會留下：如單檔打包之程式(PyInstaller之onefile)執行時解開至系統暫存夾之資料夾(_MEI開頭)不會移除，須由呼叫端另行清理
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeout或opt.codeCmd為非預期之輸入(不含未給)時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程同一鍵只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {String} [opt.cwd=process.cwd()] 輸入子進程工作目錄字串(同execCli)，預設process.cwd()，非非空字串時亦用預設；三種模式皆生效('exec'為shell之工作目錄)；不存在或非資料夾時(符號連結與junction依其目標判定)reject為`spawn[ENOENT]:\ninvalid cwd: must be an existing folder`(未能啟動子程序，onTrace之settle其reason為'spawn')；包裝字串(new String)不拆包，請傳原始字串(同execCli，R-WRAPPER-01規則3)，node拒收時reject為`spawn[ERR_INVALID_ARG_TYPE]:\noperation failed (code ERR_INVALID_ARG_TYPE)`
+ * @param {Object} [opt.env=undefined] 輸入本次呼叫額外注入之環境變數物件，三種模式皆生效，會併入process.env之後(同名以此為準)，僅作用於該次子程序而不影響本進程之process.env，故並行呼叫可各自帶不同值；值為undefined代表移除該變數，值為null會成為字面字串'null'故建議勿傳，其餘值轉為字串；Windows下環境變數不分大小寫，同名不同大小寫(如Path與PATH)亦視為同名覆蓋；非物件視為未給；鍵或值讀取拋錯時於建立子程序之前reject'invalid opt.env: must be a readable object'；與execCli之差異為不另加PYTHONIOENCODING，要使Python以utf-8輸出者自行給{ PYTHONIOENCODING: 'utf-8' }；預設undefined代表沿用process.env
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，事件不含args之內容；type為'spawn'時為子程序已建立(含mode為執行模式字串、pid為子程序pid數字，無pid者為null；exec模式之pid為shell之pid)，'data'時為收到stdout或stderr之一個chunk並已解碼(含which為'out'或'err'、bytes為chunk位元組數、text為解碼後字串，該chunk僅含尚未完整之多位元組序列時為空字串；於呼叫cbStdout、cbStderr之前通知)，'switch'時為codeCmd為'auto'之該串流首次遇到非utf-8位元組而改用系統字碼頁(含which、label為改用之解碼標籤；每串流至多一次，通知於觸發改判之那個data事件之前)，'timeout'時為已達opt.timeout而即將殺子進程(含ms為逾時毫秒數)，'kill'時為即將調用execProcessKillPid殺整棵程序樹(含pid；不轉傳onTrace，其事件不混入本回調)，'settle'時為即將resolve或reject(含ok為是否resolve、reason為落定原因字串、code為子程序離開碼數字，因訊號結束或未執行至結束者為null；reason為'ok'代表離開碼0而resolve，'code'代表離開碼非0，'timeout'代表逾時，'spawn'代表無法啟動子程序(同步拋錯、error事件或取系統字碼頁失敗；error事件者其後node仍會發出之close不再通知，故每次呼叫至多一個settle)，'args'代表args無效(型別不符、元素無效或含NUL)，'prog'代表prog無效(非有效字串、含NUL、spawn模式含引號))；opt不可讀者(含onTrace屬性之getter拋錯)屬取得回調前之失敗，reject說明字串且不通知；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
- * @returns {Promise} 回傳Promise，resolve回傳stdout與stderr依到達順序合併之字串，不另加換行，子程序自己的換行原樣保留；reject回傳錯誤訊息字串：離開碼非0時為`code[N]:\n訊息`，訊息為子程序之輸出，子程序因訊號結束時N為null；逾時為`timeout[Nms]:\n訊息`；無法啟動子程序時(找不到執行檔、權限不足、非有效執行檔、參數過長、系統資源用盡等)為`spawn[錯誤碼]:\n訊息`，Node原生錯誤(帶錯誤碼者)之訊息改為固定詞彙加錯誤碼`operation failed (code ENOENT)`，不含執行檔路徑、args與環境變數之內容(V20)；cwd不存在或非資料夾時訊息為`invalid cwd: must be an existing folder`；prog無效(非有效字串、含NUL、spawn模式含引號)、args無效(型別不符、元素無效、含NUL)時為固定說明字串(格式見prog與args參數，不含其值)，皆於建立子程序之前；opt不可讀(opt或其選項值之getter拋錯、已撤銷之Proxy等)時為固定說明字串`invalid opt: must be a readable object`(不含呼叫端所拋出之文字)；本函數不同步拋錯
+ * @returns {Promise} 回傳Promise，resolve回傳stdout與stderr依到達順序合併之字串，不另加換行，子程序自己的換行原樣保留；reject回傳錯誤訊息字串：離開碼非0時為`code[N]:\n訊息`，訊息為子程序之輸出，子程序因訊號結束時N為null；逾時為`timeout[Nms]:\n訊息`；無法啟動子程序時(找不到執行檔、權限不足、非有效執行檔、參數過長、系統資源用盡等)為`spawn[錯誤碼]:\n訊息`，Node原生錯誤(帶錯誤碼者)之訊息改為固定詞彙加錯誤碼`operation failed (code ENOENT)`，不含執行檔路徑、args與環境變數之內容(V20)；cwd不存在或非資料夾時訊息為`invalid cwd: must be an existing folder`；子程序執行中其stdout或stderr管線讀取失敗(罕見)時輸出已不完整，以失敗落定並結束子程序；prog無效(非有效字串、含NUL、spawn模式含引號)、args無效(型別不符、元素無效、含NUL)時為固定說明字串(格式見prog與args參數，不含其值)，皆於建立子程序之前；opt不可讀(opt或其選項值之getter拋錯、已撤銷之Proxy等)時為固定說明字串`invalid opt: must be a readable object`(不含呼叫端所拋出之文字)；本函數不同步拋錯
  * @example
  * //need test in nodejs
  *
@@ -93,13 +98,14 @@ function execProcess(prog, args, opt = {}) {
     let useChcp = false
     let timeout = null
     let cwd
+    let env //opt.env之快照, 未給者為undefined而不傳env(沿用本進程之process.env)
     let trace = null
 
     //rd, 以getOptReader讀opt(dspec V4、R-EXEC-OWNOPT-01): 只讀一般物件之自有屬性、每鍵只取一次, 繼承鍵(如被汙染之Object.prototype)不洩入; 非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給(同空物件); getOptReader本身不拋錯
     //  各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出, 由下方catch以固定訊息reject(同修前)
     //dbg, debug與funLog已由getOptReader於入口讀過(讀取拋錯一律視為未給, 不外拋), 其後不再讀opt(V11)
     //  keys於入口依序預讀全部業務鍵(getOptReader規則3: 順序為keys之各鍵、debug、funLog), 使opt.debug晚於全部業務鍵、各鍵與debug皆只讀一次(V11、排程第437項①)
-    let rd = getOptReader('wsemi execProcess', opt, { keys: ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'onTrace'] })
+    let rd = getOptReader('wsemi execProcess', opt, { keys: ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'env', 'onTrace'] })
     let dbg = { debug: rd.debug, funLog: rd.funLog }
 
     //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①); 其後之鍵讀取拋錯而reject時亦於reject前警告(同修前)
@@ -141,6 +147,10 @@ function execProcess(prog, args, opt = {}) {
         v = execOptRead(rd, 'cwd')
         cwd = isestr(v) ? v : undefined
 
+        //env, 判型與快照同execCli: 非物件視為未給, 內容不可讀者以'invalid opt.env: must be a readable object'回報; 併入process.env於啟動當下進行
+        v = execOptRead(rd, 'env')
+        env = isobj(v) ? snapEnv(v) : undefined
+
         //trace, 觀察回調(opt.onTrace), 未給時為null; 置於其餘選項之讀取之後, 使opt不可讀之既有失敗路徑不變; 以入口讀得之自有屬性組成物件交給getTrace(不讓getTrace讀呼叫端之opt)
         trace = getTrace({ onTrace: execOptRead(rd, 'onTrace') })
 
@@ -150,7 +160,7 @@ function execProcess(prog, args, opt = {}) {
     }
     catch (err) {
         col.flush(dbg) //已收集之數值鍵警告(debug與funLog之讀取拋錯一律視為未給, 不外拋)
-        pm.reject('invalid opt: must be a readable object') //固定訊息, 不含呼叫端getter所拋出之文字(V20)
+        pm.reject(unreadableMsg(err, 'invalid opt: must be a readable object')) //固定訊息, 不含呼叫端getter所拋出之文字(V20)
         return pm
     }
 
@@ -201,6 +211,10 @@ function execProcess(prog, args, opt = {}) {
                         msgArgs = `invalid args[${i}]: must not contain a NUL character`
                         break
                     }
+                    if (mode === 'exec' && hasLineBreak(v)) { //cmd.exe無法於參數內表示換行, 照送會使其後之參數與指令全部不執行而仍得離開碼0
+                        msgArgs = `invalid args[${i}]: must not contain a line break in exec mode`
+                        break
+                    }
                     list.push(v)
                 }
                 else if (typeof v === 'number' && Number.isFinite(v)) {
@@ -248,6 +262,9 @@ function execProcess(prog, args, opt = {}) {
         let r = null
         try {
 
+            //optEnv, 給了opt.env才帶env鍵; 不同於execCli不另加PYTHONIOENCODING(輸出之編碼由codeCmd決定, 給不給env不應改變子程序之輸出編碼)
+            let optEnv = env === undefined ? {} : { env: mergeEnv(process.env, env) }
+
             //prog與args已於入口檢測(原始字串、不含NUL、元素為字串, 檢測之值即使用之值), 此處不再轉型
             if (mode === 'spawn') {
                 // console.log('mode',mode)
@@ -255,6 +272,7 @@ function execProcess(prog, args, opt = {}) {
                     cwd,
                     windowsHide: true, //執行的主程序若沒有主控台調用執行程序就不會有視窗, 但若通過pm2執行會有, 須設定windowsHide=true
                     shell: false,
+                    ...optEnv,
                 }) //spwan的prog與args內檔案, 都不需要用單/雙引號括住, 已內建處理機制, 額外添加單/雙引號會導致錯誤
             }
             else if (mode === 'exec') {
@@ -263,20 +281,18 @@ function execProcess(prog, args, opt = {}) {
                 if (useChcp) {
                     cpre = `cmd /c chcp 65001>nul &&`
                 }
-                //quote, 含空白且未含雙引號者以雙引號包住, 使陣列型args之元素與spawn/execFile之參數語意一致(否則shell會把'IMAGENAME eq X'拆成三個參數); 已含雙引號者視為呼叫端自行處理; 字串型args為呼叫端自組之指令列, 原樣串接
-                let quote = (s) => {
-                    if (/\s/.test(s) && !s.includes('"')) {
-                        return `"${s}"`
-                    }
-                    return s
-                }
-                let cprog = quote(prog)
-                let cargs = bArgsStr ? args[0] : args.map(quote).join(' ')
-                // console.log(`${cpre} ${cprog} ${cargs} & exit`)
-                r = cp.exec(`${cpre} ${cprog} ${cargs} & exit`, {
+                //cprog, 含空白且未含雙引號者以雙引號包住, 其餘原樣(可為shell語法)
+                //cargs, 陣列型args之元素經quoteShellArg使其與spawn、execFile之參數語意一致; 字串型args為呼叫端自組之指令列, 原樣串接
+                let cprog = /\s/.test(prog) && !prog.includes('"') ? `"${prog}"` : prog
+                let cargs = bArgsStr ? args[0] : args.map((s) => quoteShellArg(s)).join(' ')
+                //ctail, 只於Windows加'& exit'(cmd.exe之循序執行); 其他平台之'&'為轉至背景執行, 會使離開碼恆為0(R-EXEC-POSIX-01)
+                let ctail = process.platform === 'win32' ? ' & exit' : ''
+                // console.log(`${cpre} ${cprog} ${cargs}${ctail}`)
+                r = cp.exec(`${cpre} ${cprog} ${cargs}${ctail}`, {
                     cwd,
                     windowsHide: true, //執行的主程序若沒有主控台調用執行程序就不會有視窗, 但若通過pm2執行會有, 須設定windowsHide=true
                     encoding: 'buffer', //以Buffer接收, 與spawn走同一條解碼路徑; 若交給node之encoding, 其不支援big5等且不認識之編碼會被靜默忽略
+                    ...optEnv,
                 })
             }
             else if (mode === 'execFile') {
@@ -285,6 +301,7 @@ function execProcess(prog, args, opt = {}) {
                     cwd,
                     windowsHide: true, //執行的主程序若沒有主控台調用執行程序就不會有視窗, 但若通過pm2執行會有, 須設定windowsHide=true
                     encoding: 'buffer', //同exec
+                    ...optEnv,
                 })
             }
         }
@@ -311,7 +328,7 @@ function execProcess(prog, args, opt = {}) {
 
         //error, 須於存取stdout與stderr前監聽: node對EMFILE、ENFILE不建立stdio即於nextTick發出'error', 先存取會拋TypeError且'error'無人監聽而拉倒程序
         //  可能為'找不到可執行檔','權限不足','系統資源用盡'等, node所附之spawnargs含完整參數(exec模式為整條指令列), 故轉為不含參數值之字串
-        r.on('error', (err) => {
+        let onErr = (err) => {
             if (timer !== null) {
                 clearTimeout(timer)
             }
@@ -321,7 +338,28 @@ function execProcess(prog, args, opt = {}) {
                 trace = null //已落定, 其後node仍會發出close(無法啟動者error後必有close), 不再通知
             }
             pm.reject(`spawn[${e.code}]:\n${e.message}`)
-        })
+        }
+        r.on('error', onErr)
+
+        //stdout與stderr之error: 無法啟動時(如Windows之工作目錄達260字元)node除行程之error外, 另於已建立之管線發出error(ENOTCONN), 無人監聽即成未捕捉例外而結束本行程; 此時已由上方落定, 不重複處理. 執行中之讀取失敗(罕見)則輸出不完整, 以失敗落定並結束子程序
+        for (let s of [r.stdout, r.stderr]) {
+            if (s) {
+                s.on('error', (err) => {
+                    if (typeof r.pid !== 'number') {
+                        return
+                    }
+                    onErr(err)
+                    execProcessKillPid(r.pid)
+                        .catch(() => {}) //pid可能已結束, 忽略error
+                })
+            }
+        }
+
+        //stdin, 立即結束(同execCli): 不結束則會讀標準輸入之子程序永久等待; 子程序先結束或未能啟動時寫端會發出'error', 須先監聽才不成為未捕捉例外; EMFILE、ENFILE時node未建立(undefined)
+        if (r.stdin) {
+            r.stdin.on('error', () => {})
+            r.stdin.end()
+        }
 
         //decOut, decErr, stdout與stderr各持一個串流解碼器, 多位元組字元跨chunk時由解碼器暫存, 不會被切成U+FFFD
         let label = cc.label

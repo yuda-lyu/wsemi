@@ -669,3 +669,55 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
     })
 
 })
+
+
+describe(`fsChkFileTarget opt.chkReadOnly(R-FS-TARGET-01)`, function() {
+
+    //規格: 預設不檢查; 為true時既存之一般檔(跟進連結)全無寫入位者拒收, 其餘情形之訊息與次序不變
+    let mk = (mode, o = {}) => {
+        let st = (big) => ({ isFile: () => !o.dir, isDirectory: () => o.dir === true, isSymbolicLink: () => false, mode: big ? BigInt(mode) : mode })
+        let get = (fp, opt) => {
+            if (o.none) {
+                throw Object.assign(new Error('x'), { code: 'ENOENT' })
+            }
+            return st(opt && opt.bigint)
+        }
+        return { statSync: get, lstatSync: get }
+    }
+    let core = (mode, opt, o) => fsChkFileTargetCore('/d/a.txt', 'fpOut', { fs: mk(mode, o), path: path.posix, ...opt })
+    let msg = 'invalid fpOut: must not be read-only'
+
+    it(`should refuse a file without any write bit only when the option is true`, function() {
+        for (let [mode, r] of [[0o100444, msg], [0o100555, msg], [0o100000, msg], [0o100644, ''], [0o100464, ''], [0o100446, ''], [0o100200, '']]) {
+            assert.strict.equal(core(mode, { chkReadOnly: true }), r, mode.toString(8))
+            for (let v of [undefined, null, false, 'true', 1, {}]) {
+                assert.strict.equal(core(mode, { chkReadOnly: v }), '')
+            }
+        }
+    })
+
+    it(`should not change the results of the other checks`, function() {
+        assert.strict.equal(core(0o040555, { chkReadOnly: true }, { dir: true }), 'invalid fpOut: must be a file or not exist')
+        assert.strict.equal(fsChkFileTargetCore('/d/', 'fpOut', { fs: mk(0o100444), path: path.posix, chkReadOnly: true }), 'invalid fpOut: must be a file path')
+        assert.strict.equal(core(0o100444, { chkReadOnly: true }, { none: true }), core(0o100444, {}, { none: true }))
+    })
+
+    it(`should see the real read-only state through the public function`, function() {
+        let fd = path.resolve('./test/_tmp/fsChkFileTargetReadOnly')
+        fs.rmSync(fd, { recursive: true, force: true })
+        fs.mkdirSync(fd, { recursive: true })
+        let fp = path.join(fd, 'a.txt')
+        fs.writeFileSync(fp, 'a')
+        try {
+            assert.strict.equal(fsChkFileTarget(fp, 'fpOut', { chkReadOnly: true }), '')
+            fs.chmodSync(fp, 0o444)
+            assert.strict.deepStrictEqual([fsChkFileTarget(fp, 'fpOut'), fsChkFileTarget(fp, 'fpOut', { chkReadOnly: true })], ['', msg])
+            assert.strict.equal(fsChkFileTarget(path.join(fd, 'new.txt'), 'fpOut', { chkReadOnly: true }), '')
+        }
+        finally {
+            fs.chmodSync(fp, 0o666)
+            fs.rmSync(fd, { recursive: true, force: true })
+        }
+    })
+
+})

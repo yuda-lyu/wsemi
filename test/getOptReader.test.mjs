@@ -1700,10 +1700,10 @@ describe(`getOptReader ropt.name (第1393項)`, function() {
         assert.strict.deepStrictEqual(msgOf(() => rd2.strict('a', '', isStr, 'a string')), 'invalid cfg.a: must be a string')
     })
 
-    it(`N2 name經淨化且至多64字元(64原樣、65截斷); 建立後改ropt.name不影響`, function() {
+    it(`N2 name經淨化且至多200字元(200原樣、201截斷; wb1930, 原為64); 建立後改ropt.name不影響`, function() {
         let cases = [
             ['a\nb', 'a?b'], ['a\u200Bb', 'a?b'], ['\uD800', '?'],
-            ['x'.repeat(64), 'x'.repeat(64)], ['x'.repeat(65), 'x'.repeat(64)],
+            ['x'.repeat(65), 'x'.repeat(65)], ['x'.repeat(200), 'x'.repeat(200)], ['x'.repeat(201), 'x'.repeat(200)],
         ]
         for (let [name, shown] of cases) {
             let rd = getOptReader('t', { a: 5 }, { name })

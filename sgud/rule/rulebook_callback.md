@@ -37,6 +37,7 @@
 | 串流 | `onLine`、`onExit` | `execCliSession.mjs:269,368,379` | 刻意不套(規則 2) |
 | 串流 | `onNotify`、`onServerRequest`、`onStderr` | `execCliJsonRpc.mjs`(經 Session) | 刻意不套(規則 2) |
 | 串流 | `execCliJsonFile.onProgress` | `execCliJsonFile.mjs`(經 `_makeLineEmitter`) | 刻意不套(規則 2) |
+| 檢視圖片 | `domShowImages.onImageError`(2026-12-29) | `domShowImages.mjs` 之 `genView` | 刻意不套(規則 2;由圖片元素之事件呼叫,拋錯為頁面之未捕捉例外) |
 | 政策 | `canPress` | `domDragPointer.mjs:239` | 已套(generator 物件;拋錯為既有) |
 | 政策 | `cancelTouchMove` | `domDragPointer.mjs:318` | 已套(本輪) |
 | 政策 | `getHeighRatio`、`getWidthRatio` | `domDragBarAndScroll.mjs:149,150` | 已套(本輪) |

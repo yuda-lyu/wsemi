@@ -8,11 +8,14 @@ import fsAppendLineCore from '../../src/fsAppendLineCore.mjs'
 import fsWriteTextAtomicCore from '../../src/fsWriteTextAtomicCore.mjs'
 import fsDownloadFileVerify from '../../src/fsDownloadFileVerify.mjs'
 import fsEnsureBinsCore from '../../src/fsEnsureBinsCore.mjs'
+import obj2u8arr from '../../src/obj2u8arr.mjs'
+import u8arr2obj from '../../src/u8arr2obj.mjs'
+import genErr from '../../src/genErr.mjs'
 import zipStore from './zipStore.mjs'
 
 
 //wsemiCodeKit.mjs: 本套件各固定代碼(CODES.WSEMI)之真實觸發, 供getDiagBriefErr與chkFsResult之測試共用(新增代碼而未於此附觸發者, getDiagBriefErr之測試轉紅)
-//  錯誤一律由本套件之函數產生(拋出、reject、結果物件之error或leftovers內之error), 不由測試自建; 以注入之fs、fetch、spawn造成失敗, 不連網、不起外部程式
+//  錯誤一律由本套件之函數產生(拋出、reject、結果物件之error或leftovers內之error; u8arr2obj之失敗結果為code與msg兩欄, 以genErr組成錯誤), 不由測試自建; 以注入之fs、fetch、spawn造成失敗, 不連網、不起外部程式
 
 
 //sha, sha256之十六進位
@@ -98,6 +101,13 @@ let genWsemiCodeTriggers = (fd) => {
         return Array.isArray(r.leftovers) && r.leftovers.length > 0 ? r.leftovers[0].error : null
     }
 
+    //dec, 經u8arr2obj之失敗結果(封包以obj2u8arr產生後改動, 或直接給損毀者)
+    let S = { returnWithStateAndMsg: true }
+    let dec = (u8a, opt = {}) => {
+        let r = u8arr2obj(u8a, { ...S, ...opt })
+        return r.state === 'error' ? genErr(r.code, r.msg) : null
+    }
+
     return {
         TIMEOUT: () => errOf(() => pmTimeout(new Promise(() => {}), 1)),
         E_ARG: () => ens(''),
@@ -113,6 +123,11 @@ let genWsemiCodeTriggers = (fd) => {
         }),
         E_HASH_MISMATCH: () => dl({ ...exp, sha256: '0'.repeat(64) }),
         E_HTTP: () => dl(exp, { fetch: async () => new Response('', { status: 404 }) }),
+        E_KIND: () => {
+            let u8a = obj2u8arr({ a: new Int8Array([1]) }, S).msg
+            u8a[Buffer.from(u8a).indexOf('Int8Array')] = 'X'.charCodeAt(0) //種類名改為不識得者
+            return dec(u8a)
+        },
         E_LOCK_TIMEOUT: () => {
             //他方(以本行程之PID代表存活者)持有同一檔之鎖, 等候上限由totalMs推得
             let pkgRoot = fx()
@@ -122,6 +137,7 @@ let genWsemiCodeTriggers = (fd) => {
             return ens(mfTool, { pkgRoot, totalMs: 50 })
         },
         E_MANIFEST: () => ens({ schema: 1 }),
+        E_MAX_NODES: () => dec(obj2u8arr({ a: [1, 2, 3] }, S).msg, { maxNodes: 2 }),
         E_NETWORK: () => dl(exp, {
             fetch: async () => {
                 throw Object.assign(new TypeError('fetch failed'), { cause: sysErr('ECONNREFUSED') })
@@ -139,6 +155,12 @@ let genWsemiCodeTriggers = (fd) => {
             },
         }),
         E_OFFLINE_MISSING: () => ens(mfTool, { offline: true }),
+        E_PACKET: () => dec(new Uint8Array([1, 2, 3])),
+        E_READ: () => {
+            let u8a = new Uint8Array(16)
+            structuredClone(u8a.buffer, { transfer: [u8a.buffer] }) //緩衝區已分離
+            return dec(u8a)
+        },
         E_READ_TAIL: () => append({ readSync: () => 0 }),
         E_RENAME: () => dl(exp, {
             fs: {

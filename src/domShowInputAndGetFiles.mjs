@@ -20,6 +20,8 @@ let RULE_SIZE_MB_LIMIT = { fn: 'domShowInputAndGetFiles', name: 'opt.sizeMbLimit
 /**
  * 前端開啟上傳視窗並回傳檔案
  *
+ * 各次呼叫各自建立選檔用之input並於結束時只移除自己所建立者，同頁多處同時呼叫互不影響。始終沒有結束事件者(entireHierarchy為true而瀏覽器不支援input之cancel事件，且使用者取消選檔)之Promise不落定，其input留於頁面
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/domShowInputAndGetFiles.test.mjs Github}
  * @memberOf wsemi
  * @param {Object} [opt={}] 輸入設定物件，預設{}
@@ -141,9 +143,6 @@ function domShowInputAndGetFiles(opt = {}) {
     //gname
     let gname = 'GrpDomReadFile'
 
-    //remove
-    domRemove(`[name=${gname}]`)
-
     //acp
     let acp = domGetFileAccept(kind)
 
@@ -159,6 +158,9 @@ function domShowInputAndGetFiles(opt = {}) {
 
     //inp
     let inp = domFind('#' + id)
+
+    //box, 本次所建立之外層元素; 結束時只移除此者, 不以名稱移除(他次呼叫尚未結束者之名稱相同)
+    let box = inp.parentNode
 
     //bTrigger
     let bTrigger = false
@@ -196,7 +198,7 @@ function domShowInputAndGetFiles(opt = {}) {
         }
 
         //remove element
-        domRemove(`[name=${gname}]`)
+        domRemove(box)
         // console.log('domRemove')
 
     }

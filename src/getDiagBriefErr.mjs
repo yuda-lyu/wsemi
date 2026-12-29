@@ -71,7 +71,7 @@ let codeOf = (b) => {
  * (原型鏈首個name若為字串資料屬性且非Error即取之，否則首個自有資料constructor之自有資料name)，僅在內建錯誤類別名或opt.types所列者照列；類別名不在其中時，opt.types另以建構子名(首個自有資料constructor之自有資料name)比對，
  * 在opt.types者列建構子名(實例自設name者，如pg之DatabaseError實例之name為'error'，宣告types:['DatabaseError']即列DatabaseError)；其餘一律'Error'(建構子名只與opt.types比對，不與內建錯誤類別名之集合比對)；其他物件為'object'
  *
- * errCode: 取自有資料屬性code(不執行getter)，不在允許集合者依序取opt.nested各鍵所指物件之自有資料code(深度1)；允許集合為系統錯誤名(SYS)、Node內部與TLS代碼及undici(Node內建fetch)之連線與回應層代碼(NODE，如UND_ERR_SOCKET、UND_ERR_CONNECT_TIMEOUT、UND_ERR_HEADERS_TIMEOUT、UND_ERR_BODY_TIMEOUT)、本套件之固定代碼(WSEMI：pmTimeout之TIMEOUT，與檔案、下載及外部執行檔之函數設於錯誤之E_*，如E_READ_TAIL、E_HASH_MISMATCH；逐一明列，使用端自訂之E_*不收)與opt.codes所宣告之集合
+ * errCode: 取自有資料屬性code(不執行getter)，不在允許集合者依序取opt.nested各鍵所指物件之自有資料code(深度1)；允許集合為系統錯誤名(SYS)、Node內部與TLS代碼及undici(Node內建fetch)之連線與回應層代碼(NODE，如UND_ERR_SOCKET、UND_ERR_CONNECT_TIMEOUT、UND_ERR_HEADERS_TIMEOUT、UND_ERR_BODY_TIMEOUT)、本套件之固定代碼(WSEMI：pmTimeout之TIMEOUT，與檔案、下載及外部執行檔之函數設於錯誤、u8arr2obj設於失敗結果之E_*，如E_READ_TAIL、E_HASH_MISMATCH、E_PACKET；逐一明列，使用端自訂之E_*不收)與opt.codes所宣告之集合
  * (sqlstate、sqlite、mysql、mssql、mongo、mongoServer、lmdb、level)，不用任何樣式，整數只收集合明列者(mongoServer、mssql)。
  * 本身之code在允許集合內者即採用，不再看opt.nested：外層之code為TIMEOUT而cause之code為ECONNREFUSED者，只列TIMEOUT；代碼不分來源，使用端自設code為'TIMEOUT'之錯誤亦列
  *

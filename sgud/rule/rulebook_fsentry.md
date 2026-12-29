@@ -21,7 +21,7 @@
 
 - **依據**: 使用者 2026-12-12 裁收(主控提規格,依 wsemi 檔案函數之慣例回結果物件、對外稱 `'folder'`);需求出處: 使用端之審計回饋(多處自寫約 50 行之五態判定,`fsIsFolder`／`fsIsFile`／`fsExists` 以布林回傳而分不出「不存在」與「判不出」);R-FS-ENTRY-01(種類之定義)、R-FS-REALDIR-01(第二道核對)、R-FS-DEPS-01(相依)、R-FS-INVALID-PATH-01(無效路徑)、R-FS-DIAG-01(診斷出口).
 - **規則**:
-  1. **介面**: `fsGetEntryKind(fp, opt = {})`(同步,固定 Node 內建 `fs`,不讀 `opt.fs`);`fsGetEntryKindCore(fp, opt)`(`opt.fs` 注入,比照 `fsIsFolderCore`).不跟進連結,不提供 `followLink`.回傳 `{ success: kind }` 或 `{ error }`;`kind` ∈ `'none'`、`'file'`、`'folder'`、`'link'`、`'other'`;呼叫端以 `chkFsResult(fsGetEntryKind(fp), '<固定訊息>')` 取 `kind` 或拋錯.
+  1. **介面**: `fsGetEntryKind(fp, opt = {})`(同步,固定 Node 內建 `fs`,不讀 `opt.fs`);`fsGetEntryKindCore(fp, opt)`(`opt.fs` 注入,比照 `fsIsFolderCore`).預設不跟進連結(跟進見規則 8).回傳 `{ success: kind }` 或 `{ error }`;`kind` ∈ `'none'`、`'file'`、`'folder'`、`'link'`、`'other'`;呼叫端以 `chkFsResult(fsGetEntryKind(fp), '<固定訊息>')` 取 `kind` 或拋錯.
   2. **種類對照**:
      | 情境 | 回傳 |
      |---|---|
@@ -39,10 +39,11 @@
   5. **第二道核對出錯即拋該錯誤**: `dirKind` 不把核對出錯當成連結;`fsGetEntryKindCore` 以 `{ error }` 回報,刪除與取代類(`removeEntry`、`targetKind`)因而以真正原因失敗,仍不刪除、不取代(R-FS-SAFE-01).`kindOne` 之呼叫站點 5 處: `_fsSafe` 4(`entryOf`、`targetKind`、`removeEntry` 2)、`fsGetEntryKindCore` 1(`test/fsGetEntryKind.test.mjs` 之原始碼守門).`isRedirectDir` 之第三參數 `st` 供 `dirKind` 與 `fsTreeFolderCore` 之 `linkKindOf` 取核對之錯誤;未給者(`fsIsFolderCore`、`rmTree`、`fsCleanFolderCore` 之樹內項目)核對出錯仍回 `true`.
   6. **不擴充既有函數之理由**: `fsIsFolder`、`fsExists` 依設計回布林、出錯一律 `false`;以 `opt` 改其回傳型別更差.
   7. **`opt.tooLongAsNone`(2026-12-27,晚於 1.9.128)**: 恰為 `true` 時,取項目本身之狀態得 `ENAMETOOLONG` 者(名稱或路徑過長,不可能存在)回 `{ success: 'none' }`,不出診斷;預設回 `{ error }`.判定於 `kindOne` 之第三參數(取項目本身狀態之同一次呼叫內;原先失敗後另取一次,兩次之間狀態改變者會把該錯誤當成不存在);狀態取得到而第二道核對得此碼者仍為 `{ error }`.**適用時機**: 名稱取自外部清單而逐一查有無者;呼叫端指定之單一目標不用: 其後之寫入必失敗,視為不存在只會使該錯誤延後才出現.
+  8. **`opt.followLink`(2026-12-29,晚於 1.9.129)**: 恰為 `true` 時以一次 `statSync` 判定所指(`fsGetEntryKindCore` 之 `kindOfTarget`):指向檔案、資料夾、特殊項目之連結依序為 `'file'`、`'folder'`、`'other'`,懸空者與不存在同為 `'none'`,不會得 `'link'`;連結循環(`ELOOP`)、無權限等照既有之錯誤通道.此時 `Core` 之 `opt.fs` 須有 `statSync` 而不需 `lstatSync`,不做第二道核對.測試: `test/fsFollowLink.test.mjs`.
 - **規格未明處之決定**(第 1081 項,於決策紀錄): 只要求 `lstatSync`(其餘選配,同 `fsIsFolderCore`);診斷出口採 R-FS-DIAG-01 之 `opt.funLog`／`opt.logDetail`(與同類 fs 函數一致,預設靜默);`fp` 無效之判定即 `chkFsPath`(R-FS-INVALID-PATH-01),訊息取使用者裁示之字面而非 `invalid fp: must be …` 之一般式.
 - **站點**: `src/fsGetEntryKind.mjs`、`src/fsGetEntryKindCore.mjs`(新,對外;`src/index.mjs` 增 2 行);`src/_fsSafe.mjs`(`kindOne` 增第三參數並匯出)、`src/_fsLink.mjs`(`isRedirectDir` 增第三參數);登記: `test/fsDepsFailClosed.test.mjs`(`fs*Core` 共 40 個、對偶 71 組)、`test/fsInvalidPath.test.mjs`(`excluded`: 本函數之無效路徑為結果物件而非 `chkFsPath` 之拒收,各附理由).
 - **測試**: `test/fsGetEntryKind.test.mjs`(39 案: 實體 fs 之各種類〔含 junction、懸空連結、Windows 具名管道、掛載點型目錄連結〕、替身 fs 之 FIFO／socket／裝置檔與 lstat 錯誤碼、第二道核對與三態、`fp` 無效、`opt.fs` 缺漏與 `opt` 讀取、公開版不讀 `opt.fs`、診斷出口、單一實作與不改變之原始碼守門);`test/fsDepsFailClosed.test.mjs`、`test/fsInvalidPath.test.mjs`(結構登記).指令: `npx mocha --no-parallel test/fsGetEntryKind.test.mjs test/fsDepsFailClosed.test.mjs test/fsInvalidPath.test.mjs --timeout 180000`.新對外函數無修前版,修前紅不適用(模組不存在);鑑別力以變異檢驗(mutcheck,見排程第 1081 項報告).
-- **變更紀錄**: 2026-12-27 規則 7(`opt.tooLongAsNone`;只新增選項,非破壞);2026-12-25 規則 4、5 改以 `dirKind` 核對(`kindOne` 不再有第三參數)、核對不出而仍存在者為 `EINVAL`(破壞性變更第 173 項);2026-12-13 ws1081 新建(新增對外函數,非破壞;`kindOne`／`isRedirectDir` 之 `st` 預設 `null`,既有呼叫不變).
+- **變更紀錄**: 2026-12-29 wa1929 規則 8(`opt.followLink`;只新增選項,非破壞);2026-12-27 規則 7(`opt.tooLongAsNone`;只新增選項,非破壞);2026-12-25 規則 4、5 改以 `dirKind` 核對(`kindOne` 不再有第三參數)、核對不出而仍存在者為 `EINVAL`(破壞性變更第 173 項);2026-12-13 ws1081 新建(新增對外函數,非破壞;`kindOne`／`isRedirectDir` 之 `st` 預設 `null`,既有呼叫不變).
 
 ## R-FS-ROOT-RECHECK-01 列舉家族之根資料夾重驗失敗即失敗,子資料夾消失則略過(排程第 982 項;ws920a 子項 5)
 

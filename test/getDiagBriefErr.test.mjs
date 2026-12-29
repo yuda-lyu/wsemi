@@ -381,7 +381,7 @@ describe(`getDiagBriefErr codes of wsemi itself (WSEMI)`, function() {
             //規則7: 每個代碼之真實觸發(錯誤由本套件之函數產生); 新增代碼而未附觸發者轉紅
             let triggers = genWsemiCodeTriggers(fdt)
             assert.strict.deepStrictEqual([...CODES.WSEMI].sort(), Object.keys(triggers).sort())
-            assert.strict.deepStrictEqual(CODES.WSEMI.length, 19) //TIMEOUT與18個E_*
+            assert.strict.deepStrictEqual(CODES.WSEMI.length, 23) //TIMEOUT與22個E_*
             for (let c of CODES.WSEMI) {
                 let e = await triggers[c]()
                 assert.strict.deepStrictEqual([c, e instanceof Error, e && e.code], [c, true, c])
