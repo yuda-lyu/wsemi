@@ -1,4 +1,5 @@
 import assert from 'assert'
+import path from 'path'
 import chkPath from '../src/chkPath.mjs'
 import chkFsPath from '../src/_chkFsPath.mjs'
 import isFileName from '../src/isFileName.mjs'
@@ -409,6 +410,111 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
             assert.ok(chkPath('a.', 'fp', { ...o, segment: true }).startsWith('invalid fp: must be a single file or folder name'))
             assert.strict.deepStrictEqual(chkPath('nul', 'a\nb', o), MSGW.replace('fp', 'a?b'))
         })
+    })
+
+    //規格(使用端回報; R-FS-PROTECTED-01之對外判定): opt.file或opt.winName為true而為Windows語意時, 上層各段含<>:"|?*或控制字元者亦拒收(寫入時必得ENOENT); 其他平台不因此拒收
+    describe(`parent folder names on Windows`, function() {
+
+        let MSGP = 'invalid fp: must not contain a parent folder name with control characters or <>:"|?*'
+        let bads = ['a?b/c.txt', 'x/a*b/c.txt', 'a|b\\c.txt', 'a<b/c.txt', 'a>b/c.txt', 'a"b/c.txt', 'x/a:b/c.txt', 'C:\\a?b\\c.txt', 'C:/x/C:/c.txt', '\\\\srv\\share\\a?b\\c.txt', '\\\\?\\C:\\a?b\\c.txt', '\\\\.\\C:\\a?b\\c.txt', 'a\u0001b/c.txt', 'a\u001fb/c.txt', 'a?b/x/c.txt', './a?b/c.txt', '../a?b/c.txt', 'a?b//c.txt']
+        let goods = ['a/b/c.txt', 'a?b/../c.txt', 'x/a?b/../../c.txt', 'C:\\x\\c.txt', 'C:x\\c.txt', 'C:c.txt', '\\\\srv\\share\\c.txt', '\\\\?\\C:\\x\\c.txt', '\\\\.\\C:\\x\\c.txt', '\\\\?\\UNC\\srv\\share\\x\\c.txt', 'a\u007fb/c.txt', 'a\uff1fb/c.txt', 'con.txt/c.txt']
+
+        it(`refuses them with opt.file or opt.winName on Windows, and only there`, function() {
+            for (let v of bads) {
+                for (let o of [{ file: true }, { winName: true }, { file: true, winName: true, nonBlank: true }]) {
+                    assert.strict.deepStrictEqual(chkPath(v, 'fp', { ...o, platform: 'win32' }), MSGP, JSON.stringify([v, o]))
+                    assert.strict.deepStrictEqual(chkPath(v, 'fp', { ...o, platform: 'linux' }), '', JSON.stringify([v, o]))
+                    assert.strict.deepStrictEqual(chkPath(v, 'fp', { ...o, platform: 'darwin' }), '', JSON.stringify([v, o]))
+                    //未給platform者依執行平台
+                    assert.strict.deepStrictEqual(chkPath(v, 'fp', o), process.platform === 'win32' ? MSGP : '', JSON.stringify([v, o]))
+                }
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { platform: 'win32' }), '', v) //未給兩選項者不變
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { platform: 'win32', nonBlank: true }), '', v)
+            }
+        })
+
+        it(`accepts the drive, the UNC server and share, the prefixes and a segment removed by '..'`, function() {
+            for (let v of goods) {
+                for (let o of [{ file: true }, { winName: true }, { file: true, winName: true }]) {
+                    assert.strict.deepStrictEqual(chkPath(v, 'fp', { ...o, platform: 'win32' }), '', JSON.stringify([v, o]))
+                }
+            }
+            //最末段不屬上層: opt.file以自己之訊息拒收, opt.winName不看字元
+            assert.strict.deepStrictEqual(chkPath('x/a?b', 'fp', { file: true, platform: 'win32' }), 'invalid fp: must be a file path')
+            assert.strict.deepStrictEqual(chkPath('x/a?b', 'fp', { winName: true, platform: 'win32' }), '')
+            //本機具名管道整條不判定
+            assert.strict.deepStrictEqual(chkPath('\\\\.\\pipe\\a?b\\c', 'fp', { winName: true, platform: 'win32' }), '')
+        })
+
+        it(`is judged last, so a path that was refused before keeps its message`, function() {
+            let o = { file: true, winName: true, nonBlank: true, platform: 'win32' }
+            assert.strict.deepStrictEqual(chkPath('a?b/', 'fp', o), 'invalid fp: must be a file path')
+            assert.strict.deepStrictEqual(chkPath('a?b/ /c', 'fp', o), 'invalid fp: must not contain a blank path segment')
+            assert.strict.deepStrictEqual(chkPath('a?b/nul/c', 'fp', o), 'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space')
+            assert.strict.deepStrictEqual(chkPath('a?b/nul/c', 'fp', { file: true, platform: 'win32' }), MSGP)
+            assert.strict.deepStrictEqual(chkPath('nul/c', 'fp', o), 'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space')
+        })
+
+        //獨立判準: 以Node之path.win32正規化後取上層段(不經src之切段), 固定種子之隨機路徑
+        it(`agrees with a separate judgement for 5,000 paths from a fixed seed, and never refuses more on other platforms`, function() {
+            let seed = 1966
+            let rnd = () => {
+                seed = (seed + 0x6D2B79F5) | 0
+                let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+                t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+                return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+            }
+            let pick = (a) => a[Math.floor(rnd() * a.length)]
+            let heads = ['', '', '/', './', '../', 'C:\\', 'c:/', 'C:', '\\\\srv\\share\\', '//srv/share/']
+            let segs = ['a', 'b.txt', '..', '.', 'a?b', 'a*', 'a|b', 'a<b', 'a"b', 'a:b', 'a\u0001', 'a\u007f', '\u4e2d']
+            let n = { bad: 0, good: 0 }
+            for (let i = 0; i < 5000; i++) {
+                let v = pick(heads) + Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => pick(segs)).join(pick(['/', '\\']))
+                let norm = path.win32.normalize(v)
+                let up = norm.slice(path.win32.parse(norm).root.length).split('\\').slice(0, -1)
+                let want = up.some((s) => /[<>:"|?*\u0000-\u001f]/.test(s)) // eslint-disable-line no-control-regex
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'win32' }), want ? MSGP : '', JSON.stringify(v))
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'linux' }), '', JSON.stringify(v))
+                n[want ? 'bad' : 'good']++
+            }
+            assert.ok(n.bad > 1000 && n.good > 1000, JSON.stringify(n))
+        })
+
+    })
+
+    //規格(使用端回報): opt.wellFormed為true時拒收含孤立代理碼元之路徑; 預設不檢查
+    describe(`opt.wellFormed`, function() {
+
+        let MSGS = 'invalid fp: must not contain a lone surrogate'
+        let H = String.fromCharCode(0xd83d)
+        let L = String.fromCharCode(0xde00)
+
+        it(`refuses a half of a surrogate pair only when it is exactly true`, function() {
+            for (let v of [H, L, `a/${H}.txt`, `${L}/a.txt`, `${L}${H}`, `${H}${H}${L}`, `${H}${L}${L}`]) {
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { wellFormed: true }), MSGS)
+                for (let w of [undefined, null, false, 1, 'true']) {
+                    assert.strict.deepStrictEqual(chkPath(v, 'fp', { wellFormed: w }), '')
+                }
+            }
+            for (let v of ['a', `${H}${L}`, `a/${H}${L}${H}${L}.txt`, '\u4e2d\uffff\ue000']) {
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { wellFormed: true }), '')
+            }
+        })
+
+        it(`is judged after NUL and before the other options`, function() {
+            let o = { wellFormed: true, nonBlank: true, segment: true, file: true, winName: true, platform: 'win32' }
+            assert.strict.deepStrictEqual(chkPath(`${H}\0`, 'fp', o), 'invalid fp: must not contain a NUL character')
+            assert.strict.deepStrictEqual(chkPath(` / ${H}/a?b/nul`, 'fp', o), MSGS)
+        })
+
+        it(`warns with fixed words for a non-boolean when debug is true`, function() {
+            parseNumOpt.resetWarned()
+            let logs = []
+            chkPath(H, 'fp', { wellFormed: 'SECRET-VALUE', debug: true, funLog: (msg) => logs.push(msg) })
+            assert.strict.deepStrictEqual(logs, ['[wsemi chkPath] invalid opt.wellFormed: must be a boolean, using default false'])
+            parseNumOpt.resetWarned()
+        })
+
     })
 
     it(`debug: a non-boolean file warns with fixed words (no value)`, function() {

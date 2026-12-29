@@ -1,6 +1,6 @@
 # 規則帳本: 破壞性變更(第 211 項起)
 
-本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(2026-12-29,wb1930,晚於 1.9.129).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
+本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(第 211～225 項: 2026-12-29,wb1930,晚於 1.9.129;第 226～232 項: 2026-12-30,wc1966,晚於 1.9.130).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
 
 211.(wb1930;R-BIN-ENSURE-01 規則 26 與〈環境變數與鏡像網址之取用〉)`fsEnsureBins`、`fsEnsureBinsBudget` 之環境變數、鏡像與快取夾,舊 → 新(舊為 1.9.129):
    - **以前**: `missing` 之 `mirrorPath` 以所給之鏡像字串組成,與實際請求之網址可能不同;`opt.cacheDir` 只有空白者於 Linux、macOS 建立以空白為名之夾;`opt.mirror` 先去除首尾空白.
@@ -78,3 +78,38 @@
    - **以前**: `pickDiagOpt` 連繼承之 `logDetail`、`funLog` 與類別實例之 `opt` 亦取用(以它取兩鍵之 `evEmit`、`fs*` 等函數同);`domFadeIn`、`domFadeOut` 計時器內之錯誤一律印至主控台.
    - **現在**: `pickDiagOpt` 只讀一般物件之自有鍵,類別實例視為未給;淡入淡出之錯誤於給了 `opt.logDetail: true` 或 `opt.funLog` 時才輸出.
    - **使用端要做什麼**: 兩鍵給為一般物件之自有鍵;要錯誤細節者給 `opt.logDetail` 或 `opt.funLog`.
+
+226.(wc1966;R-QUEUE-YIELD-01)`pmQueue` 於作業間之讓出,舊 → 新(第 226～232 項之舊為 1.9.130):
+   - **以前**: 每個作業前等待 1 毫秒之計時器(Windows 實際約 15 毫秒).
+   - **現在**: 讓出至下一個巨任務,不經計時器.次序與「不於呼叫當下同步開始」不變.
+   - **使用端要做什麼**: 以假時鐘推進 `setTimeout` 使作業開始之測試,改為等待其 Promise.
+
+227.(wc1966;R-EXEC-CODEPAGE-01)`execProcess` 之 `codeCmd`(`'system'`、`'auto'` 與編號寫法),舊 → 新:
+   - **以前**: 437 以 `windows-1252` 解碼;720、737、775、850、852、855、857、858、862 不支援而以 utf-8 解碼;`chcp` 輸出以句點結尾之語系取不到編號而以 utf-8 解碼.
+   - **現在**: 以各字碼頁之對照表解碼;取得到編號.其他字碼頁不變.`opt.debug` 之警告文字多列 `'ansi'`.
+   - **使用端要做什麼**: 兩個字碼頁不同之系統上,輸出 ANSI 文字之程式改給 `codeCmd: 'ansi'`.
+
+228.(wc1966;R-CHKPATH-01 規則 7、R-FS-TARGET-01 規則 9)`chkPath` 與 `rd.strictPath` 之 `file`、`winName`,及 `fsChkFileTarget`,於 Windows 語意,舊 → 新:
+   - **以前**: 上層各段含控制字元或 `<>:"|?*` 者放行,寫出時才得 `ENOENT`.
+   - **現在**: 拒收,`invalid <name>: must not contain a parent folder name with control characters or <>:"|?*`.原已被拒收者之訊息與其他平台不變.
+   - **使用端要做什麼**: 不必改.
+
+229.(wc1966;R-FS-RESULT-THROW-01)`chkFsResult` 拋出之 Error,舊 → 新:
+   - **以前**: 原錯誤為說明字串者,看不出是哪一個參數無效.
+   - **現在**: 該字串為 `invalid <名稱>: …` 形式者另帶 `reason`.訊息不變.
+   - **使用端要做什麼**: 更新比對該錯誤全部屬性之測試.
+
+230.(wc1966;R-FS-JSON-STATE-01)`fsReadJson`、`fsReadJsonCore` 之路徑無效(非字串、空字串、含 NUL),舊 → 新:
+   - **以前**: `state` 為 `'unreadable'`,與檔案被占用無法分辨.
+   - **現在**: `state` 為 `'invalid'`;`error` 不變.
+   - **使用端要做什麼**: 以 `'unreadable'` 代表其他一切失敗者,一併處理 `'invalid'`.
+
+231.(wc1966;R-EXEC-FAIL-01 規則 18)Windows 上工作目錄長於 258 字元,`execProcess`、`execCli`、`execCliSession`、`execCliJsonRpc` 之訊息,舊 → 新:
+   - **以前**: 同找不到執行檔之訊息.
+   - **現在**: `invalid cwd: must not be longer than 258 characters on Windows`;代碼仍為 `ENOENT`.
+   - **使用端要做什麼**: 不必改.
+
+232.(wc1966;R-EMPTY-LTDT-KEYS-01)`ltdtkeys2mat` 之 `ltdt` 為空陣列且給 `returnWithStateAndMsg` 時,舊 → 新:
+   - **以前**: `keys` 無效亦回成功.
+   - **現在**: 同 `ltdt` 非空者,回報 `keys` 無效.未給該選項者仍回 `[]`.
+   - **使用端要做什麼**: 要由資料取鍵者不給 `keys` 或給 `[]`.

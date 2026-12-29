@@ -4,7 +4,9 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import isu8arr from './isu8arr.mjs'
-import { isProtectedFilePath, statFollowOrNull } from './_fsLink.mjs'
+import readNewKey from './_optNewKey.mjs'
+import { fsStateErr } from './_fsErrMsg.mjs'
+import { isProtectedFilePath, statOrNull, statFollowOrNull } from './_fsLink.mjs'
 import { codeOf, tmpPathOf, readCoreOpt, wantErr, targetKind, followTarget, FOLLOW_FS, FOLLOW_PATH, commitTmp, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
@@ -68,6 +70,88 @@ let KIND_BUF = {
 }
 
 
+//msOfTime, opt.mtime之毫秒數: 有限數(原始數字)或有效之Date(以內部槽取值, 不經可被覆寫之方法), 其餘(NaN、Infinity、Invalid Date、字串等)回null
+let getTime = Date.prototype.getTime
+function msOfTime(v) {
+    if (typeof v !== 'number') {
+        try {
+            v = rApply(getTime, v, [])
+        }
+        catch (err) {
+            return null
+        }
+    }
+    return Number.isFinite(v) ? v : null
+}
+
+
+//setMtime, 就位之前把暫存檔之修改時間設為ms並回讀核對(R-FS-ATOMIC-04), 設不了者拋錯
+//  負值(1970年以前)以Date給: Node把負之數字當成現在. 其餘以秒數給而保留毫秒以下之小數
+//  回讀與所給相差逾MTIME_TOL者視為設不了: 超出檔案系統或Node所能表示之範圍者(Windows為1970~2106年以外)不會報錯而得到另一個時刻. 容許之差為各檔案系統之時間單位(FAT為2秒)
+let MTIME_TOL = 2000
+function setMtime(tmp, ms, fs) {
+    fs.utimesSync(tmp, new Date(), ms < 0 ? new Date(ms) : ms / 1000)
+    let s = statOrNull(tmp, { fs })
+    if (s === null || !(Math.abs(s.mtimeMs - ms) <= MTIME_TOL)) {
+        throw fsStateErr('invalid opt.mtime: must be a time that the file system can store', 'EINVAL')
+    }
+}
+
+
+//以下三函數為寫入目標之判定, 供work與fsChkFileTarget(Core)之opt.atomic共用(R-FS-TARGET-01規則8): 檢測與實寫同一份實作, 不得另寫一份
+
+
+//fpMsgOf, fp之字面判定: 必須參數(非字串、空字串、含NUL; R-FS-INVALID-PATH-01), 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收; 合格回null, 不回顯輸入值
+function fpMsgOf(fp, nm) {
+    let msg = chkFsPath(fp, nm)
+    if (msg) {
+        return msg
+    }
+    return isProtectedFilePath(fp) ? `invalid ${nm}: must be a file path` : null
+}
+
+
+//resolveTar, 由fp得實際寫入位置並判其名稱與種類, 回傳{ error }或{ tar }; 讀不到狀態者拋原錯誤(R-FS-STATE-01)
+function resolveTar(fp, nm, { fs, path, followLink }) {
+
+    //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
+    let msgName = chkFsWinName(fp, nm, { path })
+    if (msgName) {
+        return { error: msgName }
+    }
+
+    //tar, 實際寫入位置: followLink為true而fp為連結者為其所指之位置(連結本身保留), 其餘即fp; 解不出者(循環等)照連結拒收, 所指之位置同樣檢查名稱(其目標尚不存在時將於該處建立)
+    let tar = fp
+    if (followLink) {
+        tar = followTarget(fp, { fs, path })
+        if (tar === null) {
+            return { error: wantErr({ kind: 'link' }, 'file', msgKindOf(nm)) }
+        }
+        let msgTar = chkFsWinName(tar, nm, { path })
+        if (msgTar) {
+            return { error: msgTar }
+        }
+    }
+
+    //check, 目標須不存在或為一般檔案(含硬連結: 改名只取代此一目錄項); 資料夾、連結(符號連結、junction、掛載點型目錄連結: 不經連結寫入其指向, 亦不取代連結本身; followLink為true者已換成其所指之位置)、特殊項目拒收, 不重試(同fsCopyFileSafeCore)
+    let kindTar = targetKind(tar, { fs })
+    if (kindTar !== 'none' && kindTar !== 'file') {
+        return { error: wantErr({ kind: kindTar }, 'file', msgKindOf(nm)) }
+    }
+    return { tar }
+}
+
+
+//parentErrOf, opt.createParent為false者之上層資料夾fd(排程第917項, gm916b裁5): 須為資料夾(跟進連結, 只取statSync), 合格回null, 否則回msgParentOf之錯誤(不存在為ENOENT, 為檔案等為ENOTDIR), 讀不到狀態者拋原錯誤(R-FS-STATE-01)
+function parentErrOf(fd, nm, fs) {
+    let s = statFollowOrNull(fd, { fs })
+    if (s === null || !s.isDirectory()) {
+        return wantErr({ kind: s === null ? 'none' : 'other' }, 'folder', msgParentOf(nm))
+    }
+    return null
+}
+
+
 //work, 寫入主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsWriteAtomic統一轉為結果物件與收尾
 function work(fp, c, opt, st, kind, fixed) {
 
@@ -79,14 +163,13 @@ function work(fp, c, opt, st, kind, fixed) {
     st.trace = o.trace
     st.retries = o.retries
     st.dctx = o.dctx //診斷出口之快照(R-FS-DIAG-01, 與警告同一次讀取; label依kind.fn)
+    let mt = readNewKey(opt, 'mtime', (v) => msOfTime(v) !== null, 'a finite number of milliseconds or a valid Date') //嚴格鍵: 給了而無效者拒收而不略過
+    let ms = mt.v === undefined ? null : msOfTime(mt.v) //於入口換成毫秒數, 其後Date被改寫不影響
 
-    //check, fp為必須參數(非字串、空字串、含NUL; R-FS-INVALID-PATH-01), 受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不查狀態即拒收; 不回顯輸入值
-    let msgFp = chkFsPath(fp, nm)
+    //check, fp之字面(fpMsgOf)
+    let msgFp = fpMsgOf(fp, nm)
     if (msgFp) {
         return { error: msgFp }
-    }
-    if (isProtectedFilePath(fp)) {
-        return { error: `invalid ${nm}: must be a file path` }
     }
 
     //check, 內容(文字為字串, 二進位為可讀之Uint8Array), 先於相依檢查與任何檔案作業
@@ -95,49 +178,36 @@ function work(fp, c, opt, st, kind, fixed) {
         return { error: ck.msg }
     }
 
-    //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; lstatSync供判目標種類與暫存檔之識別, unlinkSync供失敗時清除暫存檔; opt.createParent為false者另需statSync(上層資料夾之判定跟進連結), opt.followLink為true者另需解析連結之方法與path
-    let needFs = ['lstatSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'unlinkSync', ...(o.createParent ? [] : ['statSync']), ...(o.followLink ? FOLLOW_FS : [])]
+    //check, opt.mtime給了而無效
+    if (mt.err !== null) {
+        return { error: mt.err }
+    }
+
+    //check, 注入之fs缺漏為相依無效(R-FS-DEPS-01), 先於任何檔案作業; lstatSync供判目標種類與暫存檔之識別, unlinkSync供失敗時清除暫存檔; opt.createParent為false者另需statSync(上層資料夾之判定跟進連結), opt.followLink為true者另需解析連結之方法與path, 給opt.mtime者另需utimesSync
+    let needFs = ['lstatSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'unlinkSync', ...(o.createParent ? [] : ['statSync']), ...(o.followLink ? FOLLOW_FS : []), ...(ms === null ? [] : ['utimesSync'])]
     let msgDeps = chkFsDeps({ fs, path: o.path }, o.followLink ? { fs: needFs, path: FOLLOW_PATH } : { fs: needFs })
     if (msgDeps) {
         return { error: msgDeps }
     }
 
-    //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
-    let msgName = chkFsWinName(fp, nm, { path: o.path })
-    if (msgName) {
-        return { error: msgName }
+    //tar, 實際寫入位置(opt.followLink為true者為連結所指之位置), 其名稱與種類不合者拒收(resolveTar)
+    let rt = resolveTar(fp, nm, { fs, path: o.path, followLink: o.followLink })
+    if (rt.error) {
+        return { error: rt.error }
     }
-
-    //tar, 實際寫入位置: opt.followLink為true而fp為連結者為其所指之位置(連結本身保留), 其餘即fp; 解不出者(循環等)照連結拒收, 所指之位置同樣檢查名稱(其目標尚不存在時將於該處建立)
-    let tar = fp
-    if (o.followLink) {
-        tar = followTarget(fp, { fs, path: o.path })
-        if (tar === null) {
-            return { error: wantErr({ kind: 'link' }, 'file', msgKindOf(nm)) }
-        }
-        let msgTar = chkFsWinName(tar, nm, { path: o.path })
-        if (msgTar) {
-            return { error: msgTar }
-        }
-    }
-
-    //check, 目標須不存在或為一般檔案(含硬連結: 改名只取代此一目錄項); 資料夾、連結(符號連結、junction、掛載點型目錄連結: 不經連結寫入其指向, 亦不取代連結本身; opt.followLink為true者已換成其所指之位置)、特殊項目拒收, 不重試(同fsCopyFileSafeCore)
-    let kindTar = targetKind(tar, { fs })
-    if (kindTar !== 'none' && kindTar !== 'file') {
-        return { error: wantErr({ kind: kindTar }, 'file', msgKindOf(nm)) }
-    }
+    let tar = rt.tar
 
     //fd, 上層資料夾(依平台推導, R-FS-PARENT-01)不存在則建立(recursive: 已存在之資料夾或指向資料夾之連結不視為錯誤; 沒有要建立之資料夾(純檔名即本進程工作目錄、UNC根)時為''而不建立), 失敗即回報建立之錯誤
-    //  opt.createParent為false者不建立(排程第917項, gm916b裁5): 上層須為資料夾(跟進連結, 只取statSync), 否則回報msgParentOf(不存在為ENOENT, 為檔案等為ENOTDIR), 讀不到狀態者拋原錯誤(R-FS-STATE-01), 皆不建立任何項目
+    //  opt.createParent為false者不建立(排程第917項, gm916b裁5): 上層須為資料夾, 否則回報parentErrOf之錯誤, 不建立任何項目
     let fd = fsParentDir(tar, { path: o.path })
     if (fd !== '') {
         if (o.createParent) {
             mkdirDeep(fd, fs)
         }
         else {
-            let s = statFollowOrNull(fd, { fs })
-            if (s === null || !s.isDirectory()) {
-                return { error: wantErr({ kind: s === null ? 'none' : 'other' }, 'folder', msgParentOf(nm)) }
+            let errParent = parentErrOf(fd, nm, fs)
+            if (errParent !== null) {
+                return { error: errParent }
             }
         }
     }
@@ -165,6 +235,11 @@ function work(fp, c, opt, st, kind, fixed) {
         throw err
     }
     st.tmpId = ownedId(tmp, fs) //就位前與清除前比對, 已被他方換掉者不就位亦不刪(記入leftovers); 取不到者清除時不刪(記入leftovers, 第802項③)
+
+    //mtime, 於就位之前設定(改名不改變修改時間), 目標檔自出現起即為所給之時間; 失敗者不就位, 由收尾清除暫存檔
+    if (ms !== null) {
+        setMtime(tmp, ms, fs)
+    }
 
     //commit, 以暫存檔改名取代目標檔(取代目錄項, 不就地覆寫; commitTmp: 每次嘗試前重判目標種類與暫存檔之識別), 占用類錯誤重試(step 'commit'), 其餘錯誤立即停止; 用盡即失敗, 不退回就地覆寫
     st.why = 'rename'
@@ -198,6 +273,9 @@ function fsWriteAtomic(fp, c, opt, kind, fixed) {
 
 export {
     KIND_TEXT,
-    KIND_BUF
+    KIND_BUF,
+    fpMsgOf,
+    resolveTar,
+    parentErrOf
 }
 export default fsWriteAtomic

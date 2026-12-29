@@ -120,6 +120,13 @@ describe(`optVal.defer debug timing(排程第437項①)`, function() {
         queue('SECRET-a', a.o)
         check('queue', a.order, a.warns, ['takeLimit'])
         parseNumOpt.resetWarned()
+        let a2 = recOpt([['onTrace', null], ['useSnapshot', 'SECRET-c']]) //同時給了非布林之useSnapshot: debug仍只讀一次, 各警告一次
+        queue('SECRET-a', a2.o)
+        check('queue useSnapshot', a2.order, a2.warns, ['takeLimit', 'opt.useSnapshot'])
+        let a3 = recOpt([['onTrace', null], ['useSnapshot', false]]) //無非預期之鍵: 不讀debug
+        queue(1, a3.o)
+        assert.strict.deepStrictEqual([a3.order, a3.warns], [['onTrace', 'useSnapshot'], []])
+        parseNumOpt.resetWarned()
         let b = recOpt([['onTrace', null]])
         await delay('SECRET-b', b.o)
         check('delay', b.order, b.warns, ['ms'])

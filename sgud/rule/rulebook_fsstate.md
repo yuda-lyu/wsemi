@@ -63,11 +63,11 @@
 - **依據**: 使用端讀設定檔或狀態檔時,多處各自以錯誤碼與訊息分辨「不存在」「內容毀損」「暫時讀不到」;分錯時以預設值繼續,下一次存檔即覆寫原檔(晚於 1.9.128).
 - **規則**:
   1. `fsReadJson`、`fsReadJsonCore`(同步與 `useSync: false` 皆同)之失敗結果為 `{ error, state }`;`error` 之內容不變,成功之結果不帶 `state`.
-  2. `'missing'`: 錯誤碼為 `ENOENT` 或 `ENOTDIR`(檔案或其上層不存在,或上層是檔案;懸空連結跟進不到者亦同).`'corrupt'`: 讀得內容而 `JSON.parse` 失敗,含空檔.`'unreadable'`: 其餘(路徑為資料夾、無權限、被占用、路徑或相依無效等).
+  2. `'missing'`: 錯誤碼為 `ENOENT` 或 `ENOTDIR`(檔案或其上層不存在,或上層是檔案;懸空連結跟進不到者亦同).`'corrupt'`: 讀得內容而 `JSON.parse` 失敗,含空檔.`'invalid'`: 相依無效(2026-12-29)與路徑無效(非字串、空字串、含 NUL;2026-12-30),重試無用.`'unreadable'`: 其餘(路徑為資料夾、無權限、被占用等).
   3. 判不出者歸 `'unreadable'`,不歸 `'missing'`(R-FS-STATE-01).
 - **站點**: `src/fsReadJsonCore.mjs` 之 `fsReadJsonCore` 與其 `parse`(`fsReadJson` 經之);讀 JSON 而不經此二函數者不在此限.
 - **測試**: `test/fsReadJsonCore.test.mjs` 案名以 `state` 起首之兩案(錯誤碼全集、實體檔案系統);`test/fsInvalidPath.test.mjs` 之兩站點;`test/fsUseSyncInputs.test.mjs` 之 `fsReadJsonCore`(`opt.useSync` 逐輸入表).
-- **變更紀錄**: 2026-12-27 新建(破壞性變更第 189 項: 失敗結果多一鍵).
+- **變更紀錄**: 2026-12-27 新建(破壞性變更第 189 項: 失敗結果多一鍵).2026-12-30 wc1966: 路徑無效者改為 `'invalid'`(第 230 項).
 
 ## R-FS-WINNAME-01 建立類函數於 Windows 拒收其他程式無法開啟或刪除之名稱
 

@@ -1,5 +1,6 @@
 import assert from 'assert'
 import ltdtkeys2mat from '../src/ltdtkeys2mat.mjs'
+import ltdtkeysheads2mat from '../src/ltdtkeysheads2mat.mjs'
 import { NON_ARR } from './tools/diffInputKit.mjs'
 
 
@@ -146,9 +147,27 @@ describe(`ltdtkeys2mat`, function() {
             assert.strict.deepStrictEqual(r, rr)
         })
 
-        it(`should return { state: 'success', msg: [] } when input [] with any keys (not given, null, [], string, keys) with returnWithStateAndMsg`, function() {
-            for (let keys of [undefined, null, [], 'x', ['a', 'b']]) {
+        //規格(使用端回報): ltdt為空陣列時亦檢查keys(同ltdtkeysheads2mat); 原期望給'x'者亦為success
+        it(`should return { state: 'success', msg: [] } when input [] with keys that are not given, null, [] or valid with returnWithStateAndMsg`, function() {
+            for (let keys of [undefined, null, [], ['a', 'b'], ['', 'a'], [1], [null, 'a']]) {
                 assert.strict.deepStrictEqual(ltdtkeys2mat([], keys, D), { state: 'success', msg: [] })
+            }
+        })
+
+        it(`should report invalid keys for [] in the same way as for data and as ltdtkeysheads2mat does`, function() {
+            for (let [keys, msg] of [
+                ['x', 'invalid keys: must be an array'],
+                ['', 'invalid keys: must be an array'],
+                [{}, 'invalid keys: must be an array'],
+                [0, 'invalid keys: must be an array'],
+                [false, 'invalid keys: must be an array'],
+                [[''], 'invalid keys: must contain at least one non-empty string or finite number'],
+                [[null, {}, NaN], 'invalid keys: must contain at least one non-empty string or finite number'],
+            ]) {
+                assert.strict.deepStrictEqual(ltdtkeys2mat([], keys, D), { state: 'error', msg })
+                assert.strict.deepStrictEqual(ltdtkeys2mat([{ a: 1 }], keys, D), { state: 'error', msg })
+                assert.strict.deepStrictEqual(ltdtkeysheads2mat([], keys, {}, D), { state: 'error', msg })
+                assert.strict.deepStrictEqual(ltdtkeys2mat([], keys), []) //預設模式不拋錯, 仍回[]
             }
         })
 

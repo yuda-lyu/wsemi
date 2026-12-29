@@ -8,6 +8,8 @@ import fsCreateFolderCore from '../src/fsCreateFolderCore.mjs'
 import fsGetFileHash from '../src/fsGetFileHash.mjs'
 import fsRenameFile from '../src/fsRenameFile.mjs'
 import fsRenameFolder from '../src/fsRenameFolder.mjs'
+import fsWriteTextAtomic from '../src/fsWriteTextAtomic.mjs'
+import fsWriteTextAtomicCore from '../src/fsWriteTextAtomicCore.mjs'
 import { CODES } from '../src/_diagCodes.mjs'
 import { genWsemiCodeTriggers, errOf, sysErr } from './tools/wsemiCodeKit.mjs'
 
@@ -179,6 +181,43 @@ describe(`chkFsResult`, function() {
             assert.strict.strictEqual(err.message, 'failed to write')
             assert.strict.strictEqual(Object.prototype.hasOwnProperty.call(err, 'code'), false)
         }
+    })
+
+    //規格(使用端回報; R-FS-RESULT-THROW-01): 原錯誤為輸入檢測之說明字串('invalid <名稱>: …')者, 拋出之Error帶reason; 訊息仍只為msg; 其他字串不帶(可能含路徑)
+    describe(`reason`, function() {
+
+        let own = (err, k) => Object.prototype.hasOwnProperty.call(err, k)
+
+        it(`should carry the fixed text of an invalid argument, taken from real calls, and keep the message`, function() {
+            for (let [r, want] of [
+                [fsCreateFolder(''), 'invalid fd: must be a non-empty string'],
+                [fsWriteTextAtomic('a\0b', 'x'), 'invalid fp: must not contain a NUL character'],
+                [fsWriteTextAtomic('a.txt', 1), 'invalid c: must be a string'],
+                [fsWriteTextAtomicCore('a.txt', 'x', {}), 'invalid opt.fs: must be an object providing lstatSync, mkdirSync, writeFileSync, renameSync, unlinkSync'],
+                [{ error: 'invalid files[0].path: must be a file path' }, 'invalid files[0].path: must be a file path'],
+                [{ error: 'invalid opt.fpOut-1: must be a file path' }, 'invalid opt.fpOut-1: must be a file path'],
+            ]) {
+                let err = thrownBy(() => chkFsResult(r, 'failed to write result'))
+                assert.strict.deepStrictEqual([err.message, err.reason, own(err, 'code')], ['failed to write result', want, false])
+            }
+        })
+
+        it(`should not carry any other text, an Error or another value`, function() {
+            for (let e of ['can not read C:\\secret\\a.txt', 'invalid', 'invalid fp', 'invalid : x', 'invalid fp:', 'invalid fp: ', 'invalid fp:x', 'invalid C:\\secret\\a: x', 'invalid /home/u: x', 'invalid a b: x', ' invalid fp: x', 'Invalid fp: x', 'x invalid fp: y', 'invalid 1a: x', 'x\ninvalid fp: y', 1, true, { reason: 'x' }, ['invalid fp: x'], new Error('invalid fp: must be a file'), Object.assign(new Error('x'), { reason: 'invalid fp: y', code: 'EPERM' })]) {
+                let err = thrownBy(() => chkFsResult({ error: e }, 'failed'))
+                assert.strict.strictEqual(err.message, 'failed')
+                assert.strict.strictEqual(own(err, 'reason'), false, String(e))
+            }
+        })
+
+        it(`should clean control characters and cut the text to 300 characters`, function() {
+            let zw = String.fromCharCode(0x200b)
+            let err = thrownBy(() => chkFsResult({ error: `invalid fp: a\nb${zw}c` }, 'failed'))
+            assert.strict.strictEqual(err.reason, 'invalid fp: a?b?c')
+            err = thrownBy(() => chkFsResult({ error: `invalid fp: ${'x'.repeat(1000)}` }, 'failed'))
+            assert.strict.strictEqual(err.reason, `invalid fp: ${'x'.repeat(288)}`)
+        })
+
     })
 
     it(`should throw 'invalid msg: must be a non-empty string' before checking the result when msg is invalid`, function() {

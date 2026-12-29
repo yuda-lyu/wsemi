@@ -1,7 +1,7 @@
 import isWinDevName from './_winDevName.mjs'
 
 
-//本檔為內部使用, 不由index匯出: 路徑是否含Windows上其他程式無法開啟或刪除之名稱之字面判定(R-FS-WINNAME-01之單一實作), 供_chkFsWinName(寫檔函數之入口)與_chkPathMsg(chkPath之opt.winName)共用
+//本檔為內部使用, 不由index匯出: 路徑是否含Windows上其他程式無法開啟或刪除之名稱之字面判定(R-FS-WINNAME-01之單一實作), 供_chkFsWinName(寫檔函數之入口)與_chkPathMsg(chkPath之opt.winName)共用; 另有上層段是否含Windows不允許之字元之判定(hasBadWinParent, 只供_chkPathMsg, 寫檔函數遇之由系統回ENOENT)
 //  自_chkFsWinName、_fsParentDir、_fsLink移出: getOptReader之rd.strictPath經_chkPathMsg用本判定, 而_fsParentDir與_fsLink之匯入鏈會回到getOptReader; 故本檔只匯入_winDevName(其不匯入任何模組)
 
 
@@ -69,8 +69,8 @@ let rePrefixUnc = /^unc[\\/]+/i
 
 
 //segsOf, 路徑之各段名稱: 去除命名空間前綴、磁碟代號、UNC之伺服器名與分享名(根之判定見rootWin32), 以兩種分隔字元分段並去除空段, 再只看字面消去'.'與'..'
-//  '..'與其前一段皆去除, 其前沒有名稱者(根以上、相對路徑之開頭)只去除'..'本身(不是名稱, 去除或保留皆不影響判定); '\\?\'起首者不消去(各段照字面判定)
-function segsOf(fp) {
+//  '..'與其前一段皆去除, 其前沒有名稱者(根以上、相對路徑之開頭)只去除'..'本身(不是名稱, 去除或保留皆不影響判定); '\\?\'起首者不消去(各段照字面判定), norm為true者亦消去(Node之fs於交給系統前即已消去, 被消去之段不影響能否寫入)
+function segsOf(fp, norm = false) {
     let m = rePrefix.exec(fp)
     let t = fp
     if (m !== null) {
@@ -78,7 +78,7 @@ function segsOf(fp) {
     }
     let root = rootWin32(t)
     let segs = t.slice(root.length).split(/[\\/]/).filter((s) => s !== '')
-    if (m !== null && m[1] === '?') {
+    if (m !== null && m[1] === '?' && !norm) {
         return segs
     }
     let rs = []
@@ -119,10 +119,18 @@ function hasBadWinName(fp) {
 }
 
 
+//hasBadWinParent, 上層各段(最末段除外)是否含Windows不允許於名稱之字元: 控制字元(0x00~0x1F)與<>:"|?*; 各段之切分同hasBadWinName, 故'\\?\'、磁碟代號、UNC之伺服器名與分享名不在判定之列, 本機具名管道整條不判定
+//  Windows上含此類上層者無從存在亦無從建立, 寫入時得ENOENT; 其他平台為合法名稱, 由呼叫端決定是否適用
+function hasBadWinParent(fp) {
+    let isBad = (c) => c < ' ' || '<>:"|?*'.includes(c)
+    return !reLocalPipe.test(fp) && segsOf(fp, true).slice(0, -1).some((s) => Array.from(s).some(isBad))
+}
+
+
 //msgWinName, 拒收之說明字串(寫檔函數與chkPath共用同一字面, 不帶輸入值)
 function msgWinName(name) {
     return `invalid ${name}: must not contain a name that is reserved on Windows or ends with a dot or space`
 }
 
 
-export { isSep, rootOfWin32, rootWin32, reLocalPipe, hasBadWinName, msgWinName }
+export { isSep, rootOfWin32, rootWin32, reLocalPipe, segsOf, hasBadWinName, hasBadWinParent, msgWinName }

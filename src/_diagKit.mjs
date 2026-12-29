@@ -75,13 +75,13 @@ const RE_KEY = new RegExp(`(?:(?:${CRED_KEY_NC_SRC})${CRED_TAIL_SRC}|cookie)${CR
 const RE_VAL = new RegExp(`(\\\\*)(["'])|(\\[)|((?:(?:${CRED_SCHEME_SRC})\\s+)?[^"'\\s&;}\\]]+)`, 'iy')
 
 //JSON之鍵與值: 鍵有引號者(群組1為引號前之反斜線, 群組2為引號), 其值為null、布林或數字而其後即逗號、結束括號、反斜線或結尾者, 只取該值並以同一引號包住遮罩字樣, 使結果仍為合法之JSON
-//  反斜線之前不可再有反斜線(lookbehind): 免得自一長串反斜線之每一個起各掃一次
-const RE_JSON_KEY = /(?<!\\)(\\*)(["'])\s*:\s*$/
+//  反斜線串只自其起點(字串開頭, 或前一個不是反斜線之字元起)比對: 免得自一長串反斜線之每一個起各掃一次. 不用lookbehind(Safari、iOS 16.4以前載入即語法錯誤, R-FRONT-SYNTAX-01)
+const RE_JSON_KEY = /(?:^|[^\\])(\\*)(["'])\s*:\s*$/
 const RE_JSON_LIT = /(?:null|true|false|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?=\s*(?:[,}\]\\]|$))/y
 
 //終端機色碼(SGR): 跳脫字元本身, 或已成文字者(JSON、util.inspect、shell之\u001b、\x1b、\033、\e, 前可有任意個反斜線; 單行化與maskDiagCtrl換成之?)
-//  反斜線之前不可再有反斜線(lookbehind): 免得自一長串反斜線之每一個起各掃一次
-const SGR_SRC = '(?:[\\u001b?]|(?<!\\\\)\\\\+(?:u001b|x1b|033|e))\\[[0-9;:]*m'
+//  只比對最後一個反斜線, 其前之反斜線由stripSgr往前併入: 免得自一長串反斜線之每一個起各掃一次. 不用lookbehind(同RE_JSON_KEY)
+const SGR_SRC = '(?:[\\u001b?]|\\\\(?:u001b|x1b|033|e))\\[[0-9;:]*m'
 const RE_SGR = new RegExp(SGR_SRC, 'gi')
 
 //值起於上一個無引號值之內而超出該值者: 引號值(其前可有反斜線)、陣列、「方案 憑證」(addPairs用)
@@ -1356,10 +1356,14 @@ let stripSgr = (s) => {
     let t = ''
     let i = 0
     for (let m of s.matchAll(RE_SGR)) {
-        if (m.index > i) {
+        let st = m.index
+        while (s[st] === '\\' && st > i && s[st - 1] === '\\') {
+            st--
+        }
+        if (st > i) {
             ps.push(t.length)
             ds.push(i - t.length)
-            t += s.slice(i, m.index)
+            t += s.slice(i, st)
         }
         i = m.index + m[0].length
     }

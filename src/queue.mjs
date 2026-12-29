@@ -1,7 +1,10 @@
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import getTrace from './getTrace.mjs'
+import fifo from './_fifo.mjs'
 import optVal from './_optVal.mjs'
+import readNewKey from './_optNewKey.mjs'
+import parseNumOpt from './_numOpt.mjs'
 
 
 //takeLimit: opt類參數(位置參數, 預設0=不限), 有效整數且為個數(iseint, use: 'count'), 非預期(含Infinity、小數)改用預設0(不限)
@@ -17,8 +20,9 @@ let RULE_TAKE_LIMIT = { fn: 'queue', name: 'takeLimit', kind: 'eint', chk: { use
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.debug=false] 輸入是否於takeLimit為非預期之輸入時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Boolean} [opt.useSnapshot=true] 輸入message事件是否傳入佇列快照布林值，須恰為false才不傳(監聽器之參數為undefined)，供以get取消息而不看快照之使用端：每次派發免複製整個佇列，積壓數很大時總成本由平方成長降為線性；給了而非布林者視為未給取預設true(opt.debug為true時另輸出警告)，預設true
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'push'時為消息加入佇列(含size為加入後之佇列長度)，'hold'時為push後因同時處理數量已達takeLimit而暫不派發message(含size為佇列長度，taking為目前處理中數量)，'message'時為即將派發message事件(含by為'push'或'cb'代表由何者觸發，size為派發當下之佇列長度)，'get'時為呼叫get(含hit為佇列是否有消息可取，size為取出後之佇列長度，taking為取出後之處理中數量)，'cb'時為呼叫cb(含size為佇列長度，taking為扣減後之處理中數量)，'clear'時為呼叫clear(含size與taking為清空前之佇列長度與處理中數量)；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響佇列，預設null
- * @returns {Object} 回傳事件物件，可呼叫函數on、push、get、cb、clear。on為監聽事件，需自行監聽message事件，message事件傳入派發當下佇列之快照(淺複製之陣列，各消息本身不複製)，監聽器修改該快照不影響佇列，其後佇列之push、get、clear亦不改變已傳出之快照，所有監聽器收到的是同一份快照，每次派發需複製一次佇列，成本與積壓數成正比，push為加入最新佇列消息，get為回傳當前最早佇列消息，cb為於message事件內回調使迭代器可取得下一個佇列消息，clear為清空佇列；get以陣列前端移出實作，積壓量大時每次get之成本與積壓數成正比。事件物件為原生EventEmitter(eventemitter3)。message事件以evEmit派發(通知型)：監聽器同步拋錯不使行程崩潰，其餘監聽器照呼叫；監聽器回傳之原生Promise被reject(如async監聽器)亦由本模組攔截，不成unhandledRejection。每個拋出值改以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要
+ * @returns {Object} 回傳事件物件，可呼叫函數on、push、get、cb、clear。on為監聽事件，需自行監聽message事件，message事件傳入派發當下佇列之快照(淺複製之陣列，各消息本身不複製；opt.useSnapshot為false者不傳)，監聽器修改該快照不影響佇列，其後佇列之push、get、clear亦不改變已傳出之快照，所有監聽器收到的是同一份快照，每次派發需複製一次佇列，成本與積壓數成正比，push為加入最新佇列消息，get為回傳當前最早佇列消息，cb為於message事件內回調使迭代器可取得下一個佇列消息，clear為清空佇列；get之成本與積壓數無關。事件物件為原生EventEmitter(eventemitter3)。message事件以evEmit派發(通知型)：監聽器同步拋錯不使行程崩潰，其餘監聽器照呼叫；監聽器回傳之原生Promise被reject(如async監聽器)亦由本模組攔截，不成unhandledRejection。每個拋出值改以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要
  * @example
  *
  * async function topAsync() {
@@ -165,10 +169,24 @@ let RULE_TAKE_LIMIT = { fn: 'queue', name: 'takeLimit', kind: 'eint', chk: { use
  * }
  * topAsync().catch(() => {})
  *
+ * //一次推入大量消息而只以get逐一取用者: 不傳快照
+ * let q = queue(1, { useSnapshot: false })
+ * let rs = []
+ * q.on('message', (qs) => {
+ *     rs.push([qs, q.get()])
+ *     queueMicrotask(q.cb)
+ * })
+ * q.push('a')
+ * q.push('b')
+ * setTimeout(() => {
+ *     console.log(rs)
+ *     // => [ [ undefined, 'a' ], [ undefined, 'b' ] ]
+ * }, 1)
+ *
  */
 function queue(takeLimit = 0, opt = {}) {
     let takeNow = 0 //目前執行數量
-    let qs = []
+    let qs = fifo() //等候中之消息, 取出不搬移其餘消息
 
     //check, 有效則取Number(v), 非預期(含Infinity、小數)改用預設0(無限制)
     //  數值類opt判定時只收集, opt之讀取(getTrace)全部完成後才至多讀一次opt.debug(V11, 排程第437項①)
@@ -178,23 +196,31 @@ function queue(takeLimit = 0, opt = {}) {
     //trace, 觀察回調(opt.onTrace), 未給時為null
     let trace = getTrace(opt)
 
-    col.flush(opt)
+    //useSnapshot, message事件是否傳入佇列快照, 須恰為false才不傳; 只於呼叫端給了該自有鍵時才判定, 非預期者視為未給(true)
+    let { err: msgSnapshot, v: vSnapshot } = readNewKey(opt, 'useSnapshot', (v) => typeof v === 'boolean', 'a boolean')
+    let useSnapshot = vSnapshot !== false
+
+    //dbg, 警告非預期之takeLimit與useSnapshot; 兩者皆無非預期時不讀opt.debug
+    let dbg = col.flush(opt, msgSnapshot !== null)
+    if (dbg.debug && msgSnapshot !== null) {
+        parseNumOpt.warnOnce('queue|invalid|opt.useSnapshot', `[wsemi queue] ${msgSnapshot}, using default true`, { fn: 'queue', reason: 'invalid', key: 'opt.useSnapshot' }, dbg.funLog)
+    }
 
     //ev
     let ev = evem() //message監聽器通常為async: 同步拋錯與回傳之Promise之拒絕由派發處以evEmit攔截
 
     //get, like iterator
     function get() {
-        if (qs.length > 0) {
+        if (qs.size() > 0) {
 
             //add
             takeNow += 1
 
             //take first
-            let r = qs.splice(0, 1)[0]
+            let r = qs.shift()
 
             if (trace) {
-                trace('get', { hit: true, size: qs.length, taking: takeNow })
+                trace('get', { hit: true, size: qs.size(), taking: takeNow })
             }
 
             return r
@@ -212,6 +238,14 @@ function queue(takeLimit = 0, opt = {}) {
         }
     }
 
+    //emitMessage, 派發message事件, by為觸發者
+    function emitMessage(by) {
+        if (trace) {
+            trace('message', { by, size: qs.size() })
+        }
+        evEmit(ev, 'message', useSnapshot ? [qs.toArray()] : [], { tag: 'queue' }) //傳快照而非內部qs
+    }
+
     //cb
     function cb() {
 
@@ -222,15 +256,12 @@ function queue(takeLimit = 0, opt = {}) {
         }
 
         if (trace) {
-            trace('cb', { size: qs.length, taking: takeNow })
+            trace('cb', { size: qs.size(), taking: takeNow })
         }
 
         //emit
-        if (qs.length > 0) {
-            if (trace) {
-                trace('message', { by: 'cb', size: qs.length })
-            }
-            evEmit(ev, 'message', [qs.slice()], { tag: 'queue' }) //傳快照而非內部qs
+        if (qs.size() > 0) {
+            emitMessage('cb')
         }
 
     }
@@ -243,18 +274,15 @@ function queue(takeLimit = 0, opt = {}) {
         //console.log('push', v, qs)
 
         if (trace) {
-            trace('push', { size: qs.length })
+            trace('push', { size: qs.size() })
         }
 
         //emit
         if (takeLimit <= 0 || takeNow < takeLimit) {
-            if (trace) {
-                trace('message', { by: 'push', size: qs.length })
-            }
-            evEmit(ev, 'message', [qs.slice()], { tag: 'queue' }) //傳快照而非內部qs
+            emitMessage('push')
         }
         else if (trace) {
-            trace('hold', { size: qs.length, taking: takeNow })
+            trace('hold', { size: qs.size(), taking: takeNow })
         }
 
     }
@@ -262,10 +290,10 @@ function queue(takeLimit = 0, opt = {}) {
     //clear
     function clear() {
         if (trace) {
-            trace('clear', { size: qs.length, taking: takeNow })
+            trace('clear', { size: qs.size(), taking: takeNow })
         }
         takeNow = 0
-        qs = []
+        qs.clear()
     }
 
     //save

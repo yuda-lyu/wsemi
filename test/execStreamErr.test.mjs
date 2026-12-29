@@ -26,7 +26,7 @@ describe('execStreamErr', function() {
         })
 
         for (let t of targets) {
-            it(`${t}: 工作目錄258字元可執行, 260與300字元以失敗結果回報, 無未捕捉例外`, function() {
+            it(`${t}: 工作目錄258字元可執行, 259、260與300字元以失敗結果回報工作目錄過長(R-EXEC-FAIL-01規則18), 無未捕捉例外`, function() {
                 let ok = run(`${t}@258`)
                 if (t.startsWith('execProcess')) {
                     assert.deepEqual(ok, { r: { ok: '258' }, uncaught: [], settles: ['settle:ok'], killed: null })
@@ -37,21 +37,42 @@ describe('execStreamErr', function() {
                 else {
                     assert.deepEqual([ok.r, ok.uncaught], [{ code: 0, error: '' }, []])
                 }
-                for (let n of [260, 300]) {
+                let msg = 'invalid cwd: must not be longer than 258 characters on Windows' //不含路徑
+                for (let n of [259, 260, 300]) {
                     let bad = run(`${t}@${n}`)
                     assert.deepEqual(bad.uncaught, [])
                     if (t.startsWith('execProcess')) {
-                        assert.deepEqual([bad.r, bad.settles], [{ err: 'spawn[ENOENT]:\noperation failed (code ENOENT)' }, ['settle:spawn']])
+                        assert.deepEqual([bad.r, bad.settles], [{ err: `spawn[ENOENT]:\n${msg}` }, ['settle:spawn']])
                     }
                     else if (t === 'execCli') {
-                        assert.deepEqual([bad.r, bad.settles], [{ ok: false, stdout: '', error: 'ENOENT: spawn <node> ENOENT', failReason: 'error', errorCode: 'ENOENT', attempts: 1 }, ['settle:error']])
+                        assert.deepEqual([bad.r, bad.settles], [{ ok: false, stdout: '', error: `ENOENT: ${msg}`, failReason: 'error', errorCode: 'ENOENT', attempts: 1 }, ['settle:error']])
                     }
                     else {
-                        assert.deepEqual(bad.r, { code: null, error: 'ENOENT: spawn <node> ENOENT' })
+                        assert.deepEqual(bad.r, { code: null, error: `ENOENT: ${msg}` })
                     }
                 }
             })
         }
+    })
+
+    describe('工作目錄過長之判定(不起子行程)', function() {
+        let url = (n) => new URL(`../src/${n}.mjs`, import.meta.url).href
+
+        it('258字元可用, 259字元起過長; 以整理前之長度計, 相對路徑接上目前工作目錄後計', async function() {
+            let { isWinCwdLong } = await import(url('_winCwdLong'))
+            let at = (n) => 'C:\\' + 'a'.repeat(n - 3)
+            assert.deepEqual([257, 258, 259].map((n) => isWinCwdLong(at(n), path.win32)), [false, false, true])
+            assert.deepEqual([`${at(200)}\\..${'\\.'.repeat(28)}`, `${at(200)}\\..${'\\.'.repeat(27)}\\`].map((s) => [s.length, isWinCwdLong(s, path.win32)]), [[259, true], [258, false]])
+            let base = 'C:\\base' //7字元, 另加一個分隔符號
+            let p = { resolve: (s) => s === '' ? base : path.win32.join(base, s) }
+            assert.deepEqual([250, 251].map((n) => isWinCwdLong('a'.repeat(n), p)), [false, true])
+        })
+
+        it('工作目錄存在且不過長時, 執行檔不存在之訊息不改指工作目錄', async function() {
+            let execSpawnError = (await import(url('_execSpawnError'))).default
+            let err = Object.assign(new Error('spawn nofile ENOENT'), { code: 'ENOENT', errno: -4058 })
+            assert.deepEqual(execSpawnError(err, { cwd: process.cwd() }), { code: 'ENOENT', message: 'spawn nofile ENOENT' })
+        })
     })
 
     describe('執行中之管線讀取失敗', function() {

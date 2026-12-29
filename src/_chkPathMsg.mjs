@@ -1,8 +1,9 @@
 import chkFsPath from './_chkFsPath.mjs'
 import isFileName from './isFileName.mjs'
+import chkOrmStr from './chkOrmStr.mjs'
 import safeText from './_safeText.mjs'
 import { isProtectedFilePath } from './_fsProtected.mjs'
-import { hasBadWinName, msgWinName } from './_winNameRule.mjs'
+import { hasBadWinName, hasBadWinParent, msgWinName } from './_winNameRule.mjs'
 
 
 //SEGMENT_OPT, 路徑之一段之規則(isFileName): 固定套Windows之嚴格規則而不依執行環境, 同一值於各平台之結果相同
@@ -29,7 +30,7 @@ function hasBlankSeg(v) {
 }
 
 
-//isWin32, opt.winName是否依Windows語意判定: platform為字串者恰為'win32', 否則依執行平台; 取不到process(瀏覽器)者為否, 同寫檔函數未注入path時之判定(_fsParentDir之getRule)
+//isWin32, opt.winName與opt.file之上層段是否依Windows語意判定: platform為字串者恰為'win32', 否則依執行平台; 取不到process(瀏覽器)者為否, 同寫檔函數未注入path時之判定(_fsParentDir之getRule)
 function isWin32(platform) {
     if (typeof platform === 'string') {
         return platform === 'win32'
@@ -52,7 +53,7 @@ function isWin32(platform) {
  *
  * @param {*} v 輸入路徑或名稱
  * @param {*} name 輸入參數名稱(用於訊息)
- * @param {Function} rd 輸入getOptReader('wsemi chkPath', opt)之回傳(讀segment、nonBlank、file、winName、platform)
+ * @param {Function} rd 輸入getOptReader('wsemi chkPath', opt)之回傳(讀segment、nonBlank、file、winName、platform、wellFormed)
  * @param {Number} [nameMax=64] 輸入參數名稱至多取之字元數, 預設64(chkPath所用); rd.strictPath之名稱已各自截斷, 給較大者
  * @returns {String} 回傳說明字串, 有效為''
  */
@@ -61,17 +62,23 @@ function chkPathMsg(v, name, rd, nameMax = 64) {
     //nm
     let nm = safeText(name, nameMax, 'value')
 
-    //segment, nonBlank, file, winName, platform
+    //segment, nonBlank, file, winName, platform, wellFormed
     let segment = rd('segment', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
     let nonBlank = rd('nonBlank', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
     let file = rd('file', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
     let winName = rd('winName', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
     let platform = rd('platform', null, (x) => typeof x === 'string', 'a string', 'the current platform')
+    let wellFormed = rd('wellFormed', false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
 
     //基本: 非空字串且不含NUL(_chkFsPath之慣例為有效回null, 對外轉為'')
     let msg = chkFsPath(v, nm)
     if (msg !== null) {
         return msg
+    }
+
+    //wellFormed, 孤立之代理碼元(路徑交給外部程式時無法轉為合法之編碼); 判定委派單一擁有者chkOrmStr(R-ORMSTR-01), 此處已為不含NUL之字串, 非null即為孤立代理
+    if (wellFormed && chkOrmStr(v) !== null) {
+        return `invalid ${nm}: must not contain a lone surrogate`
     }
 
     //nonBlank, 純空白(trim後為空; 含全形空白U+3000、不換行空白U+00A0、U+FEFF), 先於segment判定(排程第895項B6、第876項)
@@ -97,6 +104,11 @@ function chkPathMsg(v, name, rd, nameMax = 64) {
     //winName, 各段皆不為Windows上其他程式無法開啟或刪除之名稱(與寫檔函數之拒收同一判定與訊息, R-FS-WINNAME-01), 於file之後
     if (winName && isWin32(platform) && hasBadWinName(v)) {
         return msgWinName(nm)
+    }
+
+    //file, winName, Windows語意下上層各段不含控制字元與<>:"|?*(此類資料夾無從建立, 放行則於寫出時才得ENOENT); 其他平台為合法名稱故不判定; 排在最後使原已被拒收者之訊息不變
+    if ((file || winName) && isWin32(platform) && hasBadWinParent(v)) {
+        return `invalid ${nm}: must not contain a parent folder name with control characters or <>:"|?*`
     }
 
     return ''

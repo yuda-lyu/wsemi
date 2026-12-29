@@ -105,6 +105,7 @@
 ## R-FS-RESULT-THROW-01 wsemi fs 結果物件之失敗轉拋錯 `chkFsResult`
 
 - **規則**: `msg` 須為非空字串(否則先拋 `'invalid msg: must be a non-empty string'`);`r` 為物件且 `error` 為假值者回 `r.success`;`error` 為真值、`r` 不是物件或讀取拋錯者拋 `new Error(msg)`,原錯誤之代碼(`getDiagBriefErr` 之 `errCode`: 已知之系統錯誤碼,或本套件之固定代碼 `TIMEOUT` 與 18 個 `E_*`)設於 `code`;其他文字不抄錄.原錯誤之 `leftovers` 為字串陣列者(刪除、取代與原子寫入類未能清除而留下之路徑),其副本設於 `leftovers`,不寫進訊息;元素不是字串者(`fsDownloadFileVerify`、`fsEnsureBins` 之 `{ fp, error }`)不帶(2026-12-28,破壞性變更第 197 項).
+- **`reason`**(2026-12-30,晚於 1.9.130): 原錯誤為本套件輸入檢測之說明字串(`invalid <名稱>: …`,名稱為識別字、點路徑或索引)者,拋出之 Error 另帶 `reason`,為該字串經 `_safeText`(至多 300 字元).其他字串、Error 物件與其他值不帶: 內容來源不明,可能含路徑.訊息仍只為 `msg`.
 - **收錄依據**: 判準 1,使用端 3 套件之逐字相同複本(見本輪報告);直接以 `new Error(r.error)` 轉拋之寫法(帶出原訊息、丟失 `code`)不收,建議改用本函數.
 - **測試**: `test/chkFsResult.test.mjs`.
 

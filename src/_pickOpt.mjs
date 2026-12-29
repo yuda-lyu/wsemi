@@ -1,3 +1,7 @@
+//hasOwn, 不用Object.hasOwn: Safari 15.4、Chrome 93以前沒有, 於下方之try內拋錯即成為各鍵皆視為未給(R-FRONT-SYNTAX-01)
+let hasOwn = Object.prototype.hasOwnProperty
+
+
 /**
  * 將opt之指定鍵各讀一次成為一般物件之快照(內部共用不對外)，讀取拋錯(已撤銷之Proxy、getter拋錯、陷阱拋錯)者該鍵視為未給
  *
@@ -9,7 +13,7 @@
  * @param {*} opt 輸入呼叫端之opt(任意值)
  * @param {Array} keys 輸入須讀取之鍵字串陣列
  * @param {Array} [lazyKeys=['debug', 'funLog']] 輸入須惰性讀取之鍵字串陣列，無須惰性讀取者給[]
- * @param {Boolean} [onlyOwn=false] 輸入是否只取自有鍵(Object.hasOwn)布林值，為true時繼承之鍵視為未給(供轉交給只認自有鍵之第三方函數，如he之encode、decode)，預設false
+ * @param {Boolean} [onlyOwn=false] 輸入是否只取自有鍵布林值，為true時繼承之鍵視為未給(供轉交給只認自有鍵之第三方函數，如he之encode、decode)，預設false
  * @returns {Object} 回傳opt之快照一般物件
  */
 function pickOpt(opt, keys, lazyKeys = ['debug', 'funLog'], onlyOwn = false) {
@@ -20,7 +24,7 @@ function pickOpt(opt, keys, lazyKeys = ['debug', 'funLog'], onlyOwn = false) {
     }
     for (let k of keys) {
         try {
-            if (onlyOwn && !Object.hasOwn(opt, k)) {
+            if (onlyOwn && !hasOwn.call(opt, k)) {
                 continue
             }
             let v = opt[k]

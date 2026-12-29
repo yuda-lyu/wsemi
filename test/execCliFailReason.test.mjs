@@ -28,7 +28,7 @@ let twoErr = 'process.stderr.write("a".repeat(10));setTimeout(()=>process.stderr
 
 //規格之固定詞彙(與src/_execFailReason.mjs之匯出於「單一出處」案逐項核對; 以案內動態匯入取得該內部模組, 修前版無此模組時只使該案載入失敗)
 let VOCAB_FAIL = ['error', 'params', 'timeout', 'stuck', 'exit', 'signal', 'validate', 'truncated'] //failReason之全部取值
-let VOCAB_SETTLE = ['ok', 'exit', 'timeout', 'validate', 'error', 'stuck', 'truncated'] //settle事件reason之全部取值(signal不是settle之reason, params無事件)
+let VOCAB_SETTLE = ['ok', 'exit', 'timeout', 'validate', 'error', 'stuck', 'truncated', 'abort'] //settle事件reason之全部取值(signal不是settle之reason, params無事件; abort以reject回報而非failReason)
 
 //stripVar, 去掉每次不同之欄位(耗時、pid)後之鍵值, 供整體比對
 let stripVar = (r) => {

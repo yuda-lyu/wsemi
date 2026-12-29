@@ -29,6 +29,10 @@
      - ④execCliJsonFile 之 `JSON parse failed: ` 後為固定詞彙(`operation failed (code <碼>)` 或 `invalid output file: must be a valid JSON text`),不含絕對路徑與內容片段.
      - 刻意不改: `<method>: ` 前置(JsonRpc 之 rpc/exit/notfound 錯誤,待裁示);`validate` 自訂函數拋出之文字仍進結果 `stderr`(既有設計);env 鍵含 NUL 時 node 原生訊息之參數名(`_execSpawnError` 既有設計);`execSpawnError` 之 `fixed` 旗標 execCli 系仍不傳(原文).
      - 測試: `test/execCliInputGuard.test.mjs`(NUL 5 函數、buildSpawnArgs 非字串 10 種、args/env/requests 不可讀、toString 拋錯、偽造長度、hostileValues 19 值作 opt 之 3 函數)、各既有檔之期望更新(`execCli`/`execCliSession`/`execCliJsonRpc`/`execCliJsonFile` + runner `execFailRunner`).
+  18.(2026-12-30 增訂,wc1966,晚於 1.9.130)**Windows 工作目錄過長者指明是工作目錄**: `cwd` 為既存資料夾而長於 258 字元時,子程序以 `ENOENT` 起不來,與找不到執行檔同碼.訊息改為 `invalid cwd: must not be longer than 258 characters on Windows`,代碼不變.
+     - 單一擁有者 `src/_winCwdLong.mjs`(`CWD_MAX`、`isWinCwdLong(cwd, path)`),供 `_execSpawnError` 與 `fsEnsureBinsCore` 共用.`path` 由呼叫端給: `fs*Core` 不得載入 Node 內建模組(由 `test/fsNoNode.test.mjs` 守門).
+     - 長度以整理前之字串計(系統不先消去 `..` 與結尾分隔字元);相對路徑接上目前工作目錄後計.`\\?\` 起首者由系統以短路徑處理而可用,不在此列.實測 258 可、259 起不可.
+     - 測試: `test/execStreamErr.test.mjs`(五種入口).
 - 盤點指令: 以 Grep 於 `src/` 搜 `spawn\(|cp\.exec\(|cp\.execFile\(|execFileSync\(|treeKill\(`(啟動站點)與 `\.on\('error'|reject\(err\)`(錯誤回報站點),逐一核對是否經 `execSpawnError` 或屬刻意不套;`execFileSync\('where'` 應為 0;`onStdout\(|onStderr\(|onLine\(|onExit\(|onNotify\(|onServerRequest\(|cbStdout|cbStderr|\bcb\(` 之呼叫逐一核對是否經 `_callUser`;`fsIsFile\(|fsIsFolder\(` 不得用於執行檔或 cwd 之判定.
 - 站點全集與判準(2026-10-13 盤點):
   - `src/execProcess.mjs`: `cp.spawn`/`cp.exec`/`cp.execFile`(start 內 try)、`'error'`、codec `.catch`:已套.

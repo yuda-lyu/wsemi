@@ -6,7 +6,7 @@ import pmSettleByState from './_pmSettleByState.mjs'
 import queue from './queue.mjs'
 import isfun from './isfun.mjs'
 import isbol from './isbol.mjs'
-import delay from './delay.mjs'
+import yieldTask from './_yieldTask.mjs'
 import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
 
@@ -19,6 +19,8 @@ let RULE_TAKE_LIMIT = { fn: 'pmQueue', name: 'takeLimit', kind: 'eint', chk: { u
  * 通過佇列限制與呼叫非同步(Promise)函數，可推入不同之非同步函數，將一併受限
  *
  * 通過new建構，呼叫時輸入不同之非同步函數，以及其輸入參數，會推入佇列後並循序等待執行
+ *
+ * 每個任務開始前皆先讓出執行權一次(不經計時器)：任務不於呼叫當下同步開始；takeLimit大於0而後一任務接續前一任務者，前一任務之後續處理(含呼叫端鏈接之多段then、以async函數包裝者)先於後一任務之開始
  *
  * 可限制同時運行的非同步函數總數量(takeLimit>0)，可只取最後呼叫的非同步函數進行防抖功能(takeLast=true)，代表前面的呼叫皆自動轉為catch，而其回傳訊息為物件{reason:'cancelled'}
  *
@@ -393,11 +395,10 @@ function pmQueue(takeLimit = 0, takeLast = false, opt = {}) {
         }
 
         //queue
-        let q = queue(takeLimit)
+        let q = queue(takeLimit, { useSnapshot: false }) //監聽器以get取任務而不看快照, 不傳則派發免複製整個佇列
 
         //message
-        q.on('message', async function(qs) {
-        //console.log('message', qs)
+        q.on('message', async function() {
 
             //get
             let v = q.get()
@@ -405,8 +406,8 @@ function pmQueue(takeLimit = 0, takeLast = false, opt = {}) {
                 return
             }
 
-            //delay, 因emit與cb出去後外面promise會慢一點, 故執行前delay釋放同步調用, 使前一個佇列先完成promise
-            await delay(1)
+            //yieldTask, 因emit與cb出去後外面promise會慢一點, 故執行前讓出至下一個巨任務, 使前一個佇列先完成promise(含呼叫端鏈接之多段then); 不用計時器(Windows約15毫秒一次)
+            await yieldTask()
 
             //id
             let id = get(v, 'id')

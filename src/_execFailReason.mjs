@@ -11,8 +11,9 @@ import { fsErrCode } from './_fsErrMsg.mjs'
 //    signal    被訊號終止
 //    validate  離開碼0而opt.validate判定失敗
 //    truncated 離開碼0而輸出因maxBuffer被丟棄, 且opt.failOnTruncated為true
-//  settle事件之reason與其共用同一詞彙: ok、exit(非零離開碼或被訊號終止, 後者另帶signal, failReason則分為exit與signal)、timeout、validate、error、stuck、truncated; params無事件(啟動前即回報), signal不是settle事件之reason
-//  done事件之reason另有spawn、enoent、code2、stopped、exhausted(不屬本詞彙), 失敗而因truncated結束者為truncated
+//  settle事件之reason與其共用同一詞彙: ok、exit(非零離開碼或被訊號終止, 後者另帶signal, failReason則分為exit與signal)、timeout、validate、error、stuck、truncated、abort; params無事件(啟動前即回報), signal不是settle事件之reason
+//    abort     由opt.signal中止: 本函數以signal.reason reject而無結果物件, 故不是failReason之取值
+//  done事件之reason另有spawn、enoent、code2、stopped、exhausted(不屬本詞彙), 失敗而因truncated結束者為truncated, 由opt.signal中止者為abort
 let EXEC_REASON = Object.freeze({
     ok: 'ok',
     error: 'error',
@@ -23,6 +24,7 @@ let EXEC_REASON = Object.freeze({
     signal: 'signal',
     validate: 'validate',
     truncated: 'truncated',
+    abort: 'abort',
 })
 
 
@@ -31,7 +33,7 @@ let FAIL_REASONS = Object.freeze(['error', 'params', 'timeout', 'stuck', 'exit',
 
 
 //SETTLE_REASONS, settle事件reason之全部取值(供測試與文件核對)
-let SETTLE_REASONS = Object.freeze(['ok', 'exit', 'timeout', 'validate', 'error', 'stuck', 'truncated'])
+let SETTLE_REASONS = Object.freeze(['ok', 'exit', 'timeout', 'validate', 'error', 'stuck', 'truncated', 'abort'])
 
 
 //ARG_ERR_CODES, node自身檢查spawn參數(args、env、cwd等之型別或值, 如含NUL)失敗時之錯誤碼; 此類失敗源於使用端輸入, 非作業系統之啟動失敗

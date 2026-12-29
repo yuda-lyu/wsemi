@@ -21,8 +21,21 @@
 - **測試**: `test/fsFollowLink.test.mjs`(記憶體 fs 之 posix 與 win32 兩種語意、真實連結).
 - **盤點指令**: Grep `src` 之 `followTarget(`: 定義一處,使用兩處(`_fsWriteAtomic`、`fsRenameFileSafeCore`).
 
+## R-FS-ATOMIC-04 `opt.mtime`: 就位之前即設好修改時間,設不了者不就位
+
+- **依據**: 使用端於寫檔後另以 `utimesSync` 設時間,其間讀到之檔帶現在之時間,設定失敗亦無從還原(2026-12-30,晚於 1.9.130;使用端回報).
+- **適用**: `fsWriteTextAtomic`、`fsWriteBufferAtomic` 與其 Core;單一實作在 `src/_fsWriteAtomic.mjs`(`msOfTime`、`setMtime`).
+- **規則**:
+  1. 值為毫秒之有限數(可為小數、負數)或有效之 `Date`,於入口讀一次並取為數字;未給、`undefined`、`null` 不設定,亦不要求 `utimesSync`.
+  2. **給了而無效者拒收,不視為未給**: NaN、Infinity、Invalid Date、字串、`opt` 不是一般物件而有此鍵等,寫入前即回 `invalid opt.mtime: must be a finite number of milliseconds or a valid Date`,不建立任何項目.順序在路徑與內容之後、相依之前.
+  3. 對暫存檔設定,其後才改名: 目標自出現起即為此時間.設定失敗者不就位、清除暫存檔、回帶 `code` 之 Error,原檔不變.
+  4. **設定後回讀核對**,相差逾 2 秒者為 `invalid opt.mtime: must be a time that the file system can store`(`EINVAL`).理由: Windows 之 Node 對 1970 年以前與 2106-02-07T06:28:16Z 以後之時刻不報錯而存成另一個時刻(差 2 的 32 次方秒);2 秒為 FAT 之單位.
+  5. 負值以 `Date` 交給 `utimesSync`: Node 對負數字靜默改用現在.
+- **實測**(Windows NTFS,3,000 個隨機時刻): 與所給相差最大 0.002 毫秒;改名後不變.
+- **測試**: `test/fsWriteAtomicMtime.test.mjs`(四個函數).
+
 ## R-FS-DELETE-LINK-01 `fsDeleteFile` 之 `opt.deleteLink`: 只移除連結本身
 
 - 恰為 `true` 而目標為連結(符號連結含懸空者、junction、掛載點型目錄連結)時移除該連結,不動其所指: `lstat` 為資料夾之掛載點型目錄連結以 `rmdirSync`(不遞迴),其餘以 `unlinkSync`.實體資料夾與特殊項目仍為錯誤;一般檔案與不存在者之結果不變.預設拒收連結.
 - **測試**: `test/fsFollowLink.test.mjs`.
-- **變更紀錄**(兩條): 2026-12-29 wa1929 新增;皆為新選項,非破壞.
+- **變更紀錄**(R-FS-ATOMIC-03 與本條): 2026-12-29 wa1929 新增;皆為新選項,非破壞.2026-12-30 wc1966 新增 R-FS-ATOMIC-04;新選項,非破壞.

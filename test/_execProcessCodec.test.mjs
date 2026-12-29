@@ -10,7 +10,7 @@ function consoleCodePage() {
     }
     try {
         let s = cp.execSync('chcp', { encoding: 'latin1', windowsHide: true })
-        let m = /(\d+)\s*$/.exec(s)
+        let m = /(\d+)\D*$/.exec(s)
         return (m !== null) ? Number(m[1]) : null
     }
     catch (err) {
@@ -59,8 +59,8 @@ describe(`_execProcessCodec`, function() {
             }
         })
 
-        it(`should map the latin1 family, 437 and 1252 to windows-1252`, function() {
-            for (let v of ['latin1', 'iso-8859-1', 'ascii', 'cp1252', 'windows-1252', '1252', 'cp437', '437']) {
+        it(`should map the latin1 family and 1252 to windows-1252`, function() {
+            for (let v of ['latin1', 'iso-8859-1', 'ascii', 'cp1252', 'windows-1252', '1252']) {
                 assert.strict.deepStrictEqual(codec.normalizeCodeCmd(v).label, 'windows-1252', v)
             }
         })
@@ -94,7 +94,7 @@ describe(`_execProcessCodec`, function() {
                 '936': 'gbk',
                 '932': 'shift_jis',
                 '949': 'euc-kr',
-                '437': 'windows-1252',
+                '437': 'ibm437',
                 '1252': 'windows-1252',
                 '1250': 'windows-1250',
                 '866': 'ibm866',
@@ -258,7 +258,7 @@ describe(`_execProcessCodec`, function() {
             let label = await p1
             assert.strict.deepStrictEqual(typeof label === 'string' && label.length > 0, true)
             assert.doesNotThrow(() => {
-                new TextDecoder(label) //eslint-disable-line no-new
+                codec.createDecoder(label)
             })
         })
 

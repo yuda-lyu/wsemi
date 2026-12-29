@@ -23,6 +23,8 @@
 - `fsWatchFile` 亦同(2026-12-29,wb1930,晚於 1.9.129): 路徑為指向檔案之連結者照常監看所指之檔;改前沒有任何事件.
 - **下游**: `w-data-syncer` 之 `WDataSourceFromCsv` 文件寫明連結之根不會開始監看,其 `select()` 拒絕連結之根.本條生效後它會送出 `insert`,而 `select()` 仍拒絕,須由該套件擇一配合(於入口拒收連結,或使 `select()` 亦接受).
 
+- `clear()` 後,等待寫入完成(R-WATCH-WRITE-01)之計時器一併清除,行程可自行結束(2026-12-30 補測試: `test/fsWatchFileFirstScan.test.mjs` 之子行程案,`fsWatchFile`).
+
 ## R-WATCH-ROOT-REPLACE-01 監看路徑換成另一個資料夾者,視同消失後再出現
 
 - 建立 watcher 之前取監看路徑所指之狀態(`dev`、`ino`,`bigint`),每次輪詢比對;為另一個資料夾者派發一次 `unlinkDir`(`src: 'timer'`)並重新監看,其後由新 watcher 通知 `addDir` 與各項 `add`.涵蓋短於輪詢間隔之改名、整夾替換、連結改指他處,以及初次掃描期間被刪除並重建(改前 `ready` 不到).

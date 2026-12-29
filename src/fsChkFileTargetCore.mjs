@@ -5,6 +5,11 @@ import safeText from './_safeText.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
+import fsParentDir from './_fsParentDir.mjs'
+import { fpMsgOf, resolveTar, parentErrOf } from './_fsWriteAtomic.mjs'
+import { readBool, tmpPathOf, FOLLOW_FS, FOLLOW_PATH } from './_fsSafe.mjs'
+import { hasBadWinParent, segsOf } from './_winNameRule.mjs'
+import { fsErrCode } from './_fsErrMsg.mjs'
 import { statOrNull, statFollowOrNull } from './_fsLink.mjs'
 import { utf8Len } from './_tmpName.mjs'
 
@@ -76,7 +81,19 @@ function queryPath(fp, path) {
 }
 
 
-//chkAncestor, fp不存在時往上找最近之既存上層(跟進連結), 須確認為資料夾, 取不到狀態者不放行; 依所給寫法逐層取dirname(不先正規化: 經連結之'..'由作業系統解讀); 回傳''或'under'
+//statCode, 取不到狀態者之錯誤碼, 沒有錯誤碼者回'UNKNOWN'
+function statCode(fp, fs) {
+    try {
+        statFollowOrNull(fp, { fs })
+    }
+    catch (err) {
+        return fsErrCode(err) || 'UNKNOWN'
+    }
+    return 'UNKNOWN'
+}
+
+
+//chkAncestor, fp不存在時往上找最近之既存上層(跟進連結), 須確認為資料夾, 取不到狀態者不放行; 依所給寫法逐層取dirname(不先正規化: 經連結之'..'由作業系統解讀); 回傳''(合格)或於該處建立資料夾將得之錯誤碼
 function chkAncestor(fp, { fs, path }) {
     let cur = fp
     //層數不超過寫法之字元數(注入之path不收斂者亦止)
@@ -91,21 +108,30 @@ function chkAncestor(fp, { fs, path }) {
         if (k === 'dir') {
             return ''
         }
-        if (k !== 'none') {
-            return 'under' //上層為檔案、特殊項目、連結循環, 或取不到狀態
+        if (k === 'file' || k === 'special') {
+            return 'ENOTDIR'
         }
-        if (entryState(q, fs) !== 'none') {
-            return 'under' //上層為懸空連結(目錄項存在而跟進不到)、其上為連結循環, 或取不到狀態
+        if (k === 'unknown') {
+            return statCode(q, fs)
+        }
+        if (k === 'loop' && hop === 0) {
+            return 'ELOOP' //直接上層即連結循環
+        }
+        if (k === 'loop' || entryState(q, fs) !== 'none') {
+            return 'ENOENT' //其上為連結循環, 或為懸空連結(目錄項存在而跟進不到)、取不到目錄項
         }
     }
-    return 'under'
+    return 'ENOENT'
 }
 
 
-//isReadOnly, 既存項目(跟進連結)之權限位元是否全無寫入位: Windows為唯讀屬性, 其他平台為擁有者、群組、其他人皆不可寫; 不存在者為否
-function isReadOnly(fp, fs) {
+//isReadOnly, 既存項目(跟進連結)之權限位元是否全無寫入位: Windows為唯讀屬性, 其他平台為擁有者、群組、其他人皆不可寫; 不存在者為否; needMode為true者, 狀態物件沒有權限位元(注入之fs不提供)亦為否
+function isReadOnly(fp, fs, needMode = false) {
     let s = statFollowOrNull(fp, { fs })
-    return s !== null && (Number(s.mode) & 0o222) === 0
+    if (s === null || (needMode && s.mode === undefined)) {
+        return false
+    }
+    return (Number(s.mode) & 0o222) === 0
 }
 
 
@@ -127,7 +153,85 @@ function chkState(fp, { fs, path }) {
         return 'under'
     }
     //目錄項不存在且跟進回ENOENT、ENOTDIR: 不存在
-    return chkAncestor(fp, { fs, path })
+    return chkAncestor(fp, { fs, path }) === '' ? '' : 'under'
+}
+
+
+//reBadWinChar, Windows不允許於檔名之字元(冒號另行判定: 其後為資料流名稱)
+let reBadWinChar = /[\u{0}-\u{1f}<>"|?*]/u // eslint-disable-line no-control-regex
+
+
+//winNameCode, Windows之最末段名稱能否由原子寫入建立(暫存檔為同名加尾碼, 再改名): 可者回'', 否則回將得之錯誤碼
+//  含冒號者為資料流: 暫存檔建得成資料流者改名得EINVAL, 其餘(冒號起首、再含冒號、暫存名截短後已不含冒號)得ENOENT; 以冒號結尾者於建立上層時即失敗(writeErrOf)
+function winNameCode(tar, path) {
+    let base = path.basename(tar)
+    let i = base.indexOf(':')
+    if (reBadWinChar.test(i < 0 ? base : base.slice(0, i))) {
+        return 'ENOENT'
+    }
+    if (i < 0) {
+        return base.length > NAME_MAX ? 'ENAMETOOLONG' : ''
+    }
+    let isStream = i > 0 && !base.slice(i + 1).includes(':') && path.basename(tmpPathOf(tar)).includes(':')
+    return isStream ? 'EINVAL' : 'ENOENT'
+}
+
+
+//writeErrOf, 原子寫入至tar(resolveTar已放行)時作業系統將回報之失敗, 只看路徑與目前之狀態: 可寫入回null, 否則回[說明, 錯誤碼]
+//  次序同寫入之步驟: 建立上層資料夾、建立暫存檔、改名就位. 權限、占用、磁碟空間不在判定之內
+function writeErrOf(tar, { fs, path }) {
+    let win32 = path.sep === '\\'
+    if (win32 && tar.endsWith(':')) {
+        return ['must be a file path', 'ENOENT'] //fsParentDir所推得之上層本身即含冒號而建立不了
+    }
+    let under = chkAncestor(tar, { fs, path })
+    if (under === '' && win32 && (hasBadWinParent(tar) || segsOf(tar, true).slice(0, -1).some((s) => s.length > NAME_MAX))) {
+        under = 'ENOENT' //既存之上層為資料夾, 而其下有建立不了之上層名稱
+    }
+    if (under !== '') {
+        return ['must be under a folder', under]
+    }
+    if (win32) {
+        let code = winNameCode(tar, path)
+        if (code === 'ENAMETOOLONG') {
+            return ['file name too long', 'ENOENT'] //Windows回報名稱過長之錯誤碼為ENOENT
+        }
+        if (code !== '') {
+            return ['must be a file path', code]
+        }
+        if (isReadOnly(tar, fs, true)) {
+            return ['must not be read-only', 'EPERM'] //其他平台以改名取代只需資料夾之寫入權限, 不拒收
+        }
+    }
+    return null
+}
+
+
+//RAW_MSG, 取狀態而得之系統錯誤於說明字串所用之文字, 未列者為取不到狀態
+let RAW_MSG = { ELOOP: 'must be under a folder', ENAMETOOLONG: 'file name too long' }
+
+
+//chkAtomic, opt.atomic為true之判定(R-FS-TARGET-01規則8): 字面、名稱、連結、種類與opt.createParent之上層判定皆呼叫_fsWriteAtomic之同一函數, 其後以writeErrOf補上寫入時才由作業系統回報者; 不拋錯, 回傳{ msg, code, path }
+function chkAtomic(fp, nm, { fs, path, followLink, createParent }) {
+    let bad = (msg, code) => ({ msg, code, path: null })
+    let ofErr = (e) => (typeof e === 'string' ? bad(e, null) : bad(e.message, e.code)) //說明字串(字面不合)沒有錯誤碼, 同寫入之結果
+    try {
+        let rt = resolveTar(fp, nm, { fs, path, followLink })
+        if (rt.error) {
+            return ofErr(rt.error)
+        }
+        let fd = createParent ? '' : fsParentDir(rt.tar, { path })
+        let errParent = fd === '' ? null : parentErrOf(fd, nm, fs)
+        if (errParent !== null) {
+            return ofErr(errParent)
+        }
+        let w = writeErrOf(rt.tar, { fs, path })
+        return w === null ? { msg: '', code: null, path: rt.tar } : bad(`invalid ${nm}: ${w[0]}`, w[1])
+    }
+    catch (err) {
+        let code = fsErrCode(err) || null
+        return bad(`invalid ${nm}: ${get(RAW_MSG, code, 'must be a file or not exist')}`, code)
+    }
 }
 
 
@@ -141,13 +245,17 @@ function chkState(fp, { fs, path }) {
  * @param {String} fp 輸入要寫入之檔案路徑字串，判定同fsChkFileTarget
  * @param {String} [name='fp'] 輸入參數名稱(用於訊息)，同fsChkFileTarget，預設'fp'
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件，相依只讀其自有屬性，預設{}
- * @param {Object} opt.fs 輸入fs物件，須提供statSync與lstatSync
- * @param {Object} opt.path 輸入path物件，須提供dirname、basename與非空字串sep(sep為反斜線者視為Windows，檔名長度以UTF-16碼元計)
+ * @param {Object} opt.fs 輸入fs物件，須提供statSync與lstatSync，opt.atomic與opt.followLink皆為true者另須提供realpathSync與readlinkSync
+ * @param {Object} opt.path 輸入path物件，須提供dirname、basename與非空字串sep(sep為反斜線者視為Windows，檔名長度以UTF-16碼元計)，opt.atomic與opt.followLink皆為true者另須提供resolve與join
  * @param {Boolean} [opt.nameMax=true] 輸入是否檢查最末段檔名之長度上限，同fsChkFileTarget，預設true
  * @param {Boolean} [opt.chkReadOnly=false] 輸入是否拒收唯讀之既存檔，同fsChkFileTarget，預設false
+ * @param {Boolean} [opt.atomic=false] 輸入是否改依原子寫入判定，同fsChkFileTarget，預設false
+ * @param {Boolean} [opt.followLink=false] 輸入是否跟進連結，只於opt.atomic為true時有效，同fsChkFileTarget，預設false
+ * @param {Boolean} [opt.createParent=true] 輸入寫入時是否將建立上層資料夾，只於opt.atomic為true時有效，同fsChkFileTarget，預設true
+ * @param {Boolean} [opt.returnDetail=false] 輸入是否改回傳明細物件，同fsChkFileTarget，預設false
  * @param {Boolean} [opt.debug=false] 輸入opt之鍵非預期時是否輸出警告，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，同getOptReader，預設null
- * @returns {String} 回傳說明字串，可寫入為''，訊息同fsChkFileTarget；fp字面不合者先回其訊息(不檢查相依)，其後opt.fs或opt.path缺漏或缺少必要成員者同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'或'invalid opt.path: must be an object providing dirname, basename, sep'，不帶輸入值)
+ * @returns {String|Object} 回傳說明字串，可寫入為''，opt.returnDetail為true者回傳{ ok, msg, code, path }，訊息與明細同fsChkFileTarget；fp字面不合者先回其訊息(不檢查相依)，其後opt.fs或opt.path缺漏或缺少必要成員者同步拋出Error(訊息為'invalid opt.fs: must be an object providing statSync, lstatSync'或'invalid opt.path: must be an object providing dirname, basename, sep'，不帶輸入值)
  * @example
  * need test in nodejs.
  *
@@ -170,19 +278,57 @@ function chkTargetWith(fp, name, opt, fixed) {
     let rd = getOptReader('wsemi fsChkFileTarget', dep.opt)
     let nameMax = rd('nameMax', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false
     let chkReadOnly = rd('chkReadOnly', false, (v) => typeof v === 'boolean', 'a boolean', 'false') === true
+    let atomic = readBool(rd, 'atomic')
+    let followLink = readBool(rd, 'followLink') && atomic //讀法同寫入函數(readCoreOpt)
+    let createParent = rd('createParent', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false
+    let returnDetail = readBool(rd, 'returnDetail')
+    let { fs, path } = fixed !== null ? fixed : dep
 
-    //check, 字面判定(chkPath之nonBlank與file), 先於相依檢查與任何fs查詢
-    let msg = chkPath(fp, nm, { nonBlank: true, file: true })
-    if (msg !== '') {
-        return msg
+    //out, 依opt.returnDetail回傳說明字串或明細
+    let out = (r) => (returnDetail ? { ok: r.msg === '', ...r } : r.msg)
+    let bad = (msg) => out({ msg, code: null, path: null })
+
+    //check, 字面判定(opt.atomic為true者同寫入函數, 其餘為chkPath之nonBlank與file), 先於相依檢查與任何fs查詢; 平台語意依opt.path
+    let msg = atomic ? fpMsgOf(fp, nm) : chkPath(fp, nm, { nonBlank: true, file: true, platform: platformOf(path) })
+    if (msg) {
+        return bad(msg)
     }
 
     //check, 注入之fs、path缺漏為相依無效(R-FS-DEPS-01), 同步拋出Error
-    let { fs, path } = fixed !== null ? fixed : dep
-    let msgDeps = chkFsDeps({ fs, path }, { fs: ['statSync', 'lstatSync'], path: ['dirname', 'basename', 'sep:string'] })
+    let msgDeps = chkFsDeps({ fs, path }, { fs: ['statSync', 'lstatSync', ...(followLink ? FOLLOW_FS : [])], path: [...new Set(['dirname', 'basename', ...(followLink ? FOLLOW_PATH : [])]), 'sep:string'] })
     if (msgDeps) {
         throw new Error(msgDeps)
     }
+
+    //atomic, 改依原子寫入判定
+    if (atomic) {
+        return out(chkAtomic(fp, nm, { fs, path, followLink, createParent }))
+    }
+
+    //其餘為既有之判定
+    let msgState = chkDirect(fp, nm, { fs, path, nameMax, chkReadOnly })
+    return msgState === '' ? out({ msg: '', code: null, path: fp }) : bad(msgState)
+}
+
+
+//platformOf, 注入之path之平台語意供chkPath之opt.platform: sep為反斜線者'win32'、其他非空字串'posix'; 不可讀或未給者undefined(依執行平台, 其後由相依檢查拒收)
+function platformOf(path) {
+    let sep
+    try {
+        sep = get(path, 'sep')
+    }
+    catch (err) {
+        return undefined
+    }
+    if (typeof sep !== 'string' || sep === '') {
+        return undefined
+    }
+    return sep === '\\' ? 'win32' : 'posix'
+}
+
+
+//chkDirect, 未給opt.atomic者於字面與相依檢查後之判定, 回傳說明字串, 可寫入為''
+function chkDirect(fp, nm, { fs, path, nameMax, chkReadOnly }) {
 
     //check, Windows上其他程式無法開啟或刪除之名稱(R-FS-WINNAME-01): 寫入類函數不論目前之狀態一律拒收, 故此處先回同一訊息
     let msgWinName = chkFsWinName(fp, nm, { path })

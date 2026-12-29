@@ -1247,7 +1247,7 @@ describe(`execProcess prog與args之輸入檢測(R-EXEC-ARG-01)`, function() {
             let r2 = await execProcess(nodeBin, ['-e', sUtf8], { codeCmd: label, debug: true, funLog: cap.funLog })
             assert.strict.deepStrictEqual([r1, r2, cap.logs.length, warned.length], ['無', '無', 1, 0])
             assert.strict.deepStrictEqual(cap.logs[0].info, { fn: 'execProcess', reason: 'invalid', key: 'opt.codeCmd' })
-            assert.strict.deepStrictEqual(cap.logs[0].msg, `[wsemi execProcess] invalid opt.codeCmd: must be a supported encoding label, 'system' or 'auto', using default 'utf8'`)
+            assert.strict.deepStrictEqual(cap.logs[0].msg, `[wsemi execProcess] invalid opt.codeCmd: must be a supported encoding label, 'system', 'ansi' or 'auto', using default 'utf8'`)
             //未給funLog: 走console.warn(去重表重設後再警告一次)
             resetWarned()
             let r3 = await execProcess(nodeBin, ['-e', sUtf8], { codeCmd: label, debug: true })

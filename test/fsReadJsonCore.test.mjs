@@ -79,13 +79,16 @@ describe(`fsReadJsonCore`, function() {
         assert.strict.deepStrictEqual([r.success, r.state], [undefined, 'unreadable'])
     })
 
-    it(`state on the real file system: a folder is unreadable, a file used as the parent folder is missing, an invalid path is unreadable; a success has no state`, async function() {
+    it(`state on the real file system: a folder is unreadable, a file used as the parent folder is missing, an invalid path is invalid; a success has no state`, async function() {
         fs.mkdirSync(fp('sub'), { recursive: true })
         for (let run of [(p) => fsReadJson(p), (p) => fsReadJsonCore(p, { fs }), (p) => fsReadJsonCore(p, { fs, useSync: false })]) {
             assert.strict.deepStrictEqual((await run(fp('sub'))).state, 'unreadable')
             assert.strict.deepStrictEqual((await run(fp('obj.json/x.json'))).state, 'missing')
-            assert.strict.deepStrictEqual(await run(''), { error: 'invalid fp: must be a non-empty string', state: 'unreadable' })
-            assert.strict.deepStrictEqual((await run('a\0b')).state, 'unreadable')
+            //路徑本身無效(非字串、空字串、含NUL): 重試無用, 與被占用、無權限等暫時讀不到者('unreadable')分開(使用端回報)
+            for (let v of [undefined, null, '', 1, {}, [], ['a.json']]) {
+                assert.strict.deepStrictEqual(await run(v), { error: 'invalid fp: must be a non-empty string', state: 'invalid' })
+            }
+            assert.strict.deepStrictEqual(await run('a\0b'), { error: 'invalid fp: must not contain a NUL character', state: 'invalid' })
             assert.strict.deepStrictEqual(Object.keys(await run(fp('obj.json'))), ['success'])
         }
     })

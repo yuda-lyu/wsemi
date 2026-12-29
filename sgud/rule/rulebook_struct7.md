@@ -86,11 +86,11 @@
   - 節點之主鍵為數字 `0` 者為有效主鍵,連同其子節點保留(`flattenTree`).沒有主鍵者與 `''`、`null`、`undefined`、`false`、`NaN` 為沒有主鍵,照舊略去(R-OBJ-ITER-01 之略過).
 - **站點**: `src/flattenTree.mjs`.**測試**: `test/flattenTree.test.mjs`(主鍵各值全表).破壞性變更第 218 項.
 
-## R-EMPTY-LTDT-KEYS-01 資料為空陣列時,鍵清單照樣檢查(`ltdtkeysheads2mat`)
+## R-EMPTY-LTDT-KEYS-01 資料為空陣列時,鍵清單照樣檢查(`ltdtkeysheads2mat`、`ltdtkeys2mat`)
 
-- **規則**(2026-12-29,wb1930,晚於 1.9.129): `ltdtkeysheads2mat` 之 `keys` 於 `ltdt` 為空陣列時亦照檢查: 空資料不是錯誤,但無效之 `keys` 是.改前空資料一律回成功,同一程式於有資料之日才失敗.要由資料取鍵者不給 `keys` 或給 `[]`.`ltdtkeys2mat` 同形而未改(待裁示,見 `sgud/feedback/feedback.md`).
-- **站點**: `src/ltdtkeysheads2mat.mjs`(經 `src/_ltdtkeys2matCore.mjs`).
-- **測試**: `test/ltdtkeysheads2mat.test.mjs`(空資料 × `keys` 各值).破壞性變更第 219 項.
+- **規則**(2026-12-29,wb1930,晚於 1.9.129): `ltdtkeysheads2mat` 之 `keys` 於 `ltdt` 為空陣列時亦照檢查: 空資料不是錯誤,但無效之 `keys` 是.改前空資料一律回成功,同一程式於有資料之日才失敗.要由資料取鍵者不給 `keys` 或給 `[]`.`ltdtkeys2mat` 於 2026-12-30(wc1966,晚於 1.9.130)依同一規則改;未給 `returnWithStateAndMsg` 者仍回 `[]`.
+- **站點**: `src/ltdtkeysheads2mat.mjs`、`src/ltdtkeys2mat.mjs`(經 `src/_ltdtkeys2matCore.mjs`).
+- **測試**: `test/ltdtkeysheads2mat.test.mjs`、`test/ltdtkeys2mat.test.mjs`(空資料 × `keys` 各值).破壞性變更第 219、232 項.
 
 ## 驗證
 

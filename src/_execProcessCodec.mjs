@@ -1,21 +1,24 @@
 import cp from 'child_process'
 import isestr from './isestr.mjs'
 import execSysRoot from './_execSysRoot.mjs'
+import oemTables from './_oemTables.mjs'
 
 
 //execProcess之解碼核心, 獨立成模組以便直接餵位元組做單元測試, 不必每案都spawn子程序
 //  normalizeCodeCmd: codeCmd標籤正規化, 含Windows字碼頁編號別名, 不支援者回null
-//  codePageToLabel: Windows字碼頁編號對應TextDecoder標籤
-//  getSystemCodePage: 偵測系統字碼頁, win32以chcp查一次並快取, 其他平台一律utf-8
+//  codePageToLabel: Windows字碼頁編號對應解碼標籤(TextDecoder之標籤, 或內建對照表之ibmNNN)
+//  getSystemCodePage: 偵測主控台(OEM)字碼頁, win32以chcp查一次並快取, 其他平台一律utf-8
+//  getAnsiCodePage: 偵測系統ANSI字碼頁, win32以reg.exe查一次並快取, 其他平台一律utf-8
 //  utf8TailLen: 計算buffer結尾尚未完整之utf-8序列長度
 //  createDecoder: 建立跨chunk串流解碼器, 'auto'時先以utf-8嚴格判定, 失敗改用系統字碼頁
-//一律使用全域TextDecoder(WHATWG, node以ICU實作)而非Buffer.toString, 因後者不支援big5/gbk/shift_jis等, 且對不認識之編碼會拋ERR_UNKNOWN_ENCODING; 亦不引入iconv-lite等相依套件
+//使用全域TextDecoder(WHATWG, node以ICU實作)而非Buffer.toString, 因後者不支援big5/gbk/shift_jis等, 且對不認識之編碼會拋ERR_UNKNOWN_ENCODING; TextDecoder不支援之單位元組OEM字碼頁(437、850等)以內建對照表_oemTables解碼; 不引入iconv-lite等相依套件
+//Windows有兩個字碼頁: 主控台(OEM)字碼頁為主控台程式(tasklist、netstat、cmd內建指令等)所用, 可由chcp變更; ANSI字碼頁(ACP)為以ANSI版API或C執行階段預設編碼輸出之程式所用(如Python之打包程式)
+//  中日韓、泰、越語系兩者相同; 其他語系不同, 例如美國為437與1252、西歐為850與1252、中歐為852與1250, 0x80以上之位元組以錯誤者解碼會成為別的字元而無從察覺
 
 
 //kpCodePage, Windows字碼頁編號對應TextDecoder標籤
 //  TextDecoder不接受cp950/950一類寫法(拋ERR_ENCODING_NOT_SUPPORTED), 故須對照
-//  437(OEM美式)非TextDecoder支援之編碼, 對照為windows-1252, ASCII範圍相同, 0x80以上之框線與重音字元會有差異
-//  未列者依序嘗試windows-NNN(涵蓋1250~1258、874)與ibmNNN(涵蓋866), 皆不支援回null
+//  未列者依序查內建對照表(ibm437、ibm850等, 見_oemTables)、windows-NNN(涵蓋1250~1258、874)與ibmNNN(涵蓋866), 皆不支援回null
 let kpCodePage = {
     '65001': 'utf-8',
     '1200': 'utf-16le',
@@ -24,7 +27,6 @@ let kpCodePage = {
     '54936': 'gb18030',
     '932': 'shift_jis',
     '949': 'euc-kr',
-    '437': 'windows-1252',
 }
 
 
@@ -33,6 +35,39 @@ let kpAlias = {
     'euckr': 'euc-kr',
     'utf16le': 'utf-16le',
     'ucs2': 'utf-16le',
+}
+
+
+//isOemLabel, 是否為內建對照表之標籤
+let isOemLabel = (label) => Object.prototype.hasOwnProperty.call(oemTables, label)
+
+
+//oemDecoder, 以內建對照表建立單位元組解碼器, 介面同TextDecoder之encoding與decode(buf, opt); 每位元組各自成字, 無跨chunk之狀態, 故串流與整段之結果相同
+let kpOemChars = {}
+function oemDecoder(label) {
+    if (!kpOemChars[label]) {
+        let hex = oemTables[label]
+        kpOemChars[label] = Array.from({ length: 256 }, (_, i) => String.fromCharCode(i < 128 ? i : parseInt(hex.slice((i - 128) * 4, (i - 128) * 4 + 4), 16)))
+    }
+    let chars = kpOemChars[label]
+    return {
+        encoding: label,
+        decode: (buf) => {
+            let s = ''
+            if (buf) {
+                for (let i = 0; i < buf.length; i++) {
+                    s += chars[buf[i]]
+                }
+            }
+            return s
+        },
+    }
+}
+
+
+//newDecoder, 依解碼標籤建立解碼器, 供createDecoder使用
+function newDecoder(label) {
+    return isOemLabel(label) ? oemDecoder(label) : new TextDecoder(label)
 }
 
 
@@ -47,11 +82,14 @@ function isSupportedLabel(label) {
 }
 
 
-//codePageToLabel, 輸入Windows字碼頁編號(數字或字串), 回傳TextDecoder標籤, 不支援回null
+//codePageToLabel, 輸入Windows字碼頁編號(數字或字串), 回傳解碼標籤, 不支援回null
 function codePageToLabel(n) {
     n = String(n).trim()
     if (kpCodePage[n]) {
         return kpCodePage[n]
+    }
+    if (isOemLabel(`ibm${n}`)) {
+        return `ibm${n}`
     }
     let cands = [`windows-${n}`, `ibm${n}`]
     for (let c of cands) {
@@ -63,7 +101,7 @@ function codePageToLabel(n) {
 }
 
 
-//normalizeCodeCmd, 回傳{ mode, label }, mode為'fixed'|'auto'|'system', fixed時label為TextDecoder之正規名稱, 不支援之標籤回null
+//normalizeCodeCmd, 回傳{ mode, label }, mode為'fixed'|'auto'|'system'|'ansi', fixed時label為TextDecoder之正規名稱或內建對照表之標籤(ibmNNN), 不支援之標籤回null
 //  非有效字串(未給、非字串、空字串)視為未設定, 回utf-8, 維持wsemi「無效設定用預設值」慣例
 //  有效字串但無法解碼者回null, 由呼叫端處置: execProcess依K3視為未給而改用預設utf-8(opt.debug為true時警告, 不回顯標籤; ws492f起, 原為於執行前reject並帶標籤)
 function normalizeCodeCmd(codeCmd) {
@@ -76,6 +114,9 @@ function normalizeCodeCmd(codeCmd) {
     }
     if (c === 'system') {
         return { mode: 'system', label: null }
+    }
+    if (c === 'ansi') {
+        return { mode: 'ansi', label: null }
     }
 
     //cpNNN、windows-NNN、NNN
@@ -93,6 +134,11 @@ function normalizeCodeCmd(codeCmd) {
         c = kpAlias[c]
     }
 
+    //ibmNNN, 內建對照表之標籤
+    if (isOemLabel(c)) {
+        return { mode: 'fixed', label: c }
+    }
+
     //check
     if (!isSupportedLabel(c)) {
         return null
@@ -102,9 +148,9 @@ function normalizeCodeCmd(codeCmd) {
 }
 
 
-//getSystemCodePage, 回傳Promise, resolve系統字碼頁對應之TextDecoder標籤, 不會reject
-//  node無API可查系統字碼頁, win32以chcp查詢一次, chcp訊息本身為OEM編碼但編號為ASCII, 取結尾數字即可; 成功則以模組變數快取Promise, 失敗回utf-8且不快取以便下次重試
-//  chcp回報的是主控台(OEM)字碼頁, 原生指令(tasklist、netstat等)之輸出即用此字碼頁; 一般程式寫pipe多用ANSI字碼頁, 中日韓語系兩者相同, 西歐語系為437與1252之別而皆對照為windows-1252
+//getSystemCodePage, 回傳Promise, resolve主控台(OEM)字碼頁對應之解碼標籤, 不會reject
+//  node無API可查字碼頁, win32以chcp查詢一次, chcp訊息本身為OEM編碼但編號為ASCII, 取最後一段數字即可; 成功則以模組變數快取Promise, 失敗回utf-8且不快取以便下次重試
+//  chcp回報的是主控台(OEM)字碼頁, 主控台程式(tasklist、netstat等)之輸出即用此字碼頁; 以ANSI字碼頁寫pipe之程式另以getAnsiCodePage取得
 //  非win32平台一律utf-8
 let pmSystemLabel = null
 function getSystemCodePage() {
@@ -139,9 +185,50 @@ function getSystemCodePage() {
 }
 
 
-//chcpLabel, chcp輸出結尾之字碼頁編號對應之TextDecoder標籤, 取不到回null
+//chcpLabel, chcp輸出之最後一段數字(字碼頁編號)對應之解碼標籤, 取不到回null; 部分語系之訊息以句點結尾(如德文'Aktive Codepage: 850.'), 故容許編號後有非數字之字元
 function chcpLabel(stdout) {
-    let m = /(\d+)\s*$/.exec(String(stdout))
+    let m = /(\d+)\D*$/.exec(String(stdout))
+    return m === null ? null : codePageToLabel(m[1])
+}
+
+
+//getAnsiCodePage, 回傳Promise, resolve系統ANSI字碼頁(ACP)對應之解碼標籤, 不會reject
+//  win32以<SystemRoot>\System32\reg.exe(絕對路徑, 不經shell與PATH)讀登錄檔之ACP值一次, 只讀不寫; 成功則以模組變數快取Promise, 失敗(無法執行、離開碼非0、輸出無ACP、不支援之編號)回utf-8且不快取以便下次重試(同getSystemCodePage)
+//  非win32平台一律utf-8
+let ACP_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage'
+let pmAnsiLabel = null
+function getAnsiCodePage() {
+    if (pmAnsiLabel !== null) {
+        return pmAnsiLabel
+    }
+    let pm = new Promise((resolve) => {
+        if (process.platform !== 'win32') {
+            resolve('utf-8')
+            return
+        }
+        let done = (err, stdout) => {
+            let label = err ? null : acpLabel(stdout)
+            if (label === null) {
+                pmAnsiLabel = null
+                label = 'utf-8'
+            }
+            resolve(label)
+        }
+        try {
+            cp.execFile(`${execSysRoot()}\\System32\\reg.exe`, ['query', ACP_KEY, '/v', 'ACP'], { windowsHide: true, encoding: 'latin1', timeout: 10000 }, done)
+        }
+        catch (err) {
+            done(err)
+        }
+    })
+    pmAnsiLabel = pm
+    return pm
+}
+
+
+//acpLabel, reg.exe query輸出之ACP值對應之解碼標籤, 取不到回null; 值名稱、型別與編號皆為ASCII, 不受語系影響
+function acpLabel(stdout) {
+    let m = /^\s*ACP\s+REG_SZ\s+(\d+)\s*$/m.exec(String(stdout))
     return m === null ? null : codePageToLabel(m[1])
 }
 
@@ -235,7 +322,7 @@ function utf8TailLen(buf) {
 
 
 //createDecoder, 建立單一串流之解碼器, 回傳{ write(buf)->string, end()->string, switched, label }
-//  label為TextDecoder標籤時: 一般串流解碼, 多位元組字元跨chunk由TextDecoder自行暫存
+//  label為TextDecoder標籤或內建對照表之標籤時: 一般串流解碼, 多位元組字元跨chunk由TextDecoder自行暫存
 //  label為'auto'時: 每個chunk先以utf-8嚴格模式判定, 結尾未完整之序列暫存至下個chunk再判, 故合法utf-8之輸出逐chunk即為精確結果;
 //    首次遇到非法序列即改用opt.labelSystem, 自該chunk(含暫存)起以串流方式解碼, switched轉true、label轉為系統字碼頁;
 //    結尾仍暫存有未完整序列者(子程序被殺於字元中間)於end視為utf-8截斷以U+FFFD取代, 不改判為系統字碼頁;
@@ -244,7 +331,7 @@ function createDecoder(label, opt = {}) {
 
     //fixed
     if (label !== 'auto') {
-        let dec = new TextDecoder(label)
+        let dec = newDecoder(label)
         return {
             switched: false,
             label: dec.encoding,
@@ -292,7 +379,7 @@ function createDecoder(label, opt = {}) {
         catch (err) {
             r.switched = true
             r.label = labelSystem
-            decSys = new TextDecoder(labelSystem)
+            decSys = newDecoder(labelSystem)
             return decSys.decode(b, { stream: true })
         }
         if (nTail > 0) {
@@ -326,6 +413,7 @@ let codec = {
     codePageToLabel,
     getSystemCodePage,
     getSystemCodePageSync,
+    getAnsiCodePage,
     utf8TailLen,
     createDecoder,
     decodeAuto,

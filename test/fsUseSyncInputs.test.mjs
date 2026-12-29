@@ -72,7 +72,7 @@ describe(`opt.useSync of the functions whose default is the sync mode`, function
             good: (r) => assert.strict.deepStrictEqual(r, { success: { a: 1 } }),
             bad: (opt) => fsReadJsonCore('', opt),
             msgBad: 'invalid fp: must be a non-empty string',
-            moreBad: { state: 'unreadable' }, //失敗結果另有state(R-FS-JSON-STATE-01)
+            moreBad: { state: 'invalid' }, //失敗結果另有state(R-FS-JSON-STATE-01)
         },
         ...Object.fromEntries([['fsCopyFileCore', fsCopyFileCore, { fs, path }], ['fsCopyFile', fsCopyFile, {}]].map(([k, f, deps]) => [k, {
             deps,

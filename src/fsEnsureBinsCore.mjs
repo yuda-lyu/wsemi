@@ -13,6 +13,7 @@ import chkFsWinName from './_chkFsWinName.mjs'
 import fsDownloadFileVerifyCore from './fsDownloadFileVerifyCore.mjs'
 import envLookup from './_envLookup.mjs'
 import isPidAlive from './isPidAlive.mjs'
+import { CWD_MAX, isWinCwdLong } from './_winCwdLong.mjs'
 import { PID_MAX } from './_execKillKit.mjs'
 
 
@@ -1405,10 +1406,6 @@ async function concatFiles(ctx, fps, fpOut) {
 }
 
 
-//CWD_MAX, Windows子行程工作目錄之路徑長度上限(MAX_PATH 260, 扣除結尾之反斜線與NUL; 2026-12-29實測258可、259起ENOENT; tar.exe進入解壓夾之上限亦同)
-let CWD_MAX = 258
-
-
 //runTar, 執行解壓程式, 回傳{ code, stderr }、{ err, enoent }或{ timeout, exited }
 //逾時(ctx.extractMs)則終止之, 並等其結束至多KILL_WAIT_MS(結束前不回傳, 免得清理暫存夾時解壓程式仍在寫入), exited為是否確認已結束
 function runTar(ctx, name, prog, args, cwd) {
@@ -1535,7 +1532,7 @@ async function tarRun(ctx, e, cwd, arcRel, xRel, members, what) {
             let result = 'enoent' in r ? 'error' : r.timeout ? 'timeout' : 'exit'
             ctx.trace('extracted', { name: e.name, result, code: result === 'exit' && typeof r.code === 'number' ? r.code : null, exited: result === 'timeout' ? r.exited === true : result === 'exit' ? true : null })
         }
-        if (ctx.win32 && ((r.enoent && cwd.length > CWD_MAX) || (typeof r.code === 'number' && r.code !== 0 && ctx.path.join(cwd, xRel).length > CWD_MAX))) {
+        if (ctx.win32 && ((r.enoent && isWinCwdLong(cwd, ctx.path)) || (typeof r.code === 'number' && r.code !== 0 && ctx.path.join(cwd, xRel).length > CWD_MAX))) {
             //Windows之工作目錄過長: 無法啟動者以ENOENT回報(與解壓程式不存在同碼), 只有其下之解壓夾過長者可啟動而進不去(離開碼1); 路徑放cwd欄位, 不進訊息(V20)
             throw extractErr(ctx, e, what, 'the path of the work folder is too long for the extraction program on Windows (see the cwd field of this error); use a shorter cache folder (opt.cacheDir or W_BIN_CACHE)', r.err, { ...more, cwd })
         }

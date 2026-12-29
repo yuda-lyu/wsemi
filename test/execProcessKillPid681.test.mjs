@@ -117,7 +117,7 @@ describe(`排程第681項: execProcessKillPid之子行程不開視窗(windowsHid
             assert.strict.deepStrictEqual(found, {
                 '_execKillSync.mjs': 4, //execProcessKillPid之同步原語(spawnSync): taskkill、ps, 與核對起始時刻(opt.startMs)之PowerShell、含lstart之ps各1處
                 '_execPortPids.mjs': 2,
-                '_execProcessCodec.mjs': 2, //查系統字碼頁: 非同步版exec與同步版spawnSync(issue #338)各1處
+                '_execProcessCodec.mjs': 3, //查主控台字碼頁: 非同步版exec與同步版spawnSync(issue #338)各1處; 查系統ANSI字碼頁(codeCmd: 'ansi', R-EXEC-CODEPAGE-01)之execFile 1處
                 'execCli.mjs': 1,
                 'execCliSession.mjs': 1,
                 'execProcess.mjs': 3,

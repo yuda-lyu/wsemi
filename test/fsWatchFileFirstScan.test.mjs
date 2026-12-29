@@ -6,6 +6,7 @@ import fsWatchFile from '../src/fsWatchFile.mjs'
 import { traceRec } from './tools/timeKit.mjs'
 import { sleep, waitUntil, withFakeChokidar, withSpyChokidar } from './tools/fsWatchKit.mjs'
 import { removeSandbox } from './tools/linkSandbox.mjs'
+import { runChildCase } from './tools/runChildCase.mjs'
 
 
 //規則: R-WATCH-ROOT-LINK-01、R-WATCH-WRITE-01(sgud/rule/rulebook_watch.md)之於fsWatchFile
@@ -111,6 +112,18 @@ describe('fsWatchFile: links and files still being written at the start (R-WATCH
                 assert.deepEqual([kinds(), ms[0].fp, ms[0].stats.size], [['add'], fp, 5])
                 assert.ok(Date.now() - t0 >= 1990)
             })
+        })
+
+    })
+
+    //規格(R-WATCH-WRITE-01): clear()後等待寫入完成之計時器不得留存. 於子行程驗: 等到開始等待(hold)後clear, 監看結束(closed)時之計時器須為0個; 留存者會使行程多活2秒且到期時仍查該檔
+    describe('clear while a file is still being written (child process)', function() {
+
+        it('should leave no timer after clear, and the process can end', function() {
+            let fp = mk()
+            let { r, status } = runChildCase(path.resolve('./test/tools/fsWatchFileClearRunner.mjs'), fp, { timeout: 30000 })
+            assert.deepEqual(r, { held: true, timersHeld: 1, timers: 0, kinds: [] })
+            assert.equal(status, 0)
         })
 
     })

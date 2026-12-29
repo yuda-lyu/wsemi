@@ -613,12 +613,16 @@ describe(`fsWinName`, function() {
             ['fsCreateFolderCore', 'fd', (t, o) => w.fsCreateFolderCore(t, o)],
         ]
 
+        //PARENT, 上層段含冒號等字元者(只Windows): 寫檔函數不於入口拒收而由系統回ENOENT, chkPath先行拒收(使用端回報); 該類不列入對拍, 只核對恰為上層段含冒號者
+        let PARENT = (p) => `invalid ${p}: must not contain a parent folder name with control characters or <>:"|?*`
+
         for (let [fn, p, run] of FNS) {
             for (let [plat, P] of [['win32', path.win32], ['linux', path.posix]]) {
                 it(`${fn}, ${plat}: ${NAMES.length} names × ${Object.keys(POS).length} positions × ${Object.keys(FORMS).length} forms, 0 different (message included)`, function() {
                     let n = 0
                     let refused = 0
                     let prot = 0
+                    let parent = 0
                     let diff = []
                     for (let [form, mk] of Object.entries(FORMS)) {
                         for (let [pos, at] of Object.entries(POS)) {
@@ -631,6 +635,10 @@ describe(`fsWinName`, function() {
                                 n++
                                 prot += isProt ? 1 : 0
                                 refused += got.includes('reserved on Windows') ? 1 : 0
+                                if (got === '' && exp === PARENT(p) && name.includes(':') && ['middle', 'first', 'after .. and .'].includes(pos)) {
+                                    parent++
+                                    continue
+                                }
                                 if (got !== exp) {
                                     diff.push([form, pos, name, got, exp])
                                 }
@@ -638,6 +646,7 @@ describe(`fsWinName`, function() {
                         }
                     }
                     assert.deepEqual(diff.slice(0, 5), [])
+                    assert.equal(plat === 'win32' ? parent > 0 : parent === 0, true, String(parent))
                     assert.equal(n, NAMES.length * 7 * 10)
                     assert.equal(plat === 'win32' ? refused > 500 : refused === 0, true, String(refused)) //兩種結果皆有案例
                     assert.equal(fn === 'fsCreateFolderCore' ? prot === 0 : prot > 0 && prot < n / 4, true, String(prot)) //受保護路徑只占少數, 其餘皆以winName比對
