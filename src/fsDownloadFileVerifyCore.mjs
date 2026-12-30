@@ -1182,7 +1182,7 @@ function joinJob(job, ctx) {
  *
  * 安全相關之參數(影響下載來源、校驗與輸出位置者: urlIn、fpOut、expected之sha256與size、opt.fetch與注入之fs、crypto、Readable、pipeline)給了而無效即E_ARG拒絕(fail-closed), 不改用預設; 包裝物件(new String、new Number、new Boolean)一律無效, 不解包後接受(檢查之值即使用之值); opt.retryOnMismatch、opt.useShare、opt.useSkipIfMatch之非原始布林(含包裝布林)視為未給而改用預設。size為非負安全整數, 或十進位整數字串(前後空白可); 小數、指數、十六進位、帶正負號、超過安全整數之字串為E_ARG。本函數自建之錯誤以身分判定(傳入元件所拋值即使帶同名code, 亦不視為本函數之錯誤: 傳入fs之getter拋出者為E_ARG, 傳入fetch拋出者為E_NETWORK, 先出錯之寫入端為E_FS)。錯誤訊息一律不帶網址、檔案路徑、期望值與實際值(V20), Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'、'TypeError: fetch failed (code ECONNREFUSED)'), cause亦為只含固定詞彙與錯誤碼之Error(不保留原錯誤之path、input、cause鏈); 網址(已遮蔽帳密)、路徑與期望值、實際值、刪不掉之暫存檔位置見錯誤物件之url、fp、expected、actual、leftovers欄位。
  *
- * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限(依執行平台判定)
+ * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpOut: must be a file path'，上層資料夾名之訊息為'invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限(依執行平台判定)。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpOut: must not contain a lone surrogate'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDownloadFileVerify.test.mjs Github}
  * @memberOf wsemi

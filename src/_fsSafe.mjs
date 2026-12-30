@@ -1,5 +1,5 @@
 import get from 'lodash-es/get.js'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
 import isFileName from './isFileName.mjs'

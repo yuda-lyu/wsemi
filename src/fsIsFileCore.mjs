@@ -1,7 +1,7 @@
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import { rePipe, lstatOrFalse, statOrFalse } from './_fsLink.mjs'
 
 

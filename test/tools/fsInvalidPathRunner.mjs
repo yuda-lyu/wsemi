@@ -43,7 +43,7 @@ let snap = () => {
 //ser, 結果序列化(Error→{ __error }, 結果物件內之Error另含code, 函數→'<fn>', undefined→'__undef__', 監看物件→'<watcher>')
 let ser = (v) => {
     if (v instanceof Error) {
-        return { __error: v.message, name: v.name }
+        return { __error: v.message, name: v.name, code: v.code }
     }
     if (v && typeof v === 'object' && typeof v.clear === 'function' && typeof v.on === 'function') {
         return '<watcher>'

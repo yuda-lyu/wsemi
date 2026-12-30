@@ -1,5 +1,5 @@
 import chkValue from './chkValue.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 
 
 //產生JS原始碼檔(模型檔、設定檔等)時, 外來文字(資料庫之表名、欄名、註解等)寫成字串字面值之單一擁有者, 規則見sgud/rule/rulebook_helper.md R-CVJS-01

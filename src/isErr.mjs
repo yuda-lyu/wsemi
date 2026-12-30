@@ -1,5 +1,5 @@
 import isError from 'lodash-es/isError.js'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import isRealError from './_isRealError.mjs'
 
 

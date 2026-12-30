@@ -1,5 +1,5 @@
 import tz from './_tz.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 
 
 //DIS, opt.disambiguation之可選值

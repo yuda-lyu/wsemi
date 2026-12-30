@@ -911,7 +911,7 @@ describe(`fsStateErrShape`, function() {
                 //直接交出字串者: 皆以字面拒收
                 'fsCleanFolderCore.mjs': { error: 1 }, //受保護路徑
                 'fsDeleteFolderCore.mjs': { error: 1 }, //受保護路徑
-                'fsMergeFilesCore.mjs': { 'reject': 1, 'arg fsPlainErr': 1 }, //資料流路徑; 注入之fs所拋而沒有錯誤碼者
+                'fsMergeFilesCore.mjs': { 'arg fsPlainErr': 1 }, //注入之fs所拋而沒有錯誤碼者
                 'fsRenameFolderCore.mjs': { error: 1, throw: 1 }, //具名管道; 既存之受保護路徑(同一式之另一支經fsStateErr)
                 'fsChkFileTargetCore.mjs': { return: 1 }, //判定類函數, 其契約即回傳說明字串
                 //先存於變數者: 具名管道與受保護路徑之訊息, 經查狀態者改以wantErr建立

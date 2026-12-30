@@ -35,7 +35,7 @@ import ensureBinsOpt from './_ensureBinsOpt.mjs'
  *
  * 破壞性變更(wsemi-run10, 規則帳本sgud/rule/rulebook_breaking_39to44.md第42項): 網址之釘選判定收緊(只收版本標籤之資產網址與40碼提交之原始檔網址); 名稱leftovers、manifest、entries、bundles拒收; 主幹模式於主幹清單取不到時先用鏡像之manifest-last.json, 取得之檔不符時另連api.github.com重取; E_OFFLINE_MISSING之missing各項另有bundle; 結果另有不可列舉之manifest、entries、bundles。
  *
- * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限
+ * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid opt.cacheDir: must not contain a parent folder name with control characters or <>:"|?*'。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.cacheDir: must not contain a lone surrogate'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs Github}(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs; 跨程序鎖: test/fsEnsureBinsLock.test.mjs)
  * @memberOf wsemi

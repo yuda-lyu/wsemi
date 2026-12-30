@@ -7,7 +7,7 @@ import pickDiagOpt from './pickDiagOpt.mjs'
 /**
  * 後端nodejs清空資料夾
  *
- * Windows上不建立名稱以點或半形空白結尾、或為不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)之資料夾(路徑之任一段皆同)，其不存在時回傳error為說明字串'invalid fd: must not contain a name that is reserved on Windows or ends with a dot or space'；既存者仍可清空。其他平台不受此限
+ * Windows上不建立名稱以點或半形空白結尾、或為不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)之資料夾(路徑之任一段皆同)，其不存在時回傳error為說明字串'invalid fd: must not contain a name that is reserved on Windows or ends with a dot or space'；任一段含控制字元或<>:"|?*者(磁碟代號、UNC之伺服器名與分享名、\\?\前綴除外)同，訊息為'invalid fd: must not contain a parent folder name with control characters or <>:"|?*'；含孤立代理碼元之路徑(各平台)同，訊息為'invalid fd: must not contain a lone surrogate'；既存者仍可清空。其他平台不受此限
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCleanFolder.test.mjs Github}
  * @memberOf wsemi
@@ -15,7 +15,7 @@ import pickDiagOpt from './pickDiagOpt.mjs'
  * @param {Object} [opt={}] 輸入設定物件，只讀取其logDetail與funLog鍵(fs、path固定為Node內建)，讀取拋錯或非物件者視為未給，預設{}
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsCleanFolderCore
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsCleanFolder] can not clean folder'，detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsCleanFolderCore
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))；資料夾不存在時自動建立；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標存在而不是實體資料夾(檔案、連結等)時不清空並回傳error，其訊息為'invalid fd: must be a folder or not exist'(code：'ENOTDIR')，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等，見fsCleanFolderCore)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不清空亦不建立；資料夾為目前之工作目錄本身或其任一上層者(不論絕對、相對、大小寫、\\?\、8.3短名、網路分享或經連結之寫法，以實際位置與檔案識別判定)回傳error說明字串'invalid fd: must not be the working directory or contain it'，不清空；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))；資料夾不存在時自動建立；資料夾內之連結(符號連結、junction，含目標已不存在者)只移除連結本身不跟隨；目標存在而不是實體資料夾(檔案、連結等)時不清空並回傳error，其訊息為'invalid fd: must be a folder or not exist'(code：'ENOTDIR')，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等，見fsCleanFolderCore)不查狀態即回傳error說明字串'invalid fd: must be a folder or not exist'，不清空亦不建立；資料夾為目前之工作目錄本身或其任一上層者(不論絕對、相對、大小寫、\\?\、8.3短名、網路分享或經連結之寫法，以實際位置與檔案識別判定)回傳error說明字串'invalid fd: must not be the working directory or contain it'，不清空；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；失敗源自作業系統或Node之原生錯誤者，結果物件另附不可列舉之cause(原錯誤，含路徑，只供程式內使用，不可原樣寫入記錄或回應；其code可與error之code不同，如上層路徑之某一段為檔案者error之code為'ENOTDIR'而cause之code可為'EEXIST')，由本函數自行判定者(引數無效之說明字串、種類不符、路徑已存在之'EEXIST'等)沒有cause：要取原因時，有cause取cause，否則取error
  * @example
  * need test in nodejs.
  *

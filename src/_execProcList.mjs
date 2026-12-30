@@ -4,7 +4,7 @@
 //    固定語系使lstart可解析(LC_ALL=C會把非ASCII之行程名印成?, C.UTF-8不存在之系統退回C); 固定UTC使lstart無夏令時間重複時段之歧義; 各欄各用一個-o(procps手冊: 合併寫法隨personality而異)
 //  不取命令列(命令列可能含憑證)
 
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
 import isThenable from './isThenable.mjs'

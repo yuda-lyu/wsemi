@@ -777,7 +777,7 @@ function buildCtx(opt, col) {
         //安全相關opt(影響是否連網、下載來源、取哪些檔: mirror、offline、fetch、names、floatingManifestUrl)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(W-09, 規則帳本R-BIN-ENSURE-01); 非安全opt(onProgress)非預期時視為未給而改用預設(K3), 不報錯
         //cacheDir, 決定寫入目標(下載快取之寫入與解壓位置)之鍵, 為dspec K3之例外(主控裁定, 第802項①; 規則帳本R-OPT-WRITE-TARGET-01): 未給(undefined、null)改走W_BIN_CACHE或<pkgRoot>/bin-cache, 給了而無效(非原始字串〔含包裝String〕、空字串或只有空白、含NUL)即E_ARG(V19, 不帶輸入值, 先於讀清單、連網與建立資料夾), 不靜默改走環境變數或預設夾; 其餘採用原值, 不去除首尾空白
         if (given(o.cacheDir)) {
-            let msgCache = chkFsPath(typeof o.cacheDir === 'string' && o.cacheDir.trim() === '' ? '' : o.cacheDir, 'opt.cacheDir') || chkFsWinName(o.cacheDir, 'opt.cacheDir', { path: pathRaw }) //含Windows上其他程式無法開啟或刪除之名稱者亦無效(R-FS-WINNAME-01)
+            let msgCache = chkFsPath(typeof o.cacheDir === 'string' && o.cacheDir.trim() === '' ? '' : o.cacheDir, 'opt.cacheDir') || chkFsWinName(o.cacheDir, 'opt.cacheDir', { path: pathRaw }, true) //含Windows上其他程式無法開啟或刪除之名稱者亦無效(R-FS-WINNAME-01)
             if (msgCache !== null) {
                 throw bad(msgCache)
             }
@@ -785,7 +785,7 @@ function buildCtx(opt, col) {
         else {
             //未給cacheDir者, 快取夾實際所取之來源(W_BIN_CACHE優先, 其次pkgRoot; 同loadBase之cacheRoot)同一判定, 訊息指出來源而不帶其值
             let [v, name] = o.envCache !== '' ? [o.envCache, 'W_BIN_CACHE'] : [o.pkgRoot, 'opt.pkgRoot']
-            let msgCache = chkFsPath(v, name) || chkFsWinName(v, name, { path: pathRaw })
+            let msgCache = chkFsPath(v, name) || chkFsWinName(v, name, { path: pathRaw }, true)
             if (msgCache !== null) {
                 throw bad(msgCache)
             }
@@ -3373,7 +3373,7 @@ function setRejectText(e) {
  *
  * 破壞性變更(wsemi-run10, 規則帳本sgud/rule/rulebook_breaking_39to44.md第42項): 網址之釘選判定收緊(只收版本標籤之資產網址與40碼提交之原始檔網址); 名稱leftovers、manifest、entries、bundles拒收; 主幹模式於主幹清單取不到時先用鏡像之manifest-last.json, 取得之檔不符時另連api.github.com重取; E_OFFLINE_MISSING之missing各項另有bundle; 結果另有不可列舉之manifest、entries、bundles。
  *
- * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
+ * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid opt.cacheDir: must not contain a parent folder name with control characters or <>:"|?*'。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.cacheDir: must not contain a lone surrogate'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs Github}(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs)
  * @memberOf wsemi

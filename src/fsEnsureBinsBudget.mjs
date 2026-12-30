@@ -15,7 +15,7 @@ import ensureBinsOpt from './_ensureBinsOpt.mjs'
  *
  * 他程序正在取得同一單位時, fsEnsureBins先等候其完成(上限即本預算)再重新檢查快取, 持有者失敗時才自行取得, 故並行之首次取得最壞約為本預算之兩倍(兩個程序競爭同一單位: 先等他方持鎖取得至其預算, 他方失敗後自行取得再一個預算)。預設不倍乘(只回傳單一程序取得之預算); 使用端之測試等會有程序同時取得同一單位者, 給opt.concurrent為true取得並行(兩個程序競爭同一單位)時之最壞: 2×(各單位預算之和)＋取主幹清單之上限(主幹模式且非離線者; 各程序於取鎖前各取一次、不在他方持鎖之等候內, 故不乘2)。不計等候期間持有者連續更換(每換一個持有者重新起算等候上限)之情形。
  *
- * 清單與選項之格式與檢核同fsEnsureBins(manifest為清單物件或JSON檔路徑, opt.pkgRoot必填, opt.names選取部分檔), 無效時同步拋出同樣之帶code之Error('E_ARG'、'E_MANIFEST', 訊息同fsEnsureBins; 快取資料夾取自W_BIN_CACHE或opt.pkgRoot而於Windows含保留裝置名、或以點或半形空白結尾之名稱者亦同); 環境變數(W_BIN_MIRROR、W_BIN_OFFLINE)由process.env讀取, 可以opt.env取代(變數名之大小寫判定同fsEnsureBins)。
+ * 清單與選項之格式與檢核同fsEnsureBins(manifest為清單物件或JSON檔路徑, opt.pkgRoot必填, opt.names選取部分檔), 無效時同步拋出同樣之帶code之Error('E_ARG'、'E_MANIFEST', 訊息同fsEnsureBins; 快取資料夾取自W_BIN_CACHE或opt.pkgRoot而含孤立之代理碼元，或於Windows含保留裝置名、以點或半形空白結尾之名稱、控制字元或<>:"|?*之段者亦同); 環境變數(W_BIN_MIRROR、W_BIN_OFFLINE)由process.env讀取, 可以opt.env取代(變數名之大小寫判定同fsEnsureBins)。
  *
  * 使用端之設定opt.callerOpt(第1188項①, 規則帳本R-BIN-ENSURE-01規則24)之處置同fsEnsureBins(套件端傳入pkgRoot與callerOpt, 本函數只用其中之pkgRoot、names、mirror、offline、env、totalMs、stallMs、concurrent與注入之模組): 未給(undefined、null)與不給相同; 一般物件者其自有字串鍵屬性(不含pkgRoot、floatingManifestUrl、callerOpt、path、fs、crypto、Readable、pipeline、spawn, 外層之opt已給非undefined者以外層為準)視同直接給在opt, 每鍵只讀一次; 非一般物件(字串、數字、布林含false、函數、陣列、類別實例等)或不可讀(已撤銷之Proxy、取鍵或取值之存取器拋錯)者同步拋出code為'E_ARG'、step為'argument'、訊息恰為'invalid opt: must be a readable object'(無前綴與cause)之Error, 先於讀取清單。
  *

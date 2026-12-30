@@ -1,14 +1,14 @@
 import get from 'lodash-es/get.js'
 import chkPath from './chkPath.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import safeText from './_safeText.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import fsParentDir from './_fsParentDir.mjs'
 import { fpMsgOf, resolveTar, parentErrOf } from './_fsWriteAtomic.mjs'
-import { readBool, tmpPathOf, FOLLOW_FS, FOLLOW_PATH } from './_fsSafe.mjs'
-import { hasBadWinParent, segsOf } from './_winNameRule.mjs'
+import { readBool, FOLLOW_FS, FOLLOW_PATH } from './_fsSafe.mjs'
+import { segsOf } from './_winNameRule.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
 import { statOrNull, statFollowOrNull } from './_fsLink.mjs'
 import { utf8Len } from './_tmpName.mjs'
@@ -157,47 +157,20 @@ function chkState(fp, { fs, path }) {
 }
 
 
-//reBadWinChar, Windows不允許於檔名之字元(冒號另行判定: 其後為資料流名稱)
-let reBadWinChar = /[\u{0}-\u{1f}<>"|?*]/u // eslint-disable-line no-control-regex
-
-
-//winNameCode, Windows之最末段名稱能否由原子寫入建立(暫存檔為同名加尾碼, 再改名): 可者回'', 否則回將得之錯誤碼
-//  含冒號者為資料流: 暫存檔建得成資料流者改名得EINVAL, 其餘(冒號起首、再含冒號、暫存名截短後已不含冒號)得ENOENT; 以冒號結尾者於建立上層時即失敗(writeErrOf)
-function winNameCode(tar, path) {
-    let base = path.basename(tar)
-    let i = base.indexOf(':')
-    if (reBadWinChar.test(i < 0 ? base : base.slice(0, i))) {
-        return 'ENOENT'
-    }
-    if (i < 0) {
-        return base.length > NAME_MAX ? 'ENAMETOOLONG' : ''
-    }
-    let isStream = i > 0 && !base.slice(i + 1).includes(':') && path.basename(tmpPathOf(tar)).includes(':')
-    return isStream ? 'EINVAL' : 'ENOENT'
-}
-
-
-//writeErrOf, 原子寫入至tar(resolveTar已放行)時作業系統將回報之失敗, 只看路徑與目前之狀態: 可寫入回null, 否則回[說明, 錯誤碼]
+//writeErrOf, 原子寫入至tar(resolveTar已放行, 故名稱不含Windows不允許之字元)時作業系統將回報之失敗, 只看路徑與目前之狀態: 可寫入回null, 否則回[說明, 錯誤碼]
 //  次序同寫入之步驟: 建立上層資料夾、建立暫存檔、改名就位. 權限、占用、磁碟空間不在判定之內
 function writeErrOf(tar, { fs, path }) {
     let win32 = path.sep === '\\'
-    if (win32 && tar.endsWith(':')) {
-        return ['must be a file path', 'ENOENT'] //fsParentDir所推得之上層本身即含冒號而建立不了
-    }
     let under = chkAncestor(tar, { fs, path })
-    if (under === '' && win32 && (hasBadWinParent(tar) || segsOf(tar, true).slice(0, -1).some((s) => s.length > NAME_MAX))) {
-        under = 'ENOENT' //既存之上層為資料夾, 而其下有建立不了之上層名稱
+    if (under === '' && win32 && segsOf(tar, true).slice(0, -1).some((s) => s.length > NAME_MAX)) {
+        under = 'ENOENT' //既存之上層為資料夾, 而其下有過長之上層名稱
     }
     if (under !== '') {
         return ['must be under a folder', under]
     }
     if (win32) {
-        let code = winNameCode(tar, path)
-        if (code === 'ENAMETOOLONG') {
+        if (path.basename(tar).length > NAME_MAX) {
             return ['file name too long', 'ENOENT'] //Windows回報名稱過長之錯誤碼為ENOENT
-        }
-        if (code !== '') {
-            return ['must be a file path', code]
         }
         if (isReadOnly(tar, fs, true)) {
             return ['must not be read-only', 'EPERM'] //其他平台以改名取代只需資料夾之寫入權限, 不拒收

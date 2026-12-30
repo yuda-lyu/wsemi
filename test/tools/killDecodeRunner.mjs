@@ -1,6 +1,6 @@
 //killDecodeRunner.mjs: taskkill錯誤輸出解碼之子行程執行器(約定同runChildCase: node <runner> <caseName> [exitMode], 結果一行'@@R@@'JSON)
 //  每案一個全新行程: 系統字碼頁以模組變數快取, 須自未查過之狀態起算
-//  替身: child_process之spawn、spawnSync、exec全部換成假函數並記錄呼叫, 一律不呼叫真實函數, 故不可能起taskkill、chcp或結束任何行程; process.kill亦換成無動作
+//  替身: child_process之spawn、spawnSync、execFile全部換成假函數並記錄呼叫, 一律不呼叫真實函數, 故不可能起taskkill、chcp或結束任何行程; process.kill亦換成無動作
 //  win32之路徑以process.platform='win32'驗證(非Windows主機亦同); 環境變數WSEMI_KILLDEC_SRC指定被測src資料夾(修前紅用), 未給為本檔往上兩層之src/
 import cp from 'child_process'
 import path from 'path'
@@ -59,8 +59,8 @@ cp.spawnSync = (prog, args, o) => {
     return { status: killStatus, stderr: killStderr, stdout: Buffer.alloc(0) }
 }
 
-cp.exec = (cmd, o, cb) => {
-    rec('exec', cmd, o)
+cp.execFile = (prog, args, o, cb) => {
+    rec('execFile', prog, o)
     let err = chcp.mode === 'ok' || chcp.mode === 'nodigits' ? null : new Error('chcp failed')
     let out = chcp.mode === 'nodigits' ? '???\r\n' : chcp.out
     if (chcp.mode === 'throw') {
@@ -91,17 +91,17 @@ let cases = {
     //asyncCp950, cp950之錯誤輸出: 以系統字碼頁解碼; 第二次呼叫沿用快取
     async asyncCp950() {
         let detail = await asyncKill({ returnDetail: true })
-        let n1 = nChcp('exec')
+        let n1 = nChcp('execFile')
         let rejected = await asyncKill()
-        let n2 = nChcp('exec')
-        return { detail: detail.v, rejected, n1, n2, chcpCall: calls.find((c) => c.fn === 'exec') }
+        let n2 = nChcp('execFile')
+        return { detail: detail.v, rejected, n1, n2, chcpCall: calls.find((c) => c.fn === 'execFile'), sysRoot: process.env.SystemRoot || 'C:\\Windows' }
     },
 
     //asyncUtf8, 合法utf-8者原樣且不查字碼頁
     async asyncUtf8() {
         killStderr = UTF8
         let detail = await asyncKill({ returnDetail: true })
-        return { detail: detail.v, n: nChcp('exec') }
+        return { detail: detail.v, n: nChcp('execFile') }
     },
 
     //asyncChcpFail, 查字碼頁失敗回退utf-8, 且失敗不快取
@@ -109,10 +109,10 @@ let cases = {
         chcp.mode = 'fail'
         let detail = await asyncKill({ returnDetail: true })
         let rejected = await asyncKill()
-        return { detail: detail.v, rejected, n: nChcp('exec'), fallback: CP950.toString('utf8') }
+        return { detail: detail.v, rejected, n: nChcp('execFile'), fallback: CP950.toString('utf8') }
     },
 
-    //asyncChcpThrow, exec同步拋錯亦回退utf-8, 不外拋
+    //asyncChcpThrow, execFile同步拋錯亦回退utf-8, 不外拋
     async asyncChcpThrow() {
         chcp.mode = 'throw'
         let detail = await asyncKill({ returnDetail: true })
@@ -140,7 +140,7 @@ let cases = {
         killStatus = 0
         let detail = await asyncKill({ returnDetail: true })
         let resolved = await asyncKill()
-        return { detail: detail.v, resolved, n: nChcp('exec') }
+        return { detail: detail.v, resolved, n: nChcp('execFile') }
     },
 
     //syncCp950, cp950之錯誤輸出: 同步查詢系統字碼頁並解碼; 第二次呼叫沿用快取
@@ -208,13 +208,13 @@ let cases = {
     async syncThenAsync() {
         let s = await syncKill()
         let a = await asyncKill({ returnDetail: true })
-        return { s, a: a.v, nSync: nChcp('spawnSync'), nAsync: nChcp('exec') }
+        return { s, a: a.v, nSync: nChcp('spawnSync'), nAsync: nChcp('execFile') }
     },
 
     async asyncThenSync() {
         let a = await asyncKill({ returnDetail: true })
         let s = await syncKill()
-        return { s, a: a.v, nSync: nChcp('spawnSync'), nAsync: nChcp('exec') }
+        return { s, a: a.v, nSync: nChcp('spawnSync'), nAsync: nChcp('execFile') }
     },
 
     //syncRelativeSystemRoot, SystemRoot為相對路徑時查字碼頁仍以絕對路徑起chcp.com(R-EXEC-ABSPATH-01)

@@ -23,6 +23,19 @@ let win = { path: path.win32 }
 let posix = { path: path.posix }
 
 
+//規則8之訊息: 孤立之代理碼元(各平台), Windows不允許於名稱之字元(最末段為檔案者MSG_FILE, 其餘MSG_PARENT)
+let MSG_LONE = (name) => `invalid ${name}: must not contain a lone surrogate`
+let MSG_FILE = (name) => `invalid ${name}: must be a file path`
+let MSG_PARENT = (name) => `invalid ${name}: must not contain a parent folder name with control characters or <>:"|?*`
+
+
+//CHARS, 含Windows不允許之字元之名稱(冒號起為資料流); LONES, 含孤立之代理碼元之名稱(以碼元組出, 原始碼內不直接寫)
+let CHARS = ['xx:s', 'xx:', ':s', 'xx:s:$DATA', 'x?y', 'x*', 'x|y', '<x', 'x>', 'x"y', 'x\ty', `x${String.fromCharCode(1)}`, `${String.fromCharCode(31)}x`]
+let HI = String.fromCharCode(0xd83d)
+let LO = String.fromCharCode(0xde00)
+let LONES = [`x${HI}`, `${LO}x`, `${LO}${HI}`, `x${HI}y.txt`]
+
+
 //BAD, 拒絕之名稱: 不含副檔名之保留裝置名、以點或半形空白結尾、整段為空白、NTFS資料流寫法之前段
 let BAD = ['NUL', 'con', 'COM1', 'LPT\xB9', 'CONIN$', 'a.', 'a ', ' ', '...', 'a.:s', 'a :s', 'a.::$DATA', 'NUL:s']
 
@@ -130,7 +143,7 @@ let SITES = [
         ws.write('x')
         await ws.end()
         return pm
-    }, { how: 'reject', noParent: true }],
+    }, { how: 'einval', noParent: true }],
     ['fsCopyFile', 'fpTar', (f, t, o) => f(J('s.txt'), t, o), { how: 'result', core: true, sync: true }],
     ['fsCopyFileSafe', 'fpTar', (f, t, o) => f(J('s.txt'), t, o), { how: 'result', core: true }],
     ['fsMergeFiles', 'fpOut', (f, t, o) => f([J('s.txt')], t, o), { how: 'reject', core: true }],
@@ -199,7 +212,7 @@ let wantOf = ([, param, , o], msg = MSG(param)) => {
     if (o.how === 'reject') {
         return ['throw', 'string', msg]
     }
-    return ['throw', 'Error', (o.pre || '') + msg, o.how === 'earg' ? 'E_ARG' : undefined]
+    return ['throw', 'Error', (o.pre || '') + msg, { earg: 'E_ARG', einval: 'EINVAL' }[o.how]]
 }
 
 
@@ -257,7 +270,7 @@ describe(`fsWinName`, function() {
                     assert.equal(chk(mk(name, 'b.txt'), 'opt.fdLog', win), MSG('opt.fdLog'), `first ${name}`)
                     assert.equal(chk(mk('d', name) + '\\', 'fp', win), MSG('fp'), `with a trailing separator ${name}`)
                 }
-                for (let name of ['ok1', 'ok1:s']) {
+                for (let name of ['ok1', `${HI}${LO}`, 'x\x7f']) {
                     assert.equal(chk(mk('d', name), 'fp', win), null)
                     assert.equal(chk(mk('d', name, 'b.txt'), 'fp', win), null)
                     assert.equal(chk(mk(name, 'b.txt'), 'fp', win), null)
@@ -268,7 +281,7 @@ describe(`fsWinName`, function() {
         it(`accepts names that other programs can open: with an extension, names that only look alike, a full-width space, and the roots themselves`, function() {
             for (let p of [
                 'con.txt', 'nul.tar.gz', 'NUL .txt', 'COM1.log', '.gitignore', '..a', 'a.b', 'COM10', 'CONSOLE', 'NULL', 'COM', '\u3000', 'a\u3000',
-                '.', '..', './', '../', '..\\x', '.\\x', '..\\..\\x', './..', 'C:', 'C:\\', 'C:/', '/', '\\', 'C:..\\x', '\\\\srv\\share', '\\\\srv\\share\\', '\\\\srv.\\share \\x', '\\\\?\\UNC\\srv.\\share \\x', '//?/unc/srv./share /x', '\\\\?\\C:\\', '\\\\?\\C:', 'a//b', 'a:', ':s',
+                '.', '..', './', '../', '..\\x', '.\\x', '..\\..\\x', './..', 'C:', 'C:\\', 'C:/', '/', '\\', 'C:..\\x', '\\\\srv\\share', '\\\\srv\\share\\', '\\\\srv.\\share \\x', '\\\\?\\UNC\\srv.\\share \\x', '//?/unc/srv./share /x', '\\\\?\\C:\\', '\\\\?\\C:', 'a//b', 'a:',
             ]) {
                 assert.equal(chk(p, 'fp', win), null, JSON.stringify(p))
             }
@@ -317,6 +330,67 @@ describe(`fsWinName`, function() {
             for (let opt of [undefined, null, {}, { path: null }, { path: {} }, { path: { sep: process.platform === 'win32' ? '/' : '\\' } }, { path: p.proxy }]) {
                 assert.equal(chk('d/a.', 'fp', opt), exp)
             }
+        })
+
+        it(`names with a character that Windows does not allow: refused in every position and form; the message depends on whether the path itself is a file or a folder; a reserved name in the same path is reported first`, function() {
+            for (let [form, mk] of Object.entries(FORMS)) {
+                for (let name of CHARS) {
+                    let info = `${form} ${JSON.stringify(name)}`
+                    assert.equal(chk(mk('d', name), 'fp', win), MSG_FILE('fp'), info)
+                    assert.equal(chk(mk('d', name), 'fd', win, true), MSG_PARENT('fd'), info)
+                    for (let isFolder of [false, true]) {
+                        assert.equal(chk(mk('d', name, 'b.txt'), 'fp', win, isFolder), MSG_PARENT('fp'), info)
+                        assert.equal(chk(mk(name, 'b.txt'), 'fp', win, isFolder), MSG_PARENT('fp'), info)
+                        assert.equal(chk(mk('d', name, 'a.'), 'fp', win, isFolder), MSG('fp'), info)
+                        assert.equal(chk(mk('d', 'NUL', name), 'fp', win, isFolder), MSG('fp'), info)
+                        assert.equal(chk(mk('d', name, '..', 'b.txt'), 'fp', win, isFolder), null, info) //與'..'相消之段不判定('\\\\?\\'寫法亦同: Node交給系統前即消去)
+                        assert.equal(chk(mk('d', name), 'fp', posix, isFolder), null, info)
+                    }
+                    assert.equal(chk(mk(name, name), 'fp', win), MSG_FILE('fp'), info) //兩處皆有者先報最末段
+                }
+            }
+            for (let p of ['\\\\s?v\\sh*re\\x', '//?/unc/s?v/sh*re/x', '\\\\.\\pipe\\a:b', '\\\\?\\pipe\\a?b\\c|d']) { //伺服器名、分享名與本機具名管道不在判定之列
+                assert.equal(chk(p, 'fp', win), null, p)
+            }
+        })
+
+        it(`half of a surrogate pair is refused on every platform, before the names; a whole pair is accepted`, function() {
+            for (let mk of Object.values(FORMS)) {
+                for (let name of LONES) {
+                    for (let p of [mk('d', name), mk('d', name, 'b.txt'), mk(name, 'b.txt'), mk('NUL', name), mk('a?b', name)]) {
+                        for (let isFolder of [false, true]) {
+                            assert.deepEqual([chk(p, 'fp', win, isFolder), chk(p, 'fp', posix, isFolder)], [MSG_LONE('fp'), MSG_LONE('fp')])
+                        }
+                    }
+                }
+            }
+            assert.equal(chk(`\\\\.\\pipe\\${HI}`, 'fp', win), MSG_LONE('fp')) //具名管道亦同
+            assert.equal(chk(`d/${HI}${LO}`, 'fp', posix), null)
+        })
+
+        it(`a path refused here is refused by chkPath with { file: true }: random paths, with the same message for a half of a surrogate pair and for the last part`, function() {
+            let seed = 1973
+            let rnd = (n) => {
+                seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
+                return (seed >>> 8) % n
+            }
+            let segs = ['a', 'b.txt', '..', '.', '', ' a', 'C:', 'C:x', '\\\\?\\C:', '\\\\srv\\share', 'x\x7f', '\u4e2d', ...CHARS, ...LONES]
+            let ns = { ok: 0, last: 0, parent: 0, lone: 0 }
+            for (let i = 0; i < 20000; i++) {
+                let ps = Array.from({ length: 1 + rnd(4) }, () => segs[rnd(segs.length)])
+                let t = ps.join(rnd(2) === 0 ? '/' : '\\')
+                if (t === '' || (chkPath(t, 'fp', { file: true, platform: 'win32' }) === MSG_FILE('fp') && /(^|[\\/])(\.{1,2})?$/.test(t))) {
+                    continue //受保護路徑由寫檔函數先行拒收
+                }
+                for (let [o, platform] of [[win, 'win32'], [posix, 'linux']]) {
+                    let a = chk(t, 'fp', o)
+                    let b = chkPath(t, 'fp', { file: true, platform }) || null
+                    let isProt = b === MSG_FILE('fp') && a !== MSG_FILE('fp') //根等受保護路徑, 與非Windows時最末段之字元(opt.file固定套Windows之檔名規則)
+                    assert.ok(a === b || isProt, JSON.stringify([t, platform, a, b]))
+                    ns[a === null ? 'ok' : a === MSG_FILE('fp') ? 'last' : a === MSG_LONE('fp') ? 'lone' : 'parent']++
+                }
+            }
+            assert.ok(ns.last > 500 && ns.parent > 500 && ns.lone > 500, JSON.stringify(ns)) //前提: 各種結果皆有
         })
 
         it(`takes linear time: 160000 spaces, dots or separators against 20000 (CPU time of the process)`, function() {
@@ -428,6 +502,56 @@ describe(`fsWinName`, function() {
                 }
             })
         }
+
+        //規則8: 孤立之代理碼元、Windows不允許於名稱之字元; 全部站點 × 名稱 × 末段與中間段 × 三種寫法
+        let FOLDERS = ['fsEnsureBins', 'fsCreateFolder', 'fsRenameFolder', 'fsRenameFolderSafe', 'fsCopyFolder', 'fsCopyFolderSafe', 'fsSyncFolder', 'fsTask', 'fsTaskCp', 'fsSrlog', 'fsEvem'] //路徑本身為資料夾者
+        for (let site of SITES) {
+            let [name, param] = site
+            it(`${name}(${param}): refuses each of the ${CHARS.length} names with a character that Windows does not allow and the ${LONES.length} names with half of a surrogate pair, before any state is read; nothing is created`, async function() {
+                let old = tree()
+                await inBase(async () => {
+                    for (let [title, run] of waysOf(site)) {
+                        for (let [form, at] of Object.entries(PLACES)) {
+                            for (let bad of [...CHARS, ...LONES]) {
+                                for (let [pos, t] of [['last', at(bad)], ['middle', at(bad, 'b.txt')]]) {
+                                    let [r, n] = await counted(() => failOf(() => run(t)))
+                                    let msg = MSG_PARENT(param)
+                                    if (LONES.includes(bad)) {
+                                        msg = MSG_LONE(param)
+                                    }
+                                    else if (pos === 'last' && !FOLDERS.includes(name)) {
+                                        msg = name === 'fsDownloadFileVerify' && bad.includes(':') ? `invalid fpOut: must have a file name that does not contain ':'` : MSG_FILE(param)
+                                    }
+                                    assert.deepEqual([r, n], [wantOf(site, msg), { reads: [], writes: [] }], `${title}, ${form}, ${pos}, ${JSON.stringify(bad)}`)
+                                }
+                            }
+                        }
+                    }
+                })
+                assert.deepEqual([tree(), nFetch], [old, 0])
+            })
+        }
+
+        it(`two different names with half of a surrogate pair no longer end in the same file, and a data stream name leaves no empty file`, async function() {
+            let old = tree()
+            for (let f of ['fsWriteText', 'fsWriteTextAtomic', 'fsCreateFile', 'fsAppendLine']) {
+                let rs = [`k${HI}`, `k${LO}`, 'k:s'].map((n) => w[f](J('d', n), n))
+                assert.deepEqual(rs.map((r) => r.error), [MSG_LONE('fp'), MSG_LONE('fp'), MSG_FILE('fp')], f)
+                assert.deepEqual(tree(), old, f)
+            }
+            assert.equal(w.fsWriteText(J('d', `k${HI}${LO}`), 'x').error, undefined) //對照: 完整之代理對
+            assert.deepEqual(fs.readdirSync(long('d')), [`k${HI}${LO}`])
+        })
+
+        it(`fsCleanFolder: a folder that does not exist and has such a name is refused after its state is read once and is not created`, async function() {
+            for (let name of ['fsCleanFolder', 'fsCleanFolderCore']) {
+                for (let bad of [...CHARS, ...LONES]) {
+                    let [r, n] = await counted(() => failOf(async () => w[name](J('d') + `\\${bad}`, { fs, path })))
+                    assert.deepEqual([r, n.writes], [['result', 'string', LONES.includes(bad) ? MSG_LONE('fd') : MSG_PARENT('fd')], []], `${name} ${JSON.stringify(bad)}`)
+                }
+            }
+            assert.deepEqual(fs.readdirSync(long('d')), [])
+        })
 
         it(`a path that starts with \\\\?\\ is refused also when '..' follows the name (the system does not remove '..' there)`, async function() {
             for (let site of SITES) {
@@ -613,9 +737,6 @@ describe(`fsWinName`, function() {
             ['fsCreateFolderCore', 'fd', (t, o) => w.fsCreateFolderCore(t, o)],
         ]
 
-        //PARENT, 上層段含冒號等字元者(只Windows): 寫檔函數不於入口拒收而由系統回ENOENT, chkPath先行拒收(使用端回報); 該類不列入對拍, 只核對恰為上層段含冒號者
-        let PARENT = (p) => `invalid ${p}: must not contain a parent folder name with control characters or <>:"|?*`
-
         for (let [fn, p, run] of FNS) {
             for (let [plat, P] of [['win32', path.win32], ['linux', path.posix]]) {
                 it(`${fn}, ${plat}: ${NAMES.length} names × ${Object.keys(POS).length} positions × ${Object.keys(FORMS).length} forms, 0 different (message included)`, function() {
@@ -631,14 +752,11 @@ describe(`fsWinName`, function() {
                                 let r = run(t, { fs: makeMemFs(P, {}).fs, path: P, crypto })
                                 let got = typeof r.error === 'string' && r.error.startsWith('invalid f') ? r.error : '' //入口之拒收; 其餘(寫成或fs之錯誤)為放行
                                 let isProt = got === `invalid ${p}: must be a file path`
-                                let exp = chkPath(t, p, { [isProt ? 'file' : 'winName']: true, platform: plat })
+                                let exp = chkPath(fn === 'fsCreateFolderCore' ? `${t}\\b` : t, p, { [isProt ? 'file' : 'winName']: true, platform: plat }) //資料夾本身之名稱即其內項目之上層段
                                 n++
                                 prot += isProt ? 1 : 0
                                 refused += got.includes('reserved on Windows') ? 1 : 0
-                                if (got === '' && exp === PARENT(p) && name.includes(':') && ['middle', 'first', 'after .. and .'].includes(pos)) {
-                                    parent++
-                                    continue
-                                }
+                                parent += got === MSG_PARENT(p) ? 1 : 0
                                 if (got !== exp) {
                                     diff.push([form, pos, name, got, exp])
                                 }
@@ -763,6 +881,31 @@ describe(`fsWinName`, function() {
                 }
             })
         }
+
+        it(`names with a character that Windows does not allow: created as written with '/' as the separator, refused with '\\'; half of a surrogate pair is refused with both; nothing is written`, async function() {
+            for (let [name, param, run] of CORES) {
+                for (let last of [true, false]) {
+                    for (let bad of CHARS) {
+                        let k = mem(P)
+                        let t = last ? P.join(k.d, bad) : P.join(k.d, bad, 'b')
+                        assert.deepEqual([await failOf(async () => run(w[name], k, t)), k.m.has(t)], [null, true], `${name} posix ${JSON.stringify(t)}`)
+
+                        k = mem(W)
+                        let n = k.m.ops.length
+                        let r = await failOf(async () => run(w[name], k, `${k.d}\\${bad}${last ? '' : '\\b'}`))
+                        assert.deepEqual([r[2], k.m.ops.length], [last && !/Folder/.test(name) ? MSG_FILE(param) : MSG_PARENT(param), n], `${name} win32 ${JSON.stringify(t)}`)
+                    }
+                    for (let bad of LONES) {
+                        for (let p of [P, W]) {
+                            let k = mem(p)
+                            let n = k.m.ops.length
+                            let r = await failOf(async () => run(w[name], k, last ? p.join(k.d, bad) : p.join(k.d, bad, 'b')))
+                            assert.deepEqual([r[2], k.m.ops.length], [MSG_LONE(param), n], `${name} ${p.sep}`)
+                        }
+                    }
+                }
+            }
+        })
 
         it(`fsWriteJsonCore checks the name before it serializes the value, so that toJSON of the value is not called for a name that is refused`, function() {
             let n = 0

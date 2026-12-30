@@ -867,7 +867,7 @@ describe(`fsMergeFiles 核對各切片能否讀取(R-FS-MERGE-CHK-01)`, function
 
 describe(`fsMergeFiles 輸出為某檔之資料流(R-FS-MERGE-CHK-01規則7)`, function() {
 
-    let MSG = 'invalid fpOut: must be a file or not exist'
+    let MSG = 'invalid fpOut: must be a file path'
     let settleOf = (p) => p.then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v }))
 
     //rec, 只記錄之替身: 任何fs呼叫皆記入calls(狀態一律回報為檔案), 開檔之路徑另記入

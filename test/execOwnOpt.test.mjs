@@ -186,7 +186,7 @@ describe(`opt只讀自有屬性(第1176項, dspec V4, R-EXEC-OWNOPT-01)`, functi
 
         it(`should report the fixed message for execCliJsonFile (failure object), execProcess and execProcessPortPids (rejection string), and throw it from buildSpawnArgs on win32`, async function() {
             //修前此類函數於讀第一個鍵時即因opt本身不可讀而回報固定訊息(execCli、execCliSession、execCliJsonRpc則依批6裁定③視為未給, 由各自之測試釘住)
-            assert.strict.deepStrictEqual(await execCliJsonFile(revoked()), { status: 'error', message: MSG })
+            assert.strict.deepStrictEqual(await execCliJsonFile(revoked()), { status: 'error', message: MSG, failReason: 'params' })
             assert.strict.deepStrictEqual(await execProcess('node', ['-v'], revoked()).then(() => 'resolved', (e) => e), MSG)
             assert.strict.deepStrictEqual(await execProcessPortPids(8080, revoked()).then(() => 'resolved', (e) => e), MSG)
             if (process.platform === 'win32') {

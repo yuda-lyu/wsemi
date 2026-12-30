@@ -3,7 +3,7 @@ import genPm from './genPm.mjs'
 import isearr from './isearr.mjs'
 import isestr from './isestr.mjs'
 import isErr from './isErr.mjs'
-import fsParentDir, { fsPathKey, isStreamPath } from './_fsParentDir.mjs'
+import fsParentDir, { fsPathKey } from './_fsParentDir.mjs'
 import getFileName from './getFileName.mjs'
 import { createFolderRaw } from './fsCreateFolderCore.mjs'
 import fsDeleteFileCore from './fsDeleteFileCore.mjs'
@@ -21,7 +21,6 @@ import { watchClose, waitClose, destroyStream } from './_fsStreamDone.mjs'
 
 let MSG_MERGE_SAME = 'invalid fpOut: must not be the same file as any of fpsIn'
 let MSG_MERGE_OUT = 'invalid fpOut: must be a file path'
-let MSG_MERGE_KIND = 'invalid fpOut: must be a file or not exist'
 
 
 //msgPart, 切片不是既存檔案之固定訊息
@@ -98,9 +97,9 @@ function chkParts(fpsIn, { fs }, optPath) {
  *
  * 核對通過後各切片依序併入，併入一片即刪除該片：途中失敗(寫入出錯，核對之後切片才被他方刪除、占用，或切片能開啟而內容讀不到，如他程式鎖住其中一段)時，已併入之切片已刪除而不還原，輸出為不完整之內容；以同一批路徑重試會因切片不存在而reject，須重新取得全部切片再合併。切片已併入而刪除失敗者，合併結果已完整，仍為成功，該切片留在原處
  *
- * 輸出為某檔之資料流者(只於Windows語意，路徑最末段含冒號，如'a.txt:s'；磁碟代號不計，如'C:a.txt'不屬之)reject說明字串'invalid fpOut: must be a file or not exist'，不查狀態、不開啟任何檔、不刪除任何切片：資料流附屬於該檔，該檔若為切片，合併後刪除切片即連同輸出一併消失；輸出為本機之Windows具名管道者不在此限
+ * 輸出為某檔之資料流者(只於Windows語意，路徑最末段含冒號，如'a.txt:s'；磁碟代號不計，如'C:a.txt'不屬之)reject說明字串'invalid fpOut: must be a file path'，不查狀態、不開啟任何檔、不刪除任何切片：資料流附屬於該檔，該檔若為切片，合併後刪除切片即連同輸出一併消失；輸出為本機之Windows具名管道者不在此限
  *
- * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
+ * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpOut: must be a file path'，上層資料夾名之訊息為'invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpOut: must not contain a lone surrogate'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFiles.test.mjs Github}
  * @memberOf wsemi
@@ -235,15 +234,10 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         //optPath, 選配之path只認自有屬性(R-FS-DEPS-01規則7), 平台語意之判定與下方推導上層資料夾共用
         let optPath = fsDepsOpt(opt, ['path'])
 
-        //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
+        //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01); 含輸出為某檔之資料流者(Windows語意之最末段含冒號; R-FS-MERGE-CHK-01規則7): 輸出若為切片之資料流, 併入後刪除該片即連同輸出一併消失而仍回成功
         let msgName = chkFsWinName(fpOut, 'fpOut', optPath)
         if (msgName) {
             return Promise.reject(msgName)
-        }
-
-        //check, 輸出為某檔之資料流者(Windows語意之最末段含冒號)不查狀態即拒收(R-FS-MERGE-CHK-01規則7): 輸出若為切片之資料流, 併入後刪除該片即連同輸出一併消失而仍回成功; 本機具名管道之名稱可含冒號, 不在此限
-        if (isStreamPath(fpOut, optPath) && !isLocalPipeOut(fpOut)) {
-            return Promise.reject(MSG_MERGE_KIND)
         }
 
         //check, 全部切片皆為既存檔案(R-FS-MERGE-CHK-01), 先於其他核對: 切片不存在與「與輸出同一檔」「切片重複」並存者先報不存在

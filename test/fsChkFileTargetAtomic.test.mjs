@@ -26,6 +26,9 @@ let P = 'must be a file path'
 let U = 'must be under a folder'
 let E = 'must be in an existing folder'
 let N = 'must not contain a name that is reserved on Windows or ends with a dot or space'
+let Q = 'must not contain a parent folder name with control characters or <>:"|?*'
+let L = 'must not contain a lone surrogate'
+let HALF = String.fromCharCode(0xd83d) //代理對之一半
 
 
 //ofWrite, 寫入結果之代碼: 成功'ok', 帶code之Error為其code, 說明字串(字面不合)為該字串
@@ -98,6 +101,8 @@ describe('fsChkFileTarget opt.atomic: same result as the atomic write (R-FS-TARG
         ['a parent that is a file', 'f/new', ['ENOTDIR', 'ENOTDIR', 'ENOTDIR'], [U, U, E]],
         ['a grandparent that is a file', 'f/n1/new', ['ENOTDIR', 'ENOTDIR', 'ENOENT'], [U, U, E]],
         ['a name of 255 characters', long(255), ['ok', 'ok', 'ok'], ['', '', '']],
+        ['a name with half of a surrogate pair', `x${HALF}`, [L, L, L], [L, L, L]],
+        ['a parent with half of a surrogate pair', `x${HALF}/new`, [L, L, L], [L, L, L]],
     ]
     let rowsWin = [
         ['a read-only file', 'ro', ['EPERM', 'EPERM', 'EPERM'], ['must not be read-only', 'must not be read-only', 'must not be read-only']],
@@ -108,15 +113,17 @@ describe('fsChkFileTarget opt.atomic: same result as the atomic write (R-FS-TARG
         ['a parent that ends with a dot', 'x./a', [N, N, N], [N, N, N]],
         ['a name of 256 characters', long(256), ['ENOENT', 'ENOENT', 'ENOENT'], ['file name too long', 'file name too long', 'file name too long']],
         ['a parent name of 256 characters', `${long(256)}/a`, ['ENOENT', 'ENOENT', 'ENOENT'], [U, U, E]],
-        ['a name with a character that Windows does not allow', 'a?b', ['ENOENT', 'ENOENT', 'ENOENT'], [P, P, P]],
-        ['a name with a control character', 'a\u0001', ['ENOENT', 'ENOENT', 'ENOENT'], [P, P, P]],
-        ['a parent with a character that Windows does not allow', 'a?b/c', ['ENOENT', 'ENOENT', 'ENOENT'], [U, U, E]],
+        ['a name with a character that Windows does not allow', 'a?b', [P, P, P], [P, P, P]],
+        ['a name with a control character', 'a\u0001', [P, P, P], [P, P, P]],
+        ['a parent with a character that Windows does not allow', 'a?b/c', [Q, Q, Q], [Q, Q, Q]],
         ['a parent that is removed by ..', 'a?b/../c', ['ok', 'ok', 'ok'], ['', '', '']],
-        ['a data stream', 'f:s', ['EINVAL', 'EINVAL', 'EINVAL'], [P, P, P]],
-        ['a name that starts with a colon', ':s', ['ENOENT', 'ENOENT', 'ENOENT'], [P, P, P]],
-        ['a name with two colons', 'a:b:c', ['ENOENT', 'ENOENT', 'ENOENT'], [P, P, P]],
-        ['a name that ends with a colon', 'f/a:', ['ENOENT', 'ENOENT', 'ENOENT'], [P, P, E]],
-        ['a long name whose temporary name has no colon', `${long(250)}:s`, ['ENOENT', 'ENOENT', 'ENOENT'], [P, P, P]],
+        ['a data stream', 'f:s', [P, P, P], [P, P, P]],
+        ['a data stream of a file that does not exist', 'g:s', [P, P, P], [P, P, P]],
+        ['a name that starts with a colon', ':s', [P, P, P], [P, P, P]],
+        ['a name with two colons', 'a:b:c', [P, P, P], [P, P, P]],
+        ['a name that ends with a colon', 'f/a:', [P, P, P], [P, P, P]],
+        ['a long name whose temporary name has no colon', `${long(250)}:s`, [P, P, P], [P, P, P]],
+        ['a parent with a colon under a file', 'f/x:y/new', [Q, Q, Q], [Q, Q, Q]],
     ]
     let opts = [{}, { followLink: true }, { createParent: false }]
 
@@ -133,7 +140,7 @@ describe('fsChkFileTarget opt.atomic: same result as the atomic write (R-FS-TARG
                     assert.equal(ofChk(d), ofWrite(r), `${JSON.stringify(opts[i])}`)
                     //非Windows之代碼由上列之一致性確認, 固定值只於Windows核對
                     if (isWin) {
-                        assert.equal(ofChk(d), codes[i] === N ? `invalid fpOut: ${N}` : codes[i])
+                        assert.equal(ofChk(d), codes[i].startsWith('must ') ? `invalid fpOut: ${codes[i]}` : codes[i]) //字面不合者沒有代碼
                         assert.equal(d.msg, msgs[i] === '' ? '' : `invalid fpOut: ${msgs[i]}`)
                     }
                     if (d.ok) {
@@ -145,6 +152,20 @@ describe('fsChkFileTarget opt.atomic: same result as the atomic write (R-FS-TARG
             }
         })
     }
+
+    //'\\?\'起首之路徑, Node仍先消去'..'才交給系統, 故其前之過長名稱不影響寫入
+    ;(isWin ? it : it.skip)('should agree with the write for a name that is too long and removed by .. after the long path prefix', function() {
+        for (let [p, code] of [[`${long(256)}\\..\\x`, 'ok'], [`d\\${long(256)}\\..\\x`, 'ok'], [`${long(256)}\\x`, 'ENOENT']]) {
+            for (let head of ['\\\\?\\', '']) {
+                reset()
+                let fp = `${head}${root}\\${p}`
+                let d = chk(fp, 'fp', { atomic: true, returnDetail: true })
+                chkDetail(d)
+                assert.equal(ofChk(d), code, `${head}${p.replace(/a+/, '<long>')}`)
+                assert.equal(ofWrite(wText(fp, 'y', { retries: 0 })), code, `${head}${p.replace(/a+/, '<long>')}`)
+            }
+        }
+    })
 
     it('should give the path itself when it is not a link, and the place a dangling link points to when it is', function() {
         reset()
@@ -179,7 +200,7 @@ describe('fsChkFileTarget opt.atomic: same result as the atomic write (R-FS-TARG
             return ((t ^ (t >>> 14)) >>> 0) / 4294967296
         }
         let pick = (a) => a[Math.floor(rnd() * a.length)]
-        let segs = ['f', 'd', 'jd', 'jgone', 'j1', 'new', 'n1', 'g', '.', '\u4e2d\u6587', long(200), long(255)]
+        let segs = ['f', 'd', 'jd', 'jgone', 'j1', 'new', 'n1', 'g', '.', '\u4e2d\u6587', long(200), long(255), `x${HALF}`]
         if (isWin) {
             segs.push('ro', 'nul', 'con.txt', 'a.', 'a ', 'x:y', 'x:', 'd:s', 'a?b', 'a|b', 'a\u0001', long(256), long(300))
         }
@@ -193,11 +214,6 @@ describe('fsChkFileTarget opt.atomic: same result as the atomic write (R-FS-TARG
             chkDetail(d)
             let r = wText(p, 'y', { retries: 0, ...o })
             let label = JSON.stringify([ps.map((s) => (s.length > 30 ? `${s.length} chars` : s)), o])
-            //界線(JSDoc): 上層已是檔案而其下又有含冒號之資料夾名者, 兩者皆失敗而代碼可不同
-            if (ps.slice(0, -1).some((s) => s.includes(':')) && ofChk(d) === 'ENOTDIR') {
-                assert.ok(['ENOTDIR', 'ENOENT'].includes(ofWrite(r)), label)
-                continue
-            }
             assert.equal(ofChk(d), ofWrite(r), label)
             nOk += d.ok ? 1 : 0
         }
@@ -397,6 +413,17 @@ describe('fsChkFileTarget options (R-FS-TARGET-01)', function() {
         assert.equal(core(long, {}), 'invalid fp: file name too long')
         assert.equal(core(long, { atomic: true }), '') //注入之fs自行回報長度; 記憶體fs沒有上限, 實寫亦成功
         assert.equal(core('/d/a.txt', { atomic: true, chkReadOnly: true }), '')
+    })
+
+    //一段之上限為255個UTF-16碼元(NTFS); 上層資料夾之名稱過長者建立不了, 不論其在根之下第幾層
+    it('should refuse a parent folder name that is too long for Windows, also right under the root', function() {
+        let kw = makeMemFs(path.win32, { dirs: ['C:\\d'] })
+        let chk = (fp) => chkCore(fp, 'fp', { atomic: true, fs: kw.fs, path: path.win32 })
+        for (let up of ['C:\\', 'C:\\d\\', 'C:\\d\\e\\']) {
+            assert.equal(chk(`${up}${'a'.repeat(255)}\\x.txt`), '', up)
+            assert.equal(chk(`${up}${'a'.repeat(256)}\\x.txt`), 'invalid fp: must be under a folder', up)
+            assert.equal(chk(`${up}${'a'.repeat(256)}\\b\\x.txt`), 'invalid fp: must be under a folder', up)
+        }
     })
 
     it('should give the same text checks as the write, before asking for fs and path', function() {

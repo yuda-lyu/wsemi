@@ -149,7 +149,7 @@ function normalizeCodeCmd(codeCmd) {
 
 
 //getSystemCodePage, 回傳Promise, resolve主控台(OEM)字碼頁對應之解碼標籤, 不會reject
-//  node無API可查字碼頁, win32以chcp查詢一次, chcp訊息本身為OEM編碼但編號為ASCII, 取最後一段數字即可; 成功則以模組變數快取Promise, 失敗回utf-8且不快取以便下次重試
+//  node無API可查字碼頁, win32以<SystemRoot>\System32\chcp.com(絕對路徑, 不經shell與PATH, 同getSystemCodePageSync; R-EXEC-ABSPATH-01)查詢一次, chcp訊息本身為OEM編碼但編號為ASCII, 取最後一段數字即可; 成功則以模組變數快取Promise, 失敗回utf-8且不快取以便下次重試
 //  chcp回報的是主控台(OEM)字碼頁, 主控台程式(tasklist、netstat等)之輸出即用此字碼頁; 以ANSI字碼頁寫pipe之程式另以getAnsiCodePage取得
 //  非win32平台一律utf-8
 let pmSystemLabel = null
@@ -163,7 +163,7 @@ function getSystemCodePage() {
             return
         }
         try {
-            cp.exec('chcp', { windowsHide: true, encoding: 'latin1', timeout: 10000 }, (err, stdout) => {
+            cp.execFile(chcpExe(), [], { windowsHide: true, encoding: 'latin1', timeout: 10000 }, (err, stdout) => { //以cp.execFile屬性取用, 測試可暫換
                 let label = err ? null : chcpLabel(stdout)
                 if (label === null) {
                     pmSystemLabel = null
@@ -182,6 +182,12 @@ function getSystemCodePage() {
     })
     pmSystemLabel = pm
     return pm
+}
+
+
+//chcpExe, chcp.com之絕對路徑, 同步與非同步查詢共用(絕對路徑之取得為R-EXEC-ABSPATH-01之單一實作)
+function chcpExe() {
+    return `${execSysRoot()}\\System32\\chcp.com`
 }
 
 
@@ -245,8 +251,7 @@ function getSystemCodePageSync(timeout = 10000) {
     }
     let label = null
     try {
-        let exe = `${execSysRoot()}\\System32\\chcp.com` //絕對路徑之取得為R-EXEC-ABSPATH-01之單一實作
-        let res = cp.spawnSync(exe, [], { windowsHide: true, encoding: 'latin1', timeout }) //以cp.spawnSync屬性取用, 測試可暫換
+        let res = cp.spawnSync(chcpExe(), [], { windowsHide: true, encoding: 'latin1', timeout }) //以cp.spawnSync屬性取用, 測試可暫換
         if (!res.error && res.status === 0) {
             label = chcpLabel(res.stdout)
         }

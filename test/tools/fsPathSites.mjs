@@ -3,6 +3,7 @@
 //    bool: 判斷類, 回傳false(不拋錯)
 //    env : 同步結果物件, 回傳{ error: 'invalid <名稱>: must be a non-empty string' }(NUL者為'invalid <名稱>: must not contain a NUL character')
 //    rej : 回傳Promise, reject同上之說明字串
+//    rejErr: 回傳Promise, reject帶代碼EINVAL之Error, message同上(fsBuildWriteStreamText)
 //    thr : 同步拋出Error, message同上(回傳陣列者與建構/監看類)
 //    null: 回傳值類, 回傳null(不拋錯; fsRealPath, 排程第920項b輪)
 //    own : 既有專屬訊息(fsDownloadFile、fsDownloadFileVerify、fsGetBinManifestEntry), 以own.re比對, 僅補NUL
@@ -82,7 +83,7 @@ add({ fn: 'fsGetFolderBasicHash', kind: 'rej', params: [{ i: 0, name: 'fd', ctlM
 add({ fn: 'fsGetFileHash', kind: 'rej', params: [{ i: 0, name: 'fp', ctlMsg: 'invalid fp: must be an existing file' }], args: (v) => [v], ctl: 'nope.txt' })
 add({ fn: 'fsGetFileHash', kind: 'thr', tag: 'useSync', params: [{ i: 0, name: 'fp', ctlMsg: 'invalid fp: must be an existing file' }], args: (v) => [v, { useSync: true }], coreArgs: (v) => [v, { fs: null, useSync: true }], ctl: 'nope.txt' }) //同步模式拋出
 add({ fn: 'fsGetFileXxHash', kind: 'rej', params: [{ i: 0, name: 'fp', ctlMsg: 'invalid fp: must be an existing file' }], args: (v) => [v], ctl: 'nope.txt' })
-add({ fn: 'fsBuildWriteStreamText', kind: 'rej', core: false, tag: 'create', params: [{ i: 0, name: 'fp', ctlMsg: 'operation failed (code ENOENT)' }], args: (v) => [v], call: (mod, args) => mod().create(...args), ctl: 'nopedir/w.txt' }) //上層資料夾不存在: 原生錯誤ENOENT(固定詞彙加錯誤碼, R-FS-ERRMSG-01)
+add({ fn: 'fsBuildWriteStreamText', kind: 'rejErr', core: false, tag: 'create', params: [{ i: 0, name: 'fp', ctlMsg: 'operation failed (code ENOENT)' }], args: (v) => [v], call: (mod, args) => mod().create(...args), ctl: 'nopedir/w.txt' }) //上層資料夾不存在: 原生錯誤ENOENT(固定詞彙加錯誤碼, R-FS-ERRMSG-01)
 
 //同步拋出
 add({ fn: 'fsGetFilesInFolder', kind: 'thr', params: [{ i: 0, name: 'fd', ctlMsg: 'invalid fd: must be an existing folder' }], args: (v) => [v], coreArgs: (v) => [v, { fs: null }], ctl: 'nopedir' }) //第2參數即opt(R-LEVEL-LIMIT-02)

@@ -253,6 +253,13 @@ describe(`getOptReader之個數上限、完整名稱、嚴格讀取之種類與�
             assert.equal(msgOf(() => getOptReader('t', withGetter({}, 'v', boom), { names: { v: nm } }).strictRaw('v')), `invalid ${nm}: must be a readable value`)
         })
 
+        it(`完整名稱至多200字元, 逾64字元者不截短(rd.strictPath亦同, 其未給names者整串至多64字元)`, function() {
+            let nm = `--${'n'.repeat(198)}`
+            assert.equal(msgOf(() => one('', nm).strictPath('v', null)), `invalid ${nm}: must be a non-empty string`)
+            assert.equal(msgOf(() => one('a\u0000b', nm).strictPath('v', null)), `invalid ${nm}: must not contain a NUL character`)
+            assert.equal(msgOf(() => one(SECRET, nm).strictBol('v', null)), `invalid ${nm}: must be a boolean`)
+        })
+
         it(`有效者照常轉值, 未給(undefined、null)取def而可由rd.status分辨`, function() {
             assert.equal(one('32', '--n').strictInt('v', 64, { min: 0 }, 'a non-negative integer'), 32)
             for (let v of [undefined, null]) {

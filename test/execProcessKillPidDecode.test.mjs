@@ -31,7 +31,8 @@ describe(`execProcessKillPid 錯誤輸出之解碼`, function() {
         assert.strict.deepStrictEqual(fieldsOf(r.detail), NOT_FOUND)
         assert.strict.deepStrictEqual(r.rejected, { ok: false, v: msgOf(ZH) })
         assert.strict.deepStrictEqual([r.n1, r.n2], [1, 1])
-        assert.strict.deepStrictEqual([r.chcpCall.prog, r.chcpCall.windowsHide], ['chcp', true])
+        //同步版相同: 以絕對路徑起chcp.com(不經shell與PATH), 不開視窗
+        assert.strict.deepStrictEqual([r.chcpCall.prog, r.chcpCall.windowsHide, r.chcpCall.timeout, r.chcpCall.encoding], [`${r.sysRoot}\\System32\\chcp.com`, true, 10000, 'latin1'])
     })
 
     it(`should keep utf-8 output as it is without querying the code page`, function() {

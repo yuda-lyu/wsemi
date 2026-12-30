@@ -11,9 +11,9 @@
   2. **同一次查詢用同一值**: `execProcessPortPids`／`Sync`、`execProcessList`／`Sync` 於入口呼叫一次,同一次查詢之各子指令(netstat 與其後之 powershell)用同一值;`execProcessKillPid`／`Sync` 於每次起 taskkill 時呼叫(單一子指令).
   3. **不共用 `fsEnsureBinsCore` 之 tar 路徑**(`fsEnsureBinsCore.mjs:740`、`:897`): 該處讀**呼叫端注入之 `opt.env`**(含 `SystemRoot`／`SYSTEMROOT`／`windir` 別名,為其安全相關之選項,測試與使用端可注入假環境),語意與本規則讀 `process.env` 不同;已是絕對路徑(`<SystemRoot>\System32\tar.exe`,缺則 `C:\Windows`),無劫持問題,故維持.
   4. **POSIX 程式維持 PATH 裸名**: `ps`(`execProcessKillPid.mjs`、`_execKillSync.mjs`、`_execProcList.mjs`)、`lsof`(`_execPortPids.mjs:334`)、`env`(`_execProcList.mjs:119`,以 `env LC_ALL=C.UTF-8 TZ=UTC0 ps …` 設環境)、`bsdtar`／`tar`(`fsEnsureBinsCore.mjs:897` 之非 win32 分支).理由: POSIX 之 `execvp` 只依 PATH 搜尋、不先搜工作目錄,無「工作目錄之同名檔案取代系統程式」之問題;各發行版之 `ps`、`lsof` 路徑不一(`/bin`、`/usr/bin`、`/usr/sbin`),硬寫絕對路徑反而在部分系統找不到.PATH 本身被改寫屬環境信任問題,不在本規則範圍.
-  5. **`chcp` 為已知之另輪改站點**(`_execProcessCodec.mjs:119`,`cp.exec('chcp', …)`,Windows,經 shell 解析): 仍為裸名,本輪未改——改它須同時改 `execProcess` 之既有替身斷言(以假 `cp.exec` 釘住指令字串為 `chcp`),且 `cp.exec` 經 `cmd.exe` 解析,其 shell 路徑由 Node 取 `process.env.comspec || 'cmd.exe'`(非本套件可控);主控 2026-12-15 裁示採另輪處理,與 `execProcess` 之替身測試同改,本輪不改(見〈已知限制〉).
+  5. **`chcp`**(2026-12-30 ws1973 改;原為裸名 `cp.exec('chcp', …)`,主控 2026-12-15 裁示另輪處理): `src/_execProcessCodec.mjs` 之 `chcpExe()` 組 `<SystemRoot>\System32\chcp.com`,`getSystemCodePage`(`execFile`)與 `getSystemCodePageSync`(`spawnSync`)共用,不經 shell,故亦不受 `process.env.comspec` 影響.查不到時照舊退回 utf-8.測試 `test/_execProcessCodePage.test.mjs`(替身釘住絕對路徑;本機實查一案).
   6. **使用者給定之程式不在本規則範圍**: `execCli` 之 `command`、`execProcess` 之 `prog`、`execCliJsonFile` 之 `exe` 由呼叫端決定,依其語意解析(`execCliCore.resolveCommand`),不改寫.
-- **盤點指令**: Grep `src/` 之 `\b(spawn|spawnSync|execFile|execFileSync|execSync|fork)\(|cp\.exec\(` 取全部 `child_process` 呼叫站點,逐站判第 1 引數是否為裸名字串字面值;`test/execKillAbsPath.test.mjs` 之 AST 掃描案自動列出「第 1 引數為字串字面值者」並釘住為已列舉之 POSIX 程式與 `chcp`(新增裸名站點即失敗).
+- **盤點指令**: Grep `src/` 之 `\b(spawn|spawnSync|execFile|execFileSync|execSync|fork)\(|cp\.exec\(` 取全部 `child_process` 呼叫站點,逐站判第 1 引數是否為裸名字串字面值;`test/execKillAbsPath.test.mjs` 之 AST 掃描案自動列出「第 1 引數為字串字面值者」並釘住為已列舉之 POSIX 程式(新增裸名站點即失敗).
 - **站點全集(2026-12-15,裸名啟動盤點)**:
 
 | 站點(src) | 程式 | 平台 | 處置 |
@@ -29,13 +29,12 @@
 | `_execProcList.mjs:119` | `env`、`ps` | POSIX | 維持 PATH(規則 4) |
 | `execProcessKillPid.mjs`、`_execKillSync.mjs`(`opt.startMs` 有給者經 `env`,同 `_execProcList.mjs`) | `ps`、`env` | POSIX | 維持 PATH(規則 4) |
 | `fsEnsureBinsCore.mjs:897`(非 win32 分支) | `bsdtar`、`tar` | POSIX | 維持 PATH(規則 4) |
-| `_execProcessCodec.mjs:119` | `chcp` | Windows | **裸名,另輪改**(規則 5;主控已裁示) |
-| `_execProcessCodec.mjs:161`(`getSystemCodePageSync`,ws1272 新增) | `chcp.com` | Windows | 絕對路徑(`<SystemRoot>\System32\chcp.com`,以 `spawnSync` 起、不經 shell) |
+| `_execProcessCodec.mjs`(`chcpExe`;`getSystemCodePage`、`getSystemCodePageSync` 共用) | `chcp.com` | Windows | 絕對路徑(`<SystemRoot>\System32\chcp.com`,以 `execFile`、`spawnSync` 起、不經 shell;非同步者 2026-12-30 改) |
 | `execCli*`／`execProcess` 之 command／prog | 呼叫端給定 | 全 | 不適用(規則 6) |
 
 - **測試**: `test/execKillAbsPath.test.mjs`(10 案;子行程執行器 `test/tools/killAbsPathRunner.mjs`): `_execSysRoot` 3 案(取得、無效退回、`taskkillExe`)、AST 掃描 2 案(自測、全庫裸名站點釘住)、劫持情境 5 案(對照案證明劫持成立,其後 `execProcessKillPid`／`Sync`、`execCli` 逾時、`execProcess` 逾時皆結束受害者與其 detached 孫行程;Windows 專屬,他平台 skip).HEAD 鏡像(修前 `src` 與測試之副本;修前不存在之兩個內部模組以拋錯替身代之)紅 8、綠 2(綠者為 AST 掃描器自測案與劫持對照案,二者與修前之實作無關)、現行綠 10;紅者為 `_execSysRoot` 3 案、全庫裸名站點釘住 1 案、`execProcessKillPid`／`Sync`、`execCli` 逾時、`execProcess` 逾時之劫持案各 1 案.既有 `test/execProcessKillPid681.test.mjs`、`test/execProcessKillPidSync.test.mjs`、`test/execCliCore.test.mjs`(新增 cmd.exe 退路 2 案: 絕對路徑退路、兩種拼法 `comspec`／`COMSPEC` 於分大小寫之環境皆採用)、`test/tools/cpHideScan.mjs` 之斷言由裸名改為絕對路徑(`windowsHide` 守門不變);以現行三檔對 HEAD 之 `src` 跑,以 `--grep` 篩出絕對路徑相關案,紅 5(`execProcessKillPid`／`Sync` 之 taskkill 斷言 4、`execCliCore` cmd.exe 退路 1)、綠 5(同篩選下之對照案).另 `test/execKillSpawnOpts.test.mjs`(3 案,mutcheck 存活者之補案): `execProcessKillPid` 同步模式起 taskkill 之 `spawnSync` 全部選項(`windowsHide: true`、`shell: false`、`stdio: ['ignore', 'ignore', 'pipe']`、`timeout`、`killSignal: 'SIGKILL'`、`maxBuffer` 1 MiB)與 `execProcessKillPid`／`Sync` 警告之 tag(子行程內,免警告去重表互相影響);`test/execProcessKillPid681.test.mjs` 之 `shell`、`stdio` 斷言收嚴為嚴格相等(原容許未給 `shell`、只核對 `stdio[0]`).指令: `npx mocha --no-parallel test/execKillAbsPath.test.mjs test/execKillSpawnOpts.test.mjs test/execProcessKillPid681.test.mjs test/execProcessKillPidUseSync.test.mjs test/execProcessKillPidStartMs.test.mjs --timeout 180000`(原列之 `test/execProcessKillPidSync.test.mjs` 於 2026-12-24 隨舊名移除,其案併入 `execProcessKillPidUseSync`).
-- **已知限制**: ①`chcp` 裸名(規則 5,另輪改);②`SystemRoot` 本身可被呼叫行程之環境改寫(攻擊者已能改本行程環境,則不在本規則威脅模型內);③`execProcess` 之 `exec` 模式經 `cmd.exe` 解析使用者指令字串,其內之程式名依 cmd 之搜尋順序(使用者自負);④`execCli`／`execCliSession` 對只給檔名之 `command` 之解析(`resolveCommand` 以本進程 cwd 與 PATH,見 R-EXEC-FAIL-01 之已知限制)不在本規則範圍.
-- **變更紀錄**: 2026-12-15 ws1215a 新訂並實作(第 1186 項①;破壞性變更見 `rulebook_breaking_111on.md` 第 127 項).
+- **已知限制**: ①(已消除,2026-12-30: `chcp` 裸名,見規則 5);②`SystemRoot` 本身可被呼叫行程之環境改寫(攻擊者已能改本行程環境,則不在本規則威脅模型內);③`execProcess` 之 `exec` 模式經 `cmd.exe` 解析使用者指令字串,其內之程式名依 cmd 之搜尋順序(使用者自負);④`execCli`／`execCliSession` 對只給檔名之 `command` 之解析(`resolveCommand` 以本進程 cwd 與 PATH,見 R-EXEC-FAIL-01 之已知限制)不在本規則範圍.
+- **變更紀錄**: 2026-12-30 ws1973 規則 5(`chcp` 改絕對路徑).2026-12-15 ws1215a 新訂並實作(第 1186 項①;破壞性變更見 `rulebook_breaking_111on.md` 第 127 項).
 
 ## R-EXEC-REASON-01 `execCli` 失敗結果之機器可判讀欄位 `failReason`／`errorCode`,與 `opt.failOnTruncated`(排程第 1186 項②、第 1161 項①)
 

@@ -1,4 +1,4 @@
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import b64Fault from './_b64Fault.mjs'
 
 

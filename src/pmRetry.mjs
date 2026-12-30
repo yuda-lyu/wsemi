@@ -1,6 +1,6 @@
 import isfun from './isfun.mjs'
 import isenum from './isenum.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import getTrace from './getTrace.mjs'
 import delay from './delay.mjs'
 import isGenObj from './_isGenObj.mjs'

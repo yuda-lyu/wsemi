@@ -111,3 +111,14 @@
 - **測試**: `test/_fsStreamDone.test.mjs`: 以串流之 `opt.fs` 扣住實際之關閉,各站點 ×(成功、寫入出錯、讀取出錯或連線中斷)斷言關閉前未落定(Windows 另核對此時資料夾確實不能改名)、放行後才落定且結果同前;讀取流之關閉被扣住者同;關閉時回報錯誤者為失敗;不表示關閉之寫入流以假時鐘驗 4999ms 未落定、5000ms 落定;`waitClose`、`copyByStream` 之各形態;站點全集.雜湊: 兩支 Core、`fsTreeFolderWithHashCore`、`fsSyncFolderCore`(沒有檔案需要複製、只複製一檔)×(成功、讀取出錯)同上,另監聽器內出錯、先後兩個結果、讀畢不自行關閉、不表示關閉、0 位元組至多塊(含剛好為讀取塊之倍數)之雜湊值.沒有 `closed` 屬性之串流於開始等待之前已關閉者,`copyByStream` 兩端、`fsMergeFilesCore` 兩端、`fsDownloadFileCore`、`fsDownloadFileVerifyCore`、兩支雜湊各有一案(拿掉該站點之 `watchClose` 即轉紅).`destroy()` 每次(及只第一次)都同步再發 `error` 之串流: 全部寫入站點之寫入端與讀取端、兩支下載之回應串流、兩支雜湊,斷言假時鐘不推進即以最先之錯誤落定(拿掉只銷毀一次之記錄、對調先記結果與銷毀之次序、拿掉空的 `error` 監聽,各自轉紅).另 `test/fsMergeFilesStream.test.mjs`、`test/tools/memFsKit.mjs` 之寫入流替身與 `test/tools/fsFailRunner.mjs`、`test/tools/fsHashFailRunner.mjs` 之讀取流替身,於 `end`、`destroy` 之後發出 `close`(替身不發者,各案會等滿 5000ms).指令: `npx mocha --no-parallel test/_fsStreamDone.test.mjs test/fsMergeFilesStream.test.mjs --timeout 180000`.
 - **已知限制**: ①不表示關閉之自製串流(讀寫皆然),每檔多等 5000ms(複製資料夾與計算資料夾內各檔之雜湊者逐檔累加);只有 `closed` 屬性而不發 `close` 者(如以 `emitClose: false` 建立),每檔多約 20～30 毫秒;②串流 5000ms 內未關閉者,除 `fsDownloadFileVerifyCore` 外仍依內容是否寫完或讀畢回報,此時檔案可能尚未關閉;③雜湊類之注入 fs 沒有 `createReadStream` 而改以 `openAsBlob` 計算者,無從得知檔案何時關閉,落定當下可能仍開著(Windows 實測: 立即改名所在之資料夾得 `EPERM`,0.1 秒後可以);④上表以 `for await` 讀取而不套者,注入之讀取流以 `emitClose: false` 建立時,或迴圈本體出錯而提前離開時,不等其關閉;⑤`fsEnsureBinsCore` 之 `concatFiles` 與 `fsGetBinManifestEntry` 於 `finally` 之 `destroy()` 未包 `try`: 串流之 `destroy()` 會拋錯者,已讀畢之成功變為失敗(Node 內建之讀取流不拋錯).
 - **變更紀錄**: 2026-12-24 新增,同日納入雜湊之讀取流(完成時點變更,見破壞性變更紀錄 `rulebook_breaking_134on.md`);2026-12-25 補規則 2、5 之銷毀次序與規則 7(每支只銷毀一次).
+
+## R-FS-WRITE-DRAIN-01 以串流續寫者提供背壓: `write` 回布林、`drain()` 不 reject,失敗只由 `create` 之 Promise 以 `Error` 交出
+
+- **依據**: `fsBuildWriteStreamText` 之 `write` 原無回傳,寫入快於磁碟者之內容全數積在記憶體;`create` 對無效路徑 reject 字串,而開檔失敗 reject `Error`,呼叫端須分兩種處理(使用端回報;晚於 1.9.131).
+- **規則**:
+  1. `write(c)` 回 `true` 表示可續寫,`false` 表示待寫之內容已達串流之上限(`highWaterMark`),內容仍已收下,不必重寫.`create` 已失敗者不寫入而回 `true`,使迴圈不會卡在等候;呼叫 `end()` 之後才 `write` 者亦回 `true` 而不寫入,其時 `create` 尚未落定者以 `ERR_STREAM_WRITE_AFTER_END` reject,先前已收下而未寫出之內容可能遺失(本函數原本之行為,屬呼叫端之錯誤,不靜默).未 `create` 即呼叫者照舊同步拋錯.
+  2. `drain()` 回 Promise,**不 reject**:不須等候者(未 `create`、已失敗、已 `end`、自上次全部寫出後未曾有 `write` 回 `false`)立即 resolve;其餘於內容寫出、失敗、關閉或 `end()` 時 resolve.每次 `create` 之等候者各自獨立.
+  3. 失敗只由 `create` 之 Promise 交出,**一律為 `Error`**: 引數無效者 `code` 為 `'EINVAL'`、訊息為原說明字串;系統錯誤依 R-FS-STATEERR-01.
+  4. 用法: `if (!w.write(line)) { await w.drain() }`;待寫之內容不超過上限加最後一次寫入之內容.
+- **站點**: `src/fsBuildWriteStreamText.mjs`(已套).同類之 `fsBuildReadStreamText` 未套,另案.
+- **測試**: `test/fsBuildWriteStreamText.test.mjs`〈drain〉各案(上限內外之回傳值、3,000 列之待寫量、各時點與各失敗之落定、重複 `create`)與路徑無效之 `EINVAL` 各案.

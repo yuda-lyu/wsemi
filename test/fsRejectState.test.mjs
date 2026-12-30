@@ -323,7 +323,8 @@ describe(`fsRejectState`, function() {
             let old = snapshot(fdBase)
             for (let [arg, how, bads, call] of rows) {
                 for (let [v, m] of bads) {
-                    assert.deepEqual(await outcome(() => call(v)), [how, 'string', `invalid ${arg}: ${m}`])
+                    let msg = `invalid ${arg}: ${m}`
+                    assert.deepEqual(await outcome(() => call(v)), call === writeText ? ['reject', 'Error', msg, 'EINVAL'] : [how, 'string', msg]) //fsBuildWriteStreamText之拒絕值恆為Error
                 }
             }
             for (let [v, m] of BAD) {
@@ -774,7 +775,9 @@ describe(`fsRejectState`, function() {
                 let createWriteStream = () => {
                     throw v
                 }
-                assert.deepEqual(await patchFs({ createWriteStream }, () => outcome(() => writeText(J('n.txt')))), ['reject', ...rejectShape(v)])
+                let [kind, msg, code = null] = rejectShape(v)
+                assert.notEqual(msg, undefined)
+                assert.deepEqual([kind, await patchFs({ createWriteStream }, () => outcome(() => writeText(J('n.txt'))))], [v === null ? 'string' : 'Error', ['reject', 'Error', msg, code]]) //拒絕值恆為Error, 拋出之值非Error者以其文字建立
             }
         })
 

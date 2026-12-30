@@ -170,11 +170,5 @@ function fsLastName(fp, opt = {}) {
 }
 
 
-//isStreamPath, Windows語意(同fsParentDir之平台判定)之路徑其最末段(fsLastName; 磁碟代號不計, 故'C:x'不屬之)是否含冒號: 指某檔之資料流('a.txt:s'), 隨該檔一併刪除, 不是獨立之檔案; 其他語意之冒號為合法之檔名字元, 恆為false
-function isStreamPath(fp, opt = {}) {
-    return getRule(opt).win32 && fsLastName(fp, opt).includes(':')
-}
-
-
-export { getRule, dirnamePosix, dirnameWin32, rootWin32, fsPathKey, fsLastName, isStreamPath }
+export { getRule, dirnamePosix, dirnameWin32, rootWin32, fsPathKey, fsLastName }
 export default fsParentDir

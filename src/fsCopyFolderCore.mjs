@@ -438,7 +438,7 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt, dctx) {
  * 覆寫既存目標檔之前以dev與ino({ bigint: true })比對來源與目標，兩者為同一檔(不論連結數，含目標經不同路徑到達來源本身者)時不寫入，視為已同步；注入之opt.fs取不到ino(未回傳或為0)者無法判定，照常覆寫；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為不寫入)。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫
  * 覆寫目標內連結數(nlink)大於1之檔案(硬連結)時，先移除該目標路徑再寫入：其他硬連結之內容與屬性不變，該目標檔成為新檔(檔案識別碼、建立時間、權限、擁有者與ACL依新檔，唯讀屬性不保留舊值；原唯讀者亦被取代)
  *
- * Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台
+ * Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid fpTar: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpTar: must not contain a lone surrogate'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolder.test.mjs Github}
  * @memberOf wsemi
@@ -451,7 +451,7 @@ async function fsCopyFolderCoreAsync(fpSrc, fpTar, opt, dctx) {
  * @param {Function} [opt.funSkip=null] 輸入排除回呼，格式為(rel, fpSrcItem, { isFolder })=>Boolean：rel為自fpSrc起以'/'串接之相對路徑，fpSrcItem為該來源項目之路徑，isFolder為是否為實體資料夾(連結為false)；回傳恰為true者不複製，資料夾不走入(其下之連結亦不查、不使複製被拒)；回傳須為true、false、undefined或null，其他值(含Promise)即回傳error'invalid opt.funSkip: must return a boolean'，拋錯即以該錯誤回報，不照常複製；同一相對路徑只呼叫一次(事前走訪之結果沿用至複製)，須為只依引數判定之同步函數。給了而非函數回傳error'invalid opt.funSkip: must be a function'。目標位於來源之內而目標路徑之某一段(自來源起之前綴資料夾)被排除時允許複製(走訪不進入該子樹，另以檔案識別碼不進入目標本身；取不到識別碼者仍拒收；目標路徑以與複製相同之組法正規化後建立，建不成資料夾者回重疊訊息；複製期間目標根目錄不再是同一資料夾者即停並回重疊訊息)，目標與來源相同或目標包含來源仍拒收。前綴判定時尚不存在之段以isFolder為true呼叫。預設null
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之細節布林值(經getDiag之出口)，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag)：label為'[wsemi fsCopyFolder] can not copy folder'，detail為{ rel, err }，rel為出錯處自fpSrc起以'/'串接之相對路徑(同opt.funSkip之rel；fpSrc本身之列舉、寫入前之事前核對為'')，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；給予時只交給它而不寫console；每次失敗只呼叫一次，useSync為false者於Promise resolve之前呼叫；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
- * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(同上)，不觸發reject，複製完成與失敗皆於讀寫兩端之檔案關閉後才resolve(R-FS-STREAM-DONE-01)，故可立即改名、刪除所在之資料夾，寫入端於關閉時才回報之錯誤亦為error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是資料夾時error之訊息為'invalid fpSrc: must be an existing folder'(code：不存在為'ENOENT'，其他種類為'ENOTDIR')；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；目標子資料夾或檔案之上層資料夾建立失敗即停並回傳該錯誤(如EPERM；路徑為檔案者code為'ENOTDIR')；成功訊息'done: <fpTar>'維持；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；上層路徑之某一段為檔案者code為'ENOTDIR'，'EEXIST'只表示新路徑本身已存在
+ * @returns {Object|Promise} 若useSync=true回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，若useSync=false則回傳Promise，resolve回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(同上)，不觸發reject，複製完成與失敗皆於讀寫兩端之檔案關閉後才resolve(R-FS-STREAM-DONE-01)，故可立即改名、刪除所在之資料夾，寫入端於關閉時才回報之錯誤亦為error，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；來源不是資料夾時error之訊息為'invalid fpSrc: must be an existing folder'(code：不存在為'ENOENT'，其他種類為'ENOTDIR')；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；目標子資料夾或檔案之上層資料夾建立失敗即停並回傳該錯誤(如EPERM；路徑為檔案者code為'ENOTDIR')；成功訊息'done: <fpTar>'維持；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；上層路徑之某一段為檔案者code為'ENOTDIR'，'EEXIST'只表示新路徑本身已存在；失敗源自作業系統或Node之原生錯誤者，結果物件另附不可列舉之cause(原錯誤，含路徑，只供程式內使用，不可原樣寫入記錄或回應；其code可與error之code不同，如上層路徑之某一段為檔案者error之code為'ENOTDIR'而cause之code可為'EEXIST')，由本函數自行判定者(引數無效之說明字串、種類不符、路徑已存在之'EEXIST'等)沒有cause：要取原因時，有cause取cause，否則取error
  * @example
  * need test in nodejs.
  *
@@ -507,7 +507,7 @@ function fsCopyFolderCore(fpSrc, fpTar, opt = {}) {
     }
 
     //check, 將建立之路徑含Windows上其他程式無法開啟或刪除之名稱者, 於取狀態與建立之前依字面拒收(R-FS-WINNAME-01)
-    let msgName = chkFsWinName(fpTar, 'fpTar', { path })
+    let msgName = chkFsWinName(fpTar, 'fpTar', { path }, true)
     if (msgName) {
         let rErr = {
             error: msgName,

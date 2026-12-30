@@ -1,7 +1,7 @@
 import isestr from './isestr.mjs'
 import optVal from './_optVal.mjs'
 import utf8Len from './_utf8Len.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 
 
 //n: 類opt參數(預設即整串), 有效整數且為個數(iseint, use: 'count'), 非預期(含Infinity、負數、小數、'0x2'、包裝物件、超出個數範圍)改用預設即第一參數之長度(整串); 位置參數無opt物件可帶debug, 故不警告

@@ -9,7 +9,7 @@ import { chkTargetWith } from './fsChkFileTargetCore.mjs'
  * 供耗時工作(下載、轉檔、產檔等)之前先檢查輸出路徑，不合即拒，免做完才於寫檔時失敗。回傳''表示可寫入，否則為固定訊息(不回顯輸入值)；本函數不拋錯，不建立、不修改任何檔案或資料夾
  *
  * 判定依序為：
- * ① 字面：同chkPath(fp, name, { nonBlank: true, file: true })，即非空白字串、不含純空白之段、不含NUL、不以'/'或反斜線結尾、最末段為合法之單一檔名(各平台皆套Windows之嚴格規則)、Windows上層各段不含控制字元與<>:"|?*、非根與裝置命名空間等；不合回chkPath之訊息
+ * ① 字面：同chkPath(fp, name, { nonBlank: true, file: true })，即非空白字串、不含純空白之段、不含NUL、不以'/'或反斜線結尾、最末段為合法之單一檔名(各平台皆套Windows之嚴格規則)、Windows上層各段不含控制字元與<>:"|?*、不含孤立之代理碼元、非根與裝置命名空間等；不合回chkPath之訊息
  * ② Windows上任一段以點或半形空白結尾，或為不含副檔名之保留裝置名(NUL、CON等)：'invalid <name>: must not contain a name that is reserved on Windows or ends with a dot or space'(寫入類函數亦拒收此類路徑，不論該項目是否已存在)
  * ③ 最末段檔名超過平台上限(Windows為255個UTF-16碼元，其他平台為255個UTF-8位元組)：'invalid <name>: file name too long'；opt.nameMax為false時不檢查
  * ④ 既存之一般檔，或跟進連結後為一般檔之連結：''
@@ -19,7 +19,7 @@ import { chkTargetWith } from './fsChkFileTargetCore.mjs'
  * ⑧ 判不出者不放行：本身取不到狀態(ENOENT、ENOTDIR以外之錯誤，如權限不足、被占用；上層為連結循環者依⑦)：'invalid <name>: must be a file or not exist'
  * ⑨ opt.chkReadOnly為true，且既存之一般檔(跟進連結)為唯讀：'invalid <name>: must not be read-only'；預設不檢查
  *
- * opt.atomic為true者，判定改與原子寫入(fsWriteTextAtomic、fsWriteBufferAtomic)相同：字面、名稱、連結與種類之判定即寫入函數所用之同一實作，另依目前之狀態判出寫入時才由作業系統回報之失敗。先以本函數檢測，再以相同之opt.followLink、opt.createParent實寫，兩者之成敗與錯誤碼一致(權限、占用、磁碟空間與檢測後之改變除外；Windows之路徑上層已是檔案、其下又有含冒號之資料夾名者，兩者皆為失敗而錯誤碼可能一為ENOTDIR、一為ENOENT)。與預設判定之差別：帶副檔名之保留名(con.txt)可；連結須給opt.followLink才可，且所指不存在者亦可；尚無上層資料夾而opt.createParent為false者不可；Windows之唯讀檔不可；opt.nameMax與opt.chkReadOnly不適用
+ * opt.atomic為true者，判定改與原子寫入(fsWriteTextAtomic、fsWriteBufferAtomic)相同：字面、名稱、連結與種類之判定即寫入函數所用之同一實作，另依目前之狀態判出寫入時才由作業系統回報之失敗。先以本函數檢測，再以相同之opt.followLink、opt.createParent實寫，兩者之成敗與錯誤碼一致(權限、占用、磁碟空間與檢測後之改變除外)。與預設判定之差別：帶副檔名之保留名(con.txt)可；連結須給opt.followLink才可，且所指不存在者亦可；尚無上層資料夾而opt.createParent為false者不可；Windows之唯讀檔不可；opt.nameMax與opt.chkReadOnly不適用
  *
  * opt.returnDetail為true者回傳{ ok, msg, code, path }：ok為可否寫入，msg為說明字串(可寫入為'')，code為寫入函數將回報之error.code(如EISDIR、EINVAL、ENOENT、ENOTDIR、EPERM；寫入函數以說明字串回報之字面不合，以及未給opt.atomic者為null)，path為可寫入之實際路徑(連結已解開；不是連結者即fp；不可寫入為null)
  *

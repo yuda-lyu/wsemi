@@ -38,9 +38,9 @@
   4. **opt**: `prefix`、`posix`、`reserve` 為一般之鍵(K3,非預期 → 預設);`prefix` 不收路徑分隔字元(`/`、`\`)、Windows 檔名禁用字元(`< > : " | ? *`,同 `isFileName` 之 Windows 字元集;不分平台、遠端亦同,使同一前綴之結果不依執行平台)與控制字元(含 NUL、DEL)(排程第920項b輪外審補 `< > " | ? *`);另須使組成之檔名合於 `isFileName(…, { platform: 'win32', win32Strict: true })`(2026-12-29,晚於 1.9.129;不分平台):孤立之代理碼元、組成後為保留裝置名者(`con.`、`NUL.x`、`com` 加 pid 為 1～9)不可用.先截短再判定.不可用者整個前綴略去而不淨化(同本函數其他一般之鍵),以外來檔名為前綴者由使用端先經 `sanitizeFileName`;`fd` 為寫入目標(`rd.strict`:給了而非「非空且不含 NUL 之字串」即拋;opt 非一般物件亦拋).
   5. **本機**(預設): `path.resolve(fd ?? os.tmpdir(), 名稱)`;不建資料夾.
   6. **遠端**(`posix: true`): `path.posix.join(fd, 名稱)`,不碰本機檔案系統;須給 `fd`;不可與 `reserve` 併用(皆拋錯).
-  7. **預留**(`reserve: true`): `openSync(路徑, 'wx')` 後關閉;`EEXIST` 換名重試至多 5 次(用盡拋 `operation failed (code EEXIST)`);其他錯誤即拋(經 `fsErrSan`,不帶路徑);關閉失敗先刪本次建立之檔再拋.
+  7. **預留**(`reserve: true`): `openSync(路徑, 'wx')` 後關閉;`EEXIST` 換名重試至多 5 次(用盡拋 `operation failed (code EEXIST)`);其他錯誤即拋(經 `fsErrSan`,不帶路徑);關閉失敗先刪本次建立之檔再拋.`fd` 含孤立之代理碼元(各平台)或 Windows 不允許之字元(Windows)者,於建檔前拋固定訊息(R-FS-WINNAME-01 規則 8);不預留者只產生路徑,不判定.
   8. 相依注入之實作在 `src/_tmpPath.mjs`(`tmpPathWith`),對外函數固定內建 `fs`、`path`、`os`、`crypto.randomBytes`、`process.pid`;瀏覽器不支援.
-- **測試**: `test/genTmpFilePath.test.mjs`(行為表 8 列;替身 fs 驗重試、錯誤去路徑、關閉失敗之清除;實體夾具驗預留;多位元組與代理對之截短界線;2000 次不重複且 62 種字元皆出現);`test/fsSafeTmpName.test.mjs`(既有,`tmpNameOf` 不變).
+- **測試**: `test/genTmpFilePath.test.mjs`(行為表 8 列;替身 fs 驗重試、錯誤去路徑、關閉失敗之清除;預留時 `fd` 之名稱判定,兩種平台;實體夾具驗預留;多位元組與代理對之截短界線;2000 次不重複且 62 種字元皆出現);`test/fsSafeTmpName.test.mjs`(既有,`tmpNameOf` 不變).
 - **盤點指令**: `git grep -n "headBytes" -- src`(應只有 `_tmpName.mjs` 定義與 `_tmpPath.mjs` 一處使用).
 
 ## R-STR-ONELINE-01 `strOneline(s, maxLen)` 壓行與截斷,`execCliFailDetail` 之摘要即以此產生

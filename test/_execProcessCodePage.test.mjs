@@ -46,19 +46,23 @@ let withPlatform = async (v, f) => {
     }
 }
 
-//withStub, 期間內以假函數取代cp.exec(chcp)與cp.execFile(reg.exe), 記錄呼叫; 不起任何子程序
+//withStub, 期間內以假函數取代cp.execFile(chcp.com與reg.exe, 依程式名分別回覆), 記錄呼叫; cp.exec一律不得被呼叫(兩者皆不經shell); 不起任何子程序
 let withStub = async ({ chcp = null, reg = null }, f) => {
     let o = { exec: cp.exec, execFile: cp.execFile }
     let calls = []
-    let stub = (fn, out) => (prog, ...rest) => {
+    let isChcp = (prog) => /chcp/i.test(prog)
+    cp.exec = (prog) => {
+        calls.push({ fn: 'exec', prog, rest: [] })
+        throw new Error('exec must not be used')
+    }
+    cp.execFile = (prog, ...rest) => {
         let cb = rest.pop()
-        calls.push({ fn, prog, rest })
-        let v = typeof out === 'function' ? out(calls.filter((c) => c.fn === fn).length) : out
+        calls.push({ fn: 'execFile', prog, rest })
+        let out = isChcp(prog) ? chcp : reg
+        let v = typeof out === 'function' ? out(calls.filter((c) => isChcp(c.prog) === isChcp(prog)).length) : out
         queueMicrotask(() => v instanceof Error ? cb(v, '') : cb(null, v))
         return new EventEmitter()
     }
-    cp.exec = stub('exec', chcp)
-    cp.execFile = stub('execFile', reg)
     try {
         return await withPlatform('win32', () => f(calls))
     }
@@ -158,6 +162,39 @@ describe('_execProcessCodePage', function() {
             }
         })
 
+        it('以<SystemRoot>\\System32\\chcp.com之絕對路徑查一次(不經shell與PATH), 不開視窗且有逾時上限; SystemRoot為相對路徑者用C:\\Windows', async function() {
+            let has = Object.prototype.hasOwnProperty.call(process.env, 'SystemRoot')
+            let o = process.env.SystemRoot
+            try {
+                for (let [root, exe] of [['D:\\Win', 'D:\\Win\\System32\\chcp.com'], ['.', 'C:\\Windows\\System32\\chcp.com'], ['Windows', 'C:\\Windows\\System32\\chcp.com']]) {
+                    process.env.SystemRoot = root
+                    await withStub({ chcp: 'Active code page: 437\r\n' }, async (calls) => {
+                        let codec = await freshCodec()
+                        assert.equal(await codec.getSystemCodePage(), 'ibm437')
+                        assert.deepStrictEqual(calls, [{ fn: 'execFile', prog: exe, rest: [[], { windowsHide: true, encoding: 'latin1', timeout: 10000 }] }])
+                    })
+                }
+            }
+            finally {
+                if (has) {
+                    process.env.SystemRoot = o
+                }
+                else {
+                    delete process.env.SystemRoot
+                }
+            }
+        })
+
+        it('本機實查: 非同步版與同步版得相同之標籤(僅Windows)', async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let a = await (await freshCodec()).getSystemCodePage()
+            let b = (await freshCodec()).getSystemCodePageSync()
+            assert.equal(a, b)
+            assert.ok(typeof a === 'string' && a !== '')
+        })
+
         it('取不到編號或不支援之編號為utf-8且不快取', async function() {
             for (let bad of ['no digits', '', 'page 99999.', new Error('x')]) {
                 await withStub({ chcp: (i) => i === 1 ? bad : 'Aktive Codepage: 850.' }, async (calls) => {
@@ -168,17 +205,35 @@ describe('_execProcessCodePage', function() {
             }
         })
 
-        it('同步版(taskkill之錯誤輸出)同樣取得到句點結尾之編號', async function() {
+        it('同步版(taskkill之錯誤輸出)同樣取得到句點結尾之編號, 查一次並快取; 不開視窗, 逾時預設10秒而可指定', async function() {
             let o = cp.spawnSync
-            cp.spawnSync = () => ({ status: 0, stdout: 'Aktive Codepage: 850.\r\n' })
+            let has = Object.prototype.hasOwnProperty.call(process.env, 'SystemRoot')
+            let root = process.env.SystemRoot
+            let exe = 'D:\\Win\\System32\\chcp.com'
+            process.env.SystemRoot = 'D:\\Win'
             try {
-                await withPlatform('win32', async () => {
-                    let codec = await freshCodec()
-                    assert.equal(codec.getSystemCodePageSync(), 'ibm850')
-                })
+                for (let [args, timeout] of [[[], 10000], [[1500], 1500]]) {
+                    let calls = []
+                    cp.spawnSync = (...a) => {
+                        calls.push(a)
+                        return { status: 0, stdout: 'Aktive Codepage: 850.\r\n' }
+                    }
+                    await withPlatform('win32', async () => {
+                        let codec = await freshCodec()
+                        assert.equal(codec.getSystemCodePageSync(...args), 'ibm850')
+                        assert.equal(codec.getSystemCodePageSync(...args), 'ibm850')
+                    })
+                    assert.deepStrictEqual(calls, [[exe, [], { windowsHide: true, encoding: 'latin1', timeout }]])
+                }
             }
             finally {
                 cp.spawnSync = o
+                if (has) {
+                    process.env.SystemRoot = root
+                }
+                else {
+                    delete process.env.SystemRoot
+                }
             }
         })
 
@@ -246,9 +301,12 @@ describe('_execProcessCodePage', function() {
         let run = (codeCmd, mode) => {
             let code = `
                 import cp from 'child_process'
-                let o = { exec: cp.exec, execFile: cp.execFile }
-                cp.exec = (s, ...a) => s === 'chcp' ? void queueMicrotask(() => a.at(-1)(null, 'Aktive Codepage: 850.\\r\\n')) : o.exec(s, ...a)
-                cp.execFile = (p, ...a) => /reg\\.exe$/.test(p) ? void queueMicrotask(() => a.at(-1)(null, ${JSON.stringify(regOut(1252))})) : o.execFile(p, ...a)
+                let o = { execFile: cp.execFile }
+                let outs = [[/chcp\\.com$/, 'Aktive Codepage: 850.\\r\\n'], [/reg\\.exe$/, ${JSON.stringify(regOut(1252))}]]
+                cp.execFile = (p, ...a) => {
+                    let hit = outs.find((v) => v[0].test(p))
+                    return hit ? void queueMicrotask(() => a.at(-1)(null, hit[1])) : o.execFile(p, ...a)
+                }
                 Object.defineProperty(process, 'platform', { value: 'win32' })
                 let execProcess = (await import(${JSON.stringify(url('execProcess'))})).default
                 let evs = []

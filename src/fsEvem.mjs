@@ -15,7 +15,7 @@ import fsWatchFolder from './fsWatchFolder.mjs'
 import evem from './evem.mjs'
 import evEmitCore from './_evEmitCore.mjs'
 import getTrace from './getTrace.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import optVal from './_optVal.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
@@ -73,7 +73,7 @@ function checkEvName(evName) {
  *
  * 事件名稱即事件檔案在事件資料夾下之檔名，故須為單一安全檔名(非空字串、不超過200位元組、不含路徑分隔字元與<>:"|?*及控制字元、不為.或..、不以.或空白結尾、不為Windows裝置名稱如CON與NUL)，含.之名稱(如'user.login')原樣送達；不分大小寫之檔案系統上大小寫不同之名稱視為同一事件檔案
  *
- * Windows上，opt.fd之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面同步拋出Error，訊息為'invalid opt.fd: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限
+ * Windows上，opt.fd之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面同步拋出Error，訊息為'invalid opt.fd: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid opt.fd: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.fd: must not contain a lone surrogate'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEvem.test.mjs Github}
  * @memberOf wsemi
@@ -138,7 +138,7 @@ function fsEvem(opt = {}) {
     //fd, 決定寫入目標(事件檔所在資料夾)之鍵, 為dspec K3之例外(主控裁定, 第784項; R-OPT-WRITE-TARGET-01): 未給(undefined、null)取預設'./_evps', 給了而無效(非原始字串、空字串、含NUL、讀取拋錯)即同步拋錯(V19, 不帶輸入值), 不改用預設; opt本身給了而非一般物件或不可讀亦拋錯(rd.strict, dspec §4 V4丙); 皆先於任何讀寫檔
     let rd = getOptReader('wsemi fsEvem', opt, { keys: ['fd'] })
     let fd = rd.strict('fd', './_evps', (v) => typeof v === 'string', 'a non-empty string')
-    let msgFd = chkFsPath(fd, 'opt.fd') || chkFsWinName(fd, 'opt.fd') //空字串、含NUL(R-FS-INVALID-PATH-01之訊息), 含Windows上其他程式無法開啟或刪除之名稱(R-FS-WINNAME-01)
+    let msgFd = chkFsPath(fd, 'opt.fd') || chkFsWinName(fd, 'opt.fd', {}, true) //空字串、含NUL(R-FS-INVALID-PATH-01之訊息), 含Windows上其他程式無法開啟或刪除之名稱(R-FS-WINNAME-01)
     if (msgFd !== null) {
         throw new Error(msgFd)
     }
@@ -163,8 +163,8 @@ function fsEvem(opt = {}) {
         keySys = '[::pkg_content::]'
     }
 
-    //trace, 觀察回調(opt.onTrace), 未給時為null
-    let trace = getTrace(opt)
+    //trace, 觀察回調(opt.onTrace), 未給時為null; 以入口之讀取器取自有屬性後組成物件交給getTrace(其以get讀取, 會讀到繼承鍵; R-TRACE-01), 讀取拋錯視為未給
+    let trace = getTrace({ onTrace: rd.read('onTrace') })
 
     //cleared, 是否已clear: 收取端不再派發事件, trace亦不再通知; 觀察回調可能於其內呼叫clear, 故於其後才判定
     let cleared = false
@@ -246,6 +246,7 @@ function fsEvem(opt = {}) {
         timeInterval,
         timeBinaryInterval,
         ...optDiag,
+        onTrace: null, //本物件之自有鍵, 使內部之fsWatchFolder不採用繼承者(R-TRACE-01)
     }
     if (trace) {
         //僅轉為本函數之ready通知, 不轉傳內部fsWatchFolder之事件流

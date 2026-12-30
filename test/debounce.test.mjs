@@ -1,5 +1,7 @@
+import path from 'path'
 import assert from 'assert'
 import debounce from '../src/debounce.mjs'
+import { runChildCase } from './tools/runChildCase.mjs'
 import { runPmSettle } from './tools/pmSettleRun.mjs'
 import { traceRec, useFakeClock } from './tools/timeKit.mjs'
 import { SENT, mkRec, captureOut, mkFunLog, defineDiagSiteCases } from './tools/diagSiteKit.mjs'
@@ -181,6 +183,42 @@ describe(`debounce cancel`, function() {
     //時序以假時鐘推進(防抖之等待本身即規格, R-TRACE-01 P5), 同步點為觀察回調之事件
 
     let fmt = (e) => (e.type === 'push' ? `push${e.size}` : e.type === 'run' ? `run-${e.dropped}` : e.type === 'cancel' ? `cancel-${e.dropped}-${e.stopped}` : e.type)
+
+    it(`keeps only the last task: the arguments and functions of the earlier ones are released at once, and the last one after it runs or is cancelled`, function() {
+        //以弱參考與強制回收計數, 不以整體記憶體斷言
+        let { r } = runChildCase(path.resolve('./test/tools/debounceHoldRunner.mjs'), 'all', { execArgv: ['--expose-gc'] })
+        assert.deepStrictEqual(r, { pending: [49], funcs: [49], size: 50, dropped: 49, afterRun: [], pending2: [2], afterCancel: [], droppedCancel: 3 })
+    })
+
+    it(`events when onTrace calls the debounced function or cancel inside 'run': the tasks pushed there are dropped, the counts are those of the queue at that moment`, async function() {
+        for (let [act, exp] of [
+            ['push', ['push 1', 'push 2', 'run 1', 'push 2', 'done b', 'stop']],
+            ['cancel', ['push 1', 'push 2', 'run 1', 'cancel 1', 'done b']],
+        ]) {
+            let clock = useFakeClock()
+            try {
+                let ms = []
+                let dbc = debounce(20, {
+                    onTrace: (e) => {
+                        if (e.type === 'start') {
+                            return
+                        }
+                        ms.push([e.type, e.size ?? e.dropped ?? ''].join(' ').trim())
+                        if (e.type === 'run') {
+                            act === 'push' ? dbc(() => ms.push('done c')) : dbc.cancel()
+                        }
+                    }
+                })
+                dbc(() => ms.push('done a'))
+                dbc(() => ms.push('done b'))
+                await clock.advance(200)
+                assert.deepStrictEqual(ms, exp, act)
+            }
+            finally {
+                clock.restore()
+            }
+        }
+    })
 
     it(`should drop pending tasks and stop the detection timer immediately`, async function() {
         let clock = useFakeClock()

@@ -9,6 +9,17 @@
 - 1.9.119～1.9.130 之歷輪紀錄 16 段已移至 `sgud/state/state_rounds_20261230.md`(2026-12-30;只搬移、未改寫;各段之「已知限制」「刻意不做」仍有效,以函數名或代號 Grep 該檔).
 - 較早之歷輪紀錄 54 段已移至 `sgud/state/state_rounds_20261221.md`(只搬移、未改寫;需要某輪之細節時以代號或日期 Grep 該檔,不必整份讀入).
 
+### ws1973(2026-12-30;接 1.9.131,晚於 1.9.131 之版本起生效):
+
+- **已做**(檔案): 寫檔與建立資料夾類函數、`chkPath` 之 `file` 於入口拒收孤立代理碼元與 Windows 不允許之字元(R-FS-WINNAME-01 規則 8);`fsBuildWriteStreamText` 之 `write` 回布林、`drain()`、`create` 一律以 Error reject(R-FS-WRITE-DRAIN-01).
+- **已做**(轉換): base64 四函數不經 crypto-js(`src/_b64.mjs`,R-B64-CALC-01);`j2o` 之 `opt.useUnsafeIntText`(R-JSON-INT-01);`debounce` 只保留最後一筆與計數.
+- **已做**(選項與外部程序): 內部各檔改用不含路徑判定之 `src/_getOptReaderBase.mjs`(R-OPT-READER-BASE-01);`fsEvem`、`fsTask`、`pmKeyMutex` 只取自有之 `onTrace`;`execCliJsonFile` 之 `failReason`;`chcp` 以絕對路徑起.
+- **破壞性變更**: 第 233～238 項(`rulebook_breaking_211on.md`).
+- **測試檔**: 新增 `b64Core`、`j2oUnsafeInt`、`getTraceOwn`、`domAlertBrowser` 各 `.test.mjs`.
+- **已裁定**(主控,2026-12-30): 公開 `getOptReader` 之產物大小維持現況(#440);他領域之 `Uint8Array` 改為得正確之 base64(#439,已改);`fsBuildReadStreamText` 之背壓與停止另立一輪(#438).
+- **待下游配合**: 三個套件之 `throw r.error` 會拋出字串(#441).
+- **最近一次驗證**: 2026-12-30,全套 42,700 通過、0 紅、25 略過;eslint 對 src、test 只有 HEAD 既有之 index.mjs 檔尾換行 1 條;下游 9 個套件試跑,2 紅皆為 1.9.131 即有(各該套件之測試須更新).
+
 ### wc1966(2026-12-30;接 1.9.130,晚於 1.9.130 之版本起生效):
 
 - **已做**(佇列): `pmQueue` 之作業間讓出不經計時器,取出不搬移、派發不複製;`queue` 之 `opt.useSnapshot`(R-QUEUE-YIELD-01,`rulebook_queue.md`).
@@ -16,9 +27,9 @@
 - **已做**(外部程序與前端): `opt.signal`、字碼頁對照表與 `codeCmd: 'ansi'`、工作目錄過長之訊息(R-EXEC-ABORT-01、R-EXEC-CODEPAGE-01,`rulebook_execabort.md`);`src` 不用 lookbehind(R-FRONT-SYNTAX-01).
 - **破壞性變更**: 第 226～232 項(`rulebook_breaking_211on.md`).
 - **測試檔**: 新增 `pmQueueYield`、`execAbort`、`_execProcessCodePage`、`fsChkFileTargetAtomic`、`fsWriteAtomicMtime`、`frontSyntax` 各 `.test.mjs`.
-- **待做(主控裁定 2026-12-30,列入下一輪)**: 寫檔類函數於 Windows 直接拒收檔名含冒號者(回饋 #427).`chkFsResult` 之 `reason` 維持列為破壞性變更(第 229 項).
+- **寫檔類函數於 Windows 拒收檔名含冒號者**: 已由 ws1973 完成(回饋 #427、#435).`chkFsResult` 之 `reason` 維持列為破壞性變更(第 229 項).
 - **待下游配合**: 三個轉檔套件之 `codeCmd` 改 `'ansi'`(回饋 #428,主控已採納);`w-data-syncer` 之連結案(R-WATCH-ROOT-LINK-01,1.9.130 起).
-- **已知限制**: 字碼頁未於 437、1252 之系統實測(以替身與系統之轉碼檔核對);`fsChkFileTarget` 檢測後路徑再被換成連結者不在保證之內;檔名含冒號者見回饋 #427.
+- **已知限制**: 字碼頁未於 437、1252 之系統實測(以替身與系統之轉碼檔核對);`fsChkFileTarget` 檢測後路徑再被換成連結者不在保證之內.
 - **最近一次驗證**: 2026-12-30,全套 42,591 通過、0 紅、25 略過;eslint 對 src、test 只有 HEAD 既有之 index.mjs 檔尾換行 1 條;下游 w-orm-reladb、w-orm-mdb、w-data-syncer、w-web-sso、w-runq-ws、w-threejs-vue、w-dwload-file 所跑之檔皆 0 紅.
 
 ### `sgud/state/state_時間判斷與轉換.md`(時間字串之判斷與轉換;約 6KB;新增於 2026-11-27)

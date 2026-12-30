@@ -1,6 +1,6 @@
 import cloneDeepWith from 'lodash-es/cloneDeepWith.js'
 import getTag from 'lodash-es/_getTag.js' //cloneDeepWith內部所用之標籤判定, 用以得知它將以何種類處理
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import plainKind from './_plainKind.mjs'
 import { isArrayBuffer, typedArrayName } from './_slotKind.mjs'
 

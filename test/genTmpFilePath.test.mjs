@@ -348,6 +348,42 @@ describe(`genTmpFilePath`, function() {
         assert.strict.throws(() => tmpPathWith('part', { fd: '/up', reserve: true }, r2.deps), { message: 'operation failed (code EBADF)' })
     })
 
+    //規格: R-FS-WINNAME-01規則8, 預留即於fd內建立空檔: 孤立之代理碼元各平台皆拒; 控制字元與<>:"|?*只在Windows拒; 只產生路徑(不預留)者不判定
+    it(`列7: reserve之fd含孤立之代理碼元或Windows不允許之字元 → 建檔前拋固定訊息之Error; 不預留者不判定`, function() {
+        let lone = 'invalid opt.fd: must not contain a lone surrogate'
+        let bad = 'invalid opt.fd: must not contain a parent folder name with control characters or <>:"|?*'
+        let table = [
+            ['/up/x\u{d800}', lone, lone],
+            ['/up/\u{dc00}y/z', lone, lone],
+            ['/up/a|b', bad, null],
+            ['/up/a?b/c', bad, null],
+            ['/up/a\u{1}b', bad, null],
+            ['/up/a\u{1f600}b', null, null], //成對之代理碼元可用
+        ]
+        for (let [fd, msgWin32, msgPosix] of table) {
+            for (let [p, msg] of [[path.win32, msgWin32], [path.posix, msgPosix]]) {
+                let name = `${JSON.stringify(fd)} ${p === path.win32 ? 'win32' : 'posix'}`
+                let { deps, calls } = fakeDeps()
+                deps = { ...deps, path: p }
+                if (msg === null) {
+                    assert.strict.strictEqual(p.dirname(tmpPathWith('part', { fd, reserve: true }, deps)), p.resolve(fd), name)
+                    assert.strict.deepStrictEqual(calls.map((c) => c[0]), ['open', 'close'], name)
+                }
+                else {
+                    assert.strict.throws(() => tmpPathWith('part', { fd, reserve: true }, deps), (e) => e instanceof Error && e.message === msg, name)
+                    assert.strict.deepStrictEqual(calls, [], name)
+                }
+                calls.length = 0
+                assert.strict.strictEqual(p.dirname(tmpPathWith('part', { fd }, deps)), p.resolve(fd), name)
+                assert.strict.deepStrictEqual(calls, [], name)
+            }
+        }
+        //未給fd而預留: 資料夾為系統之暫存夾, 不判定
+        let { deps, calls } = fakeDeps()
+        assert.strict.strictEqual(path.dirname(tmpPathWith('part', { reserve: true }, deps)), path.resolve('/fake-tmp-ws920b'))
+        assert.strict.deepStrictEqual(calls.map((c) => c[0]), ['open', 'close'])
+    })
+
     it(`列8: 亂數之拒絕取樣(位元組 >= 248 捨棄)與字元對映`, function() {
         //第一批全為248~255(全捨棄), 第二批為0~61 → '0'~'z'之前8個
         let batches = [Buffer.from(Array(16).fill(0).map((x, i) => 248 + (i % 8))), Buffer.from(Array(16).fill(0).map((x, i) => i))]

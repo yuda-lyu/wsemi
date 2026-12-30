@@ -1,5 +1,5 @@
 import isfun from './isfun.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import getTrace from './getTrace.mjs'
 import nowMono from './_nowMono.mjs'
 
@@ -164,12 +164,7 @@ function pmKeyMutex() {
                 let rd = getOptReader('wsemi pmKeyMutex', opt)
                 waitMs = rd.int('waitMs', null, { use: 'timer' }, 'an integer from 0 to 2147483647')
                 startNow = rd('startNow', false, (x) => typeof x === 'boolean', 'a boolean', 'false')
-                try {
-                    trace = getTrace(opt)
-                }
-                catch (err) {
-                    trace = null
-                }
+                trace = getTrace({ onTrace: rd.read('onTrace') }) //以入口之讀取器取自有屬性(getTrace以get讀取, 會讀到繼承鍵)
             }
 
             //取得當前 chain 尾; 若無則以 resolved promise 起頭

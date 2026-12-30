@@ -286,6 +286,21 @@ describe(`domDropFiles: 真瀏覽器拖曳實體檔案與資料夾(第1493項)`,
                 }
                 await new Promise((resolve) => setTimeout(resolve, 50))
             }
+            //框架內之程式執行完, 不代表依座標送出之輸入已能到達框架: 此時拖曳會送到外框頁, 框架永遠等不到離場(實測60次有2次); 故先以滑鼠移動確認能到達
+            await lim(frame.evaluate(() => {
+                window.MV = 0
+                document.addEventListener('mousemove', () => window.MV++)
+            }), 'frame input probe', 5000)
+            for (let i = 0; ; i++) {
+                await lim(page.mouse.move(100 + i % 2, 100), 'mouse move', 5000)
+                if (await lim(frame.evaluate(() => window.MV > 0), 'frame input ready', 5000)) {
+                    break
+                }
+                if (Date.now() - t0 > 20000) {
+                    throw new Error('timeout: frame input ready')
+                }
+                await new Promise((resolve) => setTimeout(resolve, 10))
+            }
         }
         let cdp = await ctx.newCDPSession(page)
         return { ctx, page, frame, cdp, st, crash }

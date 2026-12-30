@@ -1,6 +1,6 @@
 # 規則帳本: 破壞性變更(第 211 項起)
 
-本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(第 211～225 項: 2026-12-29,wb1930,晚於 1.9.129;第 226～232 項: 2026-12-30,wc1966,晚於 1.9.130).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
+本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(第 211～225 項: 2026-12-29,wb1930,晚於 1.9.129;第 226～232 項: 2026-12-30,wc1966,晚於 1.9.130;第 233～238 項: 2026-12-30,ws1973,晚於 1.9.131).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
 
 211.(wb1930;R-BIN-ENSURE-01 規則 26 與〈環境變數與鏡像網址之取用〉)`fsEnsureBins`、`fsEnsureBinsBudget` 之環境變數、鏡像與快取夾,舊 → 新(舊為 1.9.129):
    - **以前**: `missing` 之 `mirrorPath` 以所給之鏡像字串組成,與實際請求之網址可能不同;`opt.cacheDir` 只有空白者於 Linux、macOS 建立以空白為名之夾;`opt.mirror` 先去除首尾空白.
@@ -113,3 +113,34 @@
    - **以前**: `keys` 無效亦回成功.
    - **現在**: 同 `ltdt` 非空者,回報 `keys` 無效.未給該選項者仍回 `[]`.
    - **使用端要做什麼**: 要由資料取鍵者不給 `keys` 或給 `[]`.
+
+233.(ws1973;R-FS-WINNAME-01 規則 8)寫檔類與建立資料夾類函數之目標路徑,舊 → 新:
+   - **以前**: 含孤立代理碼元者照寫,系統以 U+FFFD 存檔,兩個不同之路徑可落在同一檔.Windows 上含控制字元或 `<>:"|?*` 者多為寫出時之 `ENOENT`(帶代碼之 Error);`fsWriteText` 對 `a.txt:1` 建立空的 `a.txt`、內容寫入其資料流而回成功,原子寫入為 `EINVAL` 並留下空的 `a.txt`;`fsMergeFiles` 之輸出為 `invalid fpOut: must be a file or not exist`.
+   - **現在**: 於入口即拒收,不取狀態、不建立任何項目,錯誤為說明字串(引數無效):孤立代理 `invalid <參數名>: must not contain a lone surrogate`(各平台);Windows 之檔名 `invalid <參數名>: must be a file path`、資料夾名 `invalid <參數名>: must not contain a parent folder name with control characters or <>:"|?*`.失敗之交出方式照各函數原有者:多數為字串(於 `error`,或 `fsMergeFiles`、`fsDownloadFile`、`fsSyncFolder` 之 reject);`fsBuildWriteStreamText` 為 `EINVAL` 之 Error(第 235 項);`fsDownloadFileVerify`、`fsEnsureBins` 為 `E_ARG` 之 Error;`fsTaskCp`、`fsTask`(`opt.fdStorage`)、`fsEvem`(`opt.fd`)、`fsSrlog`(`opt.fdLog`)與給 `reserve: true` 之 `genTmpFilePath`(`opt.fd`)拋出無代碼之 Error.`fsDownloadFileVerify` 之檔名含 `:` 者仍為其原有訊息.
+   - **不變**: 讀取、列舉、刪除、複製與改名之來源、複製與同步之樹內項目;磁碟代號、UNC、`\\?\` 前綴與本機具名管道.
+   - **使用端要做什麼**: 外來之檔名先經 `sanitizeFileName`;刻意寫資料流者改用 Node 之 `fs`;以 `ENOENT` 判斷此類失敗者改看字串.
+
+234.(ws1973;R-CHKPATH-01 規則 8)`chkPath` 與 `rd.strictPath` 給 `file: true`(未給 `wellFormed`)而路徑含孤立代理碼元時,舊 → 新:
+   - **以前**: 在最末段者為 `invalid <name>: must be a file path`;在上層段者放行.
+   - **現在**: 皆為 `invalid <name>: must not contain a lone surrogate`.未給任何選項、只給 `winName` 與給 `segment` 者不變.
+   - **使用端要做什麼**: 不必改;比對訊息之測試更新.
+
+235.(ws1973;R-FS-WRITE-DRAIN-01)`fsBuildWriteStreamText` 之 `create` 對無效路徑,舊 → 新:
+   - **以前**: reject 說明字串,與開檔失敗之 `Error` 不同形狀.
+   - **現在**: reject `Error`,`code` 為 `'EINVAL'`,訊息為原字串.
+   - **使用端要做什麼**: 改讀 `err.message`.
+
+236.(ws1973;R-EXEC-JSONFILE-01 規則 7a)`execCliJsonFile` 之失敗物件,舊 → 新:
+   - **以前**: `{ status, message }`.
+   - **現在**: 另帶 `failReason`,`execCli` 有給 `errorCode` 者亦帶之.
+   - **使用端要做什麼**: 更新比對整個物件之測試.
+
+237.(ws1973;R-TRACE-01)`fsEvem`、`fsTask`、`pmKeyMutex` 之 `opt.onTrace`,舊 → 新:
+   - **以前**: 繼承之函數(如被改寫之 `Object.prototype`)亦被呼叫.
+   - **現在**: 只認自有屬性,同其他選項.
+   - **使用端要做什麼**: 不必改;由原型提供者改為自有屬性.
+
+238.(ws1973;R-B64-CALC-01 規則 5)`u8arr2b64`(與經它轉換者,如 `obj2str` 之位元組資料)對其他領域(iframe、vm、jsdom)所建之 `Uint8Array`,舊 → 新:
+   - **以前**: 每個位元組寫成 4 個位元組,結果不是原內容之 base64,也不報錯.
+   - **現在**: 為原內容之 base64,同本領域者.
+   - **使用端要做什麼**: 不必改;以往存下之此類資料解開後每 4 個位元組取第 4 個即為原內容.

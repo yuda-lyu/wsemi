@@ -1,6 +1,6 @@
 import isestr from './isestr.mjs'
 import pickOpt from './_pickOpt.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import { encode } from 'he'
 
 

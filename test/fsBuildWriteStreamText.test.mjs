@@ -1,5 +1,7 @@
 import fs from 'fs'
+import path from 'path'
 import assert from 'assert'
+import { Writable } from 'stream'
 import fsCreateFolder from '../src/fsCreateFolder.mjs'
 import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsBuildWriteStreamText from '../src/fsBuildWriteStreamText.mjs'
@@ -63,6 +65,227 @@ describe(`fsBuildWriteStreamText`, function() {
 })
 
 
+describe(`fsBuildWriteStreamText write之回傳值與drain(R-FS-WRITE-DRAIN-01)`, function() {
+
+    let fdt = path.resolve('./test/_tmp/fsBuildWriteStreamTextDrain')
+    beforeEach(function() {
+        fs.rmSync(fdt, { recursive: true, force: true })
+        fs.mkdirSync(fdt, { recursive: true })
+    })
+    afterEach(function() {
+        fs.rmSync(fdt, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    })
+
+    //soon, Promise是否於下一個微任務即落定
+    let soon = async (pm) => {
+        let b = false
+        pm.then(() => {
+            b = true
+        })
+        await Promise.resolve()
+        return b
+    }
+
+    //withStream, 執行期間以mk()之回傳值取代fs.createWriteStream之結果(mk收到真實之方法與引數)
+    let withStream = async (mk, fn) => {
+        let org = fs.createWriteStream
+        fs.createWriteStream = (...args) => mk(org, ...args)
+        try {
+            return await fn()
+        }
+        finally {
+            fs.createWriteStream = org
+        }
+    }
+
+    //held, 寫入由案例放行之可寫流: next()完成目前之寫入
+    let held = (opt = {}) => {
+        let cbs = []
+        let s = new Writable({ highWaterMark: 10, write: (c, e, cb) => cbs.push(cb), ...opt })
+        return { s, next: (err) => cbs.shift()(err) }
+    }
+
+    it(`write returns true below the limit and false at the limit; drain settles after the content is written to the file`, async function() {
+        let fp = path.join(fdt, 'a.txt')
+        let w = fsBuildWriteStreamText()
+        let pm = w.create(fp)
+        assert.strictEqual(w.write('abc'), true)
+        assert.strictEqual(await soon(w.drain()), true)
+        let big = 'x'.repeat(300000)
+        assert.strictEqual(w.write(big), false)
+        assert.strictEqual(await soon(w.drain()), false)
+        assert.strictEqual(await w.drain(), undefined)
+        assert.strictEqual(fs.statSync(fp).size, 300005)
+        assert.strictEqual(w.write('def'), true)
+        await w.end()
+        await pm
+        assert.strictEqual(fs.readFileSync(fp, 'utf8') === `abc\n${big}\ndef\n`, true)
+    })
+
+    it(`writing 3000 lines with 'if (!w.write(line)) { await w.drain() }' keeps the pending content below the limit plus one line; without waiting it grows`, async function() {
+        let line = 'y'.repeat(999)
+        let run = async (fp, wait) => {
+            let max = 0
+            let s = null
+            await withStream((org, ...args) => {
+                s = org(...args)
+                return s
+            }, async () => {
+                let w = fsBuildWriteStreamText()
+                let pm = w.create(fp)
+                for (let i = 0; i < 3000; i++) {
+                    if (!w.write(line) && wait) {
+                        await w.drain()
+                    }
+                    max = Math.max(max, s.writableLength)
+                }
+                w.end()
+                await pm
+            })
+            assert.strictEqual(fs.statSync(fp).size, 3000 * 1000)
+            return { max, limit: s.writableHighWaterMark + 1000 }
+        }
+        let r = await run(path.join(fdt, 'wait.txt'), true)
+        assert.ok(r.max <= r.limit, JSON.stringify(r))
+        let r2 = await run(path.join(fdt, 'nowait.txt'), false)
+        assert.ok(r2.max > r2.limit * 10, JSON.stringify(r2)) //前提: 不等候者確會累積
+    })
+
+    it(`a write directly after end is a mistake of the caller and is not silent: it returns true, nothing waits, and create rejects with ERR_STREAM_WRITE_AFTER_END`, async function() {
+        let w = fsBuildWriteStreamText()
+        let pm = w.create(path.join(fdt, 'late.txt'))
+        w.write('a')
+        let pmEnd = w.end()
+        assert.deepStrictEqual([w.write('x'.repeat(300000)), await soon(w.drain())], [true, true])
+        await assert.rejects(pm, { code: 'ERR_STREAM_WRITE_AFTER_END' })
+        await pmEnd
+        assert.strictEqual(fs.readFileSync(path.join(fdt, 'late.txt'), 'utf8').includes('x'), false)
+    })
+
+    it(`before create, after end, and after a failure: write returns true (after create) and drain settles at once`, async function() {
+        let w = fsBuildWriteStreamText()
+        assert.strictEqual(await soon(w.drain()), true)
+        let pm = w.create(fdt) //既有資料夾: EISDIR
+        await assert.rejects(pm, { code: 'EISDIR' })
+        assert.deepStrictEqual([w.write('x'.repeat(300000)), await soon(w.drain())], [true, true])
+        let w2 = fsBuildWriteStreamText()
+        let pm2 = w2.create('')
+        assert.deepStrictEqual([w2.write('x'.repeat(300000)), await soon(w2.drain())], [true, true])
+        await assert.rejects(pm2, { code: 'EINVAL' })
+        let w3 = fsBuildWriteStreamText()
+        let pm3 = w3.create(path.join(fdt, 'c.txt'))
+        pm3.catch(() => {})
+        w3.write('x'.repeat(300000))
+        let pmEnd = w3.end()
+        assert.strictEqual(await soon(w3.drain()), true) //已end者不再等候
+        await pmEnd
+        assert.strictEqual(w3.write('late'), true)
+    })
+
+    it(`a waiting drain settles (never rejects, never hangs) when: the file can not be opened, the write fails, the stream is closed, end() is called`, async function() {
+        let w = fsBuildWriteStreamText()
+        let pm = w.create(path.join(fdt, 'none', 'a.txt')) //上層不存在, 開檔為非同步故先等候
+        assert.strictEqual(w.write('x'.repeat(300000)), false)
+        assert.strictEqual(await w.drain(), undefined)
+        await assert.rejects(pm, { code: 'ENOENT' })
+        for (let [how, act, isOk] of [
+            ['write', (h) => h.next(Object.assign(new Error('x'), { code: 'ENOSPC' })), false],
+            ['close', (h) => h.s.destroy(), null],
+            ['end', (h, b) => {
+                b.end()
+                h.next()
+            }, true],
+        ]) {
+            let h = held()
+            await withStream(() => h.s, async () => {
+                let b = fsBuildWriteStreamText()
+                let pmb = b.create(path.join(fdt, 'b.txt'))
+                assert.strictEqual(b.write('x'.repeat(20)), false, how)
+                let ds = [b.drain(), b.drain()]
+                assert.strictEqual(await soon(ds[0]), false, how)
+                act(h, b)
+                assert.deepStrictEqual(await Promise.all(ds), [undefined, undefined], how)
+                if (isOk !== null) {
+                    let r = await pmb.then(() => 'ok', (err) => err.code)
+                    assert.strictEqual(r, isOk ? 'ok' : 'ENOSPC', how)
+                }
+            })
+        }
+    })
+
+    it(`many callers waiting at the same time: all settle by one event, no listener is added for each of them`, async function() {
+        let h = held()
+        await withStream(() => h.s, async () => {
+            let b = fsBuildWriteStreamText()
+            b.create(path.join(fdt, 'b.txt'))
+            b.write('x'.repeat(20))
+            let n = h.s.listenerCount('drain')
+            let ds = Array.from({ length: 50 }, () => b.drain())
+            assert.strictEqual(h.s.listenerCount('drain'), n)
+            h.next()
+            assert.strictEqual((await Promise.all(ds)).length, 50)
+            b.write('y'.repeat(20)) //落定後可再等候
+            let d = b.drain()
+            assert.strictEqual(await soon(d), false)
+            h.next()
+            await d
+            b.end()
+        })
+    })
+
+    it(`create again while the first stream is still open: an event of the first one does not settle a drain of the second one`, async function() {
+        let hs = [held(), held()]
+        let i = 0
+        await withStream(() => hs[i++].s, async () => {
+            let b = fsBuildWriteStreamText()
+            b.create(path.join(fdt, 'a.txt'))
+            b.write('x'.repeat(20))
+            let d1 = b.drain()
+            b.create(path.join(fdt, 'b.txt'))
+            b.write('x'.repeat(20))
+            let d2 = b.drain()
+            hs[0].next()
+            await d1
+            assert.strictEqual(await soon(d2), false)
+            hs[1].next()
+            await d2
+        })
+    })
+
+    it(`createWriteStream that throws at once: create rejects an Error with its code (a thrown text too), write returns true and does not throw, drain and end settle`, async function() {
+        for (let [thrown, exp] of [[Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' }), 'operation failed (code EMFILE)'], ['no stream', null]]) {
+            await withStream(() => {
+                throw thrown
+            }, async () => {
+                let w = fsBuildWriteStreamText()
+                let pm = w.create(path.join(fdt, 'x.txt'))
+                assert.deepStrictEqual([w.write('a'), await soon(w.drain())], [true, true])
+                let e = await pm.then(() => 'resolved', (err) => err)
+                assert.ok(e instanceof Error)
+                if (exp !== null) {
+                    assert.deepStrictEqual([e.message, e.code], [exp, 'EMFILE'])
+                }
+                assert.strictEqual(await w.end(), undefined)
+            })
+        }
+        assert.deepStrictEqual(fs.readdirSync(fdt), [])
+    })
+
+    it(`create rejects an Error for whatever the stream gives as its error`, async function() {
+        for (let [v, msg] of [['boom', 'boom'], [new Error('plain'), 'plain'], [Object.assign(new Error('x'), { code: 'EIO' }), 'operation failed (code EIO)']]) {
+            let h = held()
+            await withStream(() => h.s, async () => {
+                let pm = fsBuildWriteStreamText().create(path.join(fdt, 'b.txt'))
+                h.s.destroy(v)
+                let err = await pm.then(() => null, (e) => e)
+                assert.deepStrictEqual([err instanceof Error, err.message, err.code], [true, msg, v.code])
+            })
+        }
+    })
+
+})
+
+
 describe(`fsBuildWriteStreamText 失敗回報(R-FS-REJECT-01)`, function() {
 
     //每案於獨立子行程執行(test/tools/fsFailRunner.mjs之WS*), 夾具建於test/_tmp/fsFail-<案名>/並於案例結束刪除
@@ -85,12 +308,12 @@ describe(`fsBuildWriteStreamText 失敗回報(R-FS-REJECT-01)`, function() {
         assert.strict.deepStrictEqual({ s: res.s, k: res.k, code: ['ENOENT', 'ENOTDIR'].includes(res.code), v: res.v, ...ev(r) }, { s: 'reject', k: 'Error', code: true, v: `Error: operation failed (code ${res.code})`, ...ev0 })
     })
 
-    it(`WS03 should return a Promise that rejects a string (not throw synchronously) from create() when the path is undefined`, function() {
+    it(`WS03 should return a Promise that rejects an Error with the code EINVAL (not throw synchronously) from create() when the path is undefined`, function() {
         let { r } = runFsFail('WS03')
         let res = r.out.res
-        //R-FS-REJECT-01 規則2: 不得同步拋出; 規則5: create回傳Promise; 規則1: 拒絕值為字串
-        //R-FS-INVALID-PATH-01 規則2、3: 無效路徑(此為undefined)reject固定說明字串(不帶輸入值; 原為Node之TypeError訊息)
-        assert.strict.deepStrictEqual({ s: res.s, k: res.k, v: res.v, ...ev(r) }, { s: 'reject', k: 'string', v: 'invalid fp: must be a non-empty string', ...ev0 })
+        //R-FS-REJECT-01 規則2: 不得同步拋出; 規則5: create回傳Promise; 拒絕值恆為Error
+        //R-FS-INVALID-PATH-01 規則2、3: 無效路徑(此為undefined)之訊息為固定說明字串(不帶輸入值)
+        assert.strict.deepStrictEqual({ s: res.s, k: res.k, v: res.v, code: res.code, ...ev(r) }, { s: 'reject', k: 'Error', v: 'Error: invalid fp: must be a non-empty string', code: 'EINVAL', ...ev0 })
     })
 
     it(`WS05 should settle end() (resolve) after create() failed`, function() {
@@ -112,13 +335,13 @@ describe(`fsBuildWriteStreamText 失敗回報(R-FS-REJECT-01)`, function() {
     })
 
     //WS08~WS10(外審 opus F14): 依JSDoc範例之流程(create→write→write→end→await pm)整段包try呼叫, 任一步同步拋出即跳至catch而不再await pm(呼叫端之寫法)
-    it(`WS08 should not throw synchronously and let 'await pm' reject a string when the doc example flow is given an undefined fp`, function() {
+    it(`WS08 should not throw synchronously and let 'await pm' reject an Error with the code EINVAL when the doc example flow is given an undefined fp`, function() {
         let { r } = runFsFail('WS08')
         let o = r.out
         //R-FS-REJECT-01 規則2: 不得同步拋出(create同步失敗後write、end不動作不拋錯, 流程走到await pm); 規則5: end須settle(resolve)
         assert.strict.deepStrictEqual({ stage: o.stage, end: o.end }, { stage: 'awaitPm', end: { s: 'resolve', k: 'undefined' } })
-        //R-FS-REJECT-01 規則1: await pm者收到以字串reject之說明字串; R-FS-INVALID-PATH-01: 無效路徑為固定說明字串(原為_errToStr之'TypeError [ERR_INVALID_ARG_TYPE]: …')
-        assert.strict.deepStrictEqual({ k: o.caught.k, v: o.caught.v }, { k: 'string', v: 'invalid fp: must be a non-empty string' })
+        //await pm者收到帶code之Error; R-FS-INVALID-PATH-01: 訊息為固定說明字串
+        assert.strict.deepStrictEqual(o.caught, { k: 'Error', v: 'Error: invalid fp: must be a non-empty string', code: 'EINVAL' })
         //R-FS-REJECT-01 規則7之精神: create之Promise不得成unhandledRejection
         assert.strict.deepStrictEqual(ev(r), ev0)
     })

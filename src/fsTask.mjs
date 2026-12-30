@@ -15,7 +15,7 @@ import ltdtDiffByKey from './ltdtDiffByKey.mjs'
 import fsGetFilesInFolderCore from './fsGetFilesInFolderCore.mjs'
 import fsGetFilesWithHashInFolder from './fsGetFilesWithHashInFolder.mjs'
 import getTrace from './getTrace.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import chkHashType from './_chkHashType.mjs'
@@ -36,7 +36,7 @@ let RULE_TIME_INTERVAL = { fn: 'fsTask', name: 'opt.timeInterval', kind: 'enum',
 /**
  * 後端nodejs偵測指定資料夾下之檔案變化
  *
- * Windows上，opt.fdStorage之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面同步拋出Error，訊息為'invalid opt.fdStorage: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限
+ * Windows上，opt.fdStorage之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面同步拋出Error，訊息為'invalid opt.fdStorage: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid opt.fdStorage: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.fdStorage: must not contain a lone surrogate'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsTask.test.mjs Github}
  * @memberOf wsemi
@@ -218,7 +218,7 @@ function fsTask(fd, opt = {}) {
     //fdStorage, 決定寫入目標(紀錄檔所在資料夾)之鍵, 為dspec K3之例外(主控裁定, 第784項; R-OPT-WRITE-TARGET-01): 未給(undefined、null)取預設'./_tkfs', 給了而無效(非原始字串、空字串、含NUL、讀取拋錯)即同步拋錯(V19, 不帶輸入值), 不改用預設; opt本身給了而非一般物件或不可讀亦拋錯(rd.strict, dspec §4 V4丙); 先於讀取其他鍵(opt本身之判定先於lodash get之讀取)、建立紀錄資料夾與啟動計時器
     let rd = getOptReader('wsemi fsTask', opt, { keys: ['fdStorage'] })
     let fdStorage = rd.strict('fdStorage', './_tkfs', (v) => typeof v === 'string', 'a non-empty string')
-    let msgStorage = chkFsPath(fdStorage, 'opt.fdStorage') || chkFsWinName(fdStorage, 'opt.fdStorage') //空字串、含NUL(R-FS-INVALID-PATH-01之訊息), 含Windows上其他程式無法開啟或刪除之名稱(R-FS-WINNAME-01)
+    let msgStorage = chkFsPath(fdStorage, 'opt.fdStorage') || chkFsWinName(fdStorage, 'opt.fdStorage', {}, true) //空字串、含NUL(R-FS-INVALID-PATH-01之訊息), 含Windows上其他程式無法開啟或刪除之名稱(R-FS-WINNAME-01)
     if (msgStorage !== null) {
         throw new Error(msgStorage)
     }
@@ -241,8 +241,8 @@ function fsTask(fd, opt = {}) {
     //timeInterval, 有效則取Number(v)(小數直接使用, 不四捨五入), 非預期(含0、負數、Infinity、超過計時器上限、'0x10'、包裝物件)改用預設1min, 不夾至上限
     let timeInterval = col.take(get(opt, 'timeInterval', null), 60 * 1000, RULE_TIME_INTERVAL)
 
-    //trace, 觀察回調(opt.onTrace), 未給時為null; clear後設為null不再通知
-    let trace = getTrace(opt)
+    //trace, 觀察回調(opt.onTrace), 未給時為null; clear後設為null不再通知; 以入口之讀取器取自有屬性後組成物件交給getTrace(其以get讀取, 會讀到繼承鍵; R-TRACE-01), 讀取拋錯視為未給
+    let trace = getTrace({ onTrace: rd.read('onTrace') })
 
     //cleared, 是否已clear: 進行中之一輪不再通報、派發與寫紀錄(寫紀錄會重建已被使用端刪除之紀錄資料夾); 觀察回調可能於其內呼叫clear, 故於其後才判定
     let cleared = false

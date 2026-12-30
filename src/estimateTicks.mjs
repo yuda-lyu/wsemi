@@ -11,7 +11,7 @@ import round from './round.mjs'
 import ceil from './ceil.mjs'
 import preciseNum from './preciseNum.mjs'
 import iseint from './iseint.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 
 
 let norm = (v, name) => { //name為呼叫端之參數名(rmin或rmax), 僅用於無法正規化(絕對值超出約1e120)時之訊息

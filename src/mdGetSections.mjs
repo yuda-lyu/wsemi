@@ -1,4 +1,4 @@
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 
 
 //規則見sgud/rule/rulebook_md.md R-MD-SECTION-01; 各步驟之耗時皆隨長度線性成長(大量沒有關閉之圍欄亦然)

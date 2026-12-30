@@ -1,5 +1,5 @@
 import iseint from './iseint.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import strTruncate from './strTruncate.mjs'
 
 

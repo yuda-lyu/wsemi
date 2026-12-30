@@ -13,7 +13,7 @@ import { tmpPathWith } from './_tmpPath.mjs'
  * 2. pid為process.pid，供事後辨識殘留之暫存檔之擁有者行程
  * 3. 亂數取自crypto.randomBytes(拒絕取樣，無模偏差)，8碼英數約47.6位元
  * 位置：opt.posix為false(預設)時為本機路徑，資料夾為opt.fd(未給為os.tmpdir())，回傳經path.resolve之絕對路徑(相對之opt.fd以呼叫當下之工作目錄解析)；opt.posix為true時為遠端(如FTP、SFTP伺服器)之posix路徑，以path.posix.join組合opt.fd與檔名(opt.fd必給，不解析為本機路徑，不碰本機檔案系統)
- * 預留：opt.reserve為true(僅本機)時以fs.openSync(路徑, 'wx')排他建立空檔後關閉，遇同名(EEXIST)換名重試，至多5次；資料夾須已存在(不自動建立)；預留之檔由呼叫端用畢自行刪除。未預留者只產生路徑而不建檔，唯一性依亂數(與pid)，供交由其他程式寫出者使用
+ * 預留：opt.reserve為true(僅本機)時以fs.openSync(路徑, 'wx')排他建立空檔後關閉，遇同名(EEXIST)換名重試，至多5次；資料夾須已存在(不自動建立)；因會建檔，opt.fd含孤立之代理碼元(各平台)，或於Windows含控制字元或<>:"|?*之段(磁碟代號、UNC之伺服器名與分享名、\\?\前綴除外)者同步拋出Error，訊息同fsWriteText而參數名為opt.fd(未預留者不查，只組路徑)；預留之檔由呼叫端用畢自行刪除。未預留者只產生路徑而不建檔，唯一性依亂數(與pid)，供交由其他程式寫出者使用
  * 失敗：ext給了而無效、opt.fd給了而無效(非字串、空字串、含NUL，寫入目標之鍵給了而無效即拒)、opt非一般物件(因讀寫入目標之鍵)、opt.posix為true而未給opt.fd或同時opt.reserve為true，皆同步拋出Error(訊息不帶輸入值)；預留時之檔案系統錯誤同步拋出Error，訊息為'operation failed (code 錯誤碼)'(不帶路徑)，code為該錯誤碼(如EACCES、ENOENT，5次皆同名為EEXIST)
  * 瀏覽器端不支援(依賴fs、path、os、crypto)
  *

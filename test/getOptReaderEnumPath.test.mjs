@@ -754,10 +754,11 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
             assert.ok(/from '\.\/_chkPathMsg\.mjs'/.test(rdr) && /chkPathMsg\(/.test(rdr))
             assert.ok(!/isProtectedFilePath|isFileName|chkFsPath/.test(chk.replace(/\/\*\*[\s\S]*?\*\//, '')), 'chkPath.mjs不自寫判定')
             assert.ok(!/from '\.\/chkPath\.mjs'/.test(rdr))
+            assert.ok(/from '\.\/_getOptReaderBase\.mjs'/.test(rdr) && !/_chkPathMsg|strictPath/.test(fs.readFileSync('./src/_getOptReaderBase.mjs', 'utf8').replace(/\/\*\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')), '本體不含rd.strictPath(R-OPT-READER-BASE-01)')
             assert.ok(!/from '\.\/getOptReader\.mjs'/.test(msg))
         })
 
-        it(`getOptReader.mjs之靜態匯入閉包: 不含循環(閉包內任一模組皆不經匯入回到getOptReader.mjs)、不含fs系重模組(_fsLink、_chkFsDeps、getClearPathName、getPathParent), 閉包為下列19檔(增減即紅, 供低層級打包套件之體積把關)`, function() {
+        it(`getOptReader.mjs之靜態匯入閉包: 不含循環(閉包內任一模組皆不經匯入回到getOptReader.mjs)、不含fs系重模組(_fsLink、_chkFsDeps、getClearPathName、getPathParent), 閉包為下列20檔(增減即紅, 供低層級打包套件之體積把關)`, function() {
             let deps = (f) => depsOfSource(fs.readFileSync('./src/' + f, 'utf8'))
             let closure = (f, seen = new Set()) => {
                 if (seen.has(f)) {
@@ -776,6 +777,7 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
                 '_chkPathMsg.mjs',
                 '_const.mjs',
                 '_fsProtected.mjs', //R-FS-PROTECTED-01之單一實作(自_fsLink移出, 本檔不匯入任何模組)
+                '_getOptReaderBase.mjs', //不含rd.strictPath之本體(R-OPT-READER-BASE-01)
                 '_numOpt.mjs',
                 '_numRange.mjs',
                 '_plainKind.mjs',
@@ -796,6 +798,22 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
             for (let heavy of ['_fsLink.mjs', '_chkFsDeps.mjs', 'getClearPathName.mjs', 'getPathParent.mjs']) {
                 assert.ok(!all.includes(heavy), `${heavy}不得在getOptReader.mjs之匯入閉包內`)
             }
+            //R-OPT-READER-BASE-01: 本體之閉包不含路徑之判定鏈(即上列去掉_chkPathMsg與只由其帶入者)
+            let base = [...closure('_getOptReaderBase.mjs')].sort()
+            let chain = ['_chkFsPath.mjs', '_chkPathMsg.mjs', '_fsProtected.mjs', '_winDevName.mjs', '_winNameRule.mjs', 'chkOrmStr.mjs', 'isFileName.mjs']
+            assert.deepStrictEqual(base, all.filter((m) => m !== 'getOptReader.mjs' && !chain.includes(m)))
+        })
+
+        it(`R-OPT-READER-BASE-01: wsemi內部各檔一律匯入_getOptReaderBase.mjs, 只有index.mjs匯入getOptReader.mjs(內部使用rd.strictPath者始可匯入, 現為0檔); 盲點自測: 改寫匯入即被列出`, function() {
+            let importersOf = (texts, name) => Object.keys(texts).filter((f) => depsOfSource(texts[f]).includes(name)).sort()
+            let texts = {}
+            for (let f of fs.readdirSync('./src').filter((v) => v.endsWith('.mjs'))) {
+                texts[f] = fs.readFileSync('./src/' + f, 'utf8')
+            }
+            assert.deepStrictEqual(importersOf(texts, 'getOptReader.mjs'), ['index.mjs'])
+            assert.ok(importersOf(texts, '_getOptReaderBase.mjs').length >= 47)
+            assert.deepStrictEqual(Object.keys(texts).filter((f) => f !== 'getOptReader.mjs' && /\.strictPath\(/.test(texts[f].replace(/\/\*\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, ''))), [])
+            assert.deepStrictEqual(importersOf({ ...texts, 'debounce.mjs': `import x from "./getOptReader.mjs"` }, 'getOptReader.mjs'), ['debounce.mjs', 'index.mjs'])
         })
     })
 })

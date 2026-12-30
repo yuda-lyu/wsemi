@@ -1,6 +1,7 @@
 import fs from 'fs'
 import genPm from './genPm.mjs'
 import { fsErrRej } from './_toResultError.mjs'
+import { fsPlainErr, fsStateErr } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import { isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
@@ -10,11 +11,24 @@ import { watchClose, waitClose } from './_fsStreamDone.mjs'
 /**
  * 使用stream寫入utf8文字至檔案
  *
- * Windows上，create之fp之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。其他平台不受此限
+ * Windows上，create之fp之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject代碼為'EINVAL'之Error，訊息為'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fp: must be a file path'，上層資料夾名之訊息為'invalid fp: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fp: must not contain a lone surrogate'
+ *
+ * 寫入速度快於磁碟者，尚未寫出之內容累積於記憶體：write回傳false時，先等drain()落定再續寫，待寫之內容即不超過上限加最後一次寫入之內容：
+ * ```
+ * for (let line of lines) {
+ *     if (!w.write(line)) {
+ *         await w.drain()
+ *     }
+ * }
+ * ```
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsBuildWriteStreamText.test.mjs Github}
  * @memberOf wsemi
- * @returns {Object} 回傳函數物件，提供creat、write、end函數，create代表創建stream，可輸入fp為檔案路徑字串，回傳Promise，全部寫完且檔案已關閉(close)時resolve，fp無效時reject字串，開檔、寫入或關閉失敗時reject帶code之Error，由code得知原因(R-FS-STATEERR-01；已開檔者亦於檔案關閉後；訊息為'operation failed (code ENOENT)'，不帶路徑)：不建立上層資料夾，上層不存在或為檔案者code為'ENOENT'，fp為資料夾或指向資料夾之連結者為'EISDIR'；皆不同步拋出，故落定後可立即改名、刪除該檔或其所在之資料夾(fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者不開檔即reject說明字串'invalid fp: must be a file path'(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)；本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')照常開啟)，該Promise已標記為已處理(呼叫端未接時不成為未處理之rejection，await者仍收到reject)，write代表寫入字串，輸入c為字串(預設為行)，須於create後呼叫(未create即呼叫則同步拋錯)，create失敗後呼叫則不動作，end代表結束stream，無輸入，回傳Promise，於stream關閉(close)後resolve，未create或stream已關閉(如開檔失敗)時直接resolve
+ * @returns {Object} 回傳函數物件，提供create、write、drain、end函數：
+ * create(fp)創建stream，fp為檔案路徑字串，回傳Promise，全部寫完且檔案已關閉(close)時resolve，故落定後可立即改名、刪除該檔或其所在之資料夾；失敗時一律reject帶code之Error，不同步拋出：①fp無效者code為'EINVAL'，訊息為說明字串(如'invalid fp: must be a non-empty string')，不開檔；fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)亦同，訊息為'invalid fp: must be a file path'；本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')照常開啟 ②開檔、寫入或關閉失敗者由code得知原因(R-FS-STATEERR-01；已開檔者於檔案關閉後才reject；訊息為'operation failed (code ENOENT)'，不帶路徑)：不建立上層資料夾，上層不存在或為檔案者code為'ENOENT'，fp為資料夾或指向資料夾之連結者為'EISDIR'。該Promise已標記為已處理(呼叫端未接時不成為未處理之rejection，await者仍收到reject)
+ * write(c)寫入字串與換行，c為字串(預設為行)，須於create後呼叫(未create即呼叫則同步拋錯)；回傳布林值：待寫之內容未達上限(Node之stream之highWaterMark)為true，已達上限為false(內容仍已收下，不必重寫)，create已失敗者不寫入而為true。end()之後不可再write：回傳true而不寫入，其時create之Promise尚未落定者以code為'ERR_STREAM_WRITE_AFTER_END'之Error reject，先前已收下而未寫出之內容可能遺失
+ * drain()等待寫之內容寫出，回傳Promise，不reject：不須等候者(自上次全部寫出後未曾有write回傳false，或未create、已失敗、已end)立即resolve；須等候者於內容全部寫出後resolve，其間失敗、關閉或呼叫end()者亦resolve。寫入是否成功由create之Promise得知
+ * end()結束stream，回傳Promise，於stream關閉(close)後resolve，未create或stream已關閉(如開檔失敗)時直接resolve
  * @example
  * need test in nodejs.
  *
@@ -33,7 +47,9 @@ import { watchClose, waitClose } from './_fsStreamDone.mjs'
  *     let pm = bdw.create(fp)
  *     ms.push({ 'create': '' })
  *
- *     bdw.write('abc')
+ *     if (!bdw.write('abc')) {
+ *         await bdw.drain()
+ *     }
  *     ms.push({ 'write': 'abc' })
  *     bdw.write('中文')
  *     ms.push({ 'write': '中文' })
@@ -63,6 +79,9 @@ function fsBuildWriteStreamText() {
     //stream
     let stream = null
 
+    //waiters, 目前串流之drain()等候者之resolve; 每次create各一份, 前一串流之事件不使後一串流之等候者提早落定
+    let waiters = []
+
     //failed, 已呼叫create而串流失敗(createWriteStream同步拋錯或派發error), 之後write不動作
     let failed = false
 
@@ -73,8 +92,16 @@ function fsBuildWriteStreamText() {
         let pm = genPm()
         pm.catch(() => {}) //先標記已處理: 依範例流程(create→write→end→await pm)於await pm之前失敗(同步失敗即reject)或呼叫端未接時, 無此空catch即成為unhandledRejection(無處理器時行程以離開碼1結束); await pm者仍收到rejection
 
-        //failed
+        //failed, waiters
         failed = false
+        let ws = []
+        waiters = ws
+
+        //rejectFs, 檔案系統之失敗: 恆為Error(createWriteStream拋出或派發之值非Error者以其文字建立)
+        let rejectFs = (err) => {
+            let v = fsErrRej(err)
+            pm.reject(typeof v === 'string' ? fsPlainErr(v) : v)
+        }
 
         //check, 路徑須為非空字串(無效與不存在分開判定, 不走到fs, 不回顯輸入值; R-FS-INVALID-PATH-01), 以reject回報(不同步拋出)
         //  受保護路徑與以分隔字元('/'或'\')結尾者(R-FS-PROTECTED-01之isProtectedFilePath)不開檔即拒收(createWriteStream以'w'截斷, Windows把'a.txt/'當成a.txt); 本機之Windows具名管道(isLocalPipeOut)照常開啟
@@ -90,7 +117,7 @@ function fsBuildWriteStreamText() {
         if (msgFp) {
             stream = null //無開啟中之串流, end直接resolve
             failed = true
-            pm.reject(msgFp)
+            pm.reject(fsStateErr(msgFp, 'EINVAL'))
             return pm
         }
 
@@ -101,16 +128,24 @@ function fsBuildWriteStreamText() {
         catch (err) {
             stream = null //無開啟中之串流, end直接resolve
             failed = true
-            pm.reject(fsErrRej(err))
+            rejectFs(err)
             return pm
         }
 
+        //flush, drain()之等候者全部落定: 內容已全部寫出, 或不會再有drain事件(已end、出錯、關閉)
+        let flush = () => {
+            ws.splice(0).forEach((f) => f())
+        }
+        for (let ev of ['drain', 'finish', 'error', 'close']) {
+            stream.on(ev, flush)
+        }
+
         //settle, 寫完或失敗後, 檔案已關閉才落定(R-FS-STREAM-DONE-01); 於此先掛close之監聽, 使本Promise仍先於end()者落定
-        let errEnd = null
+        let errEnd = null //{ err }
         let bDone = false
         let settle = () => {
             if (errEnd !== null) {
-                pm.reject(errEnd)
+                rejectFs(errEnd.err)
             }
             else if (bDone) {
                 pm.resolve()
@@ -128,7 +163,7 @@ function fsBuildWriteStreamText() {
         stream.on('error', (err) => {
             failed = true
             if (errEnd === null) {
-                errEnd = fsErrRej(err) //與fs系其他函數一致: Node原生錯誤為帶code之Error, 訊息為固定詞彙加錯誤碼(不帶路徑, V20); 恆不為null
+                errEnd = { err } //與fs系其他函數一致: Node原生錯誤為帶code之Error, 訊息為固定詞彙加錯誤碼(不帶路徑, V20)
             }
             waitClose(stream).then(settle)
         })
@@ -141,11 +176,22 @@ function fsBuildWriteStreamText() {
 
         //check, 已呼叫create而失敗者不動作(原於同步失敗後對null拋TypeError, 遮蔽根因且使呼叫端跳過await pm); 未呼叫create即write仍對null同步拋TypeError(須於create後呼叫)
         if (failed) {
-            return
+            return true
         }
 
-        stream.write(c + '\n')
+        //已end或已銷毀者, Node之write不回true(依版本為false或錯誤物件; 錯誤另由error事件回報), 但不須等候故為true
+        return stream.write(c + '\n') === true || !stream.writableNeedDrain
     }
+
+    //drain
+    let drain = () => new Promise((resolve) => {
+        if (stream !== null && stream.writableNeedDrain) {
+            waiters.push(resolve)
+        }
+        else {
+            resolve()
+        }
+    })
 
     //end
     let end = () => {
@@ -169,6 +215,7 @@ function fsBuildWriteStreamText() {
     let r = {
         create,
         write,
+        drain,
         end,
     }
 

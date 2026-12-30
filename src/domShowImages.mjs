@@ -9,7 +9,7 @@ import iseobj from './iseobj.mjs'
 import genPm from './genPm.mjs'
 import waitFun from './waitFun.mjs'
 import isfun from './isfun.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import optVal from './_optVal.mjs'
 
 

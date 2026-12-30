@@ -57,7 +57,6 @@ function armGlobal(key) {
 let PROTOS = {
     'String.prototype.slice': [String.prototype, 'slice'],
     'String.prototype.indexOf': [String.prototype, 'indexOf'],
-    'String.prototype.charAt': [String.prototype, 'charAt'],
     'String.prototype.charCodeAt': [String.prototype, 'charCodeAt'],
     'String.fromCharCode': [String, 'fromCharCode'],
     'ArrayBuffer.prototype.slice': [ArrayBuffer.prototype, 'slice'],
@@ -90,7 +89,7 @@ let SITES = [
     { name: 'bs2u8arr', msg: 'can not convert bs to u8a', mk: (f, o) => ['abc', o], trig: { proto: 'String.prototype.charCodeAt' } },
     { name: 'j2o', msg: 'can not convert v to obj', label: '[wsemi j2o] can not parse', mk: (f, o) => ['{"a":1}', o], trig: { proto: 'JSON.parse' } },
     { name: 'str2aes', msg: 'can not convert str to aes', mk: (f, o) => ['abc', 'k', false, o], trig: { proto: 'String.prototype.indexOf' } },
-    { name: 'str2b64', msg: 'can not convert str to b64', mk: (f, o) => ['abc', o], trig: { proto: 'String.prototype.charAt' } },
+    { name: 'str2b64', msg: 'can not convert str to b64', mk: (f, o) => ['abc', o], trig: { global: 'Uint8Array' } }, //輸出之緩衝配置失敗(同記憶體不足)
     { name: 'str2md5', msg: 'can not convert str to md5', mk: (f, o) => ['abc', false, o], trig: { proto: 'String.prototype.charCodeAt' } },
     { name: 'str2sha', msg: 'can not convert str to sha', mk: (f, o) => ['abc', 256, false, o], trig: { proto: 'String.prototype.charCodeAt' } },
     { name: 'str2u8arr', msg: 'can not convert str to u8a', mk: (f, o) => ['abc', o], trig: { proto: 'TextEncoder.prototype.encode' } },
@@ -111,7 +110,7 @@ let SITES = [
     { name: 'u16arr2b64', msg: 'can not convert u16a to b64', mk: (f, o) => [detached(Uint16Array, [1, 2, 3]), o], trig: { input: 'detached Uint16Array' }, okMk: (f, o) => [U16(), o] },
     { name: 'u16arr2u8arr', msg: 'can not convert u16a to u8a', mk: (f, o) => [detached(Uint16Array, [1, 2, 3]), o], trig: { input: 'detached Uint16Array' }, okMk: (f, o) => [U16(), o] },
     { name: 'u8arr2ab', msg: 'can not convert u8a to ab', mk: (f, o) => [U8(), o], trig: { proto: 'ArrayBuffer.prototype.slice' } },
-    { name: 'u8arr2b64', msg: 'can not convert u8a to b64', mk: (f, o) => [U8(), o], trig: { proto: 'String.prototype.charAt' } },
+    { name: 'u8arr2b64', msg: 'can not convert u8a to b64', mk: (f, o) => [U8(), o], trig: { global: 'Uint8Array' } },
     { name: 'u8arr2blob', msg: 'can not convert u8a to blob', mk: (f, o) => [U8(), o], trig: { proto: 'ArrayBuffer.prototype.slice' } },
     { name: 'u8arr2bs', msg: 'can not convert u8a to bs', mk: (f, o) => [U8(), o], trig: { proto: 'String.fromCharCode' } },
     { name: 'u8arr2str', msg: 'can not convert u8a to str', mk: (f, o) => [U8(), o], trig: { proto: 'TextDecoder.prototype.decode' } },

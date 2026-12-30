@@ -63,16 +63,17 @@ cp.fork = () => {
     return mkChild()
 }
 cp.execFile = (...a) => {
-    calls.push('execFile')
+    let isChcp = typeof a[0] === 'string' && /\\System32\\chcp\.com$/.test(a[0]) //取系統字碼頁(codeCmd為auto)
+    calls.push(isChcp ? 'execFile chcp' : 'execFile')
     let cb = lastFn(a)
     let c = mkChild()
     if (cb) {
-        setImmediate(() => cb(null, Buffer.alloc(0), Buffer.alloc(0)))
+        setImmediate(() => isChcp ? cb(null, 'Active code page: 65001', '') : cb(null, Buffer.alloc(0), Buffer.alloc(0)))
     }
     return c
 }
 cp.exec = (...a) => {
-    calls.push(`exec ${typeof a[0] === 'string' && /^taskkill /.test(a[0]) ? a[0].slice(0, 40) : (typeof a[0] === 'string' && a[0] === 'chcp' ? 'chcp' : '')}`.trim())
+    calls.push(`exec ${typeof a[0] === 'string' && /^taskkill /.test(a[0]) ? a[0].slice(0, 40) : ''}`.trim())
     let cb = lastFn(a)
     let c = mkChild()
     if (cb) {

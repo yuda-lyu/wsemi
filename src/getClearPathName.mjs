@@ -1,6 +1,6 @@
 import isestr from './isestr.mjs'
 import strright from './strright.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 
 
 //collapse, 收合重複之分隔字元

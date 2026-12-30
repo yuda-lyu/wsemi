@@ -1,5 +1,5 @@
 import isFileName from './isFileName.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import isWinDevName from './_winDevName.mjs'
 
 

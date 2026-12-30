@@ -19,7 +19,7 @@ import cdbl from './cdbl.mjs'
 import cstr from './cstr.mjs'
 import haskey from './haskey.mjs'
 import strmid from './strmid.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 
 
 //svg-color

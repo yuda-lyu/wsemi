@@ -41,6 +41,7 @@
 - `R-FS-ATOMIC-02` → `rulebook_fswrite.md`: R-FS-ATOMIC-02 需「寫到一半中止不留半份」之二進位檔寫入經 `fsWriteBufferAtomic`:與 R-FS-ATOMIC-01 同一份實作,內容須為可讀之 Uint8Array、逐位元組寫入
 - `R-FS-APPEND-LINE-01` → `rulebook_fswrite.md`: R-FS-APPEND-LINE-01 逐列累加之文字檔以 `fsAppendLine(fp, text, opt)` 附寫: 檔尾缺換行者先補換行,與各列為同一次寫入;含換行之內容整批不寫,只寫入一部分時不截斷、不續寫,不提供鎖(2026-12-24)
 - `R-FS-STREAM-DONE-01` → `rulebook_fswrite.md`: R-FS-STREAM-DONE-01 以串流寫檔者與以串流讀檔計算雜湊者,成功與失敗皆於檔案關閉後才落定;失敗時讀寫兩端皆銷毀;等待有上限(5000ms);單一擁有者 `src/_fsStreamDone.mjs`(2026-12-24)
+- `R-FS-WRITE-DRAIN-01` → `rulebook_fswrite.md`: R-FS-WRITE-DRAIN-01 以串流續寫者提供背壓: `write` 回布林、`drain()` 不 reject,失敗只由 `create` 之 Promise 以 `Error` 交出(2026-12-30)
 - `R-FS-SAFE-01` → `rulebook_fssafe.md`: R-FS-SAFE-01 原子複製與改名: 暫存或移開後以 rename 就位、占用類有上限重試、用盡即失敗不退回就地寫入、任何失敗路徑清除暫存
 - `R-FS-PROTECTED-01` → `rulebook_fsprotected.md`: R-FS-PROTECTED-01 受保護路徑: 刪除、移開、取代之前以字面判定拒收,不查狀態
 - `R-FS-PROTECTED-02` → `rulebook_fsprotected.md`: R-FS-PROTECTED-02 刪除與清空資料夾: 工作目錄本身或其上層者拒收,以實際位置與檔案識別判定,先於任何刪除;單一實作 `_fsHoldsCwd`(2026-12-28)
@@ -51,7 +52,7 @@
 - `R-FS-STATEERR-01` → `rulebook_fsstate.md`: R-FS-STATEERR-01 狀態不合為帶 `code` 之 Error(不存在 `ENOENT`、資料夾 `EISDIR`、非資料夾 `ENOTDIR`、已存在 `EEXIST`、連結或特殊項目及其他 `EINVAL`),引數、相依與名稱之無效為字串;單一擁有者 `fsStateErr`、`wantErr`、`fsErrRej`(2026-12-25)
 - `R-FS-LIST-01` → `rulebook_fsstate.md`: R-FS-LIST-01 列舉不回傳不完整之清單(子資料夾讀不到即失敗,途中消失者略過並核對,名稱無法以字串還原者照列而雜湊與同步失敗);`fsTask`、`fsTaskCp` 被監看之資料夾讀不到時該輪略過而不派發刪除(2026-12-25),懸空連結只略過該項並通報一次(規則 12,2026-12-28)
 - `R-FS-JSON-STATE-01` → `rulebook_fsstate.md`: `fsReadJson` 失敗結果之 `state`(`'missing'`、`'corrupt'`、`'unreadable'`;路徑或相依無效為 `'invalid'`,2026-12-30),只有不存在可當成沒有資料(2026-12-27)
-- `R-FS-WINNAME-01` → `rulebook_fsstate.md`: R-FS-WINNAME-01 建立類函數於 Windows 拒收以點或空白結尾之名稱與不帶副檔名之保留裝置名,只依字面、先於取狀態與建立,訊息為固定字串(2026-12-25)
+- `R-FS-WINNAME-01` → `rulebook_fsstate.md`: R-FS-WINNAME-01 建立類函數於 Windows 拒收以點或空白結尾之名稱與不帶副檔名之保留裝置名,只依字面、先於取狀態與建立,訊息為固定字串(2026-12-25);規則 8: 孤立代理碼元(各平台)與 Windows 不允許之字元亦於入口拒收(2026-12-30)
 - `R-FS-ENTRYKIND-01` → `rulebook_fsentry.md`: R-FS-ENTRYKIND-01 取得路徑之項目種類 `fsGetEntryKind`／`fsGetEntryKindCore`(五種種類 `'none'`／`'file'`／`'folder'`／`'link'`／`'other'`,判不出回 `{ error }` 不歸為他種,種類判定只有一份 `kindOne`,三態 `st` 僅公開版給、刪除類維持 fail-closed,其餘函數之判定見 R-FS-STATE-01;第 1081 項⑧,2026-12-13)
 - `R-FS-TREE-LINKKIND-01` → `rulebook_fsentry.md`: R-FS-TREE-LINKKIND-01 樹列舉(`fsTreeFolder`／`fsTreeFolderCore`)之連結列法不變(目錄連結列入不走入、懸空連結列為檔案),`opt.useLinkKind` 開啟時各項多 `linkKind`(`'none'`／`'folder'`／`'file'`／`'dangling'`;第 1330 項,2026-12-18)
 - `R-FS-REALDIR-01` → `rulebook_fsentry.md`: R-FS-REALDIR-01 lstat 為資料夾而實際位於他處者(Windows 之掛載點型目錄連結)以 `realpathSync.native` 比對後視同連結: 判定函數、複製與同步之各連結站點、清空只移除其本身;上層比較去尾端分隔字元(UNC 分享根下一層)、指向同層他項者以最末段不同時列舉上層之 Dirent 判出(ws745,Safe 系同一實作)
@@ -130,6 +131,8 @@
 - `R-TIMER-RELEASE-01` → `rulebook_timer.md`: R-TIMER-RELEASE-01 回傳事件物件且持有重複計時器者須可釋放;派發前執行到使用端程式者須再檢查已釋放
 - `R-TRACE-01` → `rulebook_trace.md`: R-TRACE-01 計時器相關函數之觀察回調(opt.onTrace)與其測試: 以事件同步、斷言語意,不以延時偵測
 - `R-UTF8-01` → `rulebook_data.md`: R-UTF8-01 字串與 Uint8Array 之 UTF-8 互轉:原生、失敗不失真
+- `R-B64-CALC-01` → `rulebook_data.md`: R-B64-CALC-01 base64 與位元組、UTF-8 字串互轉之計算只有一份實作(`src/_b64.mjs`): 不經 crypto-js 與 `Buffer`,記憶體與內容成固定比例(2026-12-30)
+- `R-JSON-INT-01` → `rulebook_data.md`: R-JSON-INT-01 `j2o` 之 `opt.useUnsafeIntText`: 超過安全範圍之整數回原文字串(2026-12-30)
 - `R-STR-BYTES-01` → `rulebook_data.md`: R-STR-BYTES-01 依 UTF-8 位元組數截取字串前段:`strleft(c, n, { byUtf8Bytes: true })` 單一實作(第 1370 項,2026-12-19)
 - `R-TICKS-01` → `rulebook_helper.md`: `estimateTicks` 之刻度取位後仍等距,`opt.inRange` 使其全部落在範圍內,及 `tickDig` 之定義(2026-12-27)
 - `R-CLONE-DATA-01` → `rulebook_helper.md`: 複製使用端之任意資料後交出者一律經公開函數 `cloneData`,位元組值不共用記憶體,無法複製者交回原物件;須於打包後之形式測(2026-12-27;2026-12-28 公開並套於 10 檔)
@@ -147,6 +150,7 @@
 - `R-THENABLE-01` → `rulebook_judge_nothrow.md`: R-THENABLE-01 「`await` 會等待之值」之單一判定 `isThenable(v)`;與 `ispm`(標籤判定)之分別(2026-12-29)
 - `R-CHKPATH-01` → `rulebook_judge_nothrow.md`: R-CHKPATH-01 路徑參數與路徑之一段之單一判定 `chkPath(v, name, { segment })`(2026-11-30 a774;`nonBlank` 拒收純空白之段,2026-12-24;`winName` 與寫檔函數同一份名稱判定,2026-12-27;上層各段之字元與 `wellFormed`,2026-12-30)
 - `R-OPT-READER-01` → `rulebook_optreader.md`: R-OPT-READER-01 公開之 opt 讀取函數 `getOptReader(tag, opt, { keys })`(2026-11-30 a774 擴充: 一般物件、自有屬性、每鍵一次之快照、`rd.strict`／`rd.int`／`rd.status`／`rd.opt`;2026-12-02 ws805 增 `rd.strictInt`;2026-12-09 ft1209b 增 `rd.strictNum`;2026-12-13 第 1081 項增 `rd.enum`／`rd.strictEnum`／`rd.strictPath`、`check` 非函數同步拋錯、警告尾巴 `using the default`;2026-12-22 ws1443 增規則 20 `ropt.removed`〔已移除或改名之鍵給了即於建立時同步拋 `invalid <name>.<key>: removed, use <說明>`〕;2026-12-24 增規則 21～24 `ropt.prefix`／`ropt.rejectUnknown`／`rd.assertOpt`／`rd.rest`;讀取拋錯視為未給、給了就檢測、非預期取預設、`opt.debug` 警告同鍵每行程一次、`funLog` 出口;收錄評估與使用端對照;wsr2)
+- `R-OPT-READER-BASE-01` → `rulebook_optreader.md`: R-OPT-READER-BASE-01 wsemi 內部一律匯入 `_getOptReaderBase.mjs`,路徑之判定只隨公開之 `getOptReader` 進入打包(2026-12-30)
 - `R-JUDGE-NATIVE-01` → `rulebook_judge_nothrow.md`: R-JUDGE-NATIVE-01 判型改語言原生或內部槽(`isnull`/`isundefined`/`isbigint`/`isab`/`isu8arr`/`isu16arr`;`isarr`/`isobj`/`isblob`/`isfile` 停於該函數待裁示;ws492k)
 - `R-EXEC-FAIL-01` 規則 16 → `rulebook_exec.md`: exec 家族輸入不可讀(opt、args 元素、opt.env、requests)之 V19 固定訊息與入口快照(`_execSnap`)、command 含 NUL 入口擋下、`buildSpawnArgs` 非字串拋固定 TypeError(ws492k)
 - `R-MSG-V19-01` 規則 9 → `rulebook_msg.md`: 失敗訊息固定詞彙化與診斷出口 `_diagIfAsked`(`o2j` 族、Excel 寫檔器、`fsEnsureBinsCore` 未知鍵名、`fsReadJson`、`execCliJsonFile` 結果檔;ws492k)

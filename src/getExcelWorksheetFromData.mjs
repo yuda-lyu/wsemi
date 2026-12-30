@@ -3,7 +3,7 @@ import findLastIndex from 'lodash-es/findLastIndex.js'
 import isarr from './isarr.mjs'
 import iseobj from './iseobj.mjs'
 import isestr from './isestr.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import ltdtkeysheads2mat from './ltdtkeysheads2mat.mjs'
 
 

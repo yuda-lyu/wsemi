@@ -10,7 +10,7 @@ import { fsErrCode } from './_fsErrMsg.mjs'
 import execThrownMsg from './_execThrownMsg.mjs'
 import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import genPm from './genPm.mjs'
 import execOptRead, { execOptChk } from './_execOptRead.mjs'
 

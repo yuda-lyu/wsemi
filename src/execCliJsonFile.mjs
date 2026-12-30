@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import isfun from './isfun.mjs'
 import isarr from './isarr.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import execOptRead, { execOptChk } from './_execOptRead.mjs'
 import execCli from './execCli.mjs'
 import execCliFailDetail from './execCliFailDetail.mjs'
@@ -11,11 +11,18 @@ import callUser from './_callUser.mjs'
 import fsErrMsg from './_fsErrMsg.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
 import { readLength } from './_arrayLength.mjs'
+import { EXEC_REASON, failFields } from './_execFailReason.mjs'
 
 
 //isStr, 非空原始字串(傳給spawn與檔案路徑者只收原始字串, 不收String包裝物件)
 function isStr(v) {
     return typeof v === 'string' && v !== ''
+}
+
+
+//failResult, 失敗物件之單一出處: fields為機器可判讀欄位{ failReason, errorCode? }, 詞彙與組法同execCli(R-EXEC-REASON-01)
+function failResult(message, fields) {
+    return { status: 'error', message, ...fields }
 }
 
 
@@ -98,7 +105,7 @@ function readInput(opt) {
  *
  * 約定：腳本以[script, ...args, outputPath]之順序接收命令列參數(outputPath恆為最後一個，原樣傳入)，且須於結束前將結果以JSON寫入outputPath；outputPath為相對路徑時，子進程與本函數皆以opt.cwd(未給則為本進程工作目錄)為基準解析，故讀回之檔案即子進程寫入之檔案。結果檔以utf8讀取，檔首之BOM(U+FEFF)於解析前移除恰一個(同fsReadJson)
  *
- * 失敗以結構化物件回報而不reject，呼叫端可在允許個別失敗之迴圈內逐筆處理：子進程失敗(未啟動、逾時、非零離開碼、重試用盡)回傳{ status: 'error', message }，message為execCli之error字串附上execCliFailDetail之摘要(嘗試次數與stderr前段，超長補刪節號)；成功離開後結果檔不存在、無法讀取或非有效JSON回傳{ status: 'error', message: 'JSON parse failed: ...' }(冒號後為固定詞彙，不含路徑與檔案內容片段：結果檔不存在或無法讀取為'operation failed (code <錯誤碼>)'，內容非有效JSON為'invalid output file: must be a valid JSON text')；opt及其選項值不可讀(getter拋錯、已撤銷之Proxy等；opt.debug、opt.funLog除外，視為未給而照常執行)時回傳{ status: 'error', message: 'invalid opt: must be a readable object' }(固定訊息，不含呼叫端所拋出之文字與錯誤碼，同execCli)。成功時回傳JSON.parse之結果原樣(不包裝)，故腳本自行寫入之內容若含status鍵，呼叫端須自行與失敗物件區分
+ * 失敗以結構化物件回報而不reject，呼叫端可在允許個別失敗之迴圈內逐筆處理：子進程失敗(未啟動、逾時、非零離開碼、重試用盡)回傳{ status: 'error', message, failReason }，message為execCli之error字串附上execCliFailDetail之摘要(嘗試次數與stderr前段，超長補刪節號)；成功離開後結果檔不存在、無法讀取或非有效JSON回傳{ status: 'error', message: 'JSON parse failed: ...' }(冒號後為固定詞彙，不含路徑與檔案內容片段：結果檔不存在或無法讀取為'operation failed (code <錯誤碼>)'，內容非有效JSON為'invalid output file: must be a valid JSON text')；opt及其選項值不可讀(getter拋錯、已撤銷之Proxy等；opt.debug、opt.funLog除外，視為未給而照常執行)時回傳{ status: 'error', message: 'invalid opt: must be a readable object' }(固定訊息，不含呼叫端所拋出之文字與錯誤碼，同execCli)。成功時回傳JSON.parse之結果原樣(不包裝)，故腳本自行寫入之內容若含status鍵，呼叫端須自行與失敗物件區分
  *
  * 轉交execCli之選項：timeoutMs、cwd、maxRetries、retryDelayMs、env、validate、stopRetryIf、beforeRetry、debug、funLog、onTrace(語意皆同execCli；每次嘗試之成敗含validate皆由execCli於子進程結束時判定，結果檔於全部嘗試結束且成功後才讀取，各次重試之間不清除outputPath)；execCli之input、maxBuffer、keepFailOutput、failOnTruncated、onStdout、onStderr不收(給了視為未給；子進程輸出之逐行接收用onProgress；本函數之結果取自結果檔而非stdout，stdout因maxBuffer被丟棄不影響結果，故不轉交failOnTruncated)。必須參數(opt.script與opt.outputPath)缺漏或非非空原始字串時reject Error('invalid opt.script: must be a non-empty string')或Error('invalid opt.outputPath: must be a non-empty string')，opt.outputPath以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)不查狀態即reject Error('invalid opt.outputPath: must be a file path')，此時皆不啟動子進程；其餘opt鍵之非預期輸入視為未給，改用預設。執行前不清除outputPath，若子進程離開碼為0卻未寫入，將讀到該路徑上原有內容，請於每次執行使用新路徑或由腳本確保寫入
  *
@@ -122,7 +129,7 @@ function readInput(opt) {
  * @param {Function} [opt.onProgress=null] 輸入進度回調函數，格式為(line, isErr)=>{}，子進程每輸出一完整行(stdout與stderr各自切行)即同步呼叫，每行先trim(去除前後空白，含行尾\r)，trim後為空者(空行、純空白行)不回報，故回調收到的行已無前後空白，isErr為true代表該行來自stderr；子進程某次嘗試結束時殘留之無換行半行，於該次嘗試結束(settle)時補回報(同受trim規則)，不與下一次嘗試之輸出黏成一行；回調內拋錯之處置同execCli之onStdout(不影響本函數之輸出累積與結果，錯誤原樣重拋為未捕捉例外)，預設null
  * @param {String} [opt.progressPrefix=''] 輸入進度行前綴字串，非空時onProgress只收(trim後)以此字串開頭之行(stdout與stderr皆套用，前綴比對用trim後之字串，故縮排之前綴行亦收)，非字串視為未給，預設''代表全收
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，原樣轉交execCli(事件種類與語意同execCli.onTrace，如'attempt'、'retry'、'settle'、'done')，供測試以事件(而非等待時間)同步與診斷，預設null
- * @returns {Promise} 回傳Promise，resolve回傳結果檔JSON解析後之值，或失敗物件{ status: 'error', message }；必須參數不合時reject Error
+ * @returns {Promise} 回傳Promise，resolve回傳結果檔JSON解析後之值，或失敗物件{ status: 'error', message, failReason }；必須參數不合時reject Error。failReason為機器可判讀之失敗原因，詞彙同execCli：'params'(opt或opt.args不可讀，以及execCli回報者)、'error'(未能啟動，取得到錯誤碼時另帶errorCode)、'timeout'、'stuck'、'exit'、'signal'、'validate'(opt.validate判定失敗，或子進程以離開碼0結束而結果檔讀不到或不是有效之JSON；兩者以message區分，後者以'JSON parse failed: '起頭)
  * @example
  * need test in nodejs.
  *
@@ -167,10 +174,7 @@ async function execCliJsonFile(opt) {
         inp = readInput(opt)
     }
     catch (err) {
-        return {
-            status: 'error',
-            message: 'invalid opt: must be a readable object', //固定訊息(V19), 不含呼叫端getter所拋出之文字與錯誤碼(V20)
-        }
+        return failResult('invalid opt: must be a readable object', failFields(EXEC_REASON.params)) //固定訊息(V19), 不含呼叫端getter所拋出之文字與錯誤碼(V20)
     }
     let { missing, script, outputPath, args, argsBad, exe, onProgress, prefix, onTrace, optCli } = inp
 
@@ -186,10 +190,7 @@ async function execCliJsonFile(opt) {
 
     //check, args之length不可信者以結構化失敗回報(同execCli之args不可讀), 不啟動子程序
     if (argsBad) {
-        return {
-            status: 'error',
-            message: 'invalid opt.args: must be a readable array',
-        }
+        return failResult('invalid opt.args: must be a readable array', failFields(EXEC_REASON.params))
     }
 
     //base, 結果檔之相對路徑基準於啟動前定案為絕對路徑(同子程序之工作目錄): validate、onProgress等呼叫端回調可能改變本進程之工作目錄
@@ -239,10 +240,11 @@ async function execCliJsonFile(opt) {
 
     //failed
     if (!r.ok) {
-        return {
-            status: 'error',
-            message: `${r.error}${execCliFailDetail(r)}`,
+        let fields = { failReason: r.failReason } //原樣沿用execCli之判定, errorCode只於其帶有時才有此鍵
+        if (r.errorCode !== undefined) {
+            fields.errorCode = r.errorCode
         }
+        return failResult(`${r.error}${execCliFailDetail(r)}`, fields)
     }
 
     //read and parse, 相對路徑以子進程之工作目錄為基準(與腳本寫入之位置一致)
@@ -256,10 +258,7 @@ async function execCliJsonFile(opt) {
     catch (err) {
         //固定詞彙(V20): 原生訊息帶絕對路徑(讀檔失敗)或檔案內容片段(JSON.parse之SyntaxError); 讀檔失敗為'operation failed (code ENOENT)'形, 內容無效為'invalid output file: must be a valid JSON text'
         let tail = err instanceof SyntaxError ? 'invalid output file: must be a valid JSON text' : fsErrMsg(err)
-        return {
-            status: 'error',
-            message: `JSON parse failed: ${tail}`,
-        }
+        return failResult(`JSON parse failed: ${tail}`, failFields(EXEC_REASON.validate)) //子進程已成功結束而其產出未通過檢驗
     }
 
 }

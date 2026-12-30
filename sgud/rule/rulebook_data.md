@@ -15,7 +15,7 @@
 - 盤點指令: 以 Grep 於 `src/` 搜 `new TextEncoder|new TextDecoder|crypto-js/enc-utf8`.
 - 站點全集與判準(2026-10-10 盤點):
   - `src/str2u8arr.mjs`、`src/u8arr2str.mjs`: 已套.
-  - `src/str2b64.mjs`、`src/b642str.mjs`(crypto-js enc-utf8,字串與 base64 互轉): 未套(本規則訂立時之範圍外);其語意同為失敗不失真(孤立代理拋 URIError、非合法 UTF-8 拋 Malformed UTF-8 data,BOM 保留),僅效能較差.
+  - `src/str2b64.mjs`、`src/b642str.mjs`(字串與 base64 互轉): 已套(2026-12-30,經 `src/_b64.mjs`,R-B64-CALC-01);失敗之錯誤種類與訊息沿用原 crypto-js 者(孤立代理為 `URIError`、非合法 UTF-8 為 `Malformed UTF-8 data`).
   - `src/aes2str.mjs`(crypto-js AES 解密後之 UTF-8): 刻意不套,屬 crypto-js AES 流程之一環.
   - `src/execCli.mjs`、`src/execCliSession.mjs`、`src/_execProcessCodec.mjs`(外部程序輸出之串流解碼): 刻意不套,輸出顯示不可因壞位元組中斷,以 U+FFFD 取代並另有字碼頁判定.
 - 測試: `test/str2u8arr.test.mjs`(UTF-8 位元組、孤立代理失敗、無 isWellFormed 之退路、大字串)、`test/u8arr2str.test.mjs`(BOM 保留、6 種非法 UTF-8 失敗、subarray 與 Buffer、300 筆隨機良構字串往返並與 Buffer 之 UTF-8 對照);呼叫端 `test/obj2u8arr.test.mjs`、`test/u8arr2obj.test.mjs`.指令: `npx mocha --no-parallel test/str2u8arr.test.mjs test/u8arr2str.test.mjs test/obj2u8arr.test.mjs test/u8arr2obj.test.mjs --timeout 180000`.
@@ -92,3 +92,26 @@
 - **站點**: `src/obj2stru8arr.mjs`(`toStru8arr`,`obj2u8arr` 共用)、`src/obj2u8arr.mjs`、`src/u8arr2obj.mjs`(`splitPks`、`checkKinds`、`restoreKind`).對外之 `obj2stru8arr` 行為不變: 其輸出沒有記種類之處,只分離原三種,其餘照舊經 JSON.
 - **測試**: `test/u8arr2objKinds.test.mjs`;與 1.9.129 之互通以固定種子 8,000 組核對: 只含原種類之 6,921 組封包逐位元組相同,含新種類之 1,079 組全被 1.9.129 拒收.
 - 破壞性變更第 216 項.
+
+## R-B64-CALC-01 base64 與位元組、UTF-8 字串互轉之計算只有一份實作,不經 crypto-js 與 `Buffer`,記憶體與內容成固定比例
+
+- **依據**: 原經 crypto-js 之字組陣列轉換,每 4 個位元組與每個 base64 字元各占一個陣列元素,中間資料為內容之十餘倍;數十 MB 之檔案即耗用逾 1 GB(晚於 1.9.131 改).
+- **規則**:
+  1. 單一擁有者 `src/_b64.mjs`(`encodeB64`、`decodeB64`、`strToB64`、`b64ToStr`),供 `u8arr2b64`、`b642u8arr`、`str2b64`、`b642str`;各函數之輸入檢測與回傳形狀仍在各檔.格式之判定不在此(R-B64-01 之 `_b64Fault`).
+  2. 直接以 `Uint8Array` 計算,不把內容放進一般陣列,不逐段串接字串.
+  3. 不用 `Buffer`(打包工具會帶入墊片),不用 `Uint8Array.fromBase64`、`toBase64`(環境不一定提供,且遇字母表外之字元即拋錯).base64 之計算各環境走同一條路徑;UTF-8 之編解碼用環境之 `TextEncoder`、`TextDecoder`,沒有者(部分模擬瀏覽器之測試環境)改以 `encodeURIComponent`、`decodeURIComponent` 取得,結果相同,不得因此回空字串或空陣列.
+  4. **改寫不改變結果**(第 5 點除外): 受理範圍、失敗之判定、錯誤之種類與訊息皆同 crypto-js 版.`b642str` 照舊不驗證格式(於第一個 `=` 截斷,字母表外之字元當成 0).
+  5. 位元組只依索引取值,不判定其所屬領域: 其他領域(jest 之 vm、iframe)所建之 `Uint8Array` 得其內容之 base64,與 `isu8arr` 之受理範圍一致;環境之編碼器建於另一領域者亦然.crypto-js 以 `instanceof` 辨識,不符者把每個元素寫成 4 個位元組(破壞性變更第 238 項).
+- **站點**: 上列四函數.仍用 crypto-js 者為 `aes2str`、`str2aes` 與雜湊類,不在本規則範圍.
+- **盤點指令**: `git grep -n -e "crypto-js/enc-base64" -e "crypto-js/lib-typedarrays" -e "crypto-js/enc-utf8" -- src`.
+- **測試**: `test/b64Core.test.mjs`(與 crypto-js 對拍: 長度 0～300 逐一與隨機內容、合法與不合法之 base64、孤立代理與非合法 UTF-8 含錯誤種類;沒有編碼器、沒有解碼器、兩者皆無、編碼器屬另一領域之四種環境;堆積上限 64 MB 之子行程轉換 16 MB;不匯入 crypto-js 與 `Buffer`).
+
+## R-JSON-INT-01 `j2o` 之 `opt.useUnsafeIntText`: 超過安全範圍之整數回原文字串
+
+- **依據**: JSON 內之整數超過正負 9007199254740991 者(如資料庫之 64 位元流水號),解析為數字時尾數改變而不報錯;使用端回報(晚於 1.9.131).
+- **規則**:
+  1. 恰為 `true` 且為 opt 之自有屬性才生效.生效時,字串以外、文字只有負號與數字、且 `Number.isSafeInteger` 為否之整數回其原文字串(含負號);其餘(安全範圍內之整數、含小數點或指數者、字串內之數字)與未給時相同.
+  2. 作法為先照原文解析一次(不合法者於此失敗,訊息與診斷不變),再將此類整數之文字加上引號後解析;不用 `JSON.parse` 還原函數之 `context.source`(環境不一定提供).
+  3. `opt.maxNodes` 以原文計數.
+- **單一實作**: `src/_parseJsonIntText.mjs`;字串之略過與 `_isJsonTextNodesOver` 共用 `endOfStr`.
+- **測試**: `test/j2oUnsafeInt.test.mjs`(行為表、只認 `true` 與自有屬性、不合法 JSON、`maxNodes`、與還原函數之 `context.source` 對拍、耗時與長度成正比).

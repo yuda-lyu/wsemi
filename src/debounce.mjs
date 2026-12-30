@@ -1,4 +1,3 @@
-import size from 'lodash-es/size.js'
 import isfun from './isfun.mjs'
 import pm2resolve from './pm2resolve.mjs'
 import getTrace from './getTrace.mjs'
@@ -140,7 +139,8 @@ let RULE_MS = { fn: 'debounce', name: 'ms', kind: 'eint', chk: { min: 1 } }
 function debounce(ms = 300, opt = {}) {
 
     function ClsDebounce(ms) {
-        let q = [] //queue
+        let last = null //最後一筆待執行之任務{ func, input }, 無則為null; 較早者不會執行, 故只計數而不保留(其引數可能為大物件)
+        let n = 0 //佇列長度: 上次執行或cancel之後排入之筆數
         let t = null //timer
         let tLast = Date.now() //先初始化, 之後由每次run覆蓋
 
@@ -162,10 +162,9 @@ function debounce(ms = 300, opt = {}) {
                 return
             }
             t = setInterval(() => {
-            //console.log('q', q)
 
                 //check
-                if (size(q) === 0) {
+                if (n === 0) {
                     clearInterval(t)
                     t = null
                     if (trace) {
@@ -181,11 +180,13 @@ function debounce(ms = 300, opt = {}) {
                 if (tDiff > ms) { //超過指定延時則呼叫指定func
 
                     //取最後的任務與清空佇列
-                    let m = q.pop()
+                    let m = last
+                    n--
                     if (trace) {
-                        trace('run', { dropped: q.length })
+                        trace('run', { dropped: n })
                     }
-                    q = []
+                    last = null //回調內再排入者一併清空
+                    n = 0
 
                     //執行最後任務, 不論成功失敗都須持續執行至無佇列
                     //有可能為sync或async, async時不await, 須持續執行至無佇列; 結果經pm2resolve正規化, 同步拋錯與非同步reject一律記錄, 不使計時器回呼拋錯亦不產生未處理之rejection
@@ -218,9 +219,10 @@ function debounce(ms = 300, opt = {}) {
 
             //save
             tLast = Date.now()
-            q.push({ func, input })
+            last = { func, input }
+            n++
             if (trace) {
-                trace('push', { size: q.length })
+                trace('push', { size: n })
             }
 
             //detect
@@ -230,13 +232,14 @@ function debounce(ms = 300, opt = {}) {
 
         //cancel, 停止偵測並丟棄待執行之任務; 已開始執行之任務(含其Promise)不受影響; 之後再呼叫run則重新開始偵測
         function cancel() {
-            let dropped = q.length
+            let dropped = n
             let stopped = t !== null
             if (stopped) {
                 clearInterval(t)
                 t = null
             }
-            q = []
+            last = null
+            n = 0
             if (trace) {
                 trace('cancel', { dropped, stopped })
             }

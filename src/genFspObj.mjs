@@ -1,5 +1,5 @@
 import genErr from './genErr.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import isfile from './isfile.mjs'
 import isblob from './isblob.mjs'
 import isPlainObj from './isPlainObj.mjs'

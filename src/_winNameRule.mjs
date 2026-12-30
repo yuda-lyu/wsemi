@@ -1,8 +1,9 @@
 import isWinDevName from './_winDevName.mjs'
+import chkOrmStr from './chkOrmStr.mjs'
 
 
-//本檔為內部使用, 不由index匯出: 路徑是否含Windows上其他程式無法開啟或刪除之名稱之字面判定(R-FS-WINNAME-01之單一實作), 供_chkFsWinName(寫檔函數之入口)與_chkPathMsg(chkPath之opt.winName)共用; 另有上層段是否含Windows不允許之字元之判定(hasBadWinParent, 只供_chkPathMsg, 寫檔函數遇之由系統回ENOENT)
-//  自_chkFsWinName、_fsParentDir、_fsLink移出: getOptReader之rd.strictPath經_chkPathMsg用本判定, 而_fsParentDir與_fsLink之匯入鏈會回到getOptReader; 故本檔只匯入_winDevName(其不匯入任何模組)
+//本檔為內部使用, 不由index匯出: 路徑是否含Windows上其他程式無法開啟或刪除之名稱之字面判定(R-FS-WINNAME-01之單一實作), 供_chkFsWinName(寫檔函數之入口)與_chkPathMsg(chkPath)共用; 另有兩者共用之孤立代理碼元(msgLone)與Windows不允許之字元(badCharAt)之判定(R-FS-WINNAME-01規則8)
+//  自_chkFsWinName、_fsParentDir、_fsLink移出: getOptReader之rd.strictPath經_chkPathMsg用本判定, 而_fsParentDir與_fsLink之匯入鏈會回到getOptReader; 故本檔只匯入_winDevName與chkOrmStr(兩者不匯入任何模組)
 
 
 //isSep, Windows之分隔字元
@@ -119,18 +120,54 @@ function hasBadWinName(fp) {
 }
 
 
-//hasBadWinParent, 上層各段(最末段除外)是否含Windows不允許於名稱之字元: 控制字元(0x00~0x1F)與<>:"|?*; 各段之切分同hasBadWinName, 故'\\?\'、磁碟代號、UNC之伺服器名與分享名不在判定之列, 本機具名管道整條不判定
-//  Windows上含此類上層者無從存在亦無從建立, 寫入時得ENOENT; 其他平台為合法名稱, 由呼叫端決定是否適用
-function hasBadWinParent(fp) {
-    let isBad = (c) => c < ' ' || '<>:"|?*'.includes(c)
-    return !reLocalPipe.test(fp) && segsOf(fp, true).slice(0, -1).some((s) => Array.from(s).some(isBad))
+//reBadChar, Windows不允許於名稱之字元: 控制字元(0x00~0x1F)與<>:"|?*
+let reBadChar = /[\u{0}-\u{1f}<>:"|?*]/u // eslint-disable-line no-control-regex
+
+
+//badCharAt, 路徑之何處含Windows不允許於名稱之字元, 回傳{ last, parent }(最末段、上層各段); 各段之切分同hasBadWinName而一律消去'.'與'..', 故'\\?\'、磁碟代號、UNC之伺服器名與分享名不在判定之列, 本機具名管道整條不判定
+//  上層段含之者於Windows無從存在亦無從建立; 最末段含冒號者系統當成冒號前之檔之附屬資料流, 寫入失敗後會留下該檔之空檔, 含其餘字元者到開檔時才得ENOENT; 其他平台為合法名稱, 由呼叫端決定是否適用
+function badCharAt(fp) {
+    if (reLocalPipe.test(fp)) {
+        return { last: false, parent: false }
+    }
+    let segs = segsOf(fp, true)
+    let last = segs.pop()
+    return { last: last !== undefined && reBadChar.test(last), parent: segs.some((s) => reBadChar.test(s)) }
 }
 
 
-//msgWinName, 拒收之說明字串(寫檔函數與chkPath共用同一字面, 不帶輸入值)
+//msgWinName, 拒收之說明字串(寫檔函數與chkPath共用同一字面, 不帶輸入值; 以下各msg*同)
 function msgWinName(name) {
     return `invalid ${name}: must not contain a name that is reserved on Windows or ends with a dot or space`
 }
 
 
-export { isSep, rootOfWin32, rootWin32, reLocalPipe, segsOf, hasBadWinName, hasBadWinParent, msgWinName }
+//msgFilePath, 最末段不可作為檔名
+function msgFilePath(name) {
+    return `invalid ${name}: must be a file path`
+}
+
+
+//msgBadParent, 資料夾名稱含Windows不允許之字元
+function msgBadParent(name) {
+    return `invalid ${name}: must not contain a parent folder name with control characters or <>:"|?*`
+}
+
+
+//msgLone, 路徑含孤立之代理碼元(UTF-16代理對只剩一半)者回說明字串, 否則回null; 系統以U+FFFD取代之, 兩個不同之路徑可落在同一檔, 後者覆蓋前者; 判定委派單一擁有者chkOrmStr(R-ORMSTR-01), NUL不在此判定(由_chkFsPath先行拒收)
+function msgLone(fp, name) {
+    return chkOrmStr(fp, { nul: false }) === null ? null : `invalid ${name}: must not contain a lone surrogate`
+}
+
+
+//msgBadChar, 路徑任一段含Windows不允許於名稱之字元者(badCharAt)回說明字串, 否則回null; 不判定平台. isFolder為路徑本身是否為資料夾: 最末段含之者, 檔案為msgFilePath, 資料夾則與其上層同為資料夾名稱而用msgBadParent
+function msgBadChar(fp, name, isFolder) {
+    let at = badCharAt(fp)
+    if (at.last && !isFolder) {
+        return msgFilePath(name)
+    }
+    return at.last || at.parent ? msgBadParent(name) : null
+}
+
+
+export { isSep, rootOfWin32, rootWin32, reLocalPipe, segsOf, hasBadWinName, badCharAt, msgWinName, msgFilePath, msgBadParent, msgLone, msgBadChar }

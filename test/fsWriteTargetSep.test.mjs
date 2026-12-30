@@ -293,7 +293,7 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
                 let pm = w.create(p)
                 await w.end() //先end再等create之結果: 拿掉保護之版本開啟替身之可寫流, 須end才finish, 否則懸置而使finally之還原不執行
                 let r = await settle(() => pm)
-                assert.deepStrictEqual({ p, r, opened }, { p, r: { err: MSG('fp') }, opened: [] })
+                assert.deepStrictEqual({ p, r, opened }, { p, r: { err: MSG('fp'), code: 'EINVAL' }, opened: [] }) //reject之值為Error(R-FS-WRITE-DRAIN-01)
             }
             for (let p of [...LOCAL_PIPES, ...NOT_PROTECTED]) {
                 let w = fsBuildWriteStreamText()
@@ -471,7 +471,13 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
                 for (let p of forms()) {
                     let h0 = hits
                     let r = await settle(() => fn(p))
-                    let want = id === 'fsDownloadFileVerify' ? { err: MSG(name), code: 'E_ARG' } : { err: MSG(name) }
+                    let want = { err: MSG(name) }
+                    if (id === 'fsDownloadFileVerify') {
+                        want.code = 'E_ARG'
+                    }
+                    if (id === 'fsBuildWriteStreamText') {
+                        want.code = 'EINVAL' //create之reject值一律為Error(R-FS-WRITE-DRAIN-01)
+                    }
                     assert.deepStrictEqual({ id, p, r, st: snap(fx), hits: hits - h0, spawned: fs.existsSync(spawnMarker()) }, { id, p, r: want, st: before, hits: 0, spawned: false })
                 }
             }

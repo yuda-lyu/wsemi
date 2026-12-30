@@ -1,13 +1,9 @@
-import encbase64 from 'crypto-js/enc-base64.js'
-import libwa from 'crypto-js/lib-typedarrays.js'
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import isu8arr from './isu8arr.mjs'
 import pickOpt from './_pickOpt.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
-
-
-//crypto-js沒有支援chunk或stream機制, 無法處理大量資料
+import { encodeB64 } from './_b64.mjs'
 
 
 /**
@@ -60,11 +56,10 @@ function u8arr2b64(u8a, opt = {}) {
         return retError('invalid u8a: must be a Uint8Array')
     }
 
-    //b64, 須攔截非預期錯誤(如crypto-js對過大資料拋錯), 否則會外拋至呼叫端
+    //b64, 須攔截非預期錯誤(如資料過大而超過字串長度上限), 否則會外拋至呼叫端
     let b64 = ''
     try {
-        let wa = libwa.create(u8a)
-        b64 = wa.toString(encbase64)
+        b64 = encodeB64(u8a)
     }
     catch (err) {
         //訊息為固定詞彙(V19、V20, 不轉出原生錯誤之文字), 細節經opt之診斷出口(預設靜默)

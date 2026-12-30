@@ -65,7 +65,7 @@ describe(`execKillAbsPath (R-EXEC-ABSPATH-01)`, function() {
 
     })
 
-    describe(`原始碼掃描(AST): child_process之第1引數為字串字面值(裸名)者只有已列舉之POSIX程式與chcp`, function() {
+    describe(`原始碼掃描(AST): child_process之第1引數為字串字面值(裸名)者只有已列舉之POSIX程式`, function() {
 
         it(`scanner self-test: should report the string literal of the first argument (null for non-literals)`, function() {
             let hit = (code) => scanCpHide(code).map((h) => `${h.fn}:${h.prog}`)
@@ -89,10 +89,8 @@ describe(`execKillAbsPath (R-EXEC-ABSPATH-01)`, function() {
                 }
             }
             //POSIX之ps: 依PATH(Linux/macOS無SystemRoot之等價物, 系統程式位置因發行版而異, 且行程列舉失敗時fail-closed回報);
-            //chcp: 經cmd.exe之exec取系統字碼頁(列於規則帳本R-EXEC-ABSPATH-01之待改清單, 改法須同步改execProcess之stub斷言)
             assert.strict.deepStrictEqual(bare.sort(), [
                 '_execKillSync.mjs spawnSync ps',
-                '_execProcessCodec.mjs exec chcp',
                 'execProcessKillPid.mjs spawn ps',
             ])
         })

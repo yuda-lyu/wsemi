@@ -236,7 +236,7 @@ describe(`execOptRead(_execOptRead.mjs, R-EXEC-OWNOPT-01)`, function() {
             assert.strict.deepStrictEqual([r.ok, r.stdout, r.error, r.failReason], [false, '', MSG, 'params'])
             let fp = path.join(fdTmp, 'biz.json')
             let j = await execCliJsonFile(badGetter({ script: path.join(fdTmp, 'w.js'), outputPath: fp, exe: process.execPath }, 'cwd'))
-            assert.strict.deepStrictEqual([j, fs.existsSync(fp)], [{ status: 'error', message: MSG }, false])
+            assert.strict.deepStrictEqual([j, fs.existsSync(fp)], [{ status: 'error', message: MSG, failReason: 'params' }, false])
         })
 
     })

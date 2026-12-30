@@ -1,6 +1,6 @@
 import isestr from './isestr.mjs'
 import isbol from './isbol.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import envLookup from './_envLookup.mjs'
 
 

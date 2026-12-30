@@ -1102,12 +1102,12 @@ describe(`execProcess prog與args之輸入檢測(R-EXEC-ARG-01)`, function() {
     })
 
     it(`should create exactly one process for valid input in each mode (positive control of the interception, numbers in args accepted)`, function() {
-        //陽性對照: 替身確實計到呼叫, 使上兩案之「0次」非空洞; auto於win32另有取系統字碼頁之chcp(exec)
+        //陽性對照: 替身確實計到呼叫, 使上兩案之「0次」非空洞; auto於win32另有取系統字碼頁之chcp.com(execFile)
         let cells = runCase('procOk')
         assert.strict.deepStrictEqual(cells.length, nModes * 3)
         for (let c of cells) {
             let [mk] = c.k.split('|')
-            let main = c.calls.filter((x) => !x.startsWith('exec chcp'))
+            let main = c.calls.filter((x) => !x.startsWith('execFile chcp'))
             let fn = mk.startsWith('execFile') ? 'execFile' : (mk.startsWith('exec') ? 'exec' : 'spawn')
             assert.strict.deepStrictEqual([c.s, main.length, main[0].split(' ')[0]], ['resolve', 1, fn], c.k)
         }
@@ -1120,7 +1120,7 @@ describe(`execProcess prog與args之輸入檢測(R-EXEC-ARG-01)`, function() {
         let bad = []
         for (let c of cells) {
             let [mk] = c.k.split('|')
-            let main = c.calls.filter((x) => !x.startsWith('exec chcp'))
+            let main = c.calls.filter((x) => !x.startsWith('execFile chcp'))
             if (mk === 'spawn' || mk === 'spawn+auto') {
                 if (c.s !== 'reject' || c.v !== 'invalid prog: must not start or end with a quote in spawn mode' || c.calls.length !== 0) {
                     bad.push(`${c.k}: ${c.s} ${c.v} ${JSON.stringify(c.calls)}`)

@@ -408,7 +408,7 @@ describe(`R-ARRAY-LENGTH-01 陣列Proxy之length(第845項②、第867項)`, fun
         it(`execCliJsonFile: opt.args不可信者回失敗物件, 不啟動子程序`, async function() {
             for (let len of LENS) {
                 let r = await execCliJsonFile({ script, outputPath: join(fd, 'o.json'), exe: process.execPath, args: lying(['a', 'b'], len), timeoutMs: 30000 })
-                assert.deepStrictEqual(r, { status: 'error', message: 'invalid opt.args: must be a readable array' }, `len=${String(len)}`)
+                assert.deepStrictEqual(r, { status: 'error', message: 'invalid opt.args: must be a readable array', failReason: 'params' }, `len=${String(len)}`)
                 assert.strictEqual(fs.existsSync(fpRan), false, `len=${String(len)}`)
             }
         })

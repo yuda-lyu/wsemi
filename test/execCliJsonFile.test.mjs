@@ -307,7 +307,7 @@ describe(`execCliJsonFile`, function() {
                 },
             })
             let r = await execCliJsonFile(opt)
-            assert.deepStrictEqual(r, { status: 'error', message: 'invalid opt: must be a readable object' })
+            assert.deepStrictEqual(r, { status: 'error', message: 'invalid opt: must be a readable object', failReason: 'params' })
             assert.strictEqual(fs.existsSync(outp('opt-throw.count')), false)
         })
 
@@ -455,27 +455,27 @@ setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.st
     //規格(建議檔§2): 失敗也回結構化物件而非拋錯; message=error字串+共試次數+stderr前段(壓單行)
     describe(`失敗以結構化物件回報(不reject)`, function() {
 
-        it(`should return { status: 'error', message } with attempts and the one-line stderr when the script exits non-zero`, async function() {
+        it(`should return { status: 'error', message, failReason } with attempts and the one-line stderr when the script exits non-zero`, async function() {
             let r = await execCliJsonFile({ script: sc('fail.mjs'), outputPath: outp('o-fail.json'), exe: node })
-            assert.strict.deepStrictEqual(r, { status: 'error', message: 'Exit code 1，共試 1 次 → boom line2' })
+            assert.strict.deepStrictEqual(r, { status: 'error', message: 'Exit code 1，共試 1 次 → boom line2', failReason: 'exit' })
         })
 
         it(`should count the attempts when maxRetries is given`, async function() {
             let r = await execCliJsonFile({ script: sc('fail.mjs'), outputPath: outp('o-fail2.json'), exe: node, maxRetries: 2, retryDelayMs: 1 })
-            assert.strict.deepStrictEqual(r, { status: 'error', message: 'Exit code 1，共試 3 次 → boom line2' })
+            assert.strict.deepStrictEqual(r, { status: 'error', message: 'Exit code 1，共試 3 次 → boom line2', failReason: 'exit' })
         })
 
         it(`should return a structured error when the script does not exist (node cannot find the module)`, async function() {
             let r = await execCliJsonFile({ script: outp('no-such-script.mjs'), outputPath: outp('o-nos.json'), exe: node })
-            assert.strict.deepStrictEqual(Object.keys(r), ['status', 'message'])
-            assert.strict.deepStrictEqual(r.status, 'error')
+            assert.strict.deepStrictEqual(Object.keys(r), ['status', 'message', 'failReason'])
+            assert.strict.deepStrictEqual([r.status, r.failReason], ['error', 'exit'])
             assert.ok(r.message.startsWith('Exit code 1，共試 1 次 → '), r.message)
             assert.ok(r.message.includes('Cannot find module'), r.message)
         })
 
         it(`should return a structured error when the executable does not exist`, async function() {
             let r = await execCliJsonFile({ script: sc('echo.mjs'), outputPath: outp('o-noexe.json'), exe: 'no-such-exe-wsemi41' })
-            assert.strict.deepStrictEqual(r.status, 'error')
+            assert.strict.deepStrictEqual([r.status, r.failReason, r.errorCode], ['error', 'error', 'ENOENT']) //未能啟動: 另帶錯誤碼(同execCli)
             assert.ok(r.message.includes('ENOENT'), r.message)
         })
 
@@ -483,7 +483,7 @@ setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.st
             let pidFile = outp('hang.pid')
             fs.rmSync(pidFile, { force: true })
             let r = await execCliJsonFile({ script: sc('hang.mjs'), outputPath: outp('o-hang.json'), exe: node, args: [pidFile], timeoutMs: 1000 })
-            assert.strict.deepStrictEqual(r.status, 'error')
+            assert.strict.deepStrictEqual([r.status, r.failReason, Object.keys(r)], ['error', 'timeout', ['status', 'message', 'failReason']])
             assert.ok(r.message.startsWith('TIMEOUT after '), r.message)
             let pid = Number(fs.readFileSync(pidFile, 'utf8'))
             assert.ok(pid > 0, 'the script must have started')
@@ -510,7 +510,7 @@ setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.st
             let o = outp('o-nowrite-559.json')
             fs.rmSync(o, { force: true })
             let r = await execCliJsonFile({ script: sc('nowrite.mjs'), outputPath: o, exe: node })
-            assert.strict.deepStrictEqual(r.message, 'JSON parse failed: operation failed (code ENOENT)')
+            assert.strict.deepStrictEqual(r, { status: 'error', message: 'JSON parse failed: operation failed (code ENOENT)', failReason: 'validate' })
             assert.strict.deepStrictEqual(r.message.includes('o-nowrite-559'), false)
             let r2 = await execCliJsonFile({ script: sc('badjson.mjs'), outputPath: outp('o-bad-559.json'), exe: node })
             assert.strict.deepStrictEqual([r2.message.includes('not json'), r2.message.includes('o-bad-559')], [false, false])
@@ -532,7 +532,7 @@ setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.st
         it(`should still fail on a U+FEFF that is not the single leading one (two BOMs, after a space, trailing, BOM only) (ft1209c)`, async function() {
             for (let k of ['two', 'space', 'tail', 'only']) {
                 let r = await execCliJsonFile({ script: sc('bom.mjs'), outputPath: outp(`o-bom-${k}.json`), args: [k], exe: node })
-                assert.strict.deepStrictEqual(r, { status: 'error', message: 'JSON parse failed: invalid output file: must be a valid JSON text' }, k)
+                assert.strict.deepStrictEqual(r, { status: 'error', message: 'JSON parse failed: invalid output file: must be a valid JSON text', failReason: 'validate' }, k)
             }
         })
 
@@ -543,6 +543,16 @@ setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.st
             assert.strict.deepStrictEqual(r.status, 'error')
             assert.ok(r.message.startsWith('JSON parse failed: '), r.message)
             assert.ok(r.message.includes('ENOENT'), r.message)
+        })
+
+        it(`should carry the failReason of execCli as it is: validate (opt.validate fails) and params (args with NUL, nothing started) (R-EXEC-REASON-01)`, async function() {
+            //JSDoc @returns: failReason詞彙同execCli; opt.validate判定失敗者與結果檔無效者同為'validate', 以message區分
+            let o = outp('o-reason.json')
+            fs.rmSync(o, { force: true })
+            let r1 = await execCliJsonFile({ script: sc('nowrite.mjs'), outputPath: o, exe: node, validate: () => false })
+            assert.strict.deepStrictEqual([r1.status, r1.failReason, r1.message.startsWith('JSON parse failed: ')], ['error', 'validate', false])
+            let r2 = await execCliJsonFile({ script: sc('nowrite.mjs'), outputPath: o, exe: node, args: ['a\0b'] })
+            assert.strict.deepStrictEqual([r2.status, r2.failReason, 'errorCode' in r2], ['error', 'params', false])
         })
 
         it(`should never reject for any of the failures above (the promise resolves)`, async function() {
@@ -716,7 +726,7 @@ setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.st
         it(`should ignore an unexpected maxRetries/retryDelayMs/timeoutMs (use defaults, no crash)`, async function() {
             for (let v of [-1, 1.5, 'x', null, NaN, {}]) {
                 let r = await execCliJsonFile({ script: sc('fail.mjs'), outputPath: outp('o-bad-opt.json'), exe: node, maxRetries: v, retryDelayMs: v, timeoutMs: v })
-                assert.strict.deepStrictEqual(r, { status: 'error', message: 'Exit code 1，共試 1 次 → boom line2' }, String(v))
+                assert.strict.deepStrictEqual(r, { status: 'error', message: 'Exit code 1，共試 1 次 → boom line2', failReason: 'exit' }, String(v))
             }
         })
 
@@ -736,7 +746,7 @@ setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.st
         it(`should behave the same with a non-function onTrace (5 kinds: undefined, null, number, string, object)`, async function() {
             for (let t of [undefined, null, 5, 'x', {}]) {
                 let r = await execCliJsonFile({ script: sc('fail.mjs'), outputPath: outp('o-tr-nf.json'), exe: node, onTrace: t })
-                assert.strict.deepStrictEqual(r, { status: 'error', message: 'Exit code 1，共試 1 次 → boom line2' }, String(typeof t))
+                assert.strict.deepStrictEqual(r, { status: 'error', message: 'Exit code 1，共試 1 次 → boom line2', failReason: 'exit' }, String(typeof t))
             }
         })
 
@@ -825,8 +835,9 @@ setTimeout(() => fs.writeFileSync(process.argv[process.argv.length - 1], JSON.st
             let cases = [p.proxy, g('script'), g('outputPath'), g('timeoutMs'), g('cwd'), g('onProgress'), g('onTrace'), g('args'), g('exe')]
             for (let o of cases) {
                 let r = await execCliJsonFile(o)
-                assert.strict.deepStrictEqual(Object.keys(r), ['status', 'message'])
+                assert.strict.deepStrictEqual(Object.keys(r), ['status', 'message', 'failReason'])
                 assert.strict.deepStrictEqual(r.status, 'error')
+                assert.strict.deepStrictEqual(r.failReason, 'params')
                 assert.strict.deepStrictEqual(r.message, 'invalid opt: must be a readable object') //第559項①: V19固定訊息, 不含getter所拋之文字(如'getter-script')與錯誤碼
             }
 

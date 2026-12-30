@@ -68,4 +68,5 @@ function isJsonTextNodesOver(s, max) {
 }
 
 
+export { endOfStr }
 export default isJsonTextNodesOver

@@ -1,17 +1,14 @@
-import encbase64 from 'crypto-js/enc-base64.js'
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import isstr from './isstr.mjs'
 import pickOpt from './_pickOpt.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
 import b64Fault from './_b64Fault.mjs'
-
-
-//crypto-js沒有支援chunk或stream機制, 無法處理大量資料
+import { decodeB64 } from './_b64.mjs'
 
 
 //本函數之驗證與解碼語意對齊RFC 4648與TC39之proposal-arraybuffer-base64(已進ES2026), 等同Uint8Array.fromBase64之預設模式(alphabet: 'base64'、lastChunkHandling: 'loose')
-//nodejs 25起原生內建Uint8Array.fromBase64, 屆時本函數之驗證與解碼段可整段換為: return Uint8Array.fromBase64(b64), 並以try catch接住其SyntaxError轉為本函數之失敗回傳; 現行nodejs 24尚無此API故自行實作
+//不採用原生之Uint8Array.fromBase64: 執行環境不一定提供, 且其錯誤不分缺陷之種類; 驗證由_b64Fault(R-B64-01), 計算由_b64(R-B64-CALC-01)
 //驗證規則取自規範並以core-js之規範實作對拍, 見test/b642u8arr.test.mjs之[oracle]案
 
 
@@ -77,9 +74,7 @@ function b642u8arr(b64, opt = {}) {
         return retError('invalid b64: must be a string')
     }
 
-    //注意: Nodejs 25起原生內建Uint8Array.fromBase64, 待升版後再改用
-
-    //b64c, 先剝除ASCII空白再驗證; 底層crypto-js對字母表外之字元查表得undefined並當成0位元, 不剝不驗則空白與非法字元皆會靜默解出錯誤位元組
+    //b64c, 先剝除ASCII空白再驗證; decodeB64對字母表外之字元當成0位元, 不剝不驗則空白與非法字元皆會靜默解出錯誤位元組
     let b64c = b64.replace(reWhitespace, '')
 
     //check, 字母表與padding位置, 長度與padding數須配對; 末段採loose(即Uint8Array.fromBase64之預設, 允許末段2或3字元不補padding), 但長度模4為1之末段一律無效
@@ -91,20 +86,7 @@ function b642u8arr(b64, opt = {}) {
     //u8a, 須攔截非預期錯誤, 否則會外拋至呼叫端
     let u8a = null
     try {
-
-        let wa = encbase64.parse(b64c)
-
-        //words, sigBytes
-        let words = wa.words
-        let sigBytes = wa.sigBytes
-
-        //u8a
-        u8a = new Uint8Array(sigBytes)
-        for (let i = 0; i < sigBytes; i++) {
-            let byte = (words[i >>> 2] >>> (24 - (i % 4) * 8)) & 0xff
-            u8a[i] = byte
-        }
-
+        u8a = decodeB64(b64c)
     }
     catch (err) {
         //訊息為固定詞彙(V19、V20, 不轉出原生錯誤之文字), 細節經opt之診斷出口(預設靜默)

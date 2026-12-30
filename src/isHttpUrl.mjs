@@ -1,4 +1,4 @@
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 
 
 //reSpace, 任何位置之空白(\s)與控制字元(U+0000~U+001F、U+007F): new URL會去頭尾空白與控制字元並移除Tab、換行, 此處不代為去除

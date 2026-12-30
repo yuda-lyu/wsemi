@@ -9,7 +9,7 @@
 //fr之回傳值不檢測(同使用端既有之慣例): 回傳不在[0,1)時結果不保證在範圍內或不重複
 //換算為floor(pr * 個數 + lo), 不另求精確之均勻: fr之解析度(如pseudoRandom為2^-32)與浮點捨入使個數甚大(超過2^32)或lo之絕對值甚大時各值之機率不完全相等, 部分值可能取不到(外審ws917b-sol#6); 未給時之換算須逐位同前版, 給了時共用同一式(intOf), 故不改
 import isfun from './isfun.mjs'
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 
 
 //SPARSE_MAX, 以Map記被換入之位置時之取出數上限(Map至多取出數之筆數, V8之Map上限為2^24筆, 取其半)

@@ -1,4 +1,4 @@
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import { readLength } from './_arrayLength.mjs'
 import mdCell from './_mdCell.mjs'
 

@@ -27,7 +27,7 @@
   4. 對外代碼與系統錯誤碼不同者(`EEXIST` 改 `ENOTDIR`、實際位置核對不出改 `EINVAL` 等)只經 `fsErrAs(err, code)`,原錯誤仍由診斷與 `cause` 交出.
   5. reject 型之出口一律 `fsErrRej(err)`:沒有 `code` 之固定訊息為字串,其餘同 `toResultError`.
   6. 判別「是不是狀態不合」一律用 `isStateErr(err)`,不得用 `typeof error === 'string'` 或比對訊息(`fsSyncFolderCore` 之 `copyErrToSync` 先以 `isStateErr` 過濾,再以對照表換訊息而保留代碼).
-  7. 同一訊息只有一種形狀.例外只有以字面拒收者,皆為字串且不取狀態:受保護路徑(R-FS-PROTECTED-01)、具名管道、`fsMergeFiles` 輸出之資料流路徑;及注入之 `fs` 拋出沒有錯誤碼之值時之切片訊息.
+  7. 同一訊息只有一種形狀.例外只有以字面拒收者,皆為字串且不取狀態:受保護路徑(R-FS-PROTECTED-01)、具名管道、建立類函數入口之名稱(R-FS-WINNAME-01,含資料流路徑);及注入之 `fs` 拋出沒有錯誤碼之值時之切片訊息.
 - **站點全集**(2026-12-28,以語法樹計呼叫處): `fsStateErr` 20 檔 63 處、`wantErr` 29 檔 39 處、`isStateErr` 4 檔 6 處、`fsErrAs` 2 檔 3 處、`fsErrRej` 19 檔 26 處.直接交出字串之 5 檔 7 處(皆為規則 7 之例外)與交給共用函數者由 `test/fsStateErrShape.test.mjs` 逐檔釘住.
 - **盤點指令**: `node test/tools/fsStateMsgScan.mjs ./src`(以 acorn 解析,經常數、單行函數與匯入追蹤狀態訊息之取用點,列出不在 `fsStateErr`、`wantErr` 引數內者;1.9.127 之原始碼得 84 處,其中 `error`、`reject`、`throw`、`return` 共 74 處).
 - **測試**: `test/fsStateErrShape.test.mjs`(結果物件型之代碼 × 四種呼叫、連結目標逐格、管道、靜態掃描與其自測)、`test/fsRejectState.test.mjs`(reject 型、同步拋出、下載);期望值工具 `test/tools/fsErrExpect.mjs` 之 `errShape`、`stateShape`、`sysShape`、`rejectShape`.
@@ -76,11 +76,16 @@
   1. 字面判定與訊息之單一實作為 `src/_winNameRule.mjs`(`hasBadWinName(fp)`、`msgWinName(name)`;只匯入 `_winDevName`,2026-12-27 自 `_chkFsWinName`、`_fsParentDir`、`_fsLink` 移出,使 `getOptReader` 之匯入閉包可用之而不成循環).寫檔函數之入口經 `src/_chkFsWinName.mjs` 之 `chkFsWinName(fp, name, { path })`,回說明字串或 `null`;使用端先行檢查者用 `chkPath` 之 `opt.winName`(R-CHKPATH-01 規則 6),兩者共用同一份.只依字面、不取狀態;只在 Windows 語意下判定(`_fsParentDir` 之 `getRule`:依 `opt.path` 之 `sep`,未給、讀不到或不是字串者依執行平台),其他平台一律不判定.
   2. 任一段符合下列之一即拒收:以點或半形空白結尾(含整段為空白);為保留裝置名(`isWinDevName`)且不含點.含副檔名之保留名(`con.txt`、`con.zip`)允許.
   3. 分段前去除 `\\?\`、`\\.\`、磁碟代號與 UNC 之伺服器名、分享名;`.` 與 `..` 只看字面消去(`a./../b.txt` 只剩 `b.txt`),`\\?\` 寫法不消;每段取第一個冒號之前之部分(資料流寫法).名稱前沒有其他段之 `..` 不影響判定.本機具名管道整條不判定.
-  4. 訊息為 `invalid <參數名>: must not contain a name that is reserved on Windows or ends with a dot or space`,屬引數無效(R-FS-STATEERR-01 規則 1 之字串;`fsDownloadFileVerify`、`fsEnsureBins` 為 `E_ARG`).於相依檢查之後、取狀態與建立之前判定,不依該項目是否已存在.
+  4. 訊息為 `invalid <參數名>: must not contain a name that is reserved on Windows or ends with a dot or space`,屬引數無效(R-FS-STATEERR-01 規則 1 之字串;`fsDownloadFileVerify`、`fsEnsureBins` 為 `E_ARG`,`fsBuildWriteStreamText` 之 `create` 為 `EINVAL` 之 Error〔R-FS-WRITE-DRAIN-01〕).於相依檢查之後、取狀態與建立之前判定,不依該項目是否已存在.
   5. 例外 `fsCleanFolder`:既存之此類資料夾仍可清空,不存在而要建立時才由 `fsCreateFolderCore` 判定.
   6. 只在對外函數之入口判定一次;內部之 `createFolderRaw`、`mkdirDeep` 不判定.
-  7. 不適用: 讀取、刪除、複製與改名之來源(既有之此類項目須能讀出、改名與刪除)、複製或同步之樹內項目、`opt.backupName` 與 `fsEvem` 之事件名(現行已較嚴)、`fsChkFileTarget` 之最末段(維持較嚴,含副檔名之保留名亦拒).
-- **站點全集**(27 個建立類函數與 `fsChkFileTarget`,皆已套;`chkFsWinName` 26 檔 28 處):
+  7. 不適用: 讀取、刪除、複製與改名之來源(既有之此類項目須能讀出、改名與刪除)、複製或同步之樹內項目、`opt.backupName` 與 `fsEvem` 之事件名(現行已較嚴)、`fsChkFileTarget` 之最末段(維持較嚴,含副檔名之保留名亦拒)、瀏覽器下載之檔名(由瀏覽器自行改名).
+  8. (2026-12-30,晚於 1.9.131;使用端回報)**無法如字面建立之名稱同在入口拒收**,判定同 `chkPath` 之 `opt.file`、`opt.winName`(R-CHKPATH-01 規則 5、7、8),單一實作亦為 `_winNameRule`(`msgLone`、`badCharAt`、`msgBadChar`):
+     - **孤立之代理碼元,各平台皆拒收**: `invalid <參數名>: must not contain a lone surrogate`.系統以 U+FFFD 存檔,兩個不同之路徑會落在同一檔而皆回成功.
+     - **Windows 語意下任一段含控制字元(0x00～0x1F)或 `<>:"|?*` 者拒收**(分段與除外者同規則 3): 路徑為檔案且在最末段者 `invalid <參數名>: must be a file path`,其餘 `invalid <參數名>: must not contain a parent folder name with control characters or <>:"|?*`(資料夾類參數之最末段亦用此訊息).改前多為寫出時之 `ENOENT`;惟含冒號者(`a.txt:1`)寫入 `a.txt` 之資料流而回成功,原子寫入則為 `EINVAL` 並留下空的 `a.txt`.
+     - **次序**: 受保護路徑(R-FS-PROTECTED-01)→ 孤立代理 → 規則 2 之名稱 → 最末段之字元 → 上層段之字元.`chkPath` 給 `file` 者同此次序,惟其最末段另套較嚴之 `isFileName`.
+     - `genTmpFilePath` 只於 `opt.reserve: true`(會建立檔案)時對 `opt.fd` 判定本項;`opt.fd` 為既存之資料夾,故不套規則 2.
+- **站點全集**(27 個建立類函數、`fsChkFileTarget` 與 `genTmpFilePath`〔只規則 8〕,皆已套;`chkFsWinName` 27 檔 31 處):
 
 | 參數 | 函數 | 判定所在 |
 |---|---|---|
@@ -96,8 +101,19 @@
 | `opt.cacheDir`、環境變數 `W_BIN_CACHE`、`opt.pkgRoot` | `fsEnsureBins` | Core(2 處);訊息指出來源: `invalid opt.cacheDir: …`、`invalid W_BIN_CACHE: …`、`invalid opt.pkgRoot: …`,不帶其值 |
 | `fileName` | `downloadExcelFileFromData` | 同檔,只在 Node 環境 |
 | `fp` | `fsChkFileTarget`(寫入前之檢查,不建立) | `fsChkFileTargetCore`;測試在 `test/fsChkFileTarget.test.mjs` |
+| `opt.fd` | `genTmpFilePath`(`opt.reserve: true`) | `src/_tmpPath.mjs`,只規則 8,直接取用 `msgLone`、`msgBadChar` |
+
+- **刻意不套**:
+
+| 對象 | 理由 |
+|---|---|
+| `execCliJsonFile` 之 `opt.outputPath` | 由子行程寫出,本函數只讀;寫不出者即為讀不到結果檔之失敗 |
+| 讀取、列舉、雜湊、刪除、複製與改名之來源 | 規則 7: 既有之此類項目須能讀出、改名與刪除 |
+| 複製與同步之樹內項目 | 名稱來自既存之來源;拒收會使整批失敗 |
+| `opt.backupName`、`fsEvem` 之事件名 | 已有較嚴之單段判定 |
+| 瀏覽器下載之檔名(`downloadFile*`、`downloadExcelFileFromData` 之瀏覽器分支) | 不經本機檔案系統,由瀏覽器自行改名 |
 
 - **盤點指令**: `Grep "\bchkFsWinName\(" src`;新增建立類函數或以路徑為寫入目標之 opt 鍵時須加一列,並於 `test/fsWinName.test.mjs` 之 `SITES` 加一列.
 - **測試**: `test/fsWinName.test.mjs`(判定本體;每站 × 名稱 × 末段與中間段 × 相對、絕對與 `\\?\` 寫法;既存之此類項目可讀、改名、刪除、清空;posix 語意之記憶體檔案系統照常建立).
-- **已知限制**: ①`fsDownloadFileVerify` 之 `fpOut` 末段含冒號者(如 `a.:s`)仍由既有之「檔名不得含 `:`」先拒收,訊息不同而代碼同為 `E_ARG`.
-- **變更紀錄**: 2026-12-28 R-FS-LIST-01 增規則 12(第 195 項),R-FS-WINNAME-01 納入快取位置之另兩個來源(第 196 項),R-FS-STATEERR-01 規則 3 增 Blob 讀不完整(第 199 項);2026-12-25 四條新建(破壞性變更第 171～187 項);同日 R-FS-LIST-01 增規則 7～9,R-FS-STATE-01 規則 1 增「先取目標之狀態才建立上層」.
+- **已知限制**: ①`fsDownloadFileVerify` 之 `fpOut` 末段含冒號者(如 `a.:s`)仍由既有之「檔名不得含 `:`」先拒收(`must have a file name that does not contain ':'`),訊息不同而代碼同為 `E_ARG`.
+- **變更紀錄**: 2026-12-30 ws1973 規則 8(破壞性變更第 233、234 項).2026-12-28 R-FS-LIST-01 增規則 12(第 195 項),R-FS-WINNAME-01 納入快取位置之另兩個來源(第 196 項),R-FS-STATEERR-01 規則 3 增 Blob 讀不完整(第 199 項);2026-12-25 四條新建(破壞性變更第 171～187 項);同日 R-FS-LIST-01 增規則 7～9,R-FS-STATE-01 規則 1 增「先取目標之狀態才建立上層」.

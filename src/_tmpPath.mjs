@@ -1,8 +1,9 @@
-import getOptReader from './getOptReader.mjs'
+import getOptReader from './_getOptReaderBase.mjs'
 import { headBytes } from './_tmpName.mjs'
 import { fsErrSan } from './_fsErrMsg.mjs'
 import randStr from './_randStr.mjs'
 import isFileName from './isFileName.mjs'
+import { msgLone, msgBadChar } from './_winNameRule.mjs'
 
 
 //本檔為內部使用, 不由index匯出: genTmpFilePath之實作, 相依(fs、path、os、亂數、pid)由呼叫端注入, 供測試以替身驗證重試與失敗路徑(排程第920項b輪)
@@ -87,6 +88,14 @@ function tmpPathWith(ext, opt, deps) {
     }
     if (posix && fd === null) {
         throw new Error(MSG_FD_POSIX)
+    }
+
+    //check, reserve將於fd內建立空檔: 含孤立之代理碼元或Windows不允許之字元者拒收(R-FS-WINNAME-01規則8); 不判定以點或空白結尾之名稱(fd為既存之資料夾, 不由此建立)
+    if (reserve && fd !== null) {
+        let msgFd = msgLone(fd, 'opt.fd') || (path.sep === '\\' ? msgBadChar(fd, 'opt.fd', true) : null)
+        if (msgFd !== null) {
+            throw new Error(msgFd)
+        }
     }
 
     //name, prefix截短至PREFIX_MAX位元組(不拆代理對) + pid + '.' + 亂數 + 副檔名

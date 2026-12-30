@@ -306,9 +306,10 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
         'x\\nul', 'x\\con.txt', 'NUL', 'com1', 'x\\a.txt.', 'x\\a.txt ', 'x\\a<b', 'x\\a:b', 'C:\\x\\a:stream', 'x\\a|b', 'x\\a?b', 'x\\a*b', 'x\\a"b', 'x\\a\x01b',
         //磁碟相對而其後為保留裝置名(去除'X:'後判定)
         'C:con', 'c:NUL.txt',
-        //最末段含孤立之代理碼元
-        `x\\a${String.fromCharCode(0xdc00)}.txt`,
     ]
+    //孤立之代理碼元: 任一段, 各平台(R-FS-WINNAME-01規則8, 與寫檔函數之入口同一判定與訊息)
+    let MSG_HALF = 'invalid fp: must not contain a lone surrogate'
+    let halves = [0xd800, 0xdc00].flatMap((c) => [`x\\a${String.fromCharCode(c)}.txt`, `x${String.fromCharCode(c)}/a.txt`, `x${String.fromCharCode(c)}?/a:b`])
 
     it(`should accept writable file paths`, function() {
         for (let v of accept) {
@@ -320,10 +321,17 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
         for (let v of reject) {
             assert.strict.deepStrictEqual(chkPath(v, 'fp', { file: true }), MSG, JSON.stringify(v))
         }
+        for (let v of halves) {
+            for (let platform of ['win32', 'linux', undefined]) {
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { file: true, platform }), MSG_HALF, JSON.stringify(v))
+            }
+            assert.strict.deepStrictEqual(chkPath(`${v}/`, 'fp', { file: true }), MSG, JSON.stringify(v)) //受保護路徑先行拒收
+        }
+        assert.strict.deepStrictEqual(chkPath(`x/a${String.fromCodePoint(0x1f600)}.txt`, 'fp', { file: true }), '') //成對者可
     })
 
     it(`default (no opt.file, false, non-boolean) keeps the current behaviour: all of the above are accepted`, function() {
-        for (let v of [...accept, ...reject]) {
+        for (let v of [...accept, ...reject, ...halves]) {
             assert.strict.deepStrictEqual(chkPath(v, 'fp'), '', v)
             assert.strict.deepStrictEqual(chkPath(v, 'fp', { file: false }), '', v)
             for (let o of [{ file: 'true' }, { file: 1 }, { file: new Boolean(true) }, Object.create({ file: true }), 'x']) { // eslint-disable-line no-new-wrappers

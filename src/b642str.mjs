@@ -1,13 +1,9 @@
-import encutf8 from 'crypto-js/enc-utf8.js'
-import encbase64 from 'crypto-js/enc-base64.js'
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import isestr from './isestr.mjs'
 import pickOpt from './_pickOpt.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
-
-
-//crypto-js沒有支援chunk或stream機制, 無法處理大量資料
+import { b64ToStr } from './_b64.mjs'
 
 
 /**
@@ -57,11 +53,10 @@ function b642str(b64, opt = {}) {
         return retError('invalid b64: must be a non-empty string')
     }
 
-    //str, 須攔截非預期錯誤(如b64非合法UTF-8時crypto-js會拋錯), 否則會外拋至呼叫端
+    //str, 須攔截錯誤(內容非合法UTF-8, 或資料過大), 否則會外拋至呼叫端
     let str = ''
     try {
-        let wa = encbase64.parse(b64)
-        str = wa.toString(encutf8)
+        str = b64ToStr(b64)
     }
     catch (err) {
         //訊息為固定詞彙(V19、V20, 不轉出原生錯誤之文字), 細節經opt之診斷出口(預設靜默)

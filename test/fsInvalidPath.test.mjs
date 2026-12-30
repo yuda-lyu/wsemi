@@ -112,6 +112,9 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
                         else if (s.kind === 'rej') {
                             ok = rec.type === 'reject' && rec.val === em
                         }
+                        else if (s.kind === 'rejErr') {
+                            ok = rec.type === 'reject' && rec.val.__error === em && rec.val.code === 'EINVAL'
+                        }
                         else if (s.kind === 'thr') {
                             ok = rec.type === 'throw' && rec.val.__error === em
                         }

@@ -226,6 +226,17 @@ describe(`fsTaskCp`, function() {
         ])
     })
 
+    //規格: R-FS-INVALID-PATH-01, 任一資料夾無效即於呼叫當下拋錯(訊息指出是哪一個, 不帶輸入值), 不建立另一個
+    it(`should throw at once when fdSrc or fdTar is invalid, naming which one, and create nothing`, function() {
+        let other = resolve(__dirname, '_tmp', 'fsTaskCpInvalid')
+        for (let [v, why] of [['', 'must be a non-empty string'], [undefined, 'must be a non-empty string'], [1, 'must be a non-empty string'], ['a\u{0}b', 'must not contain a NUL character']]) {
+            assert.strict.throws(() => fsTaskCp(v, other), { message: `invalid fdSrc: ${why}` })
+            assert.strict.throws(() => fsTaskCp(other, v), { message: `invalid fdTar: ${why}` })
+            assert.strict.throws(() => fsTaskCp(v, v), { message: `invalid fdSrc: ${why}` })
+        }
+        assert.strict.strictEqual(fs.existsSync(other), false)
+    })
+
     describe(`fsTaskCp 使用端物件之迭代(R-OBJ-ITER-01)`, function() {
 
         //夾具根目錄, 每案獨立子資料夾(src、tar); 只刪本夾具, 不刪上層test/_tmp
