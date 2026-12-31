@@ -138,16 +138,18 @@ describe(`opt numeric values judged by iseint(G17): execCli`, function() {
 
     //maxBuffer: Infinity改用預設10MB(修前: Number.MAX_VALUE即不限); 子行程輸出11MB, 新版達10MB即full
     //超過count上限之4294967296亦以實際累積量驗證(外審terra複核M6: 只驗警告抓不到「仍警告但沿用原值」)
-    it(`maxBuffer: Infinity and 4294967296 should use default 10485760(full event at 10485760, stdout cut at 10485760) [§11第19～21項, 實際使用之值]`, async function() {
+    //以收到之片段為單位截止: 最後一段可使累積量略超過上限; 片段之大小由系統決定(Linux之管線可能一次讀到不足64KB), 故不逐位釘住, 只驗恰於跨過10MB之該片段截止(超出量小於一個片段, 管線每次至多讀64KB)
+    it(`maxBuffer: Infinity and 4294967296 should use default 10485760(full event at the chunk which reaches 10485760, stdout cut there) [§11第19～21項, 實際使用之值]`, async function() {
         this.timeout(120000)
         let sc = 'let s="x".repeat(1024*1024);let n=0;function w(){while(n<11){n++;if(!process.stdout.write(s)){process.stdout.once("drain",w);return}}}w()'
         let out = []
         for (let v of [Infinity, 4294967296]) {
             let { r, evs } = await runCli(['-e', sc], { maxBuffer: v })
             let full = evs.filter((e) => e.type === 'full' && e.stream === 'stdout').map((e) => e.size)
-            out.push([full, r.stdout.length])
+            let n = r.stdout.length
+            out.push([full.length, full[0] === n, n >= 10485760 && n < 10485760 + 65536 ? 'at 10485760' : n])
         }
-        assert.strict.deepStrictEqual(out, [[[10485760], 10485760], [[10485760], 10485760]])
+        assert.strict.deepStrictEqual(out, [[1, true, 'at 10485760'], [1, true, 'at 10485760']])
     })
 
     it(`timeoutMs: Infinity and 3e9 should hand 120000(not 2147483647) to setTimeout; '300' should hand 300 [§11第19～21項, 實際使用之值]`, async function() {

@@ -15,6 +15,8 @@ import readUseSync, { omitUseSync } from './_readUseSync.mjs'
  *
  * Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpTar: must be a file path'，上層資料夾名之訊息為'invalid fpTar: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpTar: must not contain a lone surrogate'
  *
+ * 路徑寫法之檢查(非空字串、不含NUL、以點或半形空白結尾之名稱、保留裝置名等)先於任何opt.fs之呼叫：寫法無效者不呼叫opt.fs之任何函數即回傳error
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFile.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fpSrc 輸入來源檔案路徑字串，須為一般檔案：來源本身為連結(符號連結，不論其所指為何)者不跟進，回傳error，其訊息為'invalid fpSrc: must be an existing file'(code：不存在為'ENOENT'，資料夾為'EISDIR'，連結與特殊項目為'EINVAL')；要複製連結所指之檔案者，先以fsRealPath取其真實路徑再傳入：fsCopyFile(fsRealPath(fpSrc), fpTar)(fsRealPath於無法取得時回傳null，傳入即因路徑無效而回error)

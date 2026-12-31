@@ -10,6 +10,8 @@ import toResultError from './_toResultError.mjs'
 /**
  * 使用stream從檔案讀utf8文字
  *
+ * line事件為同步派發，不等候監聽器：監聽器為async函數時，其內之await不會使後續各列暫停，close亦可能早於各監聽器完成。須逐列等候(如逐列寫入資料庫)或讀到某列即停止者，改用Node內建之node:readline/promises以for await逐列讀取(見下方範例二)
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsBuildReadStreamText.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入讀取檔案路徑字串
@@ -70,6 +72,36 @@ import toResultError from './_toResultError.mjs'
  * //   { line: 'def123xyz' },
  * //   { close: '' }
  * // ]
+ *
+ * //範例二: 逐列等候, 並於讀到指定之列即停止
+ * import fs from 'fs'
+ * import readline from 'node:readline/promises'
+ *
+ * let test2 = async () => {
+ *
+ *     let fdt = './_test_fsBuildReadStreamText2'
+ *     fsCreateFolder(fdt)
+ *     let fp = `${fdt}/t1.txt`
+ *     fs.writeFileSync(fp, 'abc\nstop\nxyz\n', 'utf8')
+ *
+ *     let stream = fs.createReadStream(fp, { encoding: 'utf8' })
+ *     let rl = readline.createInterface({ input: stream, crlfDelay: Infinity })
+ *     let ls = []
+ *     for await (let line of rl) {
+ *         if (line === 'stop') {
+ *             break //離開迴圈即關閉rl
+ *         }
+ *         await delay(10) //下一列會等候本列完成
+ *         ls.push(line)
+ *     }
+ *     stream.destroy() //提早離開者須自行關閉stream
+ *
+ *     fsDeleteFolder(fdt)
+ *     console.log(ls)
+ *     return ls
+ * }
+ * await test2()
+ * // => [ 'abc' ]
  *
  */
 function fsBuildReadStreamText(fp) {

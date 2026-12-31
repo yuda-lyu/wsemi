@@ -6,7 +6,7 @@ import { revoked, boom } from './tools/hostileValues.mjs'
 
 
 //getOptReader ropt.removed: 已移除或改名之鍵, 給了即拒(輸入參數之檢測機制V6; 派工ws1443)
-//  規則見sgud/rule/rulebook_judge_nothrow.md R-OPT-READER-01 規則20
+//  規則見sgud/rule/rulebook_optreader_ext.md R-OPT-READER-01 規則20
 //  行為表之每列至少一案(以【表】標示); 未給removed之既有行為由test/getOptReader.test.mjs等既有案(全數未改)證明
 
 

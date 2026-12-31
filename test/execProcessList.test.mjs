@@ -6,6 +6,7 @@ import execProcessList from '../src/execProcessList.mjs'
 import kit from '../src/_execProcList.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { FT, winRow, winOut, ok, PS_REAL } from './tools/procListKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //規格(JSDoc): 回傳[{ pid, ppid, name, startMs, memBytes, cpuMs }](依pid由小到大); 失敗reject 'process list query failed: <src> <原因>', 不以部分清單代替; 'win32'走PowerShell, 其餘走ps
@@ -138,6 +139,34 @@ describe(`execProcessList`, function() {
             assert.strict.deepStrictEqual(names, ['node', 'kworker/0:1', 'Google Chrome Helper', 'name <defunct>'])
         })
 
+        it(`should name a Linux process whose comm is exactly 'MainThread' after its executable file, and read nothing for the others`, function() {
+            //規格: execProcessList之JSDoc「Linux之comm…node 24起一律為'MainThread'，故該名稱者改取執行檔之檔名(如'node'；讀不到者，如他人之行程，仍為'MainThread'…)」
+            let exes = { 11: '/usr/local/bin/node', 12: '/opt/a b/node (deleted)', 13: 'node', 14: '/', 15: '' }
+            let reads = []
+            let readLink = (fp) => {
+                reads.push(fp)
+                let pid = /^\/proc\/(\d+)\/exe$/.exec(fp)[1]
+                if (exes[pid] === undefined) {
+                    throw new Error('EACCES')
+                }
+                return exes[pid]
+            }
+            let mk = () => [[1, 'sh'], [11, 'MainThread'], [12, 'MainThread'], [13, 'MainThread'], [14, 'MainThread'], [15, 'MainThread'], [16, 'MainThread'], [17, 'mainthread'], [18, 'MainThread2'], [19, '']].map(([pid, name]) => ({ pid, ppid: 0, name }))
+            let rows = mk()
+            let r = kit.mainThreadNames(rows, readLink)
+            assert.strict.strictEqual(r === rows, true)
+            assert.strict.deepStrictEqual(r.map((p) => [p.pid, p.ppid, p.name]), [[1, 0, 'sh'], [11, 0, 'node'], [12, 0, 'node'], [13, 0, 'node'], [14, 0, 'MainThread'], [15, 0, 'MainThread'], [16, 0, 'MainThread'], [17, 0, 'mainthread'], [18, 0, 'MainThread2'], [19, 0, '']])
+            assert.strict.deepStrictEqual(reads, [11, 12, 13, 14, 15, 16].map((v) => `/proc/${v}/exe`))
+        })
+
+        it(`should leave 'MainThread' as given by opt.exec, whose pids need not be processes of this machine`, async function() {
+            let L = `  ${process.pid}     1   100 00:00:01 Mon Jan  5 01:02:03 2026 MainThread`
+            for (let useSync of [false, true]) {
+                let r = await execProcessList({ platform: 'linux', useSync, exec: useSync ? () => ok(L) : fixed(ok(L)).exec })
+                assert.strict.deepStrictEqual(r.map((p) => [p.pid, p.name]), [[process.pid, 'MainThread']])
+            }
+        })
+
         it(`should keep a row whose comm is empty and decode a Buffer stdout as utf8`, async function() {
             let r = await execProcessList({ platform: 'linux', exec: fixed(ok(Buffer.from('  9     1   100 0:01 Mon Jan  5 01:02:03 2026\n 10 1 1 0:01 Mon Jan  5 01:02:03 2026 程式\n', 'utf8'))).exec })
             assert.strict.deepStrictEqual(r.map((p) => p.name), ['', '程式'])
@@ -245,6 +274,7 @@ describe(`execProcessList`, function() {
     describe(`本機實跑(只讀程序清單; 只對本測試所起之子行程送訊號)`, function() {
 
         it(`should list this process and a child of this test with matching ppid, name and start time`, async function() {
+            needProgs(this, ['ps'])
             this.timeout(180000)
             let t0 = Date.now()
             let child = cp.spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { windowsHide: true, stdio: 'ignore' })

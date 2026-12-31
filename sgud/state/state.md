@@ -9,6 +9,17 @@
 - 1.9.119～1.9.130 之歷輪紀錄 16 段已移至 `sgud/state/state_rounds_20261230.md`(2026-12-30;只搬移、未改寫;各段之「已知限制」「刻意不做」仍有效,以函數名或代號 Grep 該檔).
 - 較早之歷輪紀錄 54 段已移至 `sgud/state/state_rounds_20261221.md`(只搬移、未改寫;需要某輪之細節時以代號或日期 Grep 該檔,不必整份讀入).
 
+### ws1708(2026-12-31;接 1.9.132,晚於 1.9.132 之版本起生效):
+
+- **已做**(Linux): 全套測試於 Linux 可跑;路徑含「連結/..」者於列舉、清空、暫存路徑、`fsEvem`、`fsWatchFolder`、`fsWatchFile`、`fsEnsureBins` 之套件根與快取夾以作業系統實際到達之位置為準,`..` 之前有一段不存在或為檔案者,複製、同步、改名(Safe)、清空與刪除一律不執行(`src/_fsUpSeg.mjs`,R-FS-OVERLAP-01 規則 6);工作目錄為檔案、行程名稱 `MainThread`、呼叫位置之判定(第 245、247、248 項).
+- **已做**(外部程序): 強制落定後子程序才結束者通知 `exit`(`execProcess`、`execCli`、`execCliSession` 與經它們之函數;`src/_execExitTrace.mjs`,R-EXEC-EXIT-01);`execProcess` 之 `opt.useTmpFolder`(`src/_execTmpFolder.mjs`,R-EXEC-TMPFOLDER-01).
+- **已做**(名稱、診斷、鍵): `sanitizeFileName` 之 `maxBytes` 與依使用者所見之字切開(`src/_graphemes.mjs`,R-NAME-SANITIZE-01 規則 8、9);`diag.with` 與 `getDiagSecrets` 之形狀、所列之鍵之型別與 `diag.with` 之其他鍵(R-DIAG-01 規則 13);外來鍵名 `__proto__`(R-KEYMAP-01);`W_BIN_OFFLINE` 給布林、數字(R-BIN-ENSURE-01 規則 27).
+- **已做**(markdown): `mdTable` 之包住之網址與 `marked` 第 18 版之三種寫法(R-MD-TABLE-01 規則 4、6);`mdGetSections` 之縮排程式碼(R-MD-SECTION-01 規則 4).
+- **破壞性變更**: 第 239～255 項(`rulebook_breaking_211on.md`).
+- **Linux 執行全套之條件**: README〈On Linux〉;已驗證之環境為 Debian 12 之 Node.js 24,完整映像(另裝 `ps`、`lsof`、`bsdtar`、無瀏覽器)與精簡映像(三者皆無)各一.缺外部程式之案以 `test/tools/sysProgs.mjs` 之 `needProgs` 略過並印出原因.無法於無瀏覽器或 Windows 版 `node_modules` 之環境執行者 12 檔: `cloneData`、`cloneDataUses`、`evEmitUmd`、`getUserAgentUmd`、`domAlertBrowser`、`domConvertToPic`、`domDragPreviewBrowser`、`isAbortSignalBrowser`、`pmQueueYield`、`domDropFilesBrowser`、`domPickAndViewBrowser`、`genFspObjBrowser`.
+- **已知缺口**: `fsEnsureBins` 之鏡像資料夾與清單檔之相對路徑於 Linux 仍先依字面消去「連結/..」(#457);自行注入之 `opt.fs` 沒有 `readlinkSync`、`opt.path` 沒有 `sep` 者亦同,沒有訊息(#459);`getDiagSecrets` 不遮蔽放在其他鍵名之秘密與陣列內之物件(R-DIAG-01 規則 13).
+- **最近一次驗證**: 2026-12-31,Windows 全套 42,861 通過、0 紅、33 略過;eslint 只有既有之 1 條;Linux 全套(完整映像,746 檔)42,343 通過、415 略過,紅案除環境限制之 12 檔外只有 `test/fsCopyFolder.test.mjs` 1 檔 2 案(前提與規則 6 相反),改後重跑該檔為綠;機械變異 430 項,存活者皆已補案或附等價之理由(`src/execProcess.mjs`、`src/_execTmpFolder.mjs` 各抽 40 項);下游 8 個套件跑完全部單元測試(w-zip、w-dwdata-hub、w-dwload-dlp、w-manage-ai、w-dispatch-ai、w-serv-broadcast、w-conver-core、w-data-scheduler),只有 w-data-scheduler 1 紅,以 1.9.132 單跑同樣為紅(#461).
+
 ### ws1973(2026-12-30;接 1.9.131,晚於 1.9.131 之版本起生效):
 
 - **已做**(檔案): 寫檔與建立資料夾類函數、`chkPath` 之 `file` 於入口拒收孤立代理碼元與 Windows 不允許之字元(R-FS-WINNAME-01 規則 8);`fsBuildWriteStreamText` 之 `write` 回布林、`drain()`、`create` 一律以 Error reject(R-FS-WRITE-DRAIN-01).

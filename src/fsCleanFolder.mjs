@@ -9,6 +9,8 @@ import pickDiagOpt from './pickDiagOpt.mjs'
  *
  * Windows上不建立名稱以點或半形空白結尾、或為不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)之資料夾(路徑之任一段皆同)，其不存在時回傳error為說明字串'invalid fd: must not contain a name that is reserved on Windows or ends with a dot or space'；任一段含控制字元或<>:"|?*者(磁碟代號、UNC之伺服器名與分享名、\\?\前綴除外)同，訊息為'invalid fd: must not contain a parent folder name with control characters or <>:"|?*'；含孤立代理碼元之路徑(各平台)同，訊息為'invalid fd: must not contain a lone surrogate'；既存者仍可清空。其他平台不受此限
  *
+ * 非Windows之系統上，路徑於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，與其他程式一致
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCleanFolder.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fd 輸入欲清空資料夾路徑字串

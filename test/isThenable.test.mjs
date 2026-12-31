@@ -6,7 +6,7 @@ import ispm from '../src/ispm.mjs'
 import genPm from '../src/genPm.mjs'
 
 
-//規則帳本: sgud/rule/rulebook_judge_nothrow.md R-THENABLE-01
+//規則帳本: sgud/rule/rulebook_judge_kind.md R-THENABLE-01
 describe(`isThenable(R-THENABLE-01)`, function() {
 
     class Query {

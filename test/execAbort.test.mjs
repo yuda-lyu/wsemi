@@ -3,6 +3,7 @@ import path from 'path'
 import { getEventListeners } from 'events'
 import assert from 'assert/strict'
 import { isAlive, reapTree, withGuard } from './tools/execTraceKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //規則帳本R-EXEC-ABORT-01: execProcess與execCli之opt.signal
@@ -98,6 +99,7 @@ describe('execAbort', function() {
         describe(k, function() {
 
             it('執行中中止: 子程序與孫程序皆已不存在時才以signal.reason之原值reject, 事件為kill後settle(abort), 監聽已移除', async function() {
+                needProgs(this, ['ps'])
                 let ac = new AbortController()
                 let reason = { my: 'reason' }
                 let r = rec((e) => {
@@ -118,6 +120,7 @@ describe('execAbort', function() {
             })
 
             it('未給onTrace者同樣終止整棵程序樹並以signal.reason reject', async function() {
+                needProgs(this, ['ps'])
                 let ac = new AbortController()
                 let r = rec((e) => {
                     if (e.type === 'pids') {

@@ -54,15 +54,18 @@ let SPY_ONLY = {
     execProcessListUseSync: ['exec'],
 }
 
+//SPY_PORT, 查詢監聽者而子指令之輸出為空: Windows(netstat與PowerShell)之空輸出為查詢失敗, 其他平台(lsof)之空輸出為沒有監聽者(成功)
+let SPY_PORT = process.platform === 'win32' ? { 'all-but-exec': /^port\[8080\] listener query failed: / } : {}
+
 //SPY_ERR, spy情境預期之失敗(被測函數之拒絕或失敗物件之訊息); 未列之情境須不拋錯
 let SPY_ERR = {
     execCliJsonFile: { all: /^invalid opt\.script: must be a non-empty string$/ }, //script未給: 回報缺漏之失敗, 讀取在檢查之前
     execProcessPortPids: { //非同步模式以字串拒絕
-        'all-but-exec': /^port\[8080\] listener query failed: /,
+        ...SPY_PORT,
         'exec': /^invalid port: must be an integer from 1 to 65535$/,
     },
     execProcessPortPidsUseSync: { //同步模式拋Error
-        'all-but-exec': /^port\[8080\] listener query failed: /,
+        ...SPY_PORT,
         'exec': /^invalid port: must be an integer from 1 to 65535$/,
     },
 }
@@ -239,7 +242,7 @@ describe(`opt只讀自有屬性(第1176項, dspec V4, R-EXEC-OWNOPT-01)`, functi
         })
 
         it(`execProcess: an unexpected timeout should read debug once, after every business key`, async function() {
-            let keys = ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'onTrace']
+            let keys = ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'env', 'useTmpFolder', 'onTrace']
             let { o, order, warns } = recOpt(keys.map((k) => [k, k === 'timeout' ? 'SECRET' : undefined]))
             let r = await execProcess(process.execPath, ['-e', ''], o)
             assert.strict.deepStrictEqual(typeof r, 'string')

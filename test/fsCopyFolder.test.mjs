@@ -612,6 +612,7 @@ describe(`fsCopyFolder opt.funSkip目標在來源之內之防線 (排程第895�
 
         it(`should create the target with the same normalised path the overlap check used (useSync=${useSync})`, async function() {
             let tar = `${src}/work/x/../inst`
+            fs.mkdirSync(`${src}/work/x`, { recursive: true }) //'..'之前之各段須存在: 非Windows之系統到達不了者拒收(R-FS-OVERLAP-01規則6, 案見fsUpSeg.test.mjs)
             let made = []
             let cfs = {
                 ...fs,

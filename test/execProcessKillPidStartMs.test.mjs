@@ -9,6 +9,7 @@ import execProcessList from '../src/execProcessList.mjs'
 import procKit from '../src/_execProcList.mjs'
 import { verifyStatePs } from '../src/_execKillVerify.mjs'
 import { both, runSync, runAsync, withMode, recorder } from './tools/useSyncKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //execProcessKillPid之opt.startMs(終止前核對起始時刻): 由查得PID至終止之間PID可能已由他行程使用, 只憑PID終止會誤殺
@@ -162,6 +163,7 @@ describe(`execProcessKillPid opt.startMs: 欄位表(核對結果 × 平台 × �
     for (let [platform, table] of [['win32', WIN], ['linux', OTHER], ['darwin', OTHER]]) {
         for (let [name, res, detail, state, sigs = [], sigErr = {}] of table) {
             it(`${platform}: ${name}`, async function() {
+                needProgs(this, ['ps'])
                 for (let useSync of [false, true]) {
                     for (let returnDetail of [true, false]) {
                         let label = `useSync=${useSync} returnDetail=${returnDetail}`
@@ -559,6 +561,7 @@ describe(`execProcessKillPid opt.startMs: 真實行程(只對自己起之子行�
 
     for (let useSync of [false, true]) {
         it(`should keep a process whose start time differs by 1 ms, kill it by the start time of execProcessList, then report it as gone (useSync=${useSync})`, async function() {
+            needProgs(this, ['ps'])
             let c = cp.spawn(process.execPath, ['-e', 'setTimeout(()=>{},300000)'], { windowsHide: true, stdio: 'ignore' }) //測試中途被中止者亦會自行結束
             let exited = new Promise((resolve) => c.once('exit', resolve))
             try {

@@ -228,6 +228,10 @@ describe(`execCli failReason與errorCode (第1186項③, R-EXEC-REASON-01)`, fun
         p.revoke()
         assert.strict.deepStrictEqual(failFields('error', p.proxy), { failReason: 'error' })
         assert.strict.deepStrictEqual(failFields('error'), { failReason: 'error' })
+        //code: execSpawnError所得者(cwd無效者一律ENOENT), 只於取得到錯誤碼時採用
+        assert.strict.deepStrictEqual(failFields('error', mk('ENOTDIR'), 'ENOENT'), { failReason: 'error', errorCode: 'ENOENT' })
+        assert.strict.deepStrictEqual(failFields('error', new Error('x'), 'UNKNOWN'), { failReason: 'error' })
+        assert.strict.deepStrictEqual(failFields('params', mk('ENOTDIR'), 'ENOENT'), { failReason: 'params' })
     })
 
     //table, 各失敗情境: [名稱, 執行之函數(回傳{ r, events }), 預期failReason, 預期errorCode(無則null), 預期settle之reason(無事件則null)]
@@ -240,6 +244,7 @@ describe(`execCli failReason與errorCode (第1186項③, R-EXEC-REASON-01)`, fun
     let table = [
         ['spawn ENOENT(命令不存在)', () => ev('non_existent_command_xyz_12345', ['arg']), 'error', 'ENOENT', 'error'],
         ['cwd不存在', () => ev(nodeBin, ['-e', '1'], { cwd: join(fdFixBase(), 'no-such-folder-zz') }), 'error', 'ENOENT', 'error'],
+        ['cwd為檔案(Linux、macOS之系統錯誤碼為ENOTDIR, 與error文字同改為ENOENT)', () => ev(nodeBin, ['-e', '1'], { cwd: fileURLToPath(import.meta.url) }), 'error', 'ENOENT', 'error'],
         //node自身之參數檢查失敗(ERR_INVALID_ARG_VALUE、ERR_INVALID_ARG_TYPE)源於使用端輸入而非作業系統之啟動失敗: failReason為params且不帶errorCode, error文字不變, settle事件不改(仍為error; 第1215d項F7)
         ['spawn同步拋錯(args含NUL, node參數檢查)', () => ev(nodeBin, ['-e', '1', 'a\u0000x']), 'params', null, 'error'],
         ['spawn同步拋錯(env值含NUL, node參數檢查)', () => ev(nodeBin, ['-e', '1'], { env: { WSEMI_F7: 'a\u0000x' } }), 'params', null, 'error'],

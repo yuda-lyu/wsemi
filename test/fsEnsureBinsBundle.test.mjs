@@ -12,6 +12,7 @@ import fsDeleteFolder from '../src/fsDeleteFolder.mjs'
 import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
 import zipStore from './tools/zipStore.mjs'
 import { traceRec, useFakeClock } from './tools/timeKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //規格: 外部執行檔之存放下載校驗與離線(制式規格, opensrcOper之dspec)§3 M6 檔案組(F10、F18)與§8 T3~T7之檔案組對應案; 規則帳本R-BIN-ENSURE-01規則12
@@ -265,6 +266,7 @@ describe(`fsEnsureBins bundles (M6)`, function() {
     })
 
     it(`should give the same bundle id whatever the order of the files, and a different id when any path or sha256 differs (M6)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('b-id')
         let b = bConn()
         b.files.reverse()
@@ -288,6 +290,7 @@ describe(`fsEnsureBins bundles (M6)`, function() {
     })
 
     it(`should get a bundle from the parts of an archive and extract only the listed members (M6 extract.files, D5, F10)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('b-parts')
         let tr = traceRec()
         let r = await ens(mf({ bundles: [bChrome()] }), { pkgRoot: root, onTrace: tr.on })
@@ -310,6 +313,7 @@ describe(`fsEnsureBins bundles (M6)`, function() {
     })
 
     it(`should get a bundle of a vendor file and the members of a vendor archive (M6 sources: url and archive members)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('b-vendor')
         let tr = traceRec()
         let r = await ens(mf({ bundles: [bPack()] }), { pkgRoot: root, onTrace: tr.on })
@@ -321,6 +325,7 @@ describe(`fsEnsureBins bundles (M6)`, function() {
     })
 
     it(`should extract many members in batches so that the command line stays short (D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('b-many')
         let many = {}
         for (let i = 0; i < 300; i++) {
@@ -394,6 +399,7 @@ describe(`fsEnsureBins bundles (M6)`, function() {
     })
 
     it(`should reject E_HASH_MISMATCH (step extract) for a member that does not match, and E_EXTRACT for a member not in the archive, leaving no bundle (M6, E3)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('b-member')
         let b = bChrome()
         b.archives[0].extract.files[1].sha256 = sha(Buffer.from('other'))
@@ -912,6 +918,7 @@ describe(`fsEnsureBins bundles (M6)`, function() {
     })
 
     it(`should get the files and the archive parts of a bundle from the mirror in the <sha256>/<name> form offline (O1, O4, M6)`, async function() {
+        needProgs(this, ['bsdtar'])
         let mirror = fx('b-mirror-o1')
         let put = (b, name) => {
             fs.mkdirSync(path.join(mirror, 'w-b', sha(b)), { recursive: true })

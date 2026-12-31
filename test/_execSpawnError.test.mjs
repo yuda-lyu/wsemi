@@ -132,6 +132,21 @@ describe(`execSpawnError 失敗回報(R-EXEC-FAIL-01之6~14)`, function() {
         assert.strict.deepStrictEqual(r.message.includes(cwd), false)
     })
 
+    it(`ENOTDIR(非Windows於cwd為檔案或其上層為檔案時所回)且cwd非既存資料夾: 碼與訊息皆同ENOENT, 各平台一致 [R-EXEC-FAIL-01之7]`, function() {
+        for (let cwd of [fpFile, path.join(fpFile, 'sub'), fdMissing]) {
+            let r = execSpawnError(mkErr('ENOTDIR', -20), { cwd })
+            assert.strict.deepStrictEqual(r, { code: 'ENOENT', message: 'invalid cwd: must be an existing folder' })
+        }
+    })
+
+    it(`ENOTDIR而cwd為既存資料夾或未給: 碼與訊息原樣(執行檔路徑之上層為檔案, 非cwd之問題) [R-EXEC-FAIL-01之7, 對照]`, function() {
+        let e = execSpawnError(mkErr('ENOTDIR', -20))
+        assert.strict.strictEqual(e.code, 'ENOTDIR')
+        for (let cwd of [fdOk, '', undefined]) {
+            assert.strict.deepStrictEqual(execSpawnError(mkErr('ENOTDIR', -20), { cwd }), e)
+        }
+    })
+
     it(`ENOENT且cwd為既存資料夾: 訊息原樣(指向執行檔, 非cwd之問題) [R-EXEC-FAIL-01之7, 對照]`, function() {
         let r = execSpawnError(mkErr('ENOENT', -4058), { cwd: fdOk })
         assert.strict.deepStrictEqual(r, { code: 'ENOENT', message: 'spawn x ENOENT' })

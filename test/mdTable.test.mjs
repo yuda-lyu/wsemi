@@ -228,7 +228,7 @@ describe(`mdTable`, function() {
 
     it(`規則6: 連結之後另有網址, 或連結之寫法不單純而未必成立者, 行內程式碼內之標籤仍寫成實體`, function() {
         for (let v of [
-            '[a](https://a.b)https://c.d`<script>`', '[a](https://a.b)www.c.d`<script>`', '[a](https://a.b)](https://c.d)`<script>`', //連結之後另有網址
+            '[a]( https://a.b )https://c.d`<script>`', '[a](https://a.b)https://c.d`<script>`', '[a](https://a.b)www.c.d`<script>`', '[a](https://a.b)](https://c.d)`<script>`', //連結之後另有網址
             '(http://a)[x](http://a)`<script>`', 'http://a[x](http://a)`<script>`', 'http://a/[x `y`](http://a)`<script>`', 'www.a[x](http://a)之`<script>`', //其前緊接網址
             '[b][a](http://a)`<script>`', '[b][a](http://a)之`<script>`', //前一個方括號與之合為一個連結
             '[x [y] z](http://a)`<script>`', `*[a*${BS}]](http://a)\`<script>\``, '*[a* `]`](http://a)`<script>`', //方括號內另有方括號
@@ -240,6 +240,93 @@ describe(`mdTable`, function() {
             assert.strict.deepStrictEqual([v, /<script/.test(cellOf(v))], [v, false])
             chkSafe(v, parsersUrl)
             chkDefs(v)
+        }
+    })
+
+    it(`規則4: 連結與圖片之網址以小於與大於符號包住者改寫為不包住, 各解析器所得之網址與直接放入者相同`, function() {
+        let cs = {
+            '[文件](<https://a.b/c>)': '[文件](https://a.b/c)',
+            '[規格](<docs/a b.md>)': '[規格](docs/a%20b.md)',
+            '![圖](<img/a b.png>)': '![圖](img/a%20b.png)',
+            '[a](</x y/z>)': '[a](/x%20y/z)',
+            '[a](<?q=1 2>)': '[a](?q=1%202)',
+            '[a](<!z>)': '[a](!z)',
+            '[a](<docs/a b.md> "說明(一)")': '[a](docs/a%20b.md "說明(一)")',
+            '[a]( <docs/a b.md>  )': '[a](docs/a%20b.md  )',
+            '[a](<docs/a (1).md>)': '[a](docs/a%20(1).md)',
+            '[a](<docs/a\u3000b.md>)': '[a](docs/a%E3%80%80b.md)',
+            '[a](<x|y z>)': `[a](x${BS}|y%20z)`,
+            [`[a](<x${BS}|y z>)`]: `[a](x${BS}|y%20z)`,
+            '[a](<https://a.b/c?d=1&e=2 3#f>)': '[a](https://a.b/c?d=1&e=2%203#f)',
+            '[`fs`](<docs/a b.md>)': '[`fs`](docs/a%20b.md)',
+            '甲 [a](<x y>)、[b](<z w>)': '甲 [a](x%20y)、[b](z%20w)',
+            '[a](<https://a.b/c d>)[b](<z w>)': '[a](https://a.b/c%20d)[b](z%20w)', //緊接在已寫成連結之網址之後, 不算緊接網址
+            '[a](<https://a.b/c>)[b](<z w>)': '[a](https://a.b/c)[b](z%20w)', //同上, 網址內沒有空白
+            '[![圖](<i j.png>)](<k l>)': '[![圖](i%20j.png)](&lt;k l>)',
+        }
+        for (let [v, exp] of Object.entries(cs)) {
+            assert.strict.deepStrictEqual([v, cellOf(v)], [v, exp])
+            assert.strict.deepStrictEqual(cellOf(exp), exp)
+            let urls = (h) => [...h.matchAll(/(?:href|src)="([^"]*)"/g)].map((m) => m[1].replace(/%E3%80%80$/, ''))
+            let raw = `| h |\n| --- |\n| ${v.split(`${BS}|`).join('|').split('|').join(`${BS}|`)} |`
+            for (let [k, h] of chkSafe(v).entries()) {
+                assert.strict.ok(urls(h).length > 0)
+                if (!v.startsWith('[!')) {
+                    assert.strict.deepStrictEqual([v, parsers[k].name, urls(h)], [v, parsers[k].name, urls(parsers[k].toHtml(raw))])
+                }
+            }
+        }
+    })
+
+    it(`規則4: 包住之網址不是連結, 或寫法不單純者不改寫, 其小於符號寫成實體`, function() {
+        let vs = [
+            '](<x y>)', `${BS}[a](<x y>)`, `[a${BS}](<x y>)`, '`[a`](<x y>)', '[a] ](<x y>)', '[a](<x y> z)', '[a](<x y>"t")', '[a](<x y>', '[a](<x y', '[a](<x y> "t"', //不是連結
+            '[a](<x [1]>)', '[a](<x"y>)', '[a](<x\'y>)', '[a](<x`y>)', `[a](<x${BS}y>)`, '[a](<x(y>)', '[a](<x)y>)', '[a](<x)y(z>)', '[a](<x((y))>)', '[a](<x\ty>)', '[a](<x\x7fy>)', '[a](<x< y>)', //網址不單純
+            '[a](<x y> \'t\')', '[a](<x y> (t))', '[a](<x y> "t[")', '[z][a](<x y>)', 'http://q[a](<x y>)', 'http://q`c`[a](<x y>)', //標題不單純, 或其前緊接方括號或網址
+            '[[1] a](<x y>)', '[![a](x.png)](<x y>)', //連結之文字內另有方括號
+        ]
+        for (let v of ['javascript:x y', 'JavaScript:x', 'vbscript:x y', 'file:///c/x y', 'data:text/html,x y']) { //解析器不視為連結之網址, 改寫後亦不得成為連結
+            assert.strict.deepStrictEqual([v, cellOf(`[a](<${v}>)`)], [v, `[a](&lt;${v}>)`])
+            chkSafe(`[a](<${v}>)`)
+        }
+        assert.strict.deepStrictEqual(cellOf('[a](<files/data: x>)'), '[a](files/data:%20x)') //只看起首
+        for (let v of vs) {
+            assert.strict.deepStrictEqual([v, cellOf(v)], [v, v.replace('(<x', '(&lt;x')])
+            chkSafe(v)
+        }
+        for (let v of ['[a](<./x y>)', '[a](<#x>)', '[a](<1 2>)', '[a](<甲 乙>)', '[a](x%20y)']) { //起首不會被當成標籤者原樣
+            assert.strict.deepStrictEqual(cellOf(v), v)
+        }
+        assert.strict.deepStrictEqual([cellOf('[a](<x y  >)'), cellOf('[a](<x y\u3000>)')], ['[a](x%20y)', '[a](x%20y)']) //尾端空白去掉(同markdown-it; marked直接放入者則留)
+        assert.strict.deepStrictEqual(cellOf('[a](<x y>) `<T>`'), '[a](x%20y) `&lt;T>`') //該格之行內程式碼仍依規則6①
+    })
+
+    it(`規則6: 行內程式碼之內容含其前已出現之強調記號, 而其一部分會被marked第18版當成連結者, 其內之標籤寫成實體`, function() {
+        let ent = [
+            '[a](/x "(t")*`)</table>*`', '[a](/x "(t")_`)</table>_`', '[a](/x "(t")~`)</table>~`', '[a](/x "t)(")*`)</table>*`', '*[a](/x "((t)")`)</table>*`', //標題內有未成對之左圓括號
+            '*``*</table>[``][a]', '_``_</table>[``][a]', '~``~</table>[``][a]', '*``[``][a] `*</table>`', //兩個以上之反引號, 內容含左方括號, 其後緊接「][」
+        ]
+        for (let v of ent) {
+            assert.strict.deepStrictEqual([v, cellOf(v)], [v, v.replace('</table>', '&lt;/table>')])
+            chkSafe(v)
+        }
+        let keep = [
+            '[a](/x "說明(一)")*`)<T>*`', '[a](/x "(t")`)<T>*`', '[a](/x "(t")*`)<T>`', '[a](/x "(t")*`<T>*`', '[a](/x "(t")*`)<T>_`', '(t *`)<T>*`',
+            '``*<T>[``][a]', '*``<T>[``][a]', '*``*<T>``][a]', '*``*<T>[`` ][a]', '*`*<T>[`][a]',
+        ]
+        for (let v of keep) {
+            assert.strict.deepStrictEqual([v, cellOf(v)], [v, v])
+        }
+    })
+
+    it(`規則6: 左方括號之後之行內程式碼內有「][」, 而有兩個以上之反引號者, 其內之標籤亦寫成實體(文件另有該連結定義時marked以較短者配對)`, function() {
+        for (let v of ['[``][a]]</table>``*]', '[`][a]``</table>`', '[x ``][a]</table>``', `${BS}[` + '``][a]</table>``']) {
+            assert.strict.deepStrictEqual([v, cellOf(v)], [v, v.replace('</table>', '&lt;/table>')])
+            chkSafe(v)
+            chkDefs(v)
+        }
+        for (let v of ['[x] `a[0][1] <T>`', '``a[0][1] <T>``', '``][a]<T>``', '[x] ``a[0] <T>``']) { //單個反引號且內容沒有反引號, 或其前沒有左方括號, 或沒有「][」
+            assert.strict.deepStrictEqual([v, cellOf(v)], [v, v])
         }
     })
 
@@ -414,6 +501,9 @@ describe(`mdTable`, function() {
             restart: (n) => '[`<b>`'.repeat(n / 6) + '``',
             run: (n) => 'a`x`'.repeat(n / 4),
             urlLink: (n) => `http://a${'[a](http://b)'.repeat(n / 13)}`,
+            wrap: (n) => '[a](<x y>)'.repeat(n / 10),
+            wrapOpen: (n) => '[a](<x '.repeat(n / 7),
+            cut: (n) => `*${'``*[``][ '.repeat(n / 10)}`,
             linkRun: (n) => `${'[a](http://b)'.repeat(n / 13)}\`<b>\``,
         }
         for (let [k, gen] of Object.entries(gens)) {

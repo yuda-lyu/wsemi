@@ -5,6 +5,7 @@
 ## R-KEYMAP-01 以呼叫端字串為鍵之長期內部表須用無原型物件
 
 - 規則: 實例長期持有、以呼叫端(或外部連線)給予之字串為鍵之表,須以 `Object.create(null)` 建立(或改用 Map/Set),不得用 `{}`.一般物件時: 鍵 `__proto__` 之賦值會改掉表之原型,使其他未設定之鍵經繼承而「存在」;`constructor`、`toString`、`hasOwnProperty` 等原型屬性名經 `haskey`(以 `in` 判定)誤判為已存在;取值得到原型上之函數,對其寫入即改到全域物件.用無原型物件可保留一般物件之走訪順序(整數鍵在前),改用 Map 則改為插入順序.
+- **組裝結果之物件**(2026-12-31,ws1708,晚於 1.9.132): 一次性組裝而回傳給呼叫端之一般物件,鍵來自外部資料者一律以 `_setOwnKey` 寫入,不得以 `o[k] = v`: 鍵 `__proto__` 之原始值整個遺失,值為物件者改掉結果之原型.已套: `getDataFromExcelFileU8Arr`(表頭)、`treeObj`、`filepathToTree`(各對照表,`opt.bindRoot` 為 `__proto__` 者原拋錯)、`_execSnap`(`opt.env`)、`execCliJsonRpc`(`results`);其餘組裝類(`mat2ltdt`、`arr2dt`、`dtpick` 等)原已正確.物件字面值之計算鍵 `{ [k]: v }` 為自有鍵,不在此限.刻意不套: `importResources`、`domAlert` 等以內部或開發者所寫之字串為鍵者.測試: `test/protoKey.test.mjs`.
 - 盤點指令: 以 Grep 於 `src/` 搜 `haskey\(`(存在判定之對象)與 `^\s*let \w+ = \{\}`(表之建立),逐一確認是否為長期持有且以外部字串為鍵.
 - 站點全集與判準(2026-10-13 盤點,範圍為回傳事件物件之模組內長期持有之表;一次性組裝結果之區域物件未盤):
   - `src/alive.mjs` 之 `q`: 已套(Object.create(null));已 enter 紀錄用 Set.

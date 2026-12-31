@@ -2,8 +2,10 @@
 //  Windows: PowerShell一次取得全部程序(優先以Reflection.Emit動態定義P/Invoke呼叫NtQuerySystemInformation, 不編譯C#、不產生暫存檔, 不需逐一開啟程序故權限不足之系統程序亦有; 失敗、受限語言模式或32位元PowerShell退回Get-CimInstance Win32_Process, 欄位與語意相同)
 //  其他平台: env LC_ALL=C.UTF-8 TZ=UTC0 ps -A -o pid= -o ppid= -o rss= -o time= -o lstart= -o comm=
 //    固定語系使lstart可解析(LC_ALL=C會把非ASCII之行程名印成?, C.UTF-8不存在之系統退回C); 固定UTC使lstart無夏令時間重複時段之歧義; 各欄各用一個-o(procps手冊: 合併寫法隨personality而異)
+//    Linux之comm為主執行緒之名稱, 程式可自行改名: node 24起一律為'MainThread'而看不出為何程式, 故該名稱者改取執行檔之檔名(mainThreadNames)
 //  不取命令列(命令列可能含憑證)
 
+import fs from 'fs'
 import getOptReader from './_getOptReaderBase.mjs'
 import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
@@ -218,6 +220,27 @@ function parsePs(text) {
 }
 
 
+//mainThreadNames, Linux之comm恰為'MainThread'者(node 24起於啟動時改名; 其他程式亦可能如此)改以執行檔之檔名為name: 由readLink(路徑)讀'/proc/<pid>/exe'之指向, 去除執行檔已被取代或刪除時核心所附之' (deleted)'
+//  讀不到者(他人之行程無權限、已結束、無/proc)維持'MainThread'; 其餘名稱不動亦不讀取; 就地改寫rows
+let COMM_MAIN = 'MainThread'
+function mainThreadNames(rows, readLink) {
+    for (let r of rows) {
+        if (r.name !== COMM_MAIN) {
+            continue
+        }
+        try {
+            let fp = String(readLink(`/proc/${r.pid}/exe`)).replace(/ \(deleted\)$/, '')
+            let name = fp.slice(fp.lastIndexOf('/') + 1)
+            if (name !== '') {
+                r.name = name
+            }
+        }
+        catch (err) {}
+    }
+    return rows
+}
+
+
 //failOf, 子指令之失敗結果; errorCode同_execPortPids之failOf(只於reason為'error'時給錯誤碼字串, 其餘為null)
 function failOf(reason, code, detail, errorCode = null) {
     return { ok: false, reason, code, errorCode, via: '', rows: null, detail }
@@ -355,6 +378,14 @@ function list(fn, opt) {
 
     let src = platform === 'win32' ? 'powershell' : 'ps'
 
+    //resOf, 判定結果; 本機Linux且經內建執行函數取得者另還原主執行緒名(注入之執行函數其pid未必為本機之行程, 不讀/proc)
+    let resOf = (c) => {
+        if (c.ok && platform === 'linux' && currentPlatform() === 'linux' && (exec === execDefAsync || exec === execDefSync)) {
+            mainThreadNames(c.rows, fs.readlinkSync)
+        }
+        return c
+    }
+
     //begin, 組指令並通知'run'; callExec, 呼叫執行函數(同步模式回傳結果, 非同步模式回傳Promise或結果)
     let begin = () => {
         let cmd = buildCmd(platform)
@@ -381,7 +412,7 @@ function list(fn, opt) {
                 c = classifyThrown('exec returned a Promise, which the sync version cannot wait for') //訊息文字為既有契約, 不改
             }
             else {
-                c = classify(cmd.src, res, timeout)
+                c = resOf(classify(cmd.src, res, timeout))
             }
         }
         catch (err) {
@@ -401,7 +432,7 @@ function list(fn, opt) {
         try {
             let cmd = begin()
             let res = await callExec(cmd)
-            c = classify(cmd.src, res, timeout)
+            c = resOf(classify(cmd.src, res, timeout))
         }
         catch (err) {
             c = classifyThrown(err)
@@ -423,6 +454,7 @@ let kit = {
     buildCmd,
     parseWin,
     parsePs,
+    mainThreadNames,
     cpuTimeToMs,
     classify,
     classifyThrown,

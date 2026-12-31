@@ -8,6 +8,7 @@ import getOptReader from '../src/getOptReader.mjs'
 import { ok, err, NS, PS, fakeExec, fakeExecAsync, CASES, recEvents, checkEvents } from './tools/portPidsKit.mjs'
 import { fiveOnTrace, collectUnhandled } from './tools/execTraceKit.mjs'
 import { both, runSync, runAsync, withMode, hostileOpts, isThenable } from './tools/useSyncKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //規格〈同步與非同步模式之統一〉(S1、S2、S4、S5、S6、S8、S9): execProcessPortPids新增opt.useSync(預設false非同步); 同一組輸入(判定表之全部案例、各種執行失敗、逾時、returnDetail)兩種模式之值相同、失敗訊息相同;
@@ -146,6 +147,7 @@ describe(`execProcessPortPids opt.useSync: 同一組輸入兩種模式(S4、S5�
     //判定表之全部案例各跑兩種模式: 值相同(S4)、失敗訊息相同(S5)、事件序列相同且凍結(S8)、交給執行函數之指令與限制相同(S8)
     for (let c of CASES) {
         it(`${c.name}`, async function() {
+            needProgs(this, ['lsof'])
             let calls = { sync: [], async: [] }
             let evs = { sync: recEvents(), async: recEvents() }
             let mk = (u) => {
@@ -469,6 +471,7 @@ describe(`execProcessPortPids opt.useSync: 本機實跑(內建執行函數)`, fu
 
     for (let host of ['0.0.0.0', '::']) {
         it(`listen on ${host}: both modes find the own pid, then none after close`, async function() {
+            needProgs(this, ['lsof'])
             this.timeout(180000)
             let srv = await listen(host)
             if (srv === null) {
@@ -497,6 +500,7 @@ describe(`execProcessPortPids opt.useSync: 同步模式之小數逾時與觀察�
 
     //小數之timeout無條件進位為整數(原樣交spawnSync會拋ERR_OUT_OF_RANGE而每個子指令皆失敗); 於已關閉之埠查詢, 應確認無人而非失敗
     it(`should work with a fractional timeout and the real commands in the sync mode (spawnSync needs an integer)`, async function() {
+        needProgs(this, ['lsof'])
         let srv = net.createServer()
         await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve))
         let port = srv.address().port

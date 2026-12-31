@@ -5,7 +5,7 @@ import parseNumOpt from '../src/_numOpt.mjs'
 import { revoked, boom } from './tools/hostileValues.mjs'
 
 
-//getOptReader之rd.arr與rd.strictArr(規則25)、rd.warn之lead(規則26)、ropt.nested(規則27)、ropt.warned(規則28); 規則見sgud/rule/rulebook_optreader.md
+//getOptReader之rd.arr與rd.strictArr(規則25)、rd.warn之lead(規則26)、ropt.nested(規則27)、ropt.warned(規則28); 規則見sgud/rule/rulebook_optreader_ext.md
 //  未給新選項時之既有行為由test/getOptReader*.test.mjs之既有案證明; 本檔標【對照】者為改前改後皆成立之案, 其餘於改前之src皆紅
 
 

@@ -5,7 +5,7 @@ import fsRenameFolderSafe from '../src/fsRenameFolderSafe.mjs'
 import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import fsRenameFolderCore from '../src/fsRenameFolderCore.mjs'
 import getOptReader from '../src/getOptReader.mjs'
-import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
+import { makeLink, rmLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkRig, evOf } from './tools/fsSafeKit.mjs'
 import { recFs } from './tools/fsDelSafeKit.mjs'
 import { collectUnhandled } from './tools/callbackKit.mjs'
@@ -166,7 +166,8 @@ describe(`fsRenameFolderSafe`, function() {
         })
 
         it(`should report the overlap when fdNew is the root of the drive holding fdOld (目標為原資料夾所在磁碟之根: 重疊之判定先於目標種類; 只記錄之替身)`, function() {
-            for (let cwd of CWDS) {
+            //實際之工作目錄(null)只於Windows有磁碟機可解析'\\'; 其他平台只測替身之工作目錄, 另有下一案之posix對應
+            for (let cwd of CWDS.filter((v) => v !== null || process.platform === 'win32')) {
                 withCwd(cwd, (drv) => {
                     for (let p of ['\\', '/', `${drv}:\\`]) {
                         let rec = recFs('dir')
@@ -180,6 +181,15 @@ describe(`fsRenameFolderSafe`, function() {
     })
 
     describe(`重疊(先於任何寫入)`, function() {
+
+        it(`should refuse the root as fdNew with posix paths, before any rename (上案之posix對應; 只記錄之替身)`, function() {
+            for (let p of ['/', '//', '/w/..', '/w/a/../..']) {
+                let rec = recFs('dir')
+                let r = fsRenameFolderSafeCore('/w/a', p, { fs: rec.fs, path: path.posix, overwrite: true })
+                assert.ok(r.error !== undefined && r.success === undefined, p)
+                assert.deepStrictEqual([p, rec.calls.map((c) => c[0]).filter((m) => ['renameSync', 'rmSync', 'rmdirSync', 'mkdirSync'].includes(m))], [p, []])
+            }
+        })
 
         it(`should reject a new path inside the old folder without creating its parents there`, function() {
             let d = dir()
@@ -699,7 +709,7 @@ describe(`fsRenameFolderSafe`, function() {
             assert.ok(fs.lstatSync(path.join(d, 'a')).isSymbolicLink())
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k']) //連結之指向不變
             assert.strictEqual(renames(rig, 'commit'), 0)
-            fs.rmdirSync(path.join(d, 'a'))
+            rmLink(path.join(d, 'a'))
         })
 
         it(`①should not rename an old folder replaced by a file at the commit attempt`, function() {
@@ -709,6 +719,32 @@ describe(`fsRenameFolderSafe`, function() {
             let sw = at(rig.onTrace, isCommit, swapOld(d, mkForeignFile))
             let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: rig.fs, onTrace: sw.onTrace })
             assert.ok(sw.info.done, 'the swap happened at the commit attempt')
+            assert.deepStrictEqual(r, { error: MSG_NOT_COMMITTED })
+            assert.ok(gone(path.join(d, 'b')))
+            assert.strictEqual(fs.readFileSync(path.join(d, 'a'), 'utf8'), '他方之檔')
+            assert.strictEqual(renames(rig, 'commit'), 0)
+        })
+
+        it(`①should not rename an old folder replaced by a file that got the same inode number (Linux刪除後立即新建者可取得同一ino; 以替身之ino使兩種系統皆測到)`, function() {
+            let d = dir()
+            put(d, OLDDIR)
+            let rig = mkRig()
+            let ino = fs.lstatSync(path.join(d, 'a'), { bigint: true }).ino
+            let nSame = 0
+            let f = {
+                ...rig.fs,
+                lstatSync: (p, o) => {
+                    let s = rig.fs.lstatSync(p, o)
+                    if (o && o.bigint && p === path.join(d, 'a') && s.isFile()) {
+                        s.ino = ino
+                        nSame++
+                    }
+                    return s
+                },
+            }
+            let sw = at(rig.onTrace, isCommit, swapOld(d, mkForeignFile))
+            let r = core(path.join(d, 'a'), path.join(d, 'b'), { fs: f, onTrace: sw.onTrace })
+            assert.ok(sw.info.done && nSame > 0, 'the file was seen with the recorded inode number') //前提
             assert.deepStrictEqual(r, { error: MSG_NOT_COMMITTED })
             assert.ok(gone(path.join(d, 'b')))
             assert.strictEqual(fs.readFileSync(path.join(d, 'a'), 'utf8'), '他方之檔')
@@ -887,7 +923,7 @@ describe(`fsRenameFolderSafe`, function() {
             assert.ok(fs.lstatSync(path.join(d, 'b')).isSymbolicLink())
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
             assert.deepStrictEqual(tree(path.join(d, 'a')), A_TREE)
-            fs.rmdirSync(path.join(d, 'b'))
+            rmLink(path.join(d, 'b'))
             fs.rmSync(r.leftovers[0].fp, { recursive: true })
         })
 
@@ -942,7 +978,7 @@ describe(`fsRenameFolderSafe`, function() {
             assert.ok(fs.lstatSync(info.fp).isSymbolicLink())
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
             assert.deepStrictEqual(tree(info.moved), ['f old.txt=O'])
-            fs.rmdirSync(info.fp)
+            rmLink(info.fp)
             fs.rmSync(info.moved, { recursive: true })
         })
 

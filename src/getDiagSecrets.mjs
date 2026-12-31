@@ -1,5 +1,5 @@
 import { RE_HOSTPORT } from './_diagCodes.mjs'
-import { NONE, tryCall, isObjLike, isProxy, gd, hasOwn, declOf, isIndexKey, ownPlain, LIST_FAIL_ITEM, CRED_SCHEME_SRC } from './_diagKit.mjs'
+import { NONE, tryCall, isObjLike, isProxy, gd, hasOwn, declOf, isIndexKey, ownPlain, kindOf, LIST_FAIL_ITEM, CRED_SCHEME_SRC } from './_diagKit.mjs'
 
 
 //查詢參數中, 參數名稱含下列字樣者其值視為憑證(不含單獨之key: 如checkKeys為布林選項)
@@ -45,12 +45,18 @@ let str = (v) => {
 }
 
 
+//isStrNum, 是否為字串或數字(含bigint、NaN與Infinity、包裝之字串與數字)
+let isStrNum = (v) => {
+    return typeof v === 'bigint' || [String.prototype.valueOf, Number.prototype.valueOf].some((f) => tryCall(f, v) !== NONE)
+}
+
+
 //UNREAD, 來源無法讀取(來源物件為可偵測之Proxy、鍵為存取器、讀取拋錯)
 const UNREAD = Symbol('unread')
 
 
 //listAt, 來源值轉[索引, 字串]之陣列: 單值為索引0; 陣列以索引鍵讀自有資料屬性(依索引遞增, 不執行getter; 全部列入, 不截斷: 來源為套件宣告, 少列即漏遮),
-//轉不成字串之項與空洞略過但其餘項保留原索引(帳密依原索引成對); 無法讀取者(UNREAD、可偵測之Proxy〔含陣列之項〕、存取器之項)拋錯, 由呼叫端標記結果為無法使用(fail-closed)
+//轉不成字串之項與空洞略過但其餘項保留原索引(帳密依原索引成對); 無法讀取者(UNREAD、可偵測之Proxy〔含陣列之項〕、存取器之項)與型別不合之單值(不是字串、數字、陣列、undefined、null)拋錯, 由呼叫端標記結果為無法使用(fail-closed)
 let listAt = (v) => {
     if (v === UNREAD || isProxy(v)) {
         throw new Error('unreadable source')
@@ -75,6 +81,9 @@ let listAt = (v) => {
         }
         return r
     }
+    if (v !== undefined && v !== null && !isStrNum(v)) {
+        throw new Error('unusable source') //給了而不是字串、數字或陣列(如{ values: { a: '…' } }、函數、布林): 不可靜默成為沒有該項秘密
+    }
     let s = str(v)
     return s === null ? [] : [[0, s]]
 }
@@ -93,6 +102,51 @@ let readSrc = (src, k) => {
     catch (err) {
         return UNREAD
     }
+}
+
+
+//SRC_KEYS, 來源物件之已知鍵
+const SRC_KEYS = ['urls', 'conns', 'username', 'password', 'paths', 'values']
+
+
+//isSrcObj, 來源是否為可讀其已知鍵之物件: undefined與null為未給; 陣列、函數、原始值、包裝物件、Date、Map、Set、Error等(直接給秘密本身或清單之誤用)不是, 由呼叫端標記為無法使用(否則靜默成為沒有秘密);
+//Proxy由各鍵之讀取判為無法讀取; 不可辨識種類者(如帶toStringTag之類別實例)有任一已知鍵且其值不是函數即是: URLSearchParams、Headers、FormData原型上之values為方法, 不是秘密清單
+let isSrcObj = (src) => {
+    if (src === undefined || src === null) {
+        return true
+    }
+    if (typeof src !== 'object') {
+        return false
+    }
+    try {
+        let kind = kindOf(src)
+        if (kind === 'object' || kind === 'proxy') {
+            return true
+        }
+        return (kind === 'opaque' || kind === 'masked') && SRC_KEYS.some((k) => {
+            let v = declOf(src, k)
+            return v !== NONE && typeof v !== 'function'
+        })
+    }
+    catch (err) {
+        return false
+    }
+}
+
+
+//hasOtherKey, 來源物件是否有已知鍵以外之自有可列舉鍵且其值不是undefined、null(存取器不執行, 視為有值): 供diag.with(其來源只為秘密而給, 多出之鍵即寫錯鍵名之秘密, 如{ token: '…' }); getDiagSecrets本身不用, 整個設定物件亦可作為來源
+//  不是來源物件者(陣列、二進位、字串等)由getDiagSecrets標記為無法使用, 不列舉其鍵(大型Buffer之鍵數即位元組數); 可偵測之Proxy不觸發其陷阱, 視為有; 讀取拋錯者拋出, 由呼叫端fail-closed
+let hasOtherKey = (src) => {
+    if (!isObjLike(src) || !isSrcObj(src)) {
+        return false
+    }
+    if (isProxy(src)) {
+        return true
+    }
+    return Reflect.ownKeys(src).some((k) => {
+        let d = gd(src, k)
+        return !SRC_KEYS.includes(k) && d !== undefined && d.enumerable && !(hasOwn(d, 'value') && (d.value === undefined || d.value === null))
+    })
 }
 
 
@@ -441,15 +495,17 @@ let fromUrl = (u, add) => {
  *
  * detail清單含全部來源(密碼不設長度下限、單獨帳號至少3字元、路徑)；reject清單只含憑證(網址整串、帳號:密碼各形、密碼與查詢秘密值至少4字元、畸形網址片段、權杖)，不含單獨帳號與儲存路徑
  *
- * 兩份清單皆去重、長者在前、凍結；任何輸入皆不拋錯(不合者略過)；不執行使用端程式(來源物件之鍵讀自有或繼承〔至Object.prototype止〕之資料屬性，陣列只讀自有資料屬性)；
- * 來源無法讀取(來源物件、其原型、其值或陣列之項為可偵測之Proxy、鍵〔含類別原型上之getter〕或陣列項為存取器、讀取拋錯)時其餘來源照列，但detail、reject兩陣列之最末皆另含一項失敗標記字串，
+ * 可傳入整個設定物件(如含host、port等其他鍵之連線設定)，只讀所列之鍵，其餘之鍵不影響結果；所列之鍵皆未給者為沒有秘密
+ *
+ * 兩份清單皆去重、長者在前、凍結；任何輸入皆不拋錯；不執行使用端程式(來源物件之鍵讀自有或繼承〔至Object.prototype止〕之資料屬性，陣列只讀自有資料屬性)；
+ * 來源無法讀取(來源物件、其原型、其值或陣列之項為可偵測之Proxy、鍵〔含類別原型上之getter〕或陣列項為存取器、讀取拋錯)，或所列之鍵給了而其值不是字串、數字(含包裝者)、陣列、undefined、null(如{ values: { a: '…' } }、布林、函數；繼承自類別原型之同名方法亦屬之)，或src給了而不是帶上列鍵之物件(陣列、字串、數字、布林、函數、包裝物件、Date、Map、Set、Error、URLSearchParams、Headers、FormData等，如誤把秘密清單直接當成src)時其餘來源照列，但detail、reject兩陣列之最末皆另含一項失敗標記字串，
  * maskDiagText、maskDiagCopy、maskDiagErr與getDiag取用(傳結果物件、其展開或複製〔structuredClone、JSON往返、[...ss.detail]〕之副本、單獨傳detail/reject陣列、或由另一份載入之wsemi取用)時fail-closed(少列即漏遮)
  *
- * 已知限制: reject清單之短密碼(少於4字元)不遮；過短之帳號(少於3字元)單獨出現時不遮(其與密碼並列之形式仍遮)；以filter等方式自陣列移除失敗標記字串者不再fail-closed；失敗標記字串('\u0000[wsemi:diag-list-incomplete]\u0000')為保留字樣，合法清單含之者亦視為無法使用(只會多遮，依D4取fail-closed之方向)
+ * 已知限制: src為物件而鍵名不是上列各鍵(如{ token: '…' })者，視為沒有該項秘密而不遮蔽，亦無訊息(getDiag之diag.with則視為無法使用)；陣列內不是字串或數字之元素(如{ values: [{ a: '…' }] })略過而不遮蔽，亦無訊息；reject清單之短密碼(少於4字元)不遮；過短之帳號(少於3字元)單獨出現時不遮(其與密碼並列之形式仍遮)；以filter等方式自陣列移除失敗標記字串者不再fail-closed；失敗標記字串('\u0000[wsemi:diag-list-incomplete]\u0000')為保留字樣，合法清單含之者亦視為無法使用(只會多遮，依D4取fail-closed之方向)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getDiagSecrets.test.mjs Github}
  * @memberOf wsemi
- * @param {Object} [src={}] 輸入秘密來源物件，預設{}
+ * @param {Object} [src={}] 輸入秘密來源物件(鍵為下列各項；秘密清單須置於values等鍵內，不可直接給陣列或字串)，undefined與null視為未給(沒有秘密)，預設{}
  * @param {String|Array} [src.urls] 輸入連線字串或其陣列
  * @param {String|Number|Array} [src.username] 輸入帳號或其陣列
  * @param {String|Number|Array} [src.password] 輸入密碼或其陣列
@@ -508,7 +564,7 @@ function getDiagSecrets(src, opt = {}) {
     }
 
     //各來源各自try: 一個來源無法讀取(已撤銷之Proxy、存取器等)不影響其他來源之列入, 但結果標記為無法使用(取清單者fail-closed: 少列即漏遮)
-    let failed = false
+    let failed = !isSrcObj(src)
     let eachAt = (k) => {
         try {
             return listAt(readSrc(src, k))
@@ -604,4 +660,5 @@ function getDiagSecrets(src, opt = {}) {
 }
 
 
+export { hasOtherKey }
 export default getDiagSecrets

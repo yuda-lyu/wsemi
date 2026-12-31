@@ -6,7 +6,7 @@ import { revoked, boom } from './tools/hostileValues.mjs'
 
 
 //getOptReader之ropt.prefix(規則21)、ropt.rejectUnknown(規則22)、rd.assertOpt(規則23)、rd.rest(規則24)
-//  規則見sgud/rule/rulebook_judge_nothrow.md R-OPT-READER-01; 行為表之每列至少一案(以【表】標示)
+//  規則見sgud/rule/rulebook_optreader_ext.md R-OPT-READER-01; 行為表之每列至少一案(以【表】標示)
 //  未給新選項時之既有行為由test/getOptReader.test.mjs、getOptReaderEnumPath.test.mjs、getOptReaderRemoved.test.mjs之既有案(全數未改)證明
 
 

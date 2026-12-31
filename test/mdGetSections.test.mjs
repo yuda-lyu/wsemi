@@ -204,8 +204,13 @@ describe(`mdGetSections`, function() {
         chkNext(['- # h', '- ***', '-', '-      c', '- # h\n  b', '-\n  b\nc'], true)
     })
 
-    it(`規則11(已知限制): 號碼不是1之清單項緊接於表格、引用、縮排之程式碼、二層以上之清單之後者可能判錯, 其前留一個空行即相同`, function() {
-        for (let c of ['> a', '| a |\n| --- |\n| b |', '    c', '- - # h\nb']) {
+    it(`規則4: 前一行不是段落時, 縮排多於所在清單項之內容3格之行為縮排之程式碼, 不是段落之起始, 其後號碼不是1之項為清單項`, function() {
+        chkNext(['    c', '     c', '\tc', '    c\n    d', '# h\n    c', '***\n    c', '```\ny\n```\n    c', '- a\n\n      c', '-\n      c', '1. a\n\n       c', '- a\n\n     c\nb'], true)
+        chkNext(['   c', 'x\n    c', '    c\nb', '- a\n\n      c\nb'], false) //縮排3格以內者為段落; 緊接於段落之下者為該段落之文字; 其後另有頂格之文字者為另一段落
+    })
+
+    it(`規則11(已知限制): 號碼不是1之清單項緊接於表格、引用、二層以上之清單之後者可能判錯, 其前留一個空行即相同`, function() {
+        for (let c of ['> a', '| a |\n| --- |\n| b |', '- - # h\nb']) {
             let md = `\n2. \`\`\`js\n   ## x\n   \`\`\`\n\n## 甲\n\n\`\`\`\ny\n\`\`\`\n\n## 乙\n\n\`\`\`\nz\n\`\`\`\n`
             assert.strict.deepStrictEqual([c, titles(`${c}${md}`).join() === headsOf(`${c}${md}`).join()], [c, false])
             assert.strict.deepStrictEqual([c, titles(`${c}\n${md}`)], [c, ['2 甲', '2 乙']])

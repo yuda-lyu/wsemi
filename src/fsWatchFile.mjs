@@ -1,3 +1,4 @@
+import fs from 'fs'
 import path from 'path'
 import chokidar from 'chokidar'
 import get from 'lodash-es/get.js'
@@ -12,6 +13,7 @@ import toResultError from './_toResultError.mjs'
 import getDiag from './getDiag.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
 import genWatchHold from './_watchHold.mjs'
+import { realUpDiff } from './_fsUpSeg.mjs'
 
 
 //timeInterval、timeBinaryInterval: opt類參數, 有效整數且為正數計時毫秒(iseint, use: 'timer', min: 1; 交給chokidar, 其interval／binaryInterval經fs.watchFile須為uint32整數, 小數會使每個檔案回報ERR_OUT_OF_RANGE, 故小數亦屬非預期), 非預期改用預設(100、300)
@@ -25,7 +27,7 @@ let RULE_TIME_BINARY_INTERVAL = { fn: 'fsWatchFile', name: 'opt.timeBinaryInterv
  * 因使用chokidar，變更至少要3秒才能監測，不適用於頻繁觸發事件之工作
  *
  * 監看路徑與各事件之規則(同fsWatchFolder)：
- * ① 監看路徑尚不存在或不是檔案者持續等候，出現後才開始監看(add)。為連結者監看其所指之檔案，事件之fp為所給之路徑；懸空或指向資料夾之連結視同不存在
+ * ① 監看路徑尚不存在或不是檔案者持續等候，出現後才開始監看(add)。為連結者監看其所指之檔案，事件之fp為所給之路徑；懸空或指向資料夾之連結視同不存在。非Windows之系統上，監看路徑於連結之後接'..'者(如'link/../a.txt')監看作業系統實際到達之檔案，事件之fp為該檔之絕對路徑；開始監看後連結改指而到達另一檔者，派發原檔之unlink後改看該檔
  * ② 監看開始時已存在之檔派發add；修改時間距當時不足2秒者可能仍在寫入，待連續2秒大小與修改時間皆不變才派發，持續寫入者於停止寫入後才派發，其間被刪除者不派發。其後之新增與變更亦於寫入穩定(約2秒)後才派發
  *
  * 停止監看(clear)時chokidar之unwatch同步拋錯或close被reject，記錄經getDiag(opt)之出口(R-DIAG-01規則14、20)：預設以console.error只輸出固定詞彙之label'[wsemi fsWatchFile] can not unwatch'或'[wsemi fsWatchFile] can not close watcher'與安全摘要{ errType, errCode }(不輸出錯誤本體、堆疊與路徑)；
@@ -155,6 +157,10 @@ function fsWatchFile(fp, opt = {}) {
     //cleared, 是否已clear: 不再派發事件與建立監看, trace亦不再通知(unwatch、closed除外); 觀察回調可能於其內呼叫clear, 故於其後才判定
     let cleared = false
 
+    //lastType, 最近一次派發之事件種類(尚無為null); moved, 監看路徑是否已到達另一檔而正停止原watcher
+    let lastType = null
+    let moved = false
+
     //send, 派發一個change事件
     let send = (type, fp, stats) => {
         if (trace && !cleared) {
@@ -163,6 +169,7 @@ function fsWatchFile(fp, opt = {}) {
         if (cleared) {
             return
         }
+        lastType = type
         evEmit(ev, 'change', [{ type, fp, stats }], { tag: 'fsWatchFile', ...optDiag })
     }
 
@@ -185,11 +192,23 @@ function fsWatchFile(fp, opt = {}) {
             if (trace) {
                 trace('tick', { watching: true, exists: null }) //已有watcher時不查檔案是否存在
             }
+
+            //check, 監看路徑於連結之後接'..'(posix)而連結已改指, 到達另一檔者: watcher仍監看原位置, 故視同原檔消失, 停止後由其後之輪詢改看該檔; 其餘寫法之realUpDiff恆回所給之fp而不成立
+            if (!moved && !cleared && realUpDiff(fp, { fs, path }) !== fpSpe && fsIsFile(fp, { followLink: true })) {
+                moved = true
+                if (lastType !== null && lastType !== 'unlink') { //原檔之add尚未派發(待其寫完)或已派發unlink者, 不另派發
+                    send('unlink', path.resolve(fpSpe))
+                }
+                if (!cleared) {
+                    unWatch()
+                }
+            }
+
             return
         }
 
-        //exists, 為連結者依其所指(R-WATCH-ROOT-LINK-01; chokidar亦跟進連結)
-        let exists = fsIsFile(fpSpe, { followLink: true })
+        //exists, 為連結者依其所指(R-WATCH-ROOT-LINK-01; chokidar亦跟進連結); 用所給之fp, 其依作業系統之次序解析
+        let exists = fsIsFile(fp, { followLink: true })
         let ready = false
         if (trace) {
             trace('tick', { watching: false, exists })
@@ -199,6 +218,10 @@ function fsWatchFile(fp, opt = {}) {
         if (!exists || cleared) {
             return
         }
+
+        //fpSpe, posix之連結後接'..'者展開為實際位置(R-FS-OVERLAP-01規則6), 因chokidar先依字面消去, 不展開則監看另一檔案; 其餘寫法原樣. 連結可於呼叫本函數之後才出現, 故於此時判定
+        fpSpe = realUpDiff(fp, { fs, path })
+        moved = false
 
         //watcher
         watcher = chokidar.watch(fpSpe, {

@@ -52,7 +52,7 @@ describe(`execProcess`, function() {
     let sForever = 'setInterval(()=>{process.stdout.write(Buffer.from([231,132,161]))},50)'
     let sBom = 'process.stdout.write(Buffer.from([239,187,191,65]))'
 
-    //--- 觀察回調(opt.onTrace)輔助: 事件閘門子行程與事件同步點, 規則見sgud/rule/rulebook_timer.md之R-TRACE-01 ---
+    //--- 觀察回調(opt.onTrace)輔助: 事件閘門子行程與事件同步點, 規則見sgud/rule/rulebook_trace.md之R-TRACE-01 ---
 
     //fdGate, 閘門檔夾(test/_tmp/execProcess-trace/<案名>/), 案例結束即刪
     let fdGate = fileURLToPath(new URL('./_tmp/execProcess-trace/', import.meta.url))
@@ -532,7 +532,7 @@ describe(`execProcess`, function() {
         assert.strict.deepStrictEqual(rs, new Array(5).fill('invalid args: must be an array or a string'))
     })
 
-    //--- 觀察回調(opt.onTrace): 事件語意與P3/P4(規則見sgud/rule/rulebook_timer.md之R-TRACE-01) ---
+    //--- 觀察回調(opt.onTrace): 事件語意與P3/P4(規則見sgud/rule/rulebook_trace.md之R-TRACE-01) ---
 
     describe(`觀察回調(opt.onTrace)`, function() {
 
@@ -686,9 +686,11 @@ describe(`execProcess`, function() {
                 let r = await withGuard(st, 15000, 'execProcess stuck settle')
                 assert.strict.deepStrictEqual(r.s, 'reject')
                 assert.strict.deepStrictEqual(r.v, `timeout[5000ms]:\ngpid:${gpid}\n`)
-                assert.strict.deepStrictEqual(tr.events.slice(i0).map((e) => [e.type, e.ok, e.reason, e.code]), [['settle', false, 'timeout', null]])
                 //強制定案時銷毀子程序之管線(孫行程仍握著管線, 不銷毀會使本行程無法結束)
                 assert.strict.deepStrictEqual([child.stdin.destroyed, child.stdout.destroyed, child.stderr.destroyed], [true, true, true])
+                //子程序早已結束, 管線銷毀後close即到, 只通知一次exit(R-EXEC-EXIT-01); 其到達與本行之先後不定, 故等到它再斷言
+                await tr.wait((e) => e.type === 'exit', i0)
+                assert.strict.deepStrictEqual(tr.events.slice(i0).map((e) => [e.type, e.ok, e.reason, e.code]), [['settle', false, 'timeout', null], ['exit', undefined, undefined, 0]])
             }
             finally {
                 cp.spawn = realSpawn

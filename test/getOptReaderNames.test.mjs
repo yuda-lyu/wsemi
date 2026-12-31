@@ -4,7 +4,7 @@ import parseNumOpt from '../src/_numOpt.mjs'
 import { revoked, boom } from './tools/hostileValues.mjs'
 
 
-//getOptReader之陣列個數上限(規則25之max)、長名稱(規則19)、嚴格讀取布林與函數與一般物件(規則30)、說明文字之組成時點(規則31)、單一值之完整名稱(規則32)、依鍵表取快照(規則33); 規則見sgud/rule/rulebook_optreader.md
+//getOptReader之陣列個數上限(規則25之max)、長名稱(規則19)、嚴格讀取布林與函數與一般物件(規則30)、說明文字之組成時點(規則31)、單一值之完整名稱(規則32)、依鍵表取快照(規則33); 規則見sgud/rule/rulebook_optreader_ext.md
 //  標【對照】者為改前改後皆成立之案, 其餘於改前之src皆紅
 
 

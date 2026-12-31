@@ -72,7 +72,40 @@ function genFindClose(s) {
 }
 
 
-//readTail, 自位置i(「](」之後)起為寫法單純而必定在此結束之連結目標者回{ e, bUrl }, 否則回null: 目標不含空白、控制字元、引號、反引號、方括號、<與反斜線(\|除外), 圓括號成對; 其後可有一個以雙引號包住且不含反引號、方括號、反斜線(\|除外)之標題
+//RE_BAD_URL, markdown-it不視為連結之網址起首(原文照列); 以<與>包住者不改寫, 維持不成為連結
+let RE_BAD_URL = /^(?:javascript|vbscript|file|data):/i
+
+
+//readWrap, 自位置i(已知為<)起為以<與>包住之連結目標, 且可改寫為不包住者回{ e, dest }, 否則回null: 不含換行、控制字元、引號、反引號、方括號、<與反斜線(\|除外), 圓括號成對且至多一層, 其後為空白或), 不為RE_BAD_URL所列者
+//  e為>之後之位置; dest為不包住之寫法: 去掉尾端空白, 其餘空白以百分號編碼(各解析器對包住之網址亦如此編碼, 故連結之網址不變), |為\|
+function readWrap(s, i) {
+    let dest = ''
+    let depth = 0
+    for (i++; i < s.length; i++) {
+        let c = s[i]
+        if (c === '>') {
+            return depth === 0 && ' \t)'.includes(s[i + 1] || 'x') && !RE_BAD_URL.test(dest) ? { e: i + 1, dest: dest.trimEnd().replace(/\s/g, (m) => encodeURIComponent(m)) } : null
+        }
+        if (c === '|' || (c === '\\' && s[i + 1] === '|')) {
+            i += c === '|' ? 0 : 1
+            dest += '\\|'
+            continue
+        }
+        if (c < ' ' || c === '\u{7f}' || '<"\'`[]\\'.includes(c)) {
+            return null
+        }
+        depth += c === '(' ? 1 : (c === ')' ? -1 : 0)
+        if (depth < 0 || depth > 1) {
+            return null
+        }
+        dest += c
+    }
+    return null
+}
+
+
+//readTail, 自位置i(「](」之後)起為寫法單純而必定在此結束之連結目標者回{ e, bUrl, bPar, wrap }, 否則回null: 目標不含空白、控制字元、引號、反引號、方括號、<與反斜線(\|除外), 圓括號成對; 其後可有一個以雙引號包住且不含反引號、方括號、反斜線(\|除外)之標題
+//  以<與>包住而其起首會被當成標籤者, 依readWrap改寫後判定, wrap為其結果, 其餘為null; bPar為標題內有未成對之(
 //  e為連結之結尾; bUrl為目標是否為http、https之網址, 且各解析器皆把整個連結視為一體(不含波浪號, 圓括號至多一層, 沒有標題)
 function readTail(s, i) {
     let n = s.length
@@ -82,13 +115,18 @@ function readTail(s, i) {
         }
     }
     skipSp()
-    let bUrl = /^https?:\/\//i.test(s.slice(i, i + 8))
+    let wrap = s[i] === '<' && isTag(s, i) ? readWrap(s, i) : null
+    let bUrl = /^https?:\/\//i.test(wrap === null ? s.slice(i, i + 8) : wrap.dest)
     let depth = 0
+    if (wrap !== null) {
+        i = wrap.e //其後必為空白或), 故下列迴圈於第一字即結束
+        bUrl = bUrl && !wrap.dest.includes('~')
+    }
     for (; i < n; i++) {
         let c = s[i]
         if (c === ')') {
             if (depth === 0) {
-                return { e: i + 1, bUrl }
+                return { e: i + 1, bUrl, bPar: false, wrap }
             }
             depth--
         }
@@ -120,11 +158,12 @@ function readTail(s, i) {
             else if ('`[]\\'.includes(s[i])) {
                 return null
             }
+            depth = s[i] === '(' ? depth + 1 : (s[i] === ')' ? Math.max(0, depth - 1) : depth)
         }
         i++
         skipSp()
     }
-    return s[i] === ')' ? { e: i + 1, bUrl } : null
+    return s[i] === ')' ? { e: i + 1, bUrl, bPar: depth > 0, wrap } : null
 }
 
 
@@ -174,7 +213,8 @@ function escCode(s, bEnt) {
 //  bEnt為false而遇「反引號是否為程式碼之起點」不能確定者回null, 由呼叫端以bEnt為true重做整格:
 //  ①有寫法不單純之「](」: 反引號可能落在連結之目標或標題內, 連結先成立, 其後之標籤生效
 //  ②有找不到結尾之反引號, 而另有[或有一段行內程式碼之內容含反引號: markdown-it記有各長度之反引號最後出現之位置, 往後找方括號之結尾、或略過該內容時把位置改小, 其後之行內程式碼誤判為沒有結尾
-//  ③[之後之行內程式碼內有「](」: 該段含他種長度之反引號時, marked以較短者配對而連結先成立
+//  ③[之後之行內程式碼內有「](」: 該段含他種長度之反引號時, marked以較短者配對而連結先成立; 含「][」而該段以兩個以上之反引號包住或含反引號者亦同(文件另有該名稱之連結定義時)
+//    marked第18版找強調之結尾時另以正規式找連結, 會把行內程式碼之一部分當成連結而使強調結束於程式碼之內: 程式碼含其前已出現過之強調記號, 且其前之連結之標題有未成對之(而程式碼含), 或該段或其前之某段程式碼以兩個以上之反引號包住、含[而其後緊接「][」
 //  ④網址與其後之反引號之間沒有空白: 會自動連結網址之解析器把反引號算進網址. 已寫成連結之網址不再自動連結, 不計入; 惟須確定各解析器都視為一個連結: 其前沒有緊接網址或], 方括號內沒有方括號、波浪號與連續之反引號, 目標見readTail之bUrl
 function conv(s, bEnt) {
     let findClose = genFindClose(s)
@@ -182,7 +222,11 @@ function conv(s, bEnt) {
     let bBracket = false //一般文字內有[
     let bLone = false //有找不到結尾之反引號
     let bTickIn = false //有一段行內程式碼之內容含反引號
-    let bLinkIn = false //[之後有一段行內程式碼之內容含「](」
+    let bLinkIn = false //有一段行內程式碼可能有一部分被當成連結(見上③)
+    let bPar = false //[之後有連結之標題內有未成對之(
+    let bCut = false //有以兩個以上之反引號包住、含[之行內程式碼, 其後緊接「][」
+    let iBr = s.indexOf('[') //首個[之位置, 含已跳脫者與程式碼之內者
+    let ems = ['*', '_', '~'].map((c) => ({ c, p: s.indexOf(c) })) //各強調記號首次出現之位置
     let iText = 0 //前一段反引號、行內程式碼或已寫成連結之網址之結尾
     let iOpen = -1 //前一個方括號為[且其前沒有緊接網址或]者, 其位置
     let r = ''
@@ -218,7 +262,8 @@ function conv(s, bEnt) {
         }
 
         if (c === '`') {
-            if (!bEnt && isAfterUrl(iText, i)) {
+            let bUrl = isAfterUrl(iText, i)
+            if (!bEnt && bUrl) {
                 return null
             }
             let j = i
@@ -235,11 +280,13 @@ function conv(s, bEnt) {
             else {
                 let t = s.slice(j, k)
                 bTickIn = bTickIn || t.includes('`')
-                bLinkIn = bLinkIn || (bBracket && t.includes(']('))
+                let bMulti = q.length > 1 || t.includes('`')
+                bCut = bCut || (q.length > 1 && t.includes('[') && s.startsWith('][', k + q.length))
+                bLinkIn = bLinkIn || (bBracket && t.includes('](')) || (bMulti && iBr >= 0 && iBr < i && t.includes('][')) || ((bCut || (bPar && t.includes(')'))) && ems.some((v) => v.p >= 0 && v.p < i && t.includes(v.c)))
                 r += q + escCode(t, bEnt) + q
                 i = k + q.length
             }
-            iText = i
+            iText = bUrl ? iText : i
         }
         else if (c === '<') {
             r += isTag(s, i) ? '&lt;' : c
@@ -251,18 +298,24 @@ function conv(s, bEnt) {
         }
         else {
             bBracket = bBracket || c === '['
-            if (!bEnt && c === ']' && s[i + 1] === '(') {
-                let t = readTail(s, i + 2)
-                if (t === null) {
-                    return null
-                }
-                if (t.bUrl && iOpen >= 0 && !/[[\]~]|``/.test(s.slice(iOpen + 1, i))) {
-                    iText = t.e
-                }
+            let t = c === ']' && s[i + 1] === '(' ? readTail(s, i + 2) : undefined
+            if (!bEnt && (t === null || (t !== undefined && t.wrap !== null))) {
+                return null
             }
-            iOpen = !bEnt && c === '[' && s[i - 1] !== ']' && !isAfterUrl(iText, i) ? i : -1
-            r += c
-            i++
+            bPar = bPar || (bBracket && Boolean(t) && t.bPar)
+            let bLink = Boolean(t) && iOpen >= 0 //為連結: 前一個方括號為[, 其後之目標寫法單純
+            if (bLink && t.bUrl && !/[[\]~]|``/.test(s.slice(iOpen + 1, i))) {
+                iText = t.e
+            }
+            iOpen = c === '[' && s[i - 1] !== ']' && !isAfterUrl(iText, i) ? i : -1
+            if (bLink && t.wrap !== null) {
+                r += `](${t.wrap.dest}`
+                i = t.wrap.e
+            }
+            else {
+                r += c
+                i++
+            }
         }
 
         if (!bEnt && (bLinkIn || (bLone && (bBracket || bTickIn)))) {
@@ -274,10 +327,10 @@ function conv(s, bEnt) {
 
 
 /**
- * 值轉為markdown表格之一格，內容視為行內markdown(粗體、連結、行內程式碼照留；連結之網址以<與>包住者除外，見④)，任何值都不會多出欄、斷列或使標籤生效
+ * 值轉為markdown表格之一格，內容視為行內markdown(粗體、連結、行內程式碼照留)，任何值都不會多出欄、斷列或使標籤生效
  *
  * ①值轉文字依_textOf；②含換行之空白壓成一個半形空格，去頭尾之半形空格與Tab；③`|`補反斜線(已跳脫者不重複補；行內程式碼內亦補，表格分欄時還原)；
- * ④行內程式碼以外，標籤起首之`<`(其後為英文字母、/、!、?)寫成`&lt;`，其前已有反斜線者連同反斜線一併換成`&lt;`(反斜線會被緊鄰之網址吃掉而使標籤生效)；連結之網址以`<`與`>`包住而以該四類字元起首者亦被改寫，連結會失效；
+ * ④行內程式碼以外，標籤起首之`<`(其後為英文字母、/、!、?)寫成`&lt;`，其前已有反斜線者連同反斜線一併換成`&lt;`(反斜線會被緊鄰之網址吃掉而使標籤生效)；連結之網址以`<`與`>`包住而以該四類字元起首者，寫法單純(見readWrap)時改寫為不包住，其餘亦寫成`&lt;`而使連結失效；
  * ⑤行內程式碼內之`<`原樣(寫成實體會照字面顯示)，惟反引號是否為程式碼之起點不能確定者(見conv)，整格之行內程式碼內亦寫成`&lt;`
  * 輸出再轉一次結果不變
  *

@@ -190,26 +190,26 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
         assert.ok(all.length > 500 && parsed > 0, `scan range: ${all.length} files, parsed ${parsed}`) //範圍壞了即紅(站點之增減由下句判定)
         assert.deepStrictEqual(sites, {
             '_fsProtected.mjs': { isProtectedPath: 3 }, //定義內之遞迴2與isProtectedFilePath 1; 第1081項⑫自_fsLink移出(_fsLink僅匯入再匯出, 無呼叫), 使getOptReader之rd.strictPath經_chkPathMsg不匯入_fsLink而成循環匯入
-            '_fsSafe.mjs': { isProtectedPath: 2, isProtectedFilePath: 1 },
+            '_fsSafe.mjs': { isProtectedPath: 3, isProtectedFilePath: 1 }, //含deleteSafe之資料夾於展開'..'後再判定一次(R-FS-OVERLAP-01規則6)
             '_chkPathMsg.mjs': { isProtectedFilePath: 1 }, //排程第917項第6項: opt.file(可寫之檔案路徑)之判定; 第1081項⑫起判定之單一實作自chkPath.mjs移至此(chkPath與rd.strictPath共用)
             'downloadExcelFileFromData.mjs': { isProtectedFilePath: 1 },
             'execCliJsonFile.mjs': { isProtectedFilePath: 1 },
             'fsAppendLineCore.mjs': { isProtectedFilePath: 1 }, //R-FS-APPEND-LINE-01: 本機具名管道亦拒收, 不在下案之例外站點
             'fsBuildWriteStreamText.mjs': { isProtectedFilePath: 1 },
-            'fsCleanFolderCore.mjs': { isProtectedPath: 1 },
+            'fsCleanFolderCore.mjs': { isProtectedPath: 2 }, //展開'..'之前與之後各一次(R-FS-OVERLAP-01規則6)
             'fsCopyFileCore.mjs': { isProtectedFilePath: 2 },
             'fsCopyFileSafeCore.mjs': { isProtectedFilePath: 2 },
-            'fsCopyFolderSafeCore.mjs': { isProtectedPath: 1 }, //目標: 重疊判定之後、種類判定之前(R-FS-STATEERR-01: 受保護路徑為引數無效, 以說明字串回報)
+            'fsCopyFolderSafeCore.mjs': { isProtectedPath: 2 }, //目標(展開'..'之前與之後各一次): 重疊判定之後、種類判定之前(R-FS-STATEERR-01: 受保護路徑為引數無效, 以說明字串回報)
             'fsCreateFileCore.mjs': { isProtectedFilePath: 1 },
             'fsDeleteFileCore.mjs': { isProtectedFilePath: 1 },
-            'fsDeleteFolderCore.mjs': { isProtectedPath: 1 },
+            'fsDeleteFolderCore.mjs': { isProtectedPath: 2 }, //同fsCleanFolderCore
             'fsDownloadFileCore.mjs': { isProtectedFilePath: 1 },
             'fsDownloadFileVerifyCore.mjs': { isProtectedFilePath: 1 },
             'fsMergeFilesCore.mjs': { isProtectedFilePath: 3 },
             'fsRenameFileCore.mjs': { isProtectedFilePath: 2 },
             'fsRenameFileSafeCore.mjs': { isProtectedFilePath: 2 },
             'fsRenameFolderCore.mjs': { isProtectedPath: 1 }, //新路徑既存而為受保護路徑者以說明字串回報
-            'fsRenameFolderSafeCore.mjs': { isProtectedPath: 1 }, //同fsCopyFolderSafeCore
+            'fsRenameFolderSafeCore.mjs': { isProtectedPath: 2 }, //同fsCopyFolderSafeCore
             '_fsWriteAtomic.mjs': { isProtectedFilePath: 1 }, //774b: 原子寫入家族之fp(R-FS-ATOMIC-01規則1)
             'fsWriteJsonCore.mjs': { isProtectedFilePath: 1 },
             'fsWriteTextCore.mjs': { isProtectedFilePath: 1 },

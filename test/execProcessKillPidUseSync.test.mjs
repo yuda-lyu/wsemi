@@ -7,6 +7,7 @@ import killFlow from '../src/_execKillFlow.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { gpidOf, isAlive, waitGone, killPid } from './tools/execCliTraceKit.mjs'
 import { both, runSync, runAsync, withMode, recorder, hostileOpts, isThenable } from './tools/useSyncKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //規格〈同步與非同步模式之統一〉(S1、S2、S4、S5、S8、S9): execProcessKillPid新增opt.useSync(預設false非同步); 同一組輸入(成功、行程不存在、逾時、無效pid、returnDetail)兩種模式之值相同、失敗訊息相同;
@@ -373,6 +374,7 @@ describe(`execProcessKillPid opt.useSync: 同步模式之POSIX路徑(假平台li
 describe(`execProcessKillPid opt.useSync: 真實殺程序(只殺自己起的行程)`, function() {
 
     it(`should kill a self-spawned tree and give the same value in both modes (S4)`, async function() {
+        needProgs(this, ['ps'])
         for (let mode of ['sync', 'async']) {
             let { c, gpid } = await spawnTree()
             try {
@@ -401,6 +403,7 @@ describe(`execProcessKillPid opt.useSync: 真實殺程序(只殺自己起的行�
     })
 
     it(`should give the same detail object for a kill in both modes with returnDetail`, async function() {
+        needProgs(this, ['ps'])
         let got = {}
         for (let mode of ['sync', 'async']) {
             let { c, gpid } = await spawnTree()
@@ -424,6 +427,7 @@ describe(`execProcessKillPid opt.useSync: 真實殺程序(只殺自己起的行�
     })
 
     it(`should give the same result for a pid that does not exist in both modes (S4, S5)`, async function() {
+        needProgs(this, ['ps'])
         let s = recorder()
         let a = recorder()
         let { sync } = await both((u) => execProcessKillPid(GONE_PID, { ...(u ? { useSync: true } : {}), onTrace: (u ? s : a).on }), 'gone')
@@ -582,6 +586,7 @@ describe(`execProcessKillPid opt.useSync: 行程結束處理器內可用、逾�
 
     //同步模式之用途: 行程之exit處理器內不能等待Promise, 須於返回前已終止
     it(`should kill inside a process exit handler`, async function() {
+        needProgs(this, ['ps'])
         let fp = fileURLToPath(new URL('../src/execProcessKillPid.mjs', import.meta.url))
         let code = [
             `import cp from 'child_process'`,

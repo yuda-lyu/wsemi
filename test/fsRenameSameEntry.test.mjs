@@ -14,7 +14,7 @@ import { mkRoot, rmRoot, put, mkErr, evOf } from './tools/fsSafeKit.mjs'
 import { stateErr } from './tools/fsErrExpect.mjs'
 
 
-//規格: 四個改名函數之JSDoc「fpNew(fdNew)為fpOld(fdOld)同一目錄項之另一寫法者(如Windows之只差大小寫)直接改名」; 規則帳本R-FS-SAFE-01規則18(sgud/rule/rulebook_fssafe.md)
+//規格: 四個改名函數之JSDoc「fpNew(fdNew)為fpOld(fdOld)同一目錄項之另一寫法者(如Windows之只差大小寫)直接改名」; 規則帳本R-FS-SAFE-01規則18(sgud/rule/rulebook_fssafe_name.md)
 //  判定四項皆成立: 最末段字面不同、種類相同(連結不算)、lstatSync({ bigint: true })之dev與非0之ino相同、檔案之nlink為1
 let NAME = 'renameSameEntry'
 let M_FILE_EXISTS = stateErr('invalid fpNew: must not already exist', 'EEXIST')

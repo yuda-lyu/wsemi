@@ -1,4 +1,4 @@
-//execCliTraceKit.mjs: execCli、execCliSession、execCliJsonRpc之觀察回調(opt.onTrace)測試共用, 規則見sgud/rule/rulebook_timer.md之R-TRACE-01
+//execCliTraceKit.mjs: execCli、execCliSession、execCliJsonRpc之觀察回調(opt.onTrace)測試共用, 規則見sgud/rule/rulebook_trace.md之R-TRACE-01
 //  fiveOnTrace: P3/P4之五種回調(未傳、紀錄器、拋錯、回傳rejection之Promise、非函數)
 //  watchUnhandled: 收集unhandledRejection, 用於證明回調之rejection不外洩
 //  keysByType / allPrimitive: 事件欄位之形狀(各type之欄位名排序後串接、欄位皆為原始值)

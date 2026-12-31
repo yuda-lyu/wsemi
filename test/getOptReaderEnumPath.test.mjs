@@ -6,7 +6,7 @@ import parseNumOpt from '../src/_numOpt.mjs'
 import { hostileValues, withGetter, revoked } from './tools/hostileValues.mjs'
 
 
-//第1081項⑦⑫: getOptReader新增 rd.enum、rd.strictEnum、rd.strictPath (規格: src/getOptReader.mjs之JSDoc規則15~18, sgud/rule/rulebook_judge_nothrow.md R-OPT-READER-01規則15~18)
+//第1081項⑦⑫: getOptReader新增 rd.enum、rd.strictEnum、rd.strictPath (規格: src/getOptReader.mjs之JSDoc規則15~18, sgud/rule/rulebook_optreader.md、rulebook_optreader_ext.md R-OPT-READER-01規則15~18)
 //  ⑦ rd.enum(key, def, list, desc): list為非空陣列(元素以===比對), 否則於呼叫當下拋'invalid list: must be a non-empty array'(不論opt狀態與鍵是否給了, 先於其餘); 未給(undefined、null)取def(def不要求在list內); 給了且在list內回原值; 給了而不在list或讀取拋錯取def並照rd之警告機制(debug時, 同一出口與去重表; desc省略時自動組"one of 'a', 'b'", 預設值描述由def自動組)
 //     rd.strictEnum(key, def, list, desc): 同上之list檢查; 其餘經rd.strict: opt非一般物件拋'invalid opt: must be a readable object'、key非字串拋'invalid opt.?: must be <desc>'、未給取def、給了而不在list或讀取拋錯拋'invalid opt.<key>: must be <desc>'(不含傳入之值, 不警告)
 //  ⑫ rd.strictPath(key, def, spec): spec為chkPath之opt(非一般物件視為{}); opt非一般物件拋'invalid opt: must be a readable object'; key非字串拋'invalid opt.?: must be a non-empty string'; 未給取def(不檢查def); 給了則msg = chkPath(v, 'opt.<淨化後之key>', spec): ''回原值(不轉換), 否則拋Error(msg)(V19, 不含傳入之值); 讀取拋錯拋chkPath(undefined, 'opt.<key>')之訊息; 不警告; 與其他成員共用快取(每鍵只讀一次)

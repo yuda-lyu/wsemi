@@ -540,6 +540,46 @@ describe(`fsWriteTextAtomicCore`, function() {
             fs.rmSync(tmpW, { recursive: true })
         })
 
+        //規格(R-FS-SAFE-01規則11): 就位前之比對併看種類; Linux刪除後立即新建者可取得同一ino, 以替身之ino使兩種系統皆測到
+        it(`should not commit a temp file replaced by a folder that got the same inode number`, function() {
+            let d = newDir()
+            let fp = join(d, 'a.txt')
+            fs.writeFileSync(fp, 'old')
+            let { fs: f, count, calls } = mkFs()
+            let tmpW = ''
+            let ino = null
+            let nSame = 0
+            f.lstatSync = (p, o) => {
+                let s = fs.lstatSync(p, o)
+                if (o && o.bigint && String(p).endsWith('.tmp')) {
+                    if (ino === null) {
+                        ino = s.ino
+                    }
+                    else if (s.isDirectory()) {
+                        s.ino = ino
+                        nSame++
+                    }
+                }
+                return s
+            }
+            let r = fsWriteTextAtomicCore(fp, 'NEW', {
+                fs: f,
+                onTrace: (e) => {
+                    if (tmpW === '' && e.type === 'attempt' && e.step === 'commit') {
+                        tmpW = calls.filter((c) => c[0] === 'writeFileSync')[0][1]
+                        fs.rmSync(tmpW)
+                        fs.mkdirSync(tmpW)
+                        fs.writeFileSync(join(tmpW, 'keep.txt'), '他方')
+                    }
+                },
+            })
+            assert.ok(tmpW !== '' && nSame > 0, 'the folder was seen with the recorded inode number') //前提
+            assert.strict.deepStrictEqual(r.error, stateErr('not committed: the temporary file was replaced by another entry', 'E_REPLACED'))
+            assert.strict.deepStrictEqual([count('renameSync'), count('unlinkSync')], [0, 0])
+            assert.strict.deepStrictEqual([rd(join(tmpW, 'keep.txt')), rd(fp)], ['他方', 'old'])
+            fs.rmSync(tmpW, { recursive: true })
+        })
+
     })
 
     //規格: 輸入參數之檢測機制 K2(必須參數不合即回報,fs系家族以結果物件的error回報、不拋)/K3

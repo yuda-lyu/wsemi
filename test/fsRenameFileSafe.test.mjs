@@ -569,12 +569,17 @@ describe(`fsRenameFileSafe`, function() {
             assert.ok(!fs.existsSync(c.a))
         })
 
+        //replaceBy, 以另建之檔案改名蓋過fp: 兩檔曾同時存在故ino必不同(先刪除再新建者, Linux可取得同一ino而分不出已被換掉, R-FS-SAFE-01之已知限制)
+        let replaceBy = (fp, txt) => {
+            fs.writeFileSync(fp + '.other', txt)
+            fs.renameSync(fp + '.other', fp)
+        }
+
         it(`should not commit a source replaced by another file after the check, and restore the target`, function() {
             let c = mkCase()
             let fsx = held(c, (from) => {
                 if (from === c.b) {
-                    fs.unlinkSync(c.a)
-                    fs.writeFileSync(c.a, 'OTHER')
+                    replaceBy(c.a, 'OTHER')
                 }
             })
             let { r } = run(c, fsx)
@@ -587,8 +592,7 @@ describe(`fsRenameFileSafe`, function() {
             let fsx = held(c, (from, to) => {
                 if (from === c.a && to === c.b && !fs.existsSync(c.b)) {
                     for (let n of fs.readdirSync(c.d).filter((n) => n.endsWith('.tmp'))) {
-                        fs.unlinkSync(path.join(c.d, n))
-                        fs.writeFileSync(path.join(c.d, n), 'OTHER')
+                        replaceBy(path.join(c.d, n), 'OTHER')
                     }
                     throw mkErr('EXDEV')
                 }
@@ -621,8 +625,7 @@ describe(`fsRenameFileSafe`, function() {
             let fsx = held(c, (from) => {
                 if (from === c.b && !swapped) {
                     swapped = true
-                    fs.unlinkSync(c.b)
-                    fs.writeFileSync(c.b, 'OTHER')
+                    replaceBy(c.b, 'OTHER')
                 }
             })
             let { r } = run(c, fsx)

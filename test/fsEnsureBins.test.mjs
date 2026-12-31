@@ -15,6 +15,7 @@ import fsEnsureBinsBudget from '../src/fsEnsureBinsBudget.mjs'
 import zipStore from './tools/zipStore.mjs'
 import { traceRec, useFakeClock } from './tools/timeKit.mjs'
 import { resetWarned } from './tools/numOptKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //防懸置上限用模組載入時保存之真實計時器: 假時鐘(useFakeClock)會取代globalThis.setTimeout/clearTimeout(規格P5③)
@@ -242,6 +243,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should return only the files in opt.names, a string or an array (E1)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('names')
         let m = mf([fTool(), fK6()])
         let r1 = await ens(m, { pkgRoot: root, names: 'tool.exe' })
@@ -413,6 +415,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should get a file from an http mirror and fall back to GitHub on 404 (T5, O1)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('t5http')
         routes[`/mirror/w-t/${sha(tool)}/tool.exe`] = tool
         let r = await ens(mf([fTool()]), { pkgRoot: root, mirror: `http://127.0.0.1:${port}/mirror/` })
@@ -435,6 +438,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should serve the cache folder made with W_BIN_CACHE as a mirror (O4, D3)`, async function() {
+        needProgs(this, ['bsdtar'])
         let shared = fx('o4shared')
         let root = fx('o4a')
         let r = await ens(mf([fTool(), fK6()]), { pkgRoot: root, env: { W_BIN_CACHE: shared } })
@@ -574,6 +578,37 @@ describe(`fsEnsureBins with a local server`, function() {
 
     //排程第903項: Windows之{ ...process.env }展開後之物件鍵分大小寫, 他種大小寫之W_BIN_*須仍讀得到(否則離線設定失效而連網); 其他平台之鍵名分大小寫, 行為不變
     //本組一律注入fetch(failFetch)與替身, 修前版跑到亦不會對外連線
+    it(`should take a boolean or a finite number of W_BIN_OFFLINE as its text, and a non-string of the path and url variables as not given`, async function() {
+        let list = [
+            [true, 'E_OFFLINE_MISSING'],
+            [1, 'E_OFFLINE_MISSING'],
+            [false, 'E_NETWORK'],
+            [0, 'E_NETWORK'],
+            [2, 'E_NETWORK'],
+            [NaN, 'E_NETWORK'],
+            [Infinity, 'E_NETWORK'],
+            [null, 'E_NETWORK'],
+            [undefined, 'E_NETWORK'],
+            [{}, 'E_NETWORK'],
+            [[1], 'E_NETWORK'],
+            [new Number(1), 'E_NETWORK'], // eslint-disable-line no-new-wrappers
+            [new String('1'), 'E_NETWORK'], // eslint-disable-line no-new-wrappers
+        ]
+        for (let [i, [v, code]] of list.entries()) {
+            fetchCalls = []
+            let e = await catchErr(ens(mf([fTool()]), { pkgRoot: fx(`t1997${i}`), env: { W_BIN_OFFLINE: v }, fetch: failFetch, maxAttempts: 1 }))
+            assert.strict.equal(e.code, code, `${i}`)
+            assert.strict.equal(fetchCalls.length > 0, code === 'E_NETWORK', `${i}`) //離線者不得送出任何請求
+        }
+        //路徑與網址類給非字串者視為未給: 照用opt.pkgRoot之預設快取與官方網址
+        for (let k of ['W_BIN_CACHE', 'W_BIN_MIRROR']) {
+            fetchCalls = []
+            let e = await catchErr(ens(mf([fTool()]), { pkgRoot: fx(`t1997${k}`), env: { [k]: 1 }, fetch: failFetch, maxAttempts: 1 }))
+            assert.strict.equal(e.code, 'E_NETWORK', k)
+            assert.strict.equal(fetchCalls.length > 0, true, k)
+        }
+    })
+
     it(`should read W_BIN_OFFLINE of any letter case on Windows, and only the exact name elsewhere (903)`, async function() {
         let win32 = process.platform === 'win32'
         for (let env of [{ w_bin_offline: '1' }, { W_Bin_Offline: 'true' }, { w_BIN_OFFLINE: ' 1 ' }]) {
@@ -647,9 +682,9 @@ describe(`fsEnsureBins with a local server`, function() {
         fetchCalls = []
         let e2 = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903f'), env: { w_bin_offline: '1', W_BIN_OFFLINE: '0' }, fetch: failFetch, maxAttempts: 1 }))
         assert.strict.equal(e2.code, 'E_NETWORK')
-        //非字串之值仍視為未給
+        //他種大小寫之變體亦收數字(Windows; 其他平台只認原名而為未給)
         let e3 = await catchErr(ens(mf([fTool()]), { pkgRoot: fx('t903g'), env: { w_bin_offline: 1 }, fetch: failFetch, maxAttempts: 1 }))
-        assert.strict.equal(e3.code, 'E_NETWORK')
+        assert.strict.equal(e3.code, process.platform === 'win32' ? 'E_OFFLINE_MISSING' : 'E_NETWORK')
         //讀取拋錯者拒絕(不得當成未給而連網)
         fetchCalls = []
         let env = {}
@@ -667,6 +702,7 @@ describe(`fsEnsureBins with a local server`, function() {
     //---------------- D5 解壓 ----------------
 
     it(`should extract the member of a vendor zip in a work folder, verify it and move it into the cache (D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('zip')
         let ev = []
         let r = await ens(mf([fK6()]), { pkgRoot: root, onProgress: (v) => ev.push(v.step) })
@@ -679,6 +715,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should reject an extracted member whose sha256 or size differs from extract, leaving nothing (D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('zipbad')
         let e = await catchErr(ens(mf([fK6({ extract: { type: 'zip', member: 'k6-v1/k6.exe', sha256: sha(tool), size: exe.length } })]), { pkgRoot: root }))
         assert.strict.deepStrictEqual([e.code, e.step, e.bin], ['E_HASH_MISMATCH', 'extract', 'k6.exe'])
@@ -744,6 +781,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should extract from an archive found in the mirror while offline (D5, O1, O3)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('zipmirror')
         let mirror = path.join(root, 'mirror')
         putMirror(mirror, zip, 'k6-v1.zip')
@@ -755,6 +793,7 @@ describe(`fsEnsureBins with a local server`, function() {
     //---------------- S4/M1 分割壓縮檔 ----------------
 
     it(`should get each part, verify it, assemble them in order, verify assembled and extract (S4, D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('parts')
         let r = await ens(mf([fFf()]), { pkgRoot: root })
         assert.strict.equal(r['ffmpeg.exe'], cachePath(root, ffexe, 'ffmpeg.exe'))
@@ -814,6 +853,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should not let processes read a half-written file when they get the same file at once (temp file and atomic rename)`, async function() {
+        needProgs(this, ['bsdtar'])
         this.timeout(70000) //3個子行程並行, 取最大者50000, 加20000(R-TEST-PERF-01規則6)
         let root = fx('procs')
         let fpm = path.join(root, 'manifest.json')
@@ -1663,6 +1703,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should report a work folder that can not be removed in the leftovers of the result (D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('leftover')
         let fsKeep = {
             ...fs,
@@ -2130,6 +2171,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should report leftovers on a rejection and to every caller sharing a get (D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let fsKeep = {
             ...fs,
             rmSync: (p, o) => {
@@ -2341,6 +2383,7 @@ describe(`fsEnsureBins with a local server`, function() {
     }
 
     it(`should give the same result whether onTrace is not given, records, throws, returns a rejection or is not a function, without unhandled rejections (P3, P4)`, async function() {
+        needProgs(this, ['bsdtar'])
         let calls = { throws: 0, rejects: 0 }
         let kinds = {
             none: () => undefined,
@@ -2385,6 +2428,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should notify frozen events of fixed fields with primitive values, without a receiver, in the order of what happened (P4)`, async function() {
+        needProgs(this, ['bsdtar'])
         let seen = []
         let recv = []
         let on = function(e) {
@@ -2408,6 +2452,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should notify the events of getting files in order: job, cache, work, download, downloaded, extract, extracted, place, cleanup, ready, then settle`, async function() {
+        needProgs(this, ['bsdtar'])
         let tr = traceRec()
         let r = await ens(mf([fTool(), fK6(), fFf()]), { pkgRoot: fx('ev-order'), onTrace: tr.on })
         assert.strict.deepStrictEqual(Object.keys(r), ['tool.exe', 'k6.exe', 'ffmpeg.exe'])
@@ -2426,6 +2471,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should notify cache hits (cache hit true and ready without download) on the second call`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('ev-cache')
         await ens(mf([fTool(), fK6()]), { pkgRoot: root })
         let tr = traceRec()
@@ -2574,6 +2620,7 @@ describe(`fsEnsureBins with a local server`, function() {
     })
 
     it(`should notify cleanup with ok false when the work folder can not be removed (D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let fsKeep = {
             ...fs,
             rmSync: (p, o) => {

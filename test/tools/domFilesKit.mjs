@@ -1,4 +1,4 @@
-//domFilesKit.mjs: domDropFiles、domShowInputAndGetFiles、domShowInputDatatime之觀察回調(opt.onTrace)測試共用, 規則見sgud/rule/rulebook_timer.md之R-TRACE-01
+//domFilesKit.mjs: domDropFiles、domShowInputAndGetFiles、domShowInputDatatime之觀察回調(opt.onTrace)測試共用, 規則見sgud/rule/rulebook_trace.md之R-TRACE-01
 //  mkBrowser: 最小假瀏覽器環境(覆蓋全域window、document、MouseEvent), 只實作三函數(含其依賴之domAppend、domFind、domRemove、domTriggerEvent、domGetFiles、domCancelEvent)用到者:
 //    元素: 屬性、子節點、insertAdjacentHTML('beforeend')與innerHTML(僅解析<tag attr="v" bool />之簡單標籤)、insertBefore、監聽(含capture旗標)與dispatchEvent、input之value與files與showPicker
 //    document: querySelector/querySelectorAll只支援'body'、'#id'、'[name=x]'、'tag'; activeElement可由測試指定

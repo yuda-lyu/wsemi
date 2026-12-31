@@ -7,6 +7,7 @@ import isbol from './isbol.mjs'
 import isDate from './isDate.mjs'
 import cstr from './cstr.mjs'
 import getCsvStrFromData from './getCsvStrFromData.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 //isDateObj, 是否為Date物件(含無效日期), 不解析字串與數值
@@ -142,7 +143,7 @@ function to_ltdt(sheets, valueToString, keepEmptyHeader) {
                 if (valueToString) {
                     v = toStr(v)
                 }
-                dt[heads[c]] = v
+                setOwnKey(dt, heads[c], v) //表頭為外來字串: 直接指派時'__proto__'不成為鍵而遺失該欄
             }
             j.push(dt)
 

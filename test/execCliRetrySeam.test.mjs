@@ -179,8 +179,8 @@ describe(`execCli retry seam(排程第487項②)`, function() {
         })
         assert.strict.deepStrictEqual(infos, [{ n: 2, maxRetries: 1, timeoutMs: 60000, frozen: true }])
         assert.strict.deepStrictEqual(order, ['attempt:1', 'retry:2', 'beforeRetry', 'attempt:2', 'timeout:800'])
-        //於等待之後呼叫: retry事件(等待300毫秒之前)至回調之間隔不短於等待(計時器不會提前, 容許1毫秒之取整)
-        assert.ok(tHook - tRetry >= 299, `beforeRetry called ${tHook - tRetry}ms after the retry event`)
+        //於等待之後呼叫: retry事件(等待300毫秒之前)至回調之間隔不短於等待(setTimeout由事件迴圈該輪之起始時刻起算, 可早於事件通知之時刻數毫秒, 故容許50毫秒; 未等待者為0)
+        assert.ok(tHook - tRetry >= 250, `beforeRetry called ${tHook - tRetry}ms after the retry event`)
         assert.strict.deepStrictEqual([r.ok, r.attempts, r.error.startsWith('TIMEOUT after 0.8s')], [false, 2, true])
     })
 

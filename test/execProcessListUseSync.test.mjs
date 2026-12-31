@@ -7,6 +7,7 @@ import portKit from '../src/_execPortPids.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { FT, winRow, winOut, ok, PS_REAL } from './tools/procListKit.mjs'
 import { both, runSync, runAsync, withMode, recorder, hostileOpts } from './tools/useSyncKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //規格〈同步與非同步模式之統一〉(S1、S2、S4、S5、S8、S9): execProcessList新增opt.useSync(預設false非同步); 同一組輸入(有效、執行失敗、逾時)兩種模式之值相同、失敗訊息相同;
@@ -320,6 +321,7 @@ describe(`execProcessList opt.useSync: 模式選擇(S1、S2、S5)`, function() {
 describe(`execProcessList opt.useSync: 本機實跑(內建執行函數)`, function() {
 
     it(`should list this process in both modes with the same name and parent`, async function() {
+        needProgs(this, ['ps'])
         this.timeout(180000)
         let s = runSync((u) => execProcessList(withMode({}, u)))
         assert.strict.ok(s.ok, s.message)

@@ -10,6 +10,7 @@ import fsDepsOpt from './_fsDepsOpt.mjs'
 import chkFsLevelOpt from './_chkFsLevelOpt.mjs'
 import { fsErrCode, fsErrSan } from './_fsErrMsg.mjs'
 import readExcludeNames from './_fsExcludeNames.mjs'
+import { realUpDiff } from './_fsUpSeg.mjs'
 
 
 //MSG_FD, 根資料夾不是資料夾(入口檢查與列舉前之第二道檢查同訊息, 不帶輸入值)
@@ -68,6 +69,8 @@ function linkKindOf(fd, item, fp, stat, statCode, { fs, useUnknown }) {
 
 /**
  * 後端nodejs列舉指定資料夾下的全部檔案或資料夾
+ *
+ * 非Windows之系統上，fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之path為其實際位置下之路徑
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsTreeFolder.test.mjs Github}
  * @memberOf wsemi
@@ -147,6 +150,9 @@ function fsTreeFolderCore(fd, opt = {}) {
         }
         return false
     }
+
+    //fd, posix之連結後接'..'者先展開為實際位置(R-FS-OVERLAP-01規則6): 列舉依作業系統之次序, 組各項目之路徑(path.resolve)則先依字面消去, 不展開則回傳之path指到另一資料夾; 其餘寫法不變
+    fd = realUpDiff(fd, { fs, path })
 
     //check
     canEnter(fd, true, '')

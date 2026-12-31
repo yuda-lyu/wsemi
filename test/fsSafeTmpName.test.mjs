@@ -16,7 +16,7 @@ import fsWriteBufferAtomic from '../src/fsWriteBufferAtomic.mjs'
 import { removeSandbox } from './tools/linkSandbox.mjs'
 
 
-//規則: R-FS-SAFE-01之暫存名(sgud/rule/rulebook_fssafe.md; 排程第917項第4項, dp916回饋#9)
+//規則: R-FS-SAFE-01之暫存名(sgud/rule/rulebook_fssafe_name.md; 排程第917項第4項, dp916回饋#9)
 //  1. 暫存名與目標同資料夾, 以「.<pid>-<時間戳base36>-<亂數>.tmp」結尾(此尾段完整保留, 唯一性同前版)
 //  2. 最末段之UTF-8位元組數不超過255; 目標名加尾段不超過者為「目標名+尾段」(同前版), 超過者自頭依碼位截短目標名之部分(不拆代理對)
 //  3. 最末段之分隔字元: Windows為'/'與反斜線, 其他平台只有'/'

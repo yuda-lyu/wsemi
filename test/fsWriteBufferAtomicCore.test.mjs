@@ -7,7 +7,7 @@ import fsWriteBufferAtomicCore from '../src/fsWriteBufferAtomicCore.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
-import { makeLink } from './tools/linkSandbox.mjs'
+import { makeLink, rmLink } from './tools/linkSandbox.mjs'
 import { stateErr } from './tools/fsErrExpect.mjs'
 
 
@@ -1084,7 +1084,7 @@ describe(`fsWriteBufferAtomicCore`, function() {
             assert.strict.deepStrictEqual(fs.readFileSync(join(outside, 'keep.txt'), 'utf8'), 'k') //連結之指向不變
             assert.strict.deepStrictEqual(count('unlinkSync'), 0)
             eq(rd(fp), OLD, 'target kept')
-            fs.rmdirSync(tmp)
+            rmLink(tmp)
         })
 
         it(`should re-check the target kind before every rename attempt: a target that became a folder after the first check is rejected with the kind message, without retrying (Windows EPERM is not a busy case here)`, function() {

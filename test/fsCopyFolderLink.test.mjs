@@ -4,7 +4,7 @@ import fs from 'fs'
 import fsCopyFolder from '../src/fsCopyFolder.mjs'
 import fsCopyFolderCore from '../src/fsCopyFolderCore.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
-import { makeLink, snapshot, listLinks, removeSandbox } from './tools/linkSandbox.mjs'
+import { makeLink, rmLink, snapshot, listLinks, removeSandbox } from './tools/linkSandbox.mjs'
 import { stateErr } from './tools/fsErrExpect.mjs'
 
 
@@ -93,7 +93,7 @@ for (let mode of modes) {
             let r1 = await call(fsCopyFolderCore, J('src'), J('tar'), { fs: fsPriv, path, useSync: mode.useSync })
             assert.deepStrictEqual(r1, { error: MSG_SRC })
             assert.strictEqual(fs.existsSync(J('tar')), false)
-            fs.rmdirSync(J('src', 'link')) //只移除連結本身
+            rmLink(J('src', 'link')) //只移除連結本身
             w(J('src', 'link', 'x'), 'FROM-SRC')
             let r2 = await call(fsCopyFolderCore, J('src'), J('tar'), { fs: fsPriv, path, useSync: mode.useSync })
             assert.deepStrictEqual(r2, { success: `done: ${J('tar')}` })

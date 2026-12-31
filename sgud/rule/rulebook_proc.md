@@ -38,6 +38,7 @@
 3. 其他平台: `env LC_ALL=C.UTF-8 TZ=UTC0 ps -A -o pid= -o ppid= -o rss= -o time= -o lstart= -o comm=`(UTF-8 使非 ASCII 行程名不被印成 `?`;UTC 使 `lstart` 無夏令重複時段之歧義,解析時以 GMT 讀;逐欄 `-o`).CIM 查詢只取所需屬性(`-Property`),不向 WMI 要 `CommandLine`.
 4. 失敗(無法啟動、逾時、離開碼非 0、缺邊界、筆數不符、任一列不合、空清單)非同步模式 reject 字串 `'process list query failed: <src> <原因>'`,同步模式(`opt.useSync: true`)拋 `Error`,`message` 同該字串(R-SYNC-ASYNC-01);**絕不回部分清單或空陣列**.
 5. 預設逾時 30000 毫秒(CIM 於高負載下可達數十秒).事件 `run`／`result`(含 `via` 與 `errorCode`)／`settle`;`errorCode` 之規則同 R-PORT-PIDS-01 規則 12.
+6. (2026-12-31,ws1708,晚於 1.9.132)Linux 之 `comm` 為主執行緒之名稱,Node 24 起設為 `MainThread`;`name` 為此值者改取 `/proc/<pid>/exe` 所指執行檔之檔名(`_execProcList.mjs` 之 `mainThreadNames`),讀不到者(他人之行程、已結束)原樣.其他名稱不讀 `/proc`.
 
 - 單一擁有者: `src/_execProcList.mjs`(指令、解析、判定、事件);執行函數沿用 `_execPortPids` 之 `runCmd`／`runCmdSync`.
 - 測試: `test/execProcessList.test.mjs`、`test/execProcessListUseSync.test.mjs`(注入輸出;procps 實機輸出夾具;本機實跑只讀、只對本測試所起之子行程送訊號;API 與 CIM 兩路徑比對,另含受限語言模式與 32 位元 PowerShell 之退回),工具 `test/tools/procListKit.mjs`.

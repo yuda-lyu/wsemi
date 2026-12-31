@@ -13,6 +13,7 @@ import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
 import zipStore from './tools/zipStore.mjs'
 import tgzStore from './tools/tgzStore.mjs'
 import { traceRec } from './tools/timeKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //防懸置上限用模組載入時保存之真實計時器
@@ -497,6 +498,7 @@ describe(`fsEnsureBins cross-process lock`, function() {
     })
 
     it(`should get a file extracted from split parts once when 3 processes get it at once (rule 19, D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('parts3')
         let { ks, rs, iHolder } = await runMany(root, mf([fFf()]), 3, `${RAW1}bin/ff.zip.001`)
         assert.strict.deepStrictEqual([1, 2, 3].map((i) => nHits(`${RAW1}bin/ff.zip.00${i}`)), [1, 1, 1])
@@ -518,6 +520,7 @@ describe(`fsEnsureBins cross-process lock`, function() {
     }).timeout(120000)
 
     it(`should lock each selected file separately with opt.names (rule 19, E1)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('names3')
         let m = mf([fTool(), fK6()])
         gate(P_TOOL)
@@ -659,9 +662,9 @@ describe(`fsEnsureBins cross-process lock`, function() {
             ['invalid', (L) => {
                 fs.mkdirSync(L, { recursive: true }) //無持有者紀錄
                 fs.utimesSync(L, past, past)
-            }],
+            }, true],
         ]
-        for (let [why, put] of cases) {
+        for (let [why, put, empty = false] of cases) {
             resetRoutes()
             let root = fx(`take-${why}`)
             let cacheRoot = path.join(root, 'bin-cache')
@@ -669,7 +672,9 @@ describe(`fsEnsureBins cross-process lock`, function() {
             let tr = traceRec()
             let r = await ens(mf([fTool()]), { pkgRoot: root, onTrace: tr.on })
             assert.strict.equal(fs.readFileSync(r['tool.exe']).equals(tool), true, why)
-            assert.strict.deepStrictEqual(tr.events.filter((e) => e.type.startsWith('lock-')).map((e) => [e.type, e.why]), [['lock-takeover', why]], why) //先接手、不等候
+            //先接手、不等候; 空之鎖資料夾於非Windows由建立鎖之改名直接取代(rename可取代空資料夾), 不經接手故無事件(本函數建立之鎖必含持有者紀錄, 不會是空的)
+            let want = empty && process.platform !== 'win32' ? [] : [['lock-takeover', why]]
+            assert.strict.deepStrictEqual(tr.events.filter((e) => e.type.startsWith('lock-')).map((e) => [e.type, e.why]), want, why)
             assert.strict.equal(nHits(P_TOOL), 1, why)
             assert.strict.deepStrictEqual(locksIn(cacheRoot), [], why)
         }
@@ -1202,6 +1207,7 @@ describe(`fsEnsureBins cross-process lock`, function() {
     })
 
     it(`should retry moving the extracted file into the cache when its <sha256> folder disappears just before (ENOENT; schedule 639)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('enoent-place')
         let fpFinal = path.join(root, 'bin-cache', sha(exe), 'k6.exe')
         let nPlace = 0
@@ -1292,6 +1298,7 @@ describe(`fsEnsureBins cross-process lock`, function() {
     })
 
     it(`should leave no temporary folder of a killed holder after a waiter takes over (multiple processes, zip; schedule 634 ①)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('orphan-killed')
         let cacheRoot = path.join(root, 'bin-cache')
         gate(P_K6)
@@ -1328,6 +1335,7 @@ describe(`fsEnsureBins cross-process lock`, function() {
     })
 
     it(`should rebuild the cache root and retry when it disappears before creating the work folder or the copy of the trunk manifest (schedule 639, rule 20)`, async function() {
+        needProgs(this, ['bsdtar'])
         //暫存夾: 建立時遇ENOENT(快取根剛被他程序之離線清除刪掉)一次 → 重建快取根再試, 照常取得
         let root = fx('enoent-work')
         let nWork = 0

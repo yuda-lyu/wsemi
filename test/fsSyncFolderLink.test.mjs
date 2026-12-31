@@ -5,7 +5,7 @@ import crypto from 'crypto'
 import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
 import fsSyncFolder from '../src/fsSyncFolder.mjs'
 import makeMemFs, { tmpOps } from './tools/memPathFs.mjs'
-import { makeLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
+import { makeLink, rmLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
 import { stateErr, sysErr } from './tools/fsErrExpect.mjs'
 
 
@@ -224,7 +224,7 @@ describe(`fsSyncFolder 實體檔案系統: 目標內之目錄連結與來源之�
         let r1 = await run(fsSyncFolder(J('src'), J('tar'), { fs: fsPriv() }))
         assert.deepStrictEqual(r1, rejected(MSG_SRC))
         assert.strictEqual(fs.existsSync(J('tar')), false)
-        fs.rmdirSync(J('src', 'link')) //只移除連結本身
+        rmLink(J('src', 'link')) //只移除連結本身
         w(J('src', 'link', 'x'), 'FROM-SRC')
         let r2 = await run(fsSyncFolder(J('src'), J('tar'), { fs: fsPriv() }))
         assert.deepStrictEqual(r2, resolved(true))

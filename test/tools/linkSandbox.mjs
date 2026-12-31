@@ -11,6 +11,17 @@ function makeLink(to, fp) {
 }
 
 
+//rmLink, 只移除目錄連結fp本身(其指向不動): Windows之junction以rmdirSync, 其他平台之符號連結以unlinkSync(rmdirSync對符號連結為ENOTDIR)
+function rmLink(fp) {
+    if (process.platform === 'win32') {
+        fs.rmdirSync(fp)
+    }
+    else {
+        fs.unlinkSync(fp)
+    }
+}
+
+
 //volumeGuidOf, 路徑所在磁碟區之GUID路徑('\\?\Volume{...}\'), 只Windows(mountvol列出不需系統管理員權限); 取不到者null
 function volumeGuidOf(fp) {
     if (process.platform !== 'win32') {
@@ -145,4 +156,4 @@ function removeSandbox(root) {
 }
 
 
-export { makeLink, makeMountLink, volumeGuidOf, snapshot, listLinks, removeSandbox }
+export { makeLink, rmLink, makeMountLink, volumeGuidOf, snapshot, listLinks, removeSandbox }

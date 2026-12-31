@@ -6,6 +6,7 @@ import execProcessPortPids from '../src/execProcessPortPids.mjs'
 import { ok, NS, PS, fakeExecAsync, CASES, recEvents, checkEvents } from './tools/portPidsKit.mjs'
 import { withGuard, fiveOnTrace, collectUnhandled } from './tools/execTraceKit.mjs'
 import { thrower } from './tools/codecThrown.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //規格(主控run01規劃,JSDoc): ①監聽列＝TCP、本地埠相符、遠端位址為萬用位址且遠端埠0、PID>0, 不依狀態欄; ②Windows先netstat, 查無時再以PowerShell確認(作業系統API GetExtendedTcpTable, 失敗時退回Get-NetTCPConnection), 兩者皆查無才判無人;
@@ -21,6 +22,7 @@ describe(`execProcessPortPids`, function() {
 
         for (let c of CASES) {
             it(`${c.name}`, async function() {
+                needProgs(this, ['lsof'])
                 let calls = []
                 let { evs, on } = recEvents()
                 //JSDoc: 事件皆於resolve或reject之前通知 -> settle事件當下Promise仍為pending
@@ -179,6 +181,7 @@ describe(`execProcessPortPids`, function() {
         })
 
         it(`fractional timeout works with real commands (same as sync version)`, async function() {
+            needProgs(this, ['lsof'])
             //小數之timeout無條件進位為整數; 於已關閉之埠查詢, 應確認無人而非失敗
             let srv = net.createServer()
             await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve))
@@ -203,6 +206,7 @@ describe(`execProcessPortPids`, function() {
 
         for (let host of ['0.0.0.0', '::']) {
             it(`listen on ${host}: found own pid, then none after close`, async function() {
+                needProgs(this, ['lsof'])
                 let srv = await listen(host)
                 if (srv === null) {
                     this.skip()

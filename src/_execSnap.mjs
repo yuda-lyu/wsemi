@@ -7,6 +7,7 @@
  */
 
 import isArrayLengthOk from './_arrayLength.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 //kMsg, 標記錯誤 → 固定訊息
@@ -69,7 +70,7 @@ function snapEnv(env) {
         let r = {}
         for (let k of Object.keys(env)) {
             let v = env[k]
-            r[k] = v === undefined ? undefined : toStr(v)
+            setOwnKey(r, k, v === undefined ? undefined : toStr(v))
         }
         return r
     }

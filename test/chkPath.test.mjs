@@ -285,7 +285,7 @@ describe(`chkPath opt.nonBlank (排程第895項B6、第876項)`, function() {
 
 describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function() {
 
-    //規則(R-CHKPATH-01, sgud/rule/rulebook_judge_nothrow.md): opt.file為true時須為可寫入之檔案路徑, 與寫入類fs函數之入口拒收同一判定(R-FS-PROTECTED-01之isProtectedFilePath)加最末段為單一檔名(isFileName之Windows嚴格規則); 只依字面
+    //規則(R-CHKPATH-01, sgud/rule/rulebook_judge_kind.md): opt.file為true時須為可寫入之檔案路徑, 與寫入類fs函數之入口拒收同一判定(R-FS-PROTECTED-01之isProtectedFilePath)加最末段為單一檔名(isFileName之Windows嚴格規則); 只依字面
     let MSG = 'invalid fp: must be a file path'
     let accept = [
         'C:\\x\\a.txt', 'a.txt', './a.txt', '..\\a.txt', 'x/y/a.txt', '/abs/a.txt', 'C:a.txt', '.hidden', 'a.b.c',

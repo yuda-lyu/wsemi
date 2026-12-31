@@ -179,7 +179,9 @@ describe(`folders that hold the working directory are not deleted (R-FS-PROTECTE
             let cwd = path.resolve('.')
             for (let fd of [cwd, path.dirname(cwd), cwd + path.sep]) {
                 let rec = recFs('dir')
-                assert.deepEqual(f(fd, { fs: rec.fs, path }), { error: MSG })
+                //工作目錄之上層即為根者(如工作目錄為'/w')先以受保護路徑拒收(R-FS-PROTECTED-01), 訊息為種類不合; 兩者皆先於任何列舉與刪除
+                let isRoot = path.dirname(fd) === fd
+                assert.deepEqual(f(fd, { fs: rec.fs, path }), { error: isRoot ? 'invalid fd: must be a folder or not exist' : MSG })
                 assert.deepEqual(rec.calls.filter(([m]) => DEL.includes(m)), [])
             }
         })

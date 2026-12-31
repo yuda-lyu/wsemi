@@ -8,6 +8,8 @@ import pickOpt from './_pickOpt.mjs'
 /**
  * 後端nodejs列舉指定資料夾下的全部資料夾
  *
+ * 非Windows之系統上，fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之path為其實際位置下之路徑
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFoldersInFolder.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fd 輸入欲列舉的資料夾字串，須為實體資料夾：fd本身為連結(符號連結、junction、掛載點型目錄連結)者不跟進，不論其所指為何皆同步拋出Error(訊息為'invalid fd: must be an existing folder')；要列舉連結所指之資料夾者，先以fsRealPath取其真實路徑再傳入：fsGetFoldersInFolder(fsRealPath(fd))，回傳各項之path以該真實路徑起算(fsRealPath於無法取得時回傳null，傳入即因路徑無效而拋錯)

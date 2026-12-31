@@ -291,7 +291,7 @@
 
 ### ws741 修正輪(2026-11-29,排程第 741 項;package.json version 1.9.86 之工作樹,未提交未發布)之現況:
 
-- `sgud/state/state_檔案原子複製與改名.md`(新增): 新增 `fsCopyFileSafe`、`fsRenameFileSafe`、`fsCopyFolderSafe`、`fsRenameFolderSafe`(各含 Core)與共用之 `_fsSafe`(R-FS-SAFE-01,`sgud/rule/rulebook_fssafe.md`);測試檔與已知缺口見該檔.
+- `sgud/state/state_檔案原子複製與改名.md`(新增): 新增 `fsCopyFileSafe`、`fsRenameFileSafe`、`fsCopyFolderSafe`、`fsRenameFolderSafe`(各含 Core)與共用之 `_fsSafe`(R-FS-SAFE-01,`sgud/rule/rulebook_fssafe.md`、`rulebook_fssafe_log.md`);測試檔與已知缺口見該檔.
 
 ### ws725 修正輪與收尾輪 ws725b(2026-11-29,排程第 725、728、731 項;ws725b 補 `fsTask`／`fsEvem` 之讀寫回報與 `fsWriteText`／`fsMergeFiles` 之硬連結目標;package.json version 1.9.85 之工作樹,未提交未發布)之現況:
 

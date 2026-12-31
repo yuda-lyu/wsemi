@@ -1,4 +1,4 @@
-//execTraceKit.mjs: execProcess、execProcessKillPid之觀察回調(opt.onTrace)測試共用, 規則見sgud/rule/rulebook_timer.md之R-TRACE-01
+//execTraceKit.mjs: execProcess、execProcessKillPid之觀察回調(opt.onTrace)測試共用, 規則見sgud/rule/rulebook_trace.md之R-TRACE-01
 //  recTrace: 以timeKit之traceRec為底, 另記每事件回調時之this與是否凍結(P4)
 //  fiveOnTrace: P3/P4之五種回調(未傳、紀錄器、拋錯、回傳rejection、非函數)
 //  collectUnhandled: 收集unhandledRejection

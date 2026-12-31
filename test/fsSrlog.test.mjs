@@ -34,22 +34,13 @@ describe(`fsSrlog`, function() {
         return _.trim(c)
     }
 
-    //for windows
+    //useLocRela之預設: 位置去除工作路徑, 各平台相同(以'/'起首)
     let t1 = `[/test/fsSrlog.test.mjs:27:9]
 abcꓹ 123ꓹ 4.56ꓹ {"xyz":["a","bc",true,{"xy":"z"}]}`
     t1 = _.trim(t1)
 
-    //for github
-    let t2 = `[home/runner/work/wsemi/wsemi/test/fsSrlog.test.mjs:27:9]
-abcꓹ 123ꓹ 4.56ꓹ {"xyz":["a","bc",true,{"xy":"z"}]}`
-    t2 = _.trim(t2)
-
     it(`should return '${t1}' when run test`, async function() {
-        let r = test()
-        let rr1 = t1
-        let rr2 = t2
-        let b = r === rr1 || r === rr2
-        assert.strict.deepStrictEqual(b, true)
+        assert.strict.deepStrictEqual(test(), t1)
     })
 
 })

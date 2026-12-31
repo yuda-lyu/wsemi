@@ -1,4 +1,4 @@
-import getDiagSecrets from './getDiagSecrets.mjs'
+import getDiagSecrets, { hasOtherKey } from './getDiagSecrets.mjs'
 import maskDiagText from './maskDiagText.mjs'
 import maskDiagCopy from './maskDiagCopy.mjs'
 import maskDiagErr from './maskDiagErr.mjs'
@@ -93,10 +93,10 @@ let build = (snap, base, extra) => {
         return maskDiagErr(v, ls.reject, pat)
     }
     diag.with = (src) => {
-        //併入之來源無法讀取(getDiagSecrets之結果帶失敗標記)時, 新diag之清單恆為取不到(fail-closed); 永不拋錯
+        //併入之來源無法讀取(getDiagSecrets之結果帶失敗標記)或含不認得之鍵(hasOtherKey: 寫錯鍵名之秘密不可靜默略過)時, 新diag之清單恆為取不到(fail-closed); 永不拋錯
         let ex = UNREADABLE
         try {
-            if (extra !== UNREADABLE) {
+            if (extra !== UNREADABLE && !hasOtherKey(src)) {
                 let add = toLists(getDiagSecrets(src))
                 ex = extra === null ? add : mergeLists(extra, add)
             }
@@ -126,11 +126,11 @@ let build = (snap, base, extra) => {
  * 否則logDetail且有getDetail→console[level](label, detail)；否則console[level](label)或console[level](label, safe)；先組好引數(取細節或遮罩拋錯者改為(label, '(unprintable)'))再呼叫console恰一次，console拋錯即放棄(不再寫第二次：寫出後才拋錯者亦只輸出一次)；console(可能被換成非同步記錄器)回傳之原生Promise同funLog之回傳標記已處理(不呼叫一般thenable之then)
  *
  * 回傳之diag另帶: diag.brief(err, opt)(getDiagBriefErr，用套件宣告之codes、types、nested；opt只讀其format，恰為'text'時回行內字串'(errType errCode)')、diag.shape(v, opt)(getDiagShape：資料值之形狀摘要，只輸出型別、長度與鍵名，永不輸出值，與秘密清單無關)、diag.mask(text)(對外文字之遮罩，用reject清單，不用路徑類樣式；非字串如Error依maskDiagErr之規則)、diag.copy(v)(maskDiagCopy，用detail清單)、diag.err(v)(maskDiagErr，用reject清單；對外reject、throw、'error'事件前必經)、
- * diag.with(src)(回傳併入額外秘密來源之新diag)
+ * diag.with(src)(回傳併入額外秘密來源之新diag；src為物件，鍵同getDiagSecrets之src：urls、username、password、paths、values、conns，如diag.with({ values: [token] })；undefined與null視為未給；其餘(直接給陣列、字串、數字、布林、函數等)，以及帶有上列以外之自有可列舉鍵而其值不是undefined、null者(如{ token: '…' }；此處之來源只為秘密而給，多出之鍵即可能為寫錯鍵名之秘密，故整個設定物件亦不可直接給，須取出所需之項)為無效，新diag之秘密清單視為取不到而fail-closed(見下段)，不拋錯)
  *
  * cfg之secrets讀自有或繼承(至Object.prototype止)之資料屬性；宣告類參數(codes、types、nested、patterns、safeKeys)無法讀取(已撤銷之Proxy等)者略過，不影響秘密清單
  *
- * fail-closed：秘密清單取不到(cfg或其原型為可偵測之Proxy、secrets為存取器〔含類別原型上之getter〕、secrets函數拋錯或回傳undefined/null/不合之值、清單為可偵測之Proxy或含存取器或可偵測之Proxy之項、來源無法讀取之getDiagSecrets結果、已撤銷之Proxy、with併入之來源無法讀取)時，
+ * fail-closed：秘密清單取不到(cfg或其原型為可偵測之Proxy、secrets為存取器〔含類別原型上之getter〕、secrets函數拋錯或回傳undefined/null/不合之值、清單為可偵測之Proxy或含存取器或可偵測之Proxy之項、來源無法讀取之getDiagSecrets結果、已撤銷之Proxy、with併入之來源無法讀取、不是物件、帶有其他鍵或其值之型別不合)時，
  * 細節為'(unprintable)'、diag.mask為***、diag.copy為[Uncopyable]、diag.err為new Error('***')(字串為***)；secrets函數、getDetail回傳之原生Promise標記已處理
  *
  * 已知限制: funLog與console回傳之原生Promise其constructor或species為拋錯之getter(或constructor為物件以外之值)者，經_pmMarkHandled之退路(暫設自有constructor為undefined後標記即還原)標記；仍無法標記者為自有constructor不可設定、物件不可擴充而無自有constructor、無util.types.isPromise之環境；species為使用端之建構子(如子類別)者，標記時依該建構子衍生Promise，其拒絕不在保證內；無util.types時Proxy不可偵測

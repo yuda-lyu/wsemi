@@ -4,6 +4,7 @@ import { fsErrSan } from './_fsErrMsg.mjs'
 import randStr from './_randStr.mjs'
 import isFileName from './isFileName.mjs'
 import { msgLone, msgBadChar } from './_winNameRule.mjs'
+import { realUpDiff } from './_fsUpSeg.mjs'
 
 
 //本檔為內部使用, 不由index匯出: genTmpFilePath之實作, 相依(fs、path、os、亂數、pid)由呼叫端注入, 供測試以替身驗證重試與失敗路徑(排程第920項b輪)
@@ -107,8 +108,8 @@ function tmpPathWith(ext, opt, deps) {
         return path.posix.join(fd, nameOf())
     }
 
-    //local, 本機絕對路徑(相對之fd以呼叫當下之工作目錄解析)
-    let fdAbs = path.resolve(fd === null ? os.tmpdir() : fd)
+    //local, 本機絕對路徑(相對之fd以呼叫當下之工作目錄解析); posix之fd(或系統暫存資料夾)於連結後接'..'者先展開為實際位置(R-FS-OVERLAP-01規則6), 否則path.resolve先依字面消去而落在另一資料夾
+    let fdAbs = path.resolve(realUpDiff(fd === null ? os.tmpdir() : fd, { fs, path }))
     if (!reserve) {
         return path.resolve(fdAbs, nameOf())
     }

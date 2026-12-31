@@ -57,6 +57,7 @@ import { maskUrlCred } from './_diagKit.mjs'
 import { fsErrCode, fsErrCause, fsErrSan } from './_fsErrMsg.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
+import { realUpDiff } from './_fsUpSeg.mjs'
 import fsDownloadFileVerifyCore from './fsDownloadFileVerifyCore.mjs'
 import envLookup from './_envLookup.mjs'
 import isPidAlive from './isPidAlive.mjs'
@@ -768,6 +769,7 @@ function buildCtx(opt, col) {
         }
         o.refs.push(resolve, join)
         o.path = { resolve: resolve.bind(pathRaw), join: join.bind(pathRaw) }
+        o.pathRaw = pathRaw //供toAbs讀其sep等(注入之path可只有resolve與join, 此時不展開)
 
         //env, 環境變數統一於此讀取(未給為不設定); 給了須為物件: env攜帶W_BIN_OFFLINE、W_BIN_MIRROR等安全相關設定, null、數字等無效值若當作「未給」會遮掉其中之離線設定而改連網, 故給了而無效即E_ARG拒絕(fail-closed)
         let env = get(opt, 'env')
@@ -778,7 +780,7 @@ function buildCtx(opt, col) {
         //原名一律先直接取值(只讀一次, 同修前); 僅Windows且無原名之自有可列舉鍵時才找大小寫變體(查找規則同getEnvValue之內部_envLookup: 取字典序第一個, 即子行程實收者); 讀取拋錯照拋(本try以E_ARG回報, fail-closed)
         let win32Env = get(globalThis, 'process.platform') === 'win32'
         //一律去除首尾空白(只有空白者視為未給): Windows命令列以set 名=值 &amp;&amp; …設定者, 值尾常帶一個空白
-        let envStr = (k) => {
+        let envRaw = (k) => {
             let v = get(env, k)
             if (v === undefined &amp;&amp; win32Env &amp;&amp; env !== undefined &amp;&amp; !Object.prototype.propertyIsEnumerable.call(env, k)) {
                 let r = envLookup(env, k, true)
@@ -786,11 +788,18 @@ function buildCtx(opt, col) {
                     v = r.value
                 }
             }
-            return typeof v === 'string' ? v.trim() : ''
+            return v
+        }
+        let toEnvStr = (v) => typeof v === 'string' ? v.trim() : ''
+        let envStr = (k) => toEnvStr(envRaw(k))
+        //envFlag, 開關類之變數: 注入之opt.env給原始布林或有限數字者取其文字再判(true、1同'true'、'1'), 不視為未給而照樣連網; 路徑與網址類(envStr)非字串者仍為未給
+        let envFlag = (k) => {
+            let v = envRaw(k)
+            return typeof v === 'boolean' || (typeof v === 'number' &amp;&amp; Number.isFinite(v)) ? String(v) : toEnvStr(v) //只讀一次
         }
         o.envCache = envStr('W_BIN_CACHE')
         o.envMirror = envStr('W_BIN_MIRROR')
-        o.envOffline = envStr('W_BIN_OFFLINE')
+        o.envOffline = envFlag('W_BIN_OFFLINE')
         o.envSystemRoot = envStr('SystemRoot') || envStr('SYSTEMROOT') || envStr('windir')
         o.envHost = envStr('COMPUTERNAME') || envStr('HOSTNAME') //跨程序鎖之持有者主機名(取不到為'': 視為同一主機), 快取夾為網路共用時他主機之PID不可查
 
@@ -898,7 +907,7 @@ function buildCtx(opt, col) {
     }
     catch (err) {}
 
-    //offline, 選項優先, 否則W_BIN_OFFLINE為1或true(不分大小寫)
+    //offline, 選項優先, 否則W_BIN_OFFLINE為1或true(不分大小寫; opt.env給布林true、數字1亦同, 見envFlag)
     let offline = typeof o.offline === 'boolean' ? o.offline : /^(1|true)$/i.test(o.envOffline)
 
     //mirror, 選項優先(空字串或只有空白為不使用; 其餘採用原值, 不去除首尾空白, 同opt.cacheDir), 否則W_BIN_MIRROR; 本地資料夾或http(s)基底網址
@@ -939,6 +948,9 @@ function buildCtx(opt, col) {
         }
     }
 
+    //toAbs, 套件根與快取夾之絕對路徑: posix之連結後接'..'者先展開為實際位置(R-FS-OVERLAP-01規則6; path.resolve與path.join先依字面消去, 不展開則讀寫另一資料夾), 其餘寫法不變
+    let toAbs = (p) => o.path.resolve(realUpDiff(p, { fs: o.fsRaw, path: o.pathRaw }))
+
     let fetchRaw = isfun(o.fetchRaw) ? o.fetchRaw : null
     return {
         fs: o.fs,
@@ -957,10 +969,10 @@ function buildCtx(opt, col) {
                 return globalThis.fetch(u, init)
             },
         onProgress: isfun(o.onProgress) ? o.onProgress : null,
-        pkgRoot: o.path.resolve(o.pkgRoot),
+        pkgRoot: toAbs(o.pkgRoot),
         names: o.names,
-        cacheDir: isStr(o.cacheDir) ? o.path.resolve(o.cacheDir) : '',
-        envCache: o.envCache !== '' ? o.path.resolve(o.envCache) : '',
+        cacheDir: isStr(o.cacheDir) ? toAbs(o.cacheDir) : '',
+        envCache: o.envCache !== '' ? toAbs(o.envCache) : '',
         mirrorKind,
         mirrorBase,
         offline,
@@ -1554,9 +1566,23 @@ function toBatches(members) {
 }
 
 
+//tarHint, 沒有bsdtar而改以PATH之tar解壓失敗時, 附於訊息之說明(缺少之程式與可安裝者), 無可說明者為空字串
+//  zip: GNU tar與BusyBox之tar皆不能解(tar本身即bsdtar之系統才能); tgz: GNU tar另需gzip, 以執行gzip確認是否存在(只於失敗後執行)
+async function tarHint(ctx, e, cwd, type) {
+    if (type === 'zip') {
+        return ': bsdtar of libarchive was not found and tar was used instead, but GNU tar and BusyBox tar can not read a zip file; install bsdtar (for example the package libarchive-tools)'
+    }
+    let r = await runTar(ctx, e.name, 'gzip', ['--version'], cwd)
+    if (r.enoent) {
+        return ': bsdtar of libarchive was not found and tar was used instead, but GNU tar needs gzip to read a .tar.gz file and gzip was not found either; install gzip or bsdtar (for example the package libarchive-tools)'
+    }
+    return ''
+}
+
+
 //tarRun, 於cwd以tar(Windows內建tar.exe即bsdtar)自arcRel(zip或tgz, tar依內容辨識)解出members至xRel; 參數皆為cwd內之相對路徑(不經命令列傳遞非ASCII之絕對路徑), 成員前加--
 //成員多時分批執行(每批成員參數總長至多ARGS_CAP字元, 免逾命令列上限; tgz每批各自自頭解壓縮一次), 每批各通知extract與extracted; 失敗拋E_EXTRACT(逾時而解壓程式未確認結束者帶workBusy)
-async function tarRun(ctx, e, cwd, arcRel, xRel, members, what) {
+async function tarRun(ctx, e, cwd, arcRel, xRel, members, what, type) {
     ctx.fs.mkdirSync(ctx.path.join(cwd, xRel), { recursive: true })
     let batches = toBatches(members)
     for (let batch of batches) {
@@ -1568,7 +1594,9 @@ async function tarRun(ctx, e, cwd, arcRel, xRel, members, what) {
         }
         let args = ['-x', '-f', arcRel, '-C', xRel, '--', ...batch]
         let r = null
+        let used = ''
         for (let prog of ctx.tarProgs) {
+            used = prog
             r = await runTar(ctx, e.name, prog, args, cwd)
             if (!r.enoent) {
                 break
@@ -1594,7 +1622,8 @@ async function tarRun(ctx, e, cwd, arcRel, xRel, members, what) {
             throw extractErr(ctx, e, what, `the extraction did not finish within the time budget (opt.totalMs)${r.exited ? '' : `, and the extraction program did not exit within ${KILL_WAIT_MS}ms after being terminated, the work folder is kept (see leftovers)`}`, undefined, r.exited ? { ...more } : { ...more, workBusy: true })
         }
         if (r.code !== 0) {
-            throw extractErr(ctx, e, what, `the extraction program exited with code ${r.code}`, undefined, more) //不附解壓程式之標準錯誤輸出(其文字帶出暫存夾與壓縮檔之路徑, V20)
+            let hint = used === 'tar' ? await tarHint(ctx, e, cwd, type) : ''
+            throw extractErr(ctx, e, what, `the extraction program exited with code ${r.code}${hint}`, undefined, more) //不附解壓程式之標準錯誤輸出(其文字帶出暫存夾與壓縮檔之路徑, V20)
         }
     }
 }
@@ -1623,7 +1652,7 @@ async function checkMember(ctx, e, fp, x, rel, file) {
 //extract, 於暫存夾內解出單一檔之成員(e.extract.member)並依清單extract校驗, 回傳解出之檔
 async function extract(ctx, e, work, arcRel) {
     let x = e.extract
-    await tarRun(ctx, e, work, arcRel, 'x', [x.member], 'the member')
+    await tarRun(ctx, e, work, arcRel, 'x', [x.member], 'the member', x.type)
     let fp = ctx.path.join(work, 'x', ...x.member.split('/'))
     await checkMember(ctx, e, fp, x, x.member, null)
     return fp
@@ -2782,7 +2811,7 @@ async function getBundle(ctx, b, dirB) {
                 continue //離線取不到
             }
             let what = rest.length === 1 ? 'a member' : `${rest.length} members of the archive`
-            await tarRun(ctx, b, cwd, arcRel, 'x', rest.map((f) => f.path), what)
+            await tarRun(ctx, b, cwd, arcRel, 'x', rest.map((f) => f.path), what, a.type)
             for (let f of rest) {
                 let fpX = ctx.path.join(cwd, 'x', ...segs(f))
                 await checkMember(ctx, b, fpX, f, f.path, f.path)
@@ -3422,6 +3451,8 @@ function setRejectText(e) {
  *
  * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid opt.cacheDir: must not contain a parent folder name with control characters or &lt;>:"|?*'。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.cacheDir: must not contain a lone surrogate'
  *
+ * 非Windows之系統上，opt.pkgRoot、opt.cacheDir與W_BIN_CACHE於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之路徑亦在其下；鏡像資料夾(opt.mirror、W_BIN_MIRROR)與清單檔本身之相對路徑則先依字面消去'..'
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs Github}(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs)
  * @memberOf wsemi
  * @param {Object|String} manifest 輸入清單物件(schema 1), 或其JSON檔路徑(相對路徑以opt.pkgRoot為基準)
@@ -3816,7 +3847,7 @@ export default fsEnsureBinsCore
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 11:31:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 18:40:44 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

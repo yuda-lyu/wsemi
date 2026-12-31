@@ -12,7 +12,7 @@ import kit from './_execProcList.mjs'
  *
  * 清單為一次查詢之快照；失敗不以部分清單代替：指令無法啟動、逾時、離開碼非0、輸出不完整或任一列無法解析、清單為空(至少應含查詢者本身)皆reject
  *
- * 欄位：pid、ppid為整數；name為映像名稱(Windows如'node.exe'，其中pid為0者為'System Idle Process'；Linux之comm取至多15字元(核心執行緒除外，如'kworker/u16:4-ext4-rsv-conversion'較長)；macOS取comm之完整路徑之檔名，comm亦可能為程序自訂之argv[0]或'(名稱)'形式)；不提供命令列；startMs為起始時間之毫秒時間戳，系統未提供者為null，Linux/macOS只到秒(Linux之ps以取整秒之開機時刻換算，可比實際早近2秒)；memBytes為常駐記憶體位元組數(Windows之工作集，Linux/macOS之rss)；cpuMs為使用者與核心之累計CPU時間毫秒(ps之time於Linux只到秒)
+ * 欄位：pid、ppid為整數；name為映像名稱(Windows如'node.exe'，其中pid為0者為'System Idle Process'；Linux之comm取至多15字元(核心執行緒除外，如'kworker/u16:4-ext4-rsv-conversion'較長)，comm為主執行緒之名稱而node 24起一律為'MainThread'，故該名稱者改取執行檔之檔名(如'node'；讀不到者，如他人之行程，仍為'MainThread'；給opt.exec者不改)；macOS取comm之完整路徑之檔名，comm亦可能為程序自訂之argv[0]或'(名稱)'形式)；不提供命令列；startMs為起始時間之毫秒時間戳，系統未提供者為null，Linux/macOS只到秒(Linux之ps以取整秒之開機時刻換算，可比實際早近2秒)；memBytes為常駐記憶體位元組數(Windows之工作集，Linux/macOS之rss)；cpuMs為使用者與核心之累計CPU時間毫秒(ps之time於Linux只到秒)
  * 判斷父子關係時須注意：Windows之ppid於父程序結束後仍留在子程序上而PID會回收，須另以startMs確認子程序不早於父程序
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessList.test.mjs Github}

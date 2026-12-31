@@ -226,7 +226,7 @@ function fsSrlog(opt = {}) {
 
                 //locInforRela
                 locInforRela = locInfor
-                locInforRela = strdelleft(locInforRela, 8) //去除「file:///」
+                locInforRela = strdelleft(locInforRela, path.sep === '\\' ? 8 : 7) //去除「file:///」; 非Windows者末一「/」為絕對路徑之根, 須保留才能對上工作路徑
                 // console.log('locInforRela(strdelleft)', locInforRela)
                 locInforRela = locInforRela.replace(fdSys, '')
                 // console.log('locInforRela(replace)', locInforRela)

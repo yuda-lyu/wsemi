@@ -13,7 +13,7 @@ import { CWD_MAX, isWinCwdLong } from './_winCwdLong.mjs'
 
 
 //execSpawnError, 輸入錯誤物件, 回傳{ code, message }, 缺code時為'UNKNOWN', 缺message時以code代之, 任何輸入皆不拋錯
-//  opt.cwd: 子進程之工作目錄; node以不存在(或非資料夾)之cwd spawn時回ENOENT而訊息指向執行檔, 故ENOENT且cwd非既存資料夾時改寫訊息指明cwd(碼仍為ENOENT, 分類不變)
+//  opt.cwd: 子進程之工作目錄; node以不存在(或非資料夾)之cwd spawn時回ENOENT而訊息指向執行檔, 故ENOENT且cwd非既存資料夾時改寫訊息指明cwd(碼仍為ENOENT, 分類不變); 非Windows之系統於cwd為檔案(或其上層為檔案)時回ENOTDIR, 亦改寫而碼一律為ENOENT, 使各平台之結果相同
 //    cwd為既存資料夾而過長者(Windows, 判定見_winCwdLong)同以ENOENT回報, 亦改寫訊息指明cwd過長; \\?\起首者改由系統以短路徑處理(實測可用), 其ENOENT無從分辨成因, 照原訊息
 //  cwd之判定以stat跟隨連結(junction、符號連結指向既存資料夾者為有效之cwd); 不用fsIsFolder, 其以lstat判定且連結一律為假, 會把有效之junction誤報為cwd不存在
 //  opt.fixed: 為true時, 帶錯誤碼之Node原生錯誤(真Error且code為英數字與底線之字串, 不含本套件E_起頭者, 判定同_fsErrMsg之fsErrCode)其message改為固定詞彙'operation failed (code ENOENT)', 不含執行檔路徑、參數名稱與環境變數之值(V20, R-EXEC-FAIL-01規則15; 同fs家族之W-23作法); 無錯誤碼者(呼叫端自拋之非Error值、已撤銷之Proxy等)與cwd不存在之說明依舊; 未給或非true時行為不變(execCli、execCliSession不傳)
@@ -32,7 +32,7 @@ function execSpawnError(err, opt = {}) {
         cwd = opt.cwd
     }
     catch (e) {}
-    if (code === 'ENOENT' && isestr(cwd)) {
+    if ((code === 'ENOENT' || code === 'ENOTDIR') && isestr(cwd)) {
         let bCwd = true
         try {
             bCwd = fs.statSync(cwd).isDirectory()
@@ -47,9 +47,9 @@ function execSpawnError(err, opt = {}) {
             bCwd = !(c === 'ENOENT' || c === 'ENOTDIR')
         }
         if (!bCwd) {
-            return { code, message: 'invalid cwd: must be an existing folder' }
+            return { code: 'ENOENT', message: 'invalid cwd: must be an existing folder' }
         }
-        if (process.platform === 'win32' && !cwd.startsWith('\\\\?\\') && isWinCwdLong(cwd, path)) {
+        if (code === 'ENOENT' && process.platform === 'win32' && !cwd.startsWith('\\\\?\\') && isWinCwdLong(cwd, path)) {
             return { code, message: `invalid cwd: must not be longer than ${CWD_MAX} characters on Windows` } //不含路徑
         }
     }

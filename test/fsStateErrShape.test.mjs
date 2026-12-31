@@ -4,7 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
-import { makeLink, removeSandbox, snapshot } from './tools/linkSandbox.mjs'
+import { makeLink, rmLink, removeSandbox, snapshot } from './tools/linkSandbox.mjs'
 import { errShape, stateShape, sysShape } from './tools/fsErrExpect.mjs'
 import { nativeErr, faultFs } from './tools/fsFaultKit.mjs'
 import { scanSource, scanDir } from './tools/fsStateMsgScan.mjs'
@@ -587,7 +587,7 @@ describe(`fsStateErrShape`, function() {
             for (let t of [J('n'), J('empty')]) { //整份複製與差異同步
                 await checkFail('fsSyncFolder', [J('src'), t], stateShape('invalid fdSrc: must not contain a link', 'EINVAL'))
             }
-            fs.rmdirSync(J('src', 'in'))
+            rmLink(J('src', 'in'))
             fs.mkdirSync(J('src', 'in'))
             fs.mkdirSync(J('n'))
             makeLink(J('d'), J('n', 'in'))
@@ -909,8 +909,8 @@ describe(`fsStateErrShape`, function() {
             assert.ok(r.files >= 116, `${r.files} files`) //前提: 確有掃到檔案類函數(1.9.127為116檔)
             assert.deepEqual(r.count, {
                 //直接交出字串者: 皆以字面拒收
-                'fsCleanFolderCore.mjs': { error: 1 }, //受保護路徑
-                'fsDeleteFolderCore.mjs': { error: 1 }, //受保護路徑
+                'fsCleanFolderCore.mjs': { error: 2 }, //受保護路徑: 原路徑, 及展開連結後之'..'所得之路徑
+                'fsDeleteFolderCore.mjs': { error: 2 }, //同上
                 'fsMergeFilesCore.mjs': { 'arg fsPlainErr': 1 }, //注入之fs所拋而沒有錯誤碼者
                 'fsRenameFolderCore.mjs': { error: 1, throw: 1 }, //具名管道; 既存之受保護路徑(同一式之另一支經fsStateErr)
                 'fsChkFileTargetCore.mjs': { return: 1 }, //判定類函數, 其契約即回傳說明字串

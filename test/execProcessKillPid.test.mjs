@@ -5,6 +5,7 @@ import execProcessKillPid from '../src/execProcessKillPid.mjs'
 import { runChildCase } from './tools/runChildCase.mjs'
 import { revoked, thrower } from './tools/codecThrown.mjs'
 import { withGuard, untilTrue, reapTree, waitExit, waitStdout, recTrace, fiveOnTrace, collectUnhandled } from './tools/execTraceKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 describe(`execProcessKillPid`, function() {
@@ -40,6 +41,7 @@ describe(`execProcessKillPid`, function() {
     }
 
     it(`should resolve with success message and actually terminate the process`, async function() {
+        needProgs(this, ['ps'])
         //JSDoc returns: resolve回傳成功訊息`pid[N] killed`; 子進程啟動以其輸出之就緒標記為準, kill後以子進程之exit事件為準(不以固定等待)
         let { child, ready, exited } = startChild(sReady)
         try {
@@ -60,6 +62,7 @@ describe(`execProcessKillPid`, function() {
     })
 
     it(`should accept pid as string (auto-converted to number)`, async function() {
+        needProgs(this, ['ps'])
         //JSDoc pid: Number|String; 同上, 以就緒標記與exit事件同步
         let { child, ready, exited } = startChild(sReady)
         try {
@@ -78,6 +81,7 @@ describe(`execProcessKillPid`, function() {
     })
 
     it(`should kill grandchild process tree (parent + grandchild both terminated)`, async function() {
+        needProgs(this, ['ps'])
         //JSDoc: 強制關閉指定PID程序及其子孫程序; 父node spawn子node, 父把子pid(以換行結尾)寫到stdout, 兩層都長活30s; 父子啟動以pid輸出為就緒標記, kill後父以exit事件、孫(非本行程之子行程, 無exit事件)以條件輪詢process.kill(pid,0)直到不存在(防懸置上限用真實計時器)
         //孫以detached啟動: Windows下libuv使非detached之子行程隨父node(job object)一併結束, 只殺父pid孫也會死, 無法分辨是否真的樹殺; detached者不在父之job內, 孫須靠tree-kill依親子關係遞迴才會被終止
         let script = [
@@ -173,13 +177,14 @@ describe(`execProcessKillPid`, function() {
         assert.strict.deepStrictEqual(typeof err === 'string' && err.startsWith(`pid[${fakePid}] kill failed: `), true)
     })
 
-    //--- 觀察回調(opt.onTrace): 事件語意與P3/P4(規則見sgud/rule/rulebook_timer.md之R-TRACE-01) ---
+    //--- 觀察回調(opt.onTrace): 事件語意與P3/P4(規則見sgud/rule/rulebook_trace.md之R-TRACE-01) ---
 
     describe(`觀察回調(opt.onTrace)`, function() {
 
         let toRes = (pm) => pm.then((v) => ({ s: 'resolve', v }), (v) => ({ s: 'reject', v }))
 
         it(`should notify start then done with the pid and notify done before the promise resolves`, async function() {
+            needProgs(this, ['ps'])
             //JSDoc onTrace: start為即將呼叫tree-kill(pid)、done為tree-kill回報成功而即將resolve(pid); 事件皆於resolve之前通知
             let { child, ready, exited } = startChild(sReady)
             let tr = recTrace({ guard: 12000 })
@@ -230,6 +235,7 @@ describe(`execProcessKillPid`, function() {
         })
 
         it(`should give the same results without onTrace, with a recording onTrace, and with a throwing, rejecting or invalid onTrace`, async function() {
+            needProgs(this, ['ps'])
             //R-TRACE-01 P3: 未傳觀察回調時行為不變; P4: 回調之拋錯與回傳之rejection不影響本函數、不產生未處理之rejection; 含殺存活子進程、pid非數字、opt不可讀(已撤銷之Proxy、onTrace之getter拋錯)與opt非物件
             let un = collectUnhandled()
             let rec = recTrace({ guard: 12000 })
@@ -273,6 +279,7 @@ describe(`execProcessKillPid`, function() {
         })
 
         it(`should notify frozen events of primitive fields fixed per type, with no receiver`, async function() {
+            needProgs(this, ['ps'])
             //JSDoc onTrace: 事件為凍結物件{ type, ... }, 欄位依type列舉且皆為原始值; 回調不帶接收者呼叫(R-TRACE-01 P4: 唯讀快照、最少欄位、不暴露內部可變狀態)
             let tr = recTrace({ guard: 12000 })
             let { child, ready, exited } = startChild(sReady)
@@ -335,6 +342,7 @@ describe(`execProcessKillPid`, function() {
         })
 
         it(`should kill the child process started by this test when pid is a decimal string with surrounding spaces, and report the converted number`, async function() {
+            needProgs(this, ['ps'])
             let { child, ready, exited } = startChild(sReady)
             try {
                 await withGuard(ready, 15000, 'child ready')
@@ -349,6 +357,7 @@ describe(`execProcessKillPid`, function() {
         })
 
         it(`should leave a live child untouched when the pid is invalid (the call after a rejected one still works)`, async function() {
+            needProgs(this, ['ps'])
             //無效pid不殺任何程序: 以本測試自己啟動之子進程為對象, 傳入其pid之無效寫法(小數、'0x'十六進位、陣列、尾綴雜字)後子進程仍存活, 再以有效pid殺之(0與負值只在攔截替身案測, 不對真實程序呼叫)
             let { child, ready, exited } = startChild(sReady)
             try {
@@ -391,6 +400,7 @@ describe(`execProcessKillPid opt.returnDetail, opt.timeout (排程第895項B5)`,
     let exited = (c) => new Promise((resolve) => c.exitCode !== null || c.signalCode !== null ? resolve() : c.once('exit', () => resolve()))
 
     it(`should keep the string result by default and for a non-boolean returnDetail`, async function() {
+        needProgs(this, ['ps'])
         for (let opt of [{}, { returnDetail: 'true' }, { returnDetail: 1 }]) {
             let c = spawnIdle()
             let r = await execProcessKillPid(c.pid, opt)
@@ -400,6 +410,7 @@ describe(`execProcessKillPid opt.returnDetail, opt.timeout (排程第895項B5)`,
     })
 
     it(`should resolve a detail object for success and for failure when returnDetail is true`, async function() {
+        needProgs(this, ['ps'])
         let c = spawnIdle()
         let r = await execProcessKillPid(c.pid, { returnDetail: true })
         await exited(c)
@@ -446,6 +457,7 @@ describe(`execProcessKillPid opt.returnDetail, opt.timeout (排程第895項B5)`,
     })
 
     it(`should treat an invalid timeout as absent`, async function() {
+        needProgs(this, ['ps'])
         let c = spawnIdle()
         assert.strict.deepStrictEqual(await execProcessKillPid(c.pid, { timeout: -5 }), `pid[${c.pid}] killed`)
         await exited(c)

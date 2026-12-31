@@ -7,6 +7,8 @@ import pickDiagOpt from './pickDiagOpt.mjs'
 /**
  * 後端nodejs刪除資料夾
  *
+ * 非Windows之系統上，路徑於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，與其他程式一致
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolder.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fd 輸入欲刪除資料夾路徑字串

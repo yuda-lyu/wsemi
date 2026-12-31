@@ -229,7 +229,7 @@ describe(`fsDeleteFolderSafe`, function() {
         })
 
         it(`should delete with the same trimmed path when fd ends with a separator ('w/', 'w\\')`, function() {
-            for (let sep of ['/', '\\']) {
+            for (let sep of process.platform === 'win32' ? ['/', '\\'] : ['/']) {
                 let d = dir()
                 let w = mkTree(d)
                 let s = seqFs('rmSync', [])
@@ -238,17 +238,44 @@ describe(`fsDeleteFolderSafe`, function() {
             }
         })
 
-        it(`should delete a read-only folder and read-only files inside it (wsemi does not change attributes)`, function() {
+        it(`should take a trailing backslash as part of the name outside Windows: 'w\\' is another folder and 'w' is kept`, function() {
+            if (process.platform === 'win32') {
+                this.skip() //Windows之反斜線為分隔字元, 見上案
+            }
+            let d = dir()
+            let w = mkTree(d)
+            assert.deepStrictEqual([fsDeleteFolderSafe(w + '\\'), fs.existsSync(w)], [{ success: 'folder does not exist: ' + w + '\\', absent: true }, true])
+            let w2 = mkTree(d, 'w\\')
+            assert.deepStrictEqual([fsDeleteFolderSafe(w + '\\'), fs.existsSync(w2), fs.existsSync(w)], [{ success: 'done: ' + w + '\\' }, false, true])
+        })
+
+        it(`should delete read-only files inside a folder (wsemi does not change attributes)`, function() {
+            let d = dir()
+            let w = mkTree(d)
+            fs.chmodSync(path.join(w, 'y.txt'), 0o444)
+            fs.chmodSync(path.join(w, 's', 'x.txt'), 0o444)
+            assert.deepStrictEqual([fsDeleteFolderSafe(w), fs.existsSync(w)], [{ success: 'done: ' + w }, false])
+        })
+
+        it(`should delete a read-only folder on Windows, and report EACCES elsewhere when a folder with content has no write permission (wsemi does not change attributes)`, function() {
             let d = dir()
             let w = mkTree(d)
             fs.chmodSync(path.join(w, 'y.txt'), 0o444)
             fs.chmodSync(path.join(w, 's'), 0o555)
             let r = fsDeleteFolderSafe(w)
+            let left = fs.existsSync(path.join(w, 's', 'x.txt'))
             if (fs.existsSync(w)) {
                 fs.chmodSync(path.join(w, 's'), 0o777)
-                fs.chmodSync(path.join(w, 'y.txt'), 0o666)
             }
-            assert.deepStrictEqual(r, { success: 'done: ' + w })
+            if (process.platform === 'win32') {
+                assert.deepStrictEqual([r, left], [{ success: 'done: ' + w }, false]) //資料夾之唯讀屬性不影響其內之刪除
+            }
+            else if (process.getuid() === 0) {
+                assert.deepStrictEqual([r, left], [{ success: 'done: ' + w }, false]) //root不受權限限制
+            }
+            else {
+                assert.deepStrictEqual([r.success, r.error.code, left], [undefined, 'EACCES', true]) //刪除項目須有其上層資料夾之寫入權限
+            }
         })
 
     })

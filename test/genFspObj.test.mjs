@@ -471,7 +471,8 @@ describe(`genFspObj`, function() {
                     }
                     eq(a, b, `${m} ${rel}`)
                     eq(await snap(async () => pickStat(await r.fs.promises[m.replace('Sync', '')](rel))), a)
-                    eq(pickStat(r.fs[m](`/${rel}`, { throwIfNoEntry: false })), pickStat(fs[m](real, { throwIfNoEntry: false })))
+                    let c = await snap(() => pickStat(fs[m](real, { throwIfNoEntry: false }))) //檔案之下之路徑: Node於Windows回undefined, 於Linux仍拋ENOTDIR(throwIfNoEntry只管ENOENT); 本函數各平台一律同Windows
+                    eq(pickStat(r.fs[m](`/${rel}`, { throwIfNoEntry: false })), c.code === 'ENOTDIR' ? 'undefined' : c)
                     a.code ? nErr++ : nOk++
                 }
             }

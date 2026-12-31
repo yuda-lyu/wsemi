@@ -1,6 +1,6 @@
 # 規則帳本: 破壞性變更(第 211 項起)
 
-本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(第 211～225 項: 2026-12-29,wb1930,晚於 1.9.129;第 226～232 項: 2026-12-30,wc1966,晚於 1.9.130;第 233～238 項: 2026-12-30,ws1973,晚於 1.9.131).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
+本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(第 211～225 項: 2026-12-29,wb1930,晚於 1.9.129;第 226～232 項: 2026-12-30,wc1966,晚於 1.9.130;第 233～238 項: 2026-12-30,ws1973,晚於 1.9.131;第 239～255 項: 2026-12-31,ws1708,晚於 1.9.132).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
 
 211.(wb1930;R-BIN-ENSURE-01 規則 26 與〈環境變數與鏡像網址之取用〉)`fsEnsureBins`、`fsEnsureBinsBudget` 之環境變數、鏡像與快取夾,舊 → 新(舊為 1.9.129):
    - **以前**: `missing` 之 `mirrorPath` 以所給之鏡像字串組成,與實際請求之網址可能不同;`opt.cacheDir` 只有空白者於 Linux、macOS 建立以空白為名之夾;`opt.mirror` 先去除首尾空白.
@@ -144,3 +144,96 @@
    - **以前**: 每個位元組寫成 4 個位元組,結果不是原內容之 base64,也不報錯.
    - **現在**: 為原內容之 base64,同本領域者.
    - **使用端要做什麼**: 不必改;以往存下之此類資料解開後每 4 個位元組取第 4 個即為原內容.
+
+239.(ws1708;R-NAME-SANITIZE-01 規則 9)`sanitizeFileName` 給 `maxLength` 而須截斷之名稱,舊 → 新:
+   - **以前**: 以碼位為單位截斷,組合字元、表情序列可能被切開.
+   - **現在**: 以使用者所見之一個字為單位.
+   - **不變**: 不須截斷者;不含多碼位字者(40,000 組亂數名稱逐字相同);沒有 `Intl.Segmenter` 之環境.
+   - **使用端要做什麼**: 以同一輸入重算檔名去找既有檔案者,改為保存當時所用之檔名.
+
+240.(ws1708;R-DIAG-01 規則 13)`getDiag` 之 `diag.with(src)` 與 `getDiagSecrets(src)` 給了而不是來源物件(陣列、字串、數字、布林、函數等),舊 → 新:
+   - **以前**: 當成沒有秘密,文字原樣輸出,沒有訊息.
+   - **現在**: 全部輸出為 `***`.
+   - **不變**: `undefined`、`null` 為未給;物件照列其已知鍵.其值之型別不合與其他鍵見第 255 項.
+   - **使用端要做什麼**: 給物件,如 `{ values: ['…'] }`.
+
+241.(ws1708;R-BIN-ENSURE-01 規則 27)`fsEnsureBins` 之 `opt.env.W_BIN_OFFLINE` 給布林或數字,舊 → 新:
+   - **以前**: 視為未給而連網.
+   - **現在**: 取其文字判定,`true` 與 `1` 為離線.
+   - **使用端要做什麼**: 不必改.
+
+242.(ws1708;R-KEYMAP-01)鍵名為 `__proto__` 之外來資料: `getDataFromExcelFileU8Arr` 之表頭、`treeObj` 之鍵、`execCliJsonRpc` 之方法名、`execProcess`／`execCli`／`execCliSession` 之 `opt.env`、`filepathToTree` 之 `opt.bindRoot`,舊 → 新:
+   - **以前**: 該鍵遺失而沒有訊息;`filepathToTree` 拋錯.
+   - **現在**: 為自有鍵,照常處理.
+   - **使用端要做什麼**: 不必改.
+
+243.(ws1708;R-FS-OVERLAP-01 規則 6)Linux、macOS 上路徑於連結之後接 `..` 者,`fsCleanFolder`、`fsDeleteFolder`、`fsDeleteFolderSafe`、列舉類(`fsTreeFolder`、`fsGetFilesInFolder`、`fsGetFoldersInFolder` 與附雜湊者)、`genTmpFilePath`、`fsEvem` 之 `opt.fd`,舊 → 新:
+   - **以前**: `..` 於部分步驟先依字面消去.
+   - **現在**: 以作業系統實際到達之資料夾為準,同其他檔案函數;列舉所回之 `path` 位於該資料夾之下.
+   - **不變**: Windows;沒有連結後接 `..` 者,回傳之路徑逐字相同.
+   - **使用端要做什麼**: 要字面消去者先以 `path.resolve` 處理.
+
+244.(ws1708;R-FS-PROTECTED-01)Linux、macOS 上 `fsRenameFolderSafe`、`fsCopyFolderSafe` 之目標最末段為 `..` 者,舊 → 新:
+   - **以前**: 該資料夾存在時照常執行.
+   - **現在**: 拒收,同 Windows.
+   - **使用端要做什麼**: 給該資料夾本身之路徑.
+
+245.(ws1708;R-EXEC-FAIL-01 規則 7)Linux、macOS 上 `opt.cwd` 為檔案者(`execProcess`、`execCli`、`execCliSession`、`execCliJsonRpc`),舊 → 新:
+   - **以前**: 代碼 `ENOTDIR` 與一般訊息.
+   - **現在**: 代碼 `ENOENT`,訊息 `invalid cwd: must be an existing folder`,同 Windows.
+   - **使用端要做什麼**: 不必改.
+
+246.(ws1708;R-FS-SAFE-01 規則 11)暫存檔或暫存資料夾於就位前被換成另一種項目者,舊 → 新:
+   - **以前**: Linux 可能為 `ENOTDIR`.
+   - **現在**: 各平台皆 `E_REPLACED`.
+   - **使用端要做什麼**: 不必改.
+
+247.(ws1708;R-PROC-LIST-01 規則 6)Linux 上 `execProcessList` 之 `name`,舊 → 新:
+   - **以前**: Node 24 之行程為 `MainThread`.
+   - **現在**: 為執行檔之檔名,如 `node`.
+   - **使用端要做什麼**: 不必改.
+
+248.(ws1708)Linux、macOS 上 `fsSrlog` 之 `useLoc`,舊 → 新:
+   - **以前**: 呼叫端位置為去掉開頭 `/` 之完整路徑.
+   - **現在**: 為相對於工作目錄之路徑,同 Windows.
+   - **使用端要做什麼**: 不必改;依此欄篩選舊紀錄者留意兩種寫法.
+
+249.(ws1708;R-DEP-MAJOR-01)相依套件 `diff` 由 9 升為 10,舊 → 新:
+   - **以前**: `strDiff` 回傳之 `diff` 各項,鍵 `count` 在 `added`、`removed` 之前;`domCompareText` 之 unified diff 之 `Index:` 列為標題原文.
+   - **現在**: `count` 在 `added`、`removed` 之後;標題含非 ASCII 字元、引號、反斜線或換行者,`Index:` 列改為加引號並跳脫(`---`、`+++` 兩列原已如此);標題以空白起訖者三列皆加引號.
+   - **不變**: 差異之內容、畫面上之標題、`arrDiff`.
+   - **使用端要做什麼**: 更新比對其文字或 JSON 之測試.
+
+250.(ws1708;R-MD-TABLE-01 規則 4)`mdTable` 之連結與圖片,網址以 `<` 與 `>` 包住而以英文字母、`/`、`!`、`?` 起首者(如 `[規格](<docs/a b.md>)`),舊 → 新:
+   - **以前**: 寫成 `[規格](&lt;docs/a b.md>)`,連結指到錯誤之網址或成為純文字.
+   - **現在**: 寫成 `[規格](docs/a%20b.md)`,連結有效.寫法不單純者照舊(見該條已知限制).
+   - **不變**: 不是連結之文字、以其他字元起首者、表格之欄列.
+   - **使用端要做什麼**: 不必改;比對輸出文字之測試須更新.
+
+251.(ws1708;R-MD-TABLE-01 規則 6 ③、⑤)`mdTable` 之格同時含強調記號或「][」與特定寫法之行內程式碼者(列於該規則),舊 → 新:
+   - **以前**: 程式碼內之標籤原樣;`marked` 第 18 版(「][」者含第 4 版)會使該標籤生效而表格提早結束.
+   - **現在**: 該格之行內程式碼內,標籤起首之 `<` 寫成 `&lt;`,各解析器照字面顯示,表格完整.
+   - **使用端要做什麼**: 不必改.
+
+252.(ws1708;R-MD-SECTION-01 規則 4)`mdGetSections` 於縮排 4 格以上之程式碼之後,緊接號碼不是 1 而以圍欄起首之清單項者,舊 → 新:
+   - **以前**: 該項被當成段落之文字,其程式碼區塊內之 `#` 可能算成標題,其後之標題可能漏掉.
+   - **現在**: 為清單項,標題與 `markdown-it` 相同.
+   - **使用端要做什麼**: 不必改.
+
+253.(ws1708;R-FS-OVERLAP-01 規則 6)Linux、macOS 上 `fsCopyFolder`、`fsCopyFolderSafe`、`fsRenameFolderSafe`、`fsSyncFolder`(與其 Core)之來源或目標,`..` 之前有一段不存在或為檔案者(`不存在/../a`),舊 → 新:
+   - **以前**: 視同 `a` 而照常執行.
+   - **現在**: 拒收而不動任何資料夾.來源為 `must be an existing folder`(`ENOENT`),目標為 `must be a folder or not exist`(`ENOENT` 或 `ENOTDIR`).
+   - **不變**: Windows;目標之上層尚未建立而不含這種 `..` 者(`新夾/子夾`)照常建立.
+   - **使用端要做什麼**: 不必改;要字面消去者先以 `path.resolve` 處理.
+
+254.(ws1708;R-FS-OVERLAP-01 規則 6、R-WATCH-ROOT-LINK-01、R-BIN-ENSURE-01 規則 28)Linux、macOS 上路徑於連結之後接 `..` 者,`fsWatchFolder`、`fsWatchFile`,與 `fsEnsureBins` 之 `opt.pkgRoot`、`opt.cacheDir`、`W_BIN_CACHE`,舊 → 新:
+   - **以前**: 先依字面消去,監看或使用另一資料夾.
+   - **現在**: 以作業系統實際到達之位置為準;事件之 `fp` 與回傳之路徑為該位置之絕對路徑.
+   - **不變**: Windows;沒有連結後接 `..` 者;鏡像資料夾與清單檔之路徑.
+   - **使用端要做什麼**: 要字面消去者先以 `path.resolve` 處理.
+
+255.(ws1708;R-DIAG-01 規則 13)`getDiagSecrets(src)` 所列之鍵給了而型別不合(`{ values: { a: '…' } }`、布林、函數),與 `diag.with(src)` 帶有其他鍵(`{ token: '…' }`),舊 → 新:
+   - **以前**: 當成沒有該項秘密,文字原樣輸出,沒有訊息.
+   - **現在**: 全部輸出為 `***`.
+   - **不變**: `getDiagSecrets` 可傳入整個設定物件,其餘之鍵不影響結果;值為 `undefined`、`null` 者為未給.
+   - **使用端要做什麼**: 秘密置於所列之鍵;`diag.with` 只給這些鍵.

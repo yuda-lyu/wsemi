@@ -1,3 +1,4 @@
+import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import assert from 'assert/strict'
@@ -72,6 +73,24 @@ describe('execStreamErr', function() {
             let execSpawnError = (await import(url('_execSpawnError'))).default
             let err = Object.assign(new Error('spawn nofile ENOENT'), { code: 'ENOENT', errno: -4058 })
             assert.deepEqual(execSpawnError(err, { cwd: process.cwd() }), { code: 'ENOENT', message: 'spawn nofile ENOENT' })
+        })
+
+        it('工作目錄過長但以\\\\?\\起首者不受該上限, 執行檔不存在之訊息不改指工作目錄(僅Windows)', async function() {
+            if (process.platform !== 'win32') {
+                this.skip()
+            }
+            let execSpawnError = (await import(url('_execSpawnError'))).default
+            let err = Object.assign(new Error('spawn nofile ENOENT'), { code: 'ENOENT', errno: -4058 })
+            let root = path.resolve('test/_tmp', `execStreamErrLong-${process.pid}`)
+            let fd = path.join(root, 'a'.repeat(150), 'b'.repeat(150))
+            fs.mkdirSync(fd, { recursive: true })
+            try {
+                assert.deepEqual(execSpawnError(err, { cwd: fd }).message, 'invalid cwd: must not be longer than 258 characters on Windows') //對照
+                assert.deepEqual(execSpawnError(err, { cwd: `\\\\?\\${fd}` }), { code: 'ENOENT', message: 'spawn nofile ENOENT' })
+            }
+            finally {
+                fs.rmSync(root, { recursive: true, force: true })
+            }
         })
     })
 

@@ -4,7 +4,7 @@ import assert from 'assert'
 import fsCopyFolderSafe from '../src/fsCopyFolderSafe.mjs'
 import fsCopyFolderSafeCore from '../src/fsCopyFolderSafeCore.mjs'
 import fsCopyFolderCore from '../src/fsCopyFolderCore.mjs'
-import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
+import { makeLink, rmLink, makeMountLink } from './tools/linkSandbox.mjs'
 import makeCapFs from './tools/capFs.mjs'
 import { trimSep } from '../src/_fsSafe.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkErr, mkRig, evOf } from './tools/fsSafeKit.mjs'
@@ -367,7 +367,7 @@ describe(`fsCopyFolderSafe`, function() {
             assert.deepStrictEqual(r.leftovers[0].error, stateErr('not removed: the folder was replaced by another entry', 'E_REPLACED')) //JSDoc: 已被他方換成另一項目(…已非實體資料夾〔被換成連結(含junction)、檔案等〕)者不刪除而記入leftovers; 原為'invalid fd: must be a folder or not exist'(第805項③)
             assert.ok(fs.lstatSync(swapped).isSymbolicLink())
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k']) //連結之指向不變
-            fs.rmdirSync(swapped)
+            rmLink(swapped)
             fs.rmSync(path.join(d, 'moved-stage'), { recursive: true })
         })
 
@@ -898,7 +898,7 @@ describe(`fsCopyFolderSafe`, function() {
             assert.ok(fs.lstatSync(info.fp).isSymbolicLink())
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k'])
             assert.deepStrictEqual(tree(path.join(d, 'moved-stage')), SRC_TREE)
-            fs.rmdirSync(info.fp)
+            rmLink(info.fp)
             fs.rmSync(path.join(d, 'moved-stage'), { recursive: true })
         })
 

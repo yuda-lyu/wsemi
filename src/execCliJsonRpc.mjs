@@ -10,6 +10,7 @@ import getOptReader from './_getOptReaderBase.mjs'
 import execOptRead from './_execOptRead.mjs'
 import execCliSession from './execCliSession.mjs'
 import isArrayLengthOk from './_arrayLength.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 //opt.timeoutMs: opt類數值參數(iseint, 帳本G17、R-OPT-VAL-01), 計時毫秒1~2147483647, 非預期改用預設120000
@@ -44,7 +45,7 @@ let RULE_TIMEOUT_MS = { fn: 'execCliJsonRpc', name: 'opt.timeoutMs', kind: 'eint
  * @param {Function} [opt.onNotify=undefined] 輸入伺服器通知(無id訊息)回調函數，格式為(msg)=>{}，預設undefined
  * @param {Function} [opt.onServerRequest=undefined] 輸入伺服器發給客戶端之請求(帶id且含method)回調函數，格式為(msg, session)=>{}，可用session.writeLine回覆，預設undefined
  * @param {Function} [opt.onStderr=undefined] 輸入stderr片段回調函數，格式為(chunk)=>{}，預設undefined。onNotify、onServerRequest、onStderr內拋出之錯誤不會被攔截，將成為未捕捉例外，請於回調內自行處理(該錯誤於回調返回後立即(微任務)原樣重拋，不影響其餘訊息之處理與本函數之結果)
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，原樣轉交execCliSession，事件即其工作階段之事件(type為spawn、data、write、stop、grace、timeout、kill、settle，欄位與時機見execCliSession之opt.onTrace，其中write為每則請求或通知寫入stdin一次，timeout之ms為本函數之timeoutMs，stop與grace之ms為exitGraceMs)，本函數自身無計時器亦不另通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數；opt.onTrace屬性本身不可讀(getter拋錯)與onStderr相同，errorType為params，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，原樣轉交execCliSession，事件即其工作階段之事件(type為spawn、data、write、stop、grace、timeout、kill、settle、exit，欄位與時機見execCliSession之opt.onTrace，其中write為每則請求或通知寫入stdin一次，timeout之ms為本函數之timeoutMs，stop與grace之ms為exitGraceMs；exit只於子進程被強制定案後才真正結束時通知，可能晚於本函數之resolve)，本函數自身無計時器亦不另通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數；opt.onTrace屬性本身不可讀(getter拋錯)與onStderr相同，errorType為params，預設null
  * @returns {Promise} 回傳Promise，resolve回傳結果物件，內含ok(是否全部成功布林值)、results(以method為鍵之result物件，失敗者為null)、responses(依序之回應陣列，每項為{ id, method, result, error })、error(錯誤訊息字串，成功時為空字串)、errorType(錯誤類型字串: params(參數錯誤，含輸入不可讀與params無法序列化)、notfound(子進程未能啟動，如命令不存在、npm shim之入口檔不存在、非有效執行檔、權限不足、cwd不存在、交execCliSession之cwd、env、exitGraceMs之值不可讀，args之元素不可讀(含陣列Proxy之length不可信者)；error為'<method>: invalid args: must be a readable array'或'<method>: invalid opt.env: must be a readable object'等固定訊息)、timeout(逾時)、exit(已啟動之子進程於回應前結束)、rpc(回應含error)，成功時為空字串)、durationMs(耗時毫秒)、exitCode(子進程離開碼)
  * @example
  * //need test in nodejs
@@ -354,7 +355,7 @@ async function execCliJsonRpc(command, args = [], requests = [], opt = {}) {
         //回應
         let msg = got.msg
         if ('error' in msg && msg.error !== null && msg.error !== undefined) {
-            results[method] = null
+            setOwnKey(results, method, null)
             responses.push({ id, method, result: null, error: msg.error })
             if (!continueOnError) {
                 let em = get(msg, 'error.message')
@@ -363,7 +364,7 @@ async function execCliJsonRpc(command, args = [], requests = [], opt = {}) {
             }
             continue
         }
-        results[method] = msg.result
+        setOwnKey(results, method, msg.result)
         responses.push({ id, method, result: msg.result, error: null })
     }
 

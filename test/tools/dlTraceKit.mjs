@@ -1,4 +1,4 @@
-//dlTraceKit.mjs: fsDownloadFileVerify(Core)之觀察回調(opt.onTrace)測試共用, 規則見sgud/rule/rulebook_timer.md之R-TRACE-01
+//dlTraceKit.mjs: fsDownloadFileVerify(Core)之觀察回調(opt.onTrace)測試共用, 規則見sgud/rule/rulebook_trace.md之R-TRACE-01
 //  mkRec: 以timeKit之traceRec為底, 另記每事件通知當下之Date.now()(假時鐘下為虛擬時刻), 供斷言「計時器重設後恰隔stallMs才觸發」等時間本身即規格者
 //  advanceUntil: 假時鐘下逐步推進直到條件成立(或到上限), 回傳實際推進毫秒數與條件是否成立; 事件來自真實I/O(本機HTTP、檔案)時, 由條件(事件已收到)決定何時停止, 不假設I/O耗時
 //  fiveOnTrace: P3/P4之五種回調(未傳、紀錄器、拋錯、回傳rejection、非函數)

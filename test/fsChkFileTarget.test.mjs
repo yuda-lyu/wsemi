@@ -6,7 +6,7 @@ import fsChkFileTarget from '../src/fsChkFileTarget.mjs'
 import fsChkFileTargetCore from '../src/fsChkFileTargetCore.mjs'
 import chkPath from '../src/chkPath.mjs'
 import fsWriteText from '../src/fsWriteText.mjs'
-import { makeLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
+import { makeLink, rmLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
 
 let __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -215,7 +215,8 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
 
         it(`opt.nameMax只有原始布林false關閉; 非布林、非一般物件、讀取拋錯之opt取預設true(K3)`, function() {
             let ng = at('d', 'a'.repeat(256))
-            assert.strict.strictEqual(fsChkFileTarget(ng, 'fp', { nameMax: false }), '')
+            //關閉後不檢查長度, 只依目前之狀態判定: Windows對過長之名稱回不存在(可寫入之判定), 其他平台取狀態即得ENAMETOOLONG(取不到狀態者為種類不合之說明)
+            assert.strict.strictEqual(fsChkFileTarget(ng, 'fp', { nameMax: false }), process.platform === 'win32' ? '' : MSG_FILE)
             for (let v of [true, undefined, null, 0, '', 'false', new Boolean(false)]) { // eslint-disable-line no-new-wrappers
                 assert.strict.strictEqual(fsChkFileTarget(ng, 'fp', { nameMax: v }), MSG_LONG, String(v))
             }
@@ -582,7 +583,7 @@ describe(`fsChkFileTarget、fsChkFileTargetCore(R-FS-TARGET-01)`, function() {
             fs.mkdirSync(at('pairTo'))
             chkBoth(fp, '')
             fs.rmdirSync(at('pairTo'))
-            fs.rmdirSync(fd)
+            rmLink(fd)
             chkBoth(fp, '')
         })
 

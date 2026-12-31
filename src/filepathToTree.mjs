@@ -19,6 +19,7 @@ import isfun from './isfun.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
 import { throwCallError } from './_callUser.mjs'
 import haskey from './haskey.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 /**
@@ -955,8 +956,8 @@ function filepathToTree(fps, opt = {}) {
                         data,
                     }
                 }
-                kpLv[id] = r
-                kpBy[id] = v.ind //建立此路徑之項目
+                setOwnKey(kpLv, id, r) //id取自路徑與opt.bindRoot, 可為__proto__
+                setOwnKey(kpBy, id, v.ind) //建立此路徑之項目
 
                 //push, 新增項目所儲存指標為ind
                 fpsNormalize.push({
@@ -1123,9 +1124,9 @@ function filepathToTree(fps, opt = {}) {
 
     //kpPathFd, kpPath, 從上層開始建構folder, file之後再建
     let kpPathFd = {}
-    kpPathFd[bindRootTemp] = `0.children` //儲存自己子資料夾路徑, 預建root故為第1個也只有1個
+    setOwnKey(kpPathFd, bindRootTemp, `0.children`) //儲存自己子資料夾路徑, 預建root故為第1個也只有1個
     let kpPath = {}
-    kpPath[bindRootTemp] = `0` //儲存自己(資料夾)路徑
+    setOwnKey(kpPath, bindRootTemp, `0`) //儲存自己(資料夾)路徑
     for (let i = 2; i <= nsMaxFd; i++) { //有root在故從2開始
 
         //data
@@ -1170,8 +1171,8 @@ function filepathToTree(fps, opt = {}) {
 
                 //save
                 let c = `${k}.${size(chds) - 1}`
-                kpPathFd[v.id] = `${c}.children` //儲存自己子資料夾路徑
-                kpPath[v.id] = c //儲存自己(資料夾)路徑
+                setOwnKey(kpPathFd, v.id, `${c}.children`) //儲存自己子資料夾路徑
+                setOwnKey(kpPath, v.id, c) //儲存自己(資料夾)路徑
 
             }
 
@@ -1225,8 +1226,8 @@ function filepathToTree(fps, opt = {}) {
 
                 //save
                 let c = `${k}.${size(chds) - 1}`
-                kpPathFl[v.id] = c //儲存自己檔案路徑
-                kpPath[v.id] = c //儲存自己(檔案)路徑
+                setOwnKey(kpPathFl, v.id, c) //儲存自己檔案路徑
+                setOwnKey(kpPath, v.id, c) //儲存自己(檔案)路徑
 
             }
 

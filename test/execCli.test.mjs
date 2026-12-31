@@ -874,13 +874,14 @@ describe(`execCli 觀察回調(R-TRACE-01)`, function() {
             let r = await p
             assert.strict.deepStrictEqual(tr.events.slice(at + 2), [{ type: 'settle', reason: 'stuck', code: null, signal: null }, { type: 'done', n: 1, ok: false, reason: 'exhausted' }]) //恰滿3000ms: 強制定案, 其後即done
             assert.strict.deepStrictEqual([r.ok, r.code, r.error], [false, null, 'TIMEOUT after 5s(子進程未能結束)'])
-            //定案後釋放: 孫行程結束使close遲到, 不再通知
+            //定案後釋放: 孫行程結束使close遲到, 只通知一次exit(R-EXEC-EXIT-01), 沒有其他事件
             clock.restore()
             let n = tr.events.length
             assert.strict.deepStrictEqual(await killPid(gpid), true)
+            await tr.wait((e) => e.type === 'exit', n)
             await new Promise((resolve) => setImmediate(resolve))
             await new Promise((resolve) => setImmediate(resolve))
-            assert.strict.deepStrictEqual(tr.events.length, n)
+            assert.strict.deepStrictEqual(tr.events.slice(n), [{ type: 'exit', pid: sp.pid, code: 0, signal: null }])
         }
         finally {
             clock.restore()

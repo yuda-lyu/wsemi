@@ -8,6 +8,7 @@ import isbol from './isbol.mjs'
 import isfun from './isfun.mjs'
 import pickOpt from './_pickOpt.mjs'
 import { throwCallError } from './_callUser.mjs'
+import setOwnKey from './setOwnKey.mjs'
 
 
 //performance for traverseObj and runObj
@@ -118,7 +119,7 @@ function traverseObj(data, f, keepSymbols = false) {
                 v = f(v, k, t)
                 v = traverse(v, k)
                 nowKey.pop()
-                o[k] = v
+                setOwnKey(o, k, v) //鍵為外來字串(如JSON.parse所得之__proto__), 直接指派會遺失
             })
             return o
         }

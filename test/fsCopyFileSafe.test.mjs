@@ -6,7 +6,7 @@ import fsCopyFileSafeCore from '../src/fsCopyFileSafeCore.mjs'
 import fsCopyFileCore from '../src/fsCopyFileCore.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import chkFsResult from '../src/chkFsResult.mjs'
-import { makeLink, makeMountLink } from './tools/linkSandbox.mjs'
+import { makeLink, rmLink, makeMountLink } from './tools/linkSandbox.mjs'
 import { mkRoot, rmRoot, put, tree, tmpsIn, holdOpen, mkErr, thrower, counted, mkRig, evOf } from './tools/fsSafeKit.mjs'
 import { recFs, PROTECTED } from './tools/fsDelSafeKit.mjs'
 import crypto from 'crypto'
@@ -475,7 +475,7 @@ describe(`fsCopyFileSafe`, function() {
             assert.ok(fs.lstatSync(info.tmp).isSymbolicLink())
             assert.deepStrictEqual(tree(path.join(d, 'outside')), ['f keep.txt=k']) //連結之指向不變
             assert.strictEqual(rd(path.join(d, 't.txt')), 'o')
-            fs.rmdirSync(info.tmp)
+            rmLink(info.tmp)
         })
 
         it(`fsCopyFileSafe (built-in fs): should report a temp file replaced by a folder at the commit attempt as 'replaced by another entry' (接線)`, function() {

@@ -15,6 +15,7 @@ import { realPathWith } from './fsRealPathCore.mjs'
 import { rePipe, isMissing, statOrNull, dirKind, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
 import { fsLastName } from './_fsParentDir.mjs'
 import holdsCwd, { MSG_CWD } from './_fsHoldsCwd.mjs'
+import { realUpExist } from './_fsUpSeg.mjs'
 import { tmpNameOf } from './_tmpName.mjs'
 import sleepSync from './_sleepSync.mjs'
 import delay from './delay.mjs'
@@ -526,8 +527,8 @@ function renameSameEntry(fpOld, fpNew, isDir, id, st) {
     let msg = isDir ? MSG_DIR_NOT_COMMITTED : MSG_FILE_NOT_COMMITTED
     st.why = 'rename'
     retryBusy(() => {
-        chkMoveId(fpOld, id, fs, msg)
-        chkMoveId(fpNew, id, fs, msg)
+        chkMoveId(fpOld, id, isDir, fs, msg)
+        chkMoveId(fpNew, id, isDir, fs, msg)
         fs.renameSync(fpOld, fpNew)
     }, { retries, trace, step: 'commit' })
     st.why = 'renamed'
@@ -632,9 +633,9 @@ function deleteSafe(p, opt, isDir, fixed) {
             res = { error: msg }
         }
         else {
-            let tar = isDir ? trimSep(p, path) : p
+            let tar = isDir ? realUpExist(trimSep(p, path), { fs, path }) : p //資料夾版: posix之路徑含'..'者先展開為實際位置(R-FS-OVERLAP-01規則6, 同fsDeleteFolderCore)
             why = 'delete'
-            let { out, kind } = removeEntry(tar, { isDir, fs, join: isDir ? (a, b) => path.join(a, b) : null, retries, trace, step: 'delete', guard: isDir ? () => holdsCwd(tar, { fs, path }) : null })
+            let { out, kind } = isDir && isProtectedPath(tar) ? { out: 'kind', kind: 'other' } : removeEntry(tar, { isDir, fs, join: isDir ? (a, b) => path.join(a, b) : null, retries, trace, step: 'delete', guard: isDir ? () => holdsCwd(tar, { fs, path }) : null })
             why = out
             if (out === 'guard') {
                 why = 'prepare' //工作目錄本身或其上層(R-FS-PROTECTED-02), 同受保護路徑
@@ -694,13 +695,25 @@ function removeOwned(fp, isDir, st, id = null) {
 }
 
 
-//chkMoveId, 資料夾就位(commit)與移回(restore)之每次嘗試於rename之前(該次'attempt'事件之後)比對所記之識別(第802項②, 比照commitTmp之暫存檔識別): id非null而項目仍在且dev與ino不同者(已被他方換成另一項目)拋訊息msg、代碼E_REPLACED之狀態不合(非占用類, retryBusy不重試); id為null(取不到)者不比對; 已不存在者交由rename回報; 只縮小而不能消除路徑式操作之競態(比對與rename之間)
-function chkMoveId(fp, id, fs, msg) {
+//isOwned, 狀態s(bigint, 非null)是否仍為本次所記之項目: 識別鍵(dev與ino)相同且種類未變(isDir為true者須為資料夾, false者須為一般檔案)
+//  種類須併看: 刪除後立即新建者可取得同一ino(Linux之ext4、overlayfs等), 只比dev與ino分不出檔案已被換成資料夾; 同種類而取得同一ino者仍分不出(R-FS-SAFE-01之已知限制)
+//  s由注入之fs回傳而無該判定方法者只比識別鍵
+function isOwned(s, id, isDir) {
+    if (fileId(s) !== id) {
+        return false
+    }
+    let m = isDir ? 'isDirectory' : 'isFile'
+    return typeof s[m] !== 'function' || s[m]()
+}
+
+
+//chkMoveId, 資料夾就位(commit)與移回(restore)之每次嘗試於rename之前(該次'attempt'事件之後)比對所記之識別(第802項②, 比照commitTmp之暫存檔識別): id非null而項目仍在且dev與ino不同或種類已變者(isOwned; 已被他方換成另一項目)拋訊息msg、代碼E_REPLACED之狀態不合(非占用類, retryBusy不重試); id為null(取不到)者不比對; 已不存在者交由rename回報; 只縮小而不能消除路徑式操作之競態(比對與rename之間)
+function chkMoveId(fp, id, isDir, fs, msg) {
     if (id === null) {
         return
     }
     let s = statOrNull(fp, { fs }, { bigint: true })
-    if (s !== null && fileId(s) !== id) {
+    if (s !== null && !isOwned(s, id, isDir)) {
         throw fsStateErr(msg, 'E_REPLACED')
     }
 }
@@ -778,7 +791,7 @@ function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '
             if (k !== 'none') {
                 throw tarErr(k)
             }
-            chkMoveId(from, fromId, fs, msgNotCommitted)
+            chkMoveId(from, fromId, isDir, fs, msgNotCommitted)
             fs.renameSync(from, to)
         }, { retries, trace, step: 'commit' })
     }
@@ -786,7 +799,7 @@ function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '
         if (bak !== '') {
             try {
                 retryBusy(() => {
-                    chkMoveId(bak, bakId, fs, msgNotRestored) //移開者已被他方換掉者不移回(他方之項目不得被搬到目標)
+                    chkMoveId(bak, bakId, isDir, fs, msgNotRestored) //移開者已被他方換掉者不移回(他方之項目不得被搬到目標)
                     if (targetKind(to, { fs }) !== 'none') {
                         throw fsStateErr(MSG_DIR_RESTORE_TAKEN, 'EEXIST') //目標已被他方放入項目者不移回(不蓋掉他方之項目)
                     }
@@ -812,7 +825,7 @@ function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '
 
 //commitTmp, 以本次建立之暫存檔改名取代目標檔(原子寫入家族與fsCopyFileSafeCore共用; step 'commit', 經retryBusy之占用類重試), 每次嘗試於rename之前(該次'attempt'事件之後)重判(774b外審sol R11):
 //  ①目標種類(targetKind, 不跟進連結): 'none'、'file'以外(資料夾、連結、特殊項目)拋訊息msgKind之狀態不合(wantErr; msgKind為函數者以(種類)取得錯誤), 不重試(Windows之rename遇資料夾、junction亦回EPERM, 不得當成占用而重試: EPERM兼指種類不合)
-//  ②暫存檔之識別: 已非本次建立者(被他方換掉)拋MSG_TMP_REPLACED(代碼E_REPLACED), 不就位他方之內容(其後之清除依removeOwned之比對不刪而記入leftovers); 已不存在者交由rename回報
+//  ②暫存檔之識別: 已非本次建立者(被他方換掉; 含種類已非一般檔案, isOwned)拋MSG_TMP_REPLACED(代碼E_REPLACED), 不就位他方之內容(其後之清除依removeOwned之比對不刪而記入leftovers); 已不存在者交由rename回報
 //    取不到暫存檔之狀態者(lstatSync拋錯)拋該錯誤而不就位, 占用類重試後仍取不到即失敗; 建立後未取得識別(st.tmpId為null)者亦須取得狀態, 以該次之識別補記, 檔案系統不提供ino者無從比對而照常就位
 //  兩項只縮小而不能消除路徑式操作之競態(重判與rename之間)
 //  chk(選配, fsCopyFileSafeCore之opt.expected): 同樣於每次嘗試之rename之前呼叫, 拋錯即不改名(內容之驗證緊接改名, 觀察回調或重試等候期間之原地改寫亦擋下)
@@ -827,7 +840,7 @@ function chkCommit(tmp, fp, st, msgKind) {
     if (st.tmpId === null) {
         st.tmpId = fileId(s)
     }
-    else if (s !== null && fileId(s) !== st.tmpId) {
+    else if (s !== null && !isOwned(s, st.tmpId, false)) {
         throw fsStateErr(MSG_TMP_REPLACED, 'E_REPLACED')
     }
 }

@@ -7,7 +7,7 @@ import chkFsWinName from './_chkFsWinName.mjs'
 import { fsStateErr } from './_fsErrMsg.mjs'
 import { MSG_COPY_SRC_LINK, MSG_COPY_TAR_LINK, rePipe, isProtectedPath, chkCopyTree } from './_fsLink.mjs'
 import { MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
-import realUp from './_fsUpSeg.mjs'
+import { realUpExist, upCode } from './_fsUpSeg.mjs'
 import { trimSep, tmpPathOf, readCoreOpt, entryOf, wantErr, targetKind, commitReplace, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
@@ -61,15 +61,20 @@ function work(fpSrc, fpTar, opt, st, fixed) {
     }
 
     //check, 來源與目標相同或互相包含拒收(R-FS-OVERLAP-01; 暫存資料夾與移開之舊目標同在目標之上層, 不在來源之內)
-    //  posix之路徑含'..'者先展開為實際位置(同fsCopyFolderCore), 其後皆用之; 成功訊息仍為所給之路徑
-    fpSrc = realUp(fpSrc, { fs, path })
-    let tar = realUp(trimSep(fpTar, path), { fs, path })
+    //  posix之路徑含'..'者先展開為實際位置(同fsCopyFolderCore), 其後皆用之; 目標之'..'之前有一段不存在或為檔案者拒收(作業系統到不了, 不可當成尚未建立); 成功訊息仍為所給之路徑
+    fpSrc = realUpExist(fpSrc, { fs, path })
+    let tarRaw = trimSep(fpTar, path)
+    let code = upCode(tarRaw, { fs, path })
+    if (code !== null) {
+        return { error: fsStateErr(MSG_TAR_KIND, code) }
+    }
+    let tar = realUpExist(tarRaw, { fs, path })
     if (isOverlap(fpSrc, tar, { fs, path })) {
         return { error: fsStateErr(MSG_COPY_OVERLAP, 'EINVAL') }
     }
 
-    //check, 受保護路徑(R-FS-PROTECTED-01)不取其狀態, 依字面拒收; 位於重疊判定之後
-    if (isProtectedPath(tar)) {
+    //check, 受保護路徑(R-FS-PROTECTED-01)不取其狀態, 依字面拒收; 位於重疊判定之後; 展開前後之寫法皆判定(所給者最末段為'..'時, 展開後已看不出)
+    if (isProtectedPath(tarRaw) || isProtectedPath(tar)) {
         return { error: msgTar }
     }
 
@@ -146,6 +151,8 @@ function work(fpSrc, fpTar, opt, st, fixed) {
  * 已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者回傳該錯誤，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；就位前之重判與rename之間目標才出現者，Windows回EPERM(重試時重判即以上述種類訊息失敗)，其他平台之rename可取代空資料夾；舊目標之移開(backup)至本次新取之暫存名，不重判該暫存名(名稱含行程pid、時間與隨機碼)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)
  *
  * Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid fpTar: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpTar: must not contain a lone surrogate'
+ *
+ * 非Windows之系統上，fpSrc與fpTar之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，回傳error，其訊息為'invalid fpSrc: must be an existing folder'(code：'ENOENT')；目標回傳error，其訊息為'invalid fpTar: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立。注入之opt.path未提供sep者不作本段之處理；注入之opt.fs未提供readlinkSync者，連結之後之'..'仍先依字面消去
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs Github}
  * @memberOf wsemi

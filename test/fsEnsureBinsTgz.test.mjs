@@ -14,6 +14,7 @@ import zipStore from './tools/zipStore.mjs'
 import tgzStore from './tools/tgzStore.mjs'
 import canvasPack from './tools/canvasNapiWin32X64.mjs'
 import { traceRec } from './tools/timeKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //規格: 外部執行檔之存放下載校驗與離線(制式規格, opensrcOper之dspec)§3 D5解壓與M6檔案組; 規則帳本R-BIN-ENSURE-01規則18(壓縮檔類型tgz, Gitea #32: w-canvas以官方預建檔tar.gz取canvas.node與dll)
@@ -300,6 +301,7 @@ describe(`fsEnsureBins tgz archives (D5, M6)`, function() {
     //---------------- 清單: type接受'zip'與'tgz', 其他為E_MANIFEST ----------------
 
     it(`should accept type 'tgz' beside 'zip' in extract.type and assembled.type for a file and a bundle, in the same manifest (D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('m-accept')
         let zfile = { name: 'k6.exe', url: 'https://github.com/o/r/releases/download/v3/zk.zip', sha256: sha(zipK), size: zipK.length, extract: { type: 'zip', member: 'zk/z1.dll', sha256: sha(zk['zk/z1.dll']), size: zk['zk/z1.dll'].length } }
         let m = mf({ files: [fTgz(), fTgzParts(), fZipParts(), zfile], bundles: [bCanvas(), bCanvasParts(), bMix()] })
@@ -444,6 +446,7 @@ describe(`fsEnsureBins tgz archives (D5, M6)`, function() {
     })
 
     it(`should give the entries in the manifest form with type tgz for a file, parts and bundle, and zip entries unchanged (E1)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('s-entries')
         let r = await ens(mf({ files: [fTgz(), fTgzParts(), fZipParts()], bundles: [bCanvas(), bCanvasParts()] }), { pkgRoot: root })
         assert.strict.deepStrictEqual(r.entries['tool.exe'], { name: 'tool.exe', url: URLS, sha256: sha(tgzS), size: tgzS.length, extract: { type: 'tgz', member: MEMBER, sha256: sha(exe), size: exe.length } })
@@ -457,6 +460,7 @@ describe(`fsEnsureBins tgz archives (D5, M6)`, function() {
     })
 
     it(`should name the assembled file by the type: assembled.tgz for tgz parts and assembled.zip for zip parts (S4, D5)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('s-parts')
         let sr = spawnRec()
         let r = await ens(mf({ files: [fTgzParts(), fZipParts()] }), { pkgRoot: root, spawn: sr.spawn })
@@ -622,6 +626,7 @@ describe(`fsEnsureBins tgz archives (D5, M6)`, function() {
     })
 
     it(`should get a bundle from the parts of a tgz (assembled.tgz) and from a zip and a tgz in the same bundle (M6, S4)`, async function() {
+        needProgs(this, ['bsdtar'])
         let root = fx('b-parts-mix')
         let sr = spawnRec()
         let r = await ens(mf({ bundles: [bCanvasParts(), bMix()] }), { pkgRoot: root, spawn: sr.spawn })
@@ -780,6 +785,42 @@ describe(`fsEnsureBins tgz archives (D5, M6)`, function() {
         assert.strict.equal(e.missing[0].bundle.archives[0].archive.name, CNAME)
         assert.strict.deepStrictEqual(fetchCalls, [])
         assert.strict.deepStrictEqual(fs.readdirSync(root2), []) //離線缺檔不留空夾
+    })
+
+    it(`should name the missing program when there is no bsdtar: a zip needs bsdtar, a tgz needs gzip beside GNU tar; no hint when gzip exists or when bsdtar itself fails`, async function() {
+        //解壓程式一律為替身(以node結束於指定離開碼或ENOENT), 平台暫設為linux, 故各系統皆測到同一規則; 平台於呼叫當下讀取一次, 呼叫後立即還原, 使下載與寫檔仍依本機系統
+        let d = Object.getOwnPropertyDescriptor(process, 'platform')
+        let run = async (name, f, has) => {
+            let calls = []
+            let stub = (prog, args, o) => {
+                calls.push(prog)
+                return has[prog] === undefined ? spawn(path.join(fdt, 'no-such-program'), [], o) : spawn(process.execPath, ['-e', `process.exit(${has[prog]})`], o)
+            }
+            let root = fx(name)
+            Object.defineProperty(process, 'platform', { ...d, value: 'linux' })
+            let pm = null
+            try {
+                pm = ens(mf({ files: [f] }), { pkgRoot: root, spawn: stub })
+            }
+            finally {
+                Object.defineProperty(process, 'platform', d)
+            }
+            let e = await catchErr(pm)
+            assert.strict.deepStrictEqual([e.code, e.step, leftovers(root)], ['E_EXTRACT', 'extract', []])
+            return { msg: e.message.split('the extraction program exited with code 2')[1], calls }
+        }
+        let zip = await run('hint-zip', fZipParts(), { tar: 2 })
+        assert.strict.deepStrictEqual(zip, {
+            msg: ': bsdtar of libarchive was not found and tar was used instead, but GNU tar and BusyBox tar can not read a zip file; install bsdtar (for example the package libarchive-tools)',
+            calls: ['bsdtar', 'tar'],
+        })
+        let tgz = await run('hint-tgz', fTgz(), { tar: 2 })
+        assert.strict.deepStrictEqual(tgz, {
+            msg: ': bsdtar of libarchive was not found and tar was used instead, but GNU tar needs gzip to read a .tar.gz file and gzip was not found either; install gzip or bsdtar (for example the package libarchive-tools)',
+            calls: ['bsdtar', 'tar', 'gzip'],
+        })
+        assert.strict.deepStrictEqual(await run('hint-gzip', fTgz(), { tar: 2, gzip: 0 }), { msg: '', calls: ['bsdtar', 'tar', 'gzip'] })
+        assert.strict.deepStrictEqual(await run('hint-none', fZipParts(), { bsdtar: 2, tar: 0 }), { msg: '', calls: ['bsdtar'] })
     })
 
     //---------------- 連網案(預設不跑): 官方canvas預建檔 ----------------

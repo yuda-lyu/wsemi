@@ -12,7 +12,7 @@ import { hostileValues, withGetter, revoked, boom } from './tools/hostileValues.
 
 
 //第663項(排程第492項批11): 公開之opt讀取函數 getOptReader(tag, opt) (dspec〈輸入參數之檢測機制〉§7之opt解析, K3、V5、V11、K9)
-//  收錄: 判準1(使用端w-gis、w-ftp、w-dwdata-ftp各自寫一份「讀取拋錯視為未給」之取鍵; w-dwdata-ftp之optReader含debug警告)、判準2(延伸_optVal之警告出口至非數字種類)、判準3(wsemi內opt鍵型別不符改預設者203處); 見sgud/rule/rulebook_judge_nothrow.md R-OPT-READER-01
+//  收錄: 判準1(使用端w-gis、w-ftp、w-dwdata-ftp各自寫一份「讀取拋錯視為未給」之取鍵; w-dwdata-ftp之optReader含debug警告)、判準2(延伸_optVal之警告出口至非數字種類)、判準3(wsemi內opt鍵型別不符改預設者203處); 見sgud/rule/rulebook_optreader.md R-OPT-READER-01
 //  需求(斷言註解以此編號對應):
 //  R1 永不拋錯: opt為任意值(含已撤銷之Proxy)、鍵之存取器拋錯、check拋錯皆不拋錯, 讀取拋錯視為未給
 //  R2 rd(key, def, check, desc, defDesc): undefined、null取def; check(v)為true才回原值(檢測之值即使用之值, 不轉換); 其餘取def

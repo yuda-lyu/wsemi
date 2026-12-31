@@ -12,6 +12,7 @@ import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
 import fsGetBinManifestEntry from '../src/fsGetBinManifestEntry.mjs'
 import zipStore from './tools/zipStore.mjs'
 import { traceRec } from './tools/timeKit.mjs'
+import { needProgs } from './tools/sysProgs.mjs'
 
 
 //規格: 外部執行檔之存放下載校驗與離線(制式規格, opensrcOper之dspec)§3 M2(網址之釘選判定, F15)、M5(主幹模式之退路與CDN不同步, F5、F6、F7)、§6 E1(回傳)與§8 T8之對應案; 規則帳本R-BIN-ENSURE-01規則13~15
@@ -364,6 +365,7 @@ describe(`fsEnsureBins trunk mode, url rules and the adopted manifest`, function
     })
 
     it(`should not refetch offline even when a member extracted from a mirror archive does not match (M5, O3: no network offline)`, async function() {
+        needProgs(this, ['bsdtar'])
         let kexe = buf(3000, 3)
         let kzip = zipStore([{ name: 'k.exe', data: kexe }])
         let mirror = fx('rf-off-x-mirror')
@@ -394,6 +396,7 @@ describe(`fsEnsureBins trunk mode, url rules and the adopted manifest`, function
     })
 
     it(`should refetch for a bundle whose extracted member does not match in the trunk mode (M5, M6)`, async function() {
+        needProgs(this, ['bsdtar'])
         let x1 = buf(2500, 3)
         let x2 = buf(2500, 9)
         let z2 = zipStore([{ name: 'app/tool.exe', data: x2 }])
@@ -457,6 +460,7 @@ describe(`fsEnsureBins trunk mode, url rules and the adopted manifest`, function
     })
 
     it(`should refetch for a bundle whose assembled archive does not match in the trunk mode (M5, M6)`, async function() {
+        needProgs(this, ['bsdtar'])
         let x = buf(2500, 3)
         let z = zipStore([{ name: 'app/tool.exe', data: x }])
         let h = Math.ceil(z.length / 2)

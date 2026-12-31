@@ -560,9 +560,11 @@ describe(`execCliSession 觀察回調(R-TRACE-01)`, function() {
         //JSDoc opt.killWaitMs: 逾期仍未退出則於結果標exited:false並結束等待; JSDoc opt.onTrace: settle之exited為false代表樹殺後逾killWaitMs仍未退出
         assert.strict.deepStrictEqual(ev, [{ type: 'settle', code: null, signal: null, exited: false, timeout: false, killed: true, error: 'STOP_TIMEOUT(子進程未能結束)' }])
         assert.strict.deepStrictEqual([r.exited, r.killed, r.error], [false, true, 'STOP_TIMEOUT(子進程未能結束)'])
-        //定案後孫行程被殺使close遲到: 不再通知
+        //R-EXEC-EXIT-01: 強制定案後孫行程被殺使close遲到, 於此時通知一次exit(子進程早已自行結束, 離開碼0), 其後不再通知
+        let iSettle = tr.events.findIndex((e) => e.type === 'settle')
+        await tr.wait((e) => e.type === 'exit')
         await new Promise((resolve) => setImmediate(resolve))
-        assert.strict.deepStrictEqual(tr.events.at(-1).type, 'settle')
+        assert.strict.deepStrictEqual(tr.events.slice(iSettle + 1), [{ type: 'exit', pid: tr.events[0].pid, code: 0, signal: null }])
     })
 
     it(`should settle with exited false and timeout true exactly killWaitMs after the kill when the overall timeout fired and the pipe is held by an orphan`, async function() {

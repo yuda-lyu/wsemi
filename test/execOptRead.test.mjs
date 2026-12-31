@@ -222,7 +222,9 @@ describe(`execOptRead(_execOptRead.mjs, R-EXEC-OWNOPT-01)`, function() {
                     if (wants[name] !== undefined) {
                         assert.strict.deepStrictEqual(c1.r, wants[name], k)
                     }
-                    assert.strict.deepStrictEqual(reads, k === 'true' ? 1 : 0, k)
+                    //buildSpawnArgs於非Windows原樣回傳檔案與參數, 不讀opt
+                    let nRead = k === 'true' && (name !== 'buildSpawnArgs' || process.platform === 'win32') ? 1 : 0
+                    assert.strict.deepStrictEqual(reads, nRead, k)
                     let nWarn = k === 'true' && name !== 'buildSpawnArgs' ? 1 : 0
                     assert.strict.deepStrictEqual([c1.cons.length, c1.cons.every((m) => /invalid opt\.timeout/.test(m) && !/SECRET|abc-x/.test(m))], [nWarn, true], `${k}: ${JSON.stringify(c1.cons)}`)
                 }
