@@ -11,6 +11,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
 import { entryOf, tmpPathOf } from './_fsSafe.mjs'
 import { watchClose, waitClose, destroyStream } from './_fsStreamDone.mjs'
@@ -50,6 +51,8 @@ function rejBeforeFetch(err) {
  * 沒有整體時限亦不收時限選項(同fsDownloadFile)：伺服器不回應或持續緩慢傳送時，只受fetch自身之逾時限制。需要時限者改用fsDownloadFileVerifyCore(opt.stallMs、opt.totalMs；須給期望之sha256)
  *
  * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpOut: must be a file path'，上層資料夾名之訊息為'invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpOut: must not contain a lone surrogate'
+ *
+ * 給了opt.path(提供resolve)者，相對路徑以呼叫當時之工作目錄為準，交給opt.fs者為絕對路徑；未給者照原字串交給opt.fs；回傳值與訊息仍為所給之字串。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsDownloadFile.test.mjs Github}
  * @memberOf wsemi
@@ -119,14 +122,17 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
         return Promise.reject(msgName)
     }
 
+    //fpTo, 於呼叫當時定案為絕對路徑(R-FS-CWD-01), 其後之核對、開檔與改名只用此值; 成功時回傳者仍為所給之字串
+    let fpTo = fsPathAbs(fpOut, optPath.path)
+
     //check, 送出請求之前之失敗(目標不合、讀不到狀態、上層建立失敗, 注入之fs與path.dirname所拋之任意值)皆於此回報
     try {
 
         //chkTarget, 先於建立上層資料夾與送出請求(原下載完成後才於改名失敗)
-        chkTarget(fpOut, { fs })
+        chkTarget(fpTo, { fs })
 
         //fdOut, 依平台推導上層資料夾(R-FS-PARENT-01)
-        let fdOut = fsParentDir(fpOut, optPath)
+        let fdOut = fsParentDir(fpTo, optPath)
 
         //createFolderRaw, 上層資料夾建立失敗即拋原錯誤, 經下方之catch回報其碼(R-FS-MKDIR-CHK-01; 原丟棄建立之結果, 誤報為其後開檔之ENOENT)
         createFolderRaw(fdOut, fs)
@@ -137,7 +143,7 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
 
     //fpTemp, 先寫暫存檔, 成功才改名為正式檔名, 中斷時正式檔名不存在, 下次自然重新下載
     //  暫存檔名每次唯一(_fsSafe之tmpPathOf: '<fpOut>.<pid>-<時間>-<亂數>.tmp', 同Safe系): 原為固定名'<fpOut>.download', 同一fpOut之另一下載進行中時, 本次之失敗(含非2xx回應)會刪除其暫存檔(c774)
-    let fpTemp = tmpPathOf(fpOut)
+    let fpTemp = tmpPathOf(fpTo)
 
     //created, 本次是否已建立暫存檔: 失敗時只清除本次建立者(未建立者, 如非2xx回應、開檔失敗, 不刪除任何檔)
     let created = false
@@ -228,7 +234,7 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
         }
 
         //rename, 既有fpOut會被取代
-        fs.renameSync(fpTemp, fpOut)
+        fs.renameSync(fpTemp, fpTo)
 
         pm.resolve(fpOut)
     }

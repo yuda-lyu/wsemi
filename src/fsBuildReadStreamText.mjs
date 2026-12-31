@@ -1,9 +1,11 @@
 import fs from 'fs'
+import path from 'path'
 import readline from 'readline' //已是nodejs內建函數, rollup為舊版無法偵測故會提示
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import { entryOf, wantErr } from './_fsSafe.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import toResultError from './_toResultError.mjs'
 
 
@@ -11,6 +13,8 @@ import toResultError from './_toResultError.mjs'
  * 使用stream從檔案讀utf8文字
  *
  * line事件為同步派發，不等候監聽器：監聽器為async函數時，其內之await不會使後續各列暫停，close亦可能早於各監聽器完成。須逐列等候(如逐列寫入資料庫)或讀到某列即停止者，改用Node內建之node:readline/promises以for await逐列讀取(見下方範例二)
+ *
+ * 相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，讀寫之位置不變。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsBuildReadStreamText.test.mjs Github}
  * @memberOf wsemi
@@ -121,8 +125,8 @@ function fsBuildReadStreamText(fp) {
     //ev
     let ev = evem() //line/close事件於readline與stream回呼內派發, 監聽器出錯不得殺行程, 故派發處以evEmit攔截
 
-    //stream
-    let stream = fs.createReadStream(fp, { encoding: 'utf8' })
+    //stream, 串流於下一輪事件才開檔, 故以呼叫當時之絕對路徑開啟(R-FS-CWD-01)
+    let stream = fs.createReadStream(fsPathAbs(fp, path), { encoding: 'utf8' })
 
     //stream error, 底層stream之error(如open時檔案已消失ENOENT、無權限EACCES)無人監聽會殺行程, readline亦不轉發, 故轉為ev之error事件(msg為帶code之Error, 訊息改固定詞彙加錯誤碼, 不帶路徑); stream出錯後會自行destroy並派發close
     stream.on('error', (err) => {

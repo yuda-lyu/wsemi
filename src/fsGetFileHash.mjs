@@ -1,3 +1,4 @@
+import path from 'path'
 import fs from 'fs'
 import crypto from 'crypto'
 import fsGetFileHashCore from './fsGetFileHashCore.mjs'
@@ -11,6 +12,8 @@ import readUseSync, { omitUseSync } from './_readUseSync.mjs'
  * 後端nodejs計算檔案HASH值，opt.useSync為true時改為同步計算(回傳雜湊字串，失敗拋Error)
  *
  * 同步模式期間整個執行緒不能處理其他事(含計時器與I/O回調)，一般情況用非同步；僅供行程之exit、signal處理器等不可非同步之處使用。同步模式不支援'xxhash64'(Node之crypto.getHashes()不含，其wasm須非同步載入)，指定時拋Error，不默默改用非同步
+ *
+ * 相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，讀寫之位置不變；自給opt.fs而未給opt.path者(如虛擬檔案系統)不轉換，照原字串交給opt.fs。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFileHash.test.mjs Github}
  * @memberOf wsemi
@@ -98,7 +101,7 @@ function fsGetFileHash(fp, opt = {}) {
     let sync = readUseSync(opt)
     let o = null
     try {
-        o = mergeInject({ fs, crypto }, omitUseSync(opt)) //opt.fs、opt.crypto給undefined視為未給取Node內建(V5); useSync已讀過, 展開時剔除(其存取器拋錯不使整個失敗)
+        o = mergeInject({ path, fs, crypto }, omitUseSync(opt)) //opt.path、opt.fs、opt.crypto給undefined視為未給取Node內建(V5); useSync已讀過, 展開時剔除(其存取器拋錯不使整個失敗)
         o.useSync = sync //Core之模式即此值
     }
     catch (err) {

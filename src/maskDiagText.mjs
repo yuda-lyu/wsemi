@@ -8,7 +8,7 @@ import { NONE, tryCall, isObjLike, isProxy, ownData, pickList, getCtx, maskStr, 
  *
  * 規則見sgud/rule/rulebook_diag.md之R-DIAG-01。全部規則在原文上求命中區間、相交者合併後一次取代(不依序取代，故自訂樣式與已知秘密跨界重疊、長短秘密首尾重疊皆無殘留片段)：
  * ①已知秘密(secrets之全部出現處，含彼此重疊者；百分比編碼之十六進位大小寫不分；各秘密另內建其JSON跳脫形JSON.stringify(秘密).slice(1, -1)與再跳脫一次之兩層形(JSON字串內再嵌JSON，如派工之stream-json夾帶工具結果)，使含引號、反斜線、換行之秘密於JSON文字內(含兩層巢狀)仍被遮，三層以上之巢狀不內建(getDiagSecrets之清單原已含一層形，其項各再增兩層，故涵蓋至三層))；②網址帳密scheme://帳密@(帳密含@時取至最後一個@，不跨空白、/、?、#，引號亦屬帳密段；寧可多遮緊湊JSON之片段)；
- * ③憑證鍵值對(鍵名password、passwd、pwd、secret、token、authorization、api-key、x-api-key、__sysToken__、cookie(含set-cookie)不分大小寫，其前後可另有英數、_與-，後接:或=，值可為雙引號、單引號、陣列或無引號，只遮值)與獨立之Bearer憑證；④opt.patterns所宣告之樣式
+ * ③憑證鍵值對(鍵名password、passwd、pwd、secret、token、authorization、api-key、x-api-key、__sysToken__、cookie(含set-cookie)不分大小寫，其前後可另有英數、_與-，後接:或=，值可為雙引號、單引號、陣列或無引號，只遮值)與獨立之Bearer憑證，及網址查詢內預簽網址之簽章(sig、signature、X-Amz-Signature、X-Goog-Signature，不分大小寫，只在前一字元為?或&時，只遮值；一般文字之signature: …、sig=…不變)；④opt.patterns所宣告之樣式
  *
  * 憑證鍵名之判定(文字內之鍵與maskDiagCopy、maskDiagErr之物件鍵共用同一份)：名內含上列之字即算，如accessToken、secretKey、secretAccessKey、tokenValue、passwordHash；惟該字之後接個數、上限、種類、期限等說明用字者為一般欄名而不遮(如tokenCount、tokenLimit、passwordPolicy、secretName、tokenType、tokenUrl)，該字只是另一個字之一部分者亦不遮(如tokenize、secretary)；
  * 文字內之鍵名於該字之後至多再接200個字元(英數、_與-)，更長者不視為鍵名；複數之tokens為用量者不遮：其前為max、input、total等字者(maxTokens、input_tokens)不遮，其餘以值判定，值為數量、null或布林者不遮(tokens: 1200)，否則遮(tokens: abc)。未列於此之後接字一律視為憑證(寧可多遮)；含cookie之鍵名一律遮

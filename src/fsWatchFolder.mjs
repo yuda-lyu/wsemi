@@ -15,6 +15,7 @@ import getDiag from './getDiag.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
 import { isMissing, statFollowOrNull, sameOfStats } from './_fsLink.mjs'
 import { realUpDiff } from './_fsUpSeg.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import genWatchHold from './_watchHold.mjs'
 
 
@@ -41,6 +42,8 @@ let RULE_TIME_BINARY_INTERVAL = { fn: 'fsWatchFolder', name: 'opt.timeBinaryInte
  * 停止監看(clear)時chokidar之unwatch同步拋錯或close被reject，記錄經getDiag(opt)之出口(R-DIAG-01規則14、20)：預設以console.error只輸出固定詞彙之label'[wsemi fsWatchFolder] can not unwatch'或'[wsemi fsWatchFolder] can not close watcher'與安全摘要{ errType, errCode }(不輸出錯誤本體、堆疊與路徑)；
  * opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只交給它而不寫console；opt於建立時取快照。
  * 監聽器拋錯之通報同此出口(經evEmit，opt.logDetail、opt.funLog與上同一快照)：有error監聽者時以error事件交給它(程式化通道，不經診斷出口)，否則預設console.error'[wsemi fsWatchFolder] listener threw'與安全摘要，opt.logDetail為true時輸出遮罩後之細節，opt.funLog為函數時只交給它
+ *
+ * 相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，監看之資料夾不變。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsWatchFolder.test.mjs Github}
  * @memberOf wsemi
@@ -176,6 +179,9 @@ function fsWatchFolder(fd, opt = {}) {
     if (msgFd) {
         throw new Error(msgFd)
     }
+
+    //fd, 於呼叫當時定案為絕對路徑(R-FS-CWD-01): 是否存在之輪詢與建立監看皆在其後
+    fd = fsPathAbs(fd, path)
 
     //polling
     let polling = get(opt, 'polling')

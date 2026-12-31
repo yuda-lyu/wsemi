@@ -9,6 +9,16 @@
 - 1.9.119～1.9.130 之歷輪紀錄 16 段已移至 `sgud/state/state_rounds_20261230.md`(2026-12-30;只搬移、未改寫;各段之「已知限制」「刻意不做」仍有效,以函數名或代號 Grep 該檔).
 - 較早之歷輪紀錄 54 段已移至 `sgud/state/state_rounds_20261221.md`(只搬移、未改寫;需要某輪之細節時以代號或日期 Grep 該檔,不必整份讀入).
 
+### wl2094(2026-12-31;接 1.9.134,晚於 1.9.134 之版本起生效):
+
+- **已做**(網址內之權杖): `fsDownloadFileVerify` 之 `err.url` 只含來源與路徑,訊息與 `cause` 各層遮蔽查詢值與帳密而主機、路徑可辨認(R-DL-VERIFY-01 規則 5);診斷遮罩遮網址查詢內之簽章(R-DIAG-01 規則 35);`getDiagSecrets` 之 `opt.keepHttpHost`(規則 36).
+- **已做**(相對路徑): 收路徑而需要等待之函數一律以呼叫當時之工作目錄為準(`src/_fsPathAbs.mjs`,R-FS-CWD-01;全部 109 個收路徑之公開函數之判定表在該條);`rd.strictPath` 之 `spec.abs`(R-OPT-READER-01 規則 18);`fsEnsureBins` 之鏡像資料夾與清單檔於 Linux、macOS 之「連結/..」(R-BIN-ENSURE-01 規則 28).
+- **破壞性變更**: 第 261～264 項(`rulebook_breaking_211on.md`).
+- **測試檔**: 新增 `fsCwdFix`、`diagUrlSecret`、`getOptReaderAbsPath` 各 `.test.mjs`.
+- **已知缺口**: 簽章參數之分隔字元已轉寫(`&amp;`、百分比編碼)者不遮;`fsEnsureBins` 清單檔之網址視為公開資料(#474);`fsWatchFile`、`fsWatchFolder` 略過編輯器暫存檔之判定隨工作目錄之路徑而異(R-FS-CWD-01 已知限制).
+- **待下游配合**: 三個下載套件可改用 `keepHttpHost`(#473).
+- **最近一次驗證**: 2027-01-01(版本 1.9.134,晚於該版之工作樹): Windows 全套 43,168 passing、35 pending、0 failing;Linux 容器跑受影響之 90 檔 4,092 passing、87 pending、0 failing,其後改動所涉之 30 檔再跑 1,849 passing;eslint 只有原有之 `src/index.mjs` 檔尾換行 1 條;變異檢查 635 個,存活者全部補案或判為等價;6 個下游套件以工作樹之 `src` 試跑皆 0 failing.
+
 ### ws2063(2026-12-31;接 1.9.133,晚於 1.9.133 之版本起生效):
 
 - **已做**(新公開函數): `fsIsRoot`(是否為磁碟根、分享根,含連結所指;`src/_fsIsRoot.mjs`,R-FS-ROOT-01)、`arrLength`(可用於走訪之長度;R-ARRAY-LENGTH-01)、`foldFileName`(不分大小寫比對檔名;R-NAME-FOLD-01).
@@ -27,7 +37,7 @@
 - **已做**(markdown): `mdTable` 之包住之網址與 `marked` 第 18 版之三種寫法(R-MD-TABLE-01 規則 4、6);`mdGetSections` 之縮排程式碼(R-MD-SECTION-01 規則 4).
 - **破壞性變更**: 第 239～255 項(`rulebook_breaking_211on.md`).
 - **Linux 執行全套之條件**: README〈On Linux〉;已驗證之環境為 Debian 12 之 Node.js 24,完整映像(另裝 `ps`、`lsof`、`bsdtar`、無瀏覽器)與精簡映像(三者皆無)各一.缺外部程式之案以 `test/tools/sysProgs.mjs` 之 `needProgs` 略過並印出原因.無法於無瀏覽器或 Windows 版 `node_modules` 之環境執行者 12 檔: `cloneData`、`cloneDataUses`、`evEmitUmd`、`getUserAgentUmd`、`domAlertBrowser`、`domConvertToPic`、`domDragPreviewBrowser`、`isAbortSignalBrowser`、`pmQueueYield`、`domDropFilesBrowser`、`domPickAndViewBrowser`、`genFspObjBrowser`.
-- **已知缺口**: `fsEnsureBins` 之鏡像資料夾與清單檔之相對路徑於 Linux 仍先依字面消去「連結/..」(#457);自行注入之 `opt.fs` 沒有 `readlinkSync`、`opt.path` 沒有 `sep` 者亦同,沒有訊息(#459);`getDiagSecrets` 不遮蔽放在其他鍵名之秘密與陣列內之物件(R-DIAG-01 規則 13).
+- **已知缺口**: 自行注入之 `opt.fs` 沒有 `readlinkSync`、`opt.path` 沒有 `sep` 者亦同,沒有訊息(#459);`getDiagSecrets` 不遮蔽放在其他鍵名之秘密與陣列內之物件(R-DIAG-01 規則 13).
 - **最近一次驗證**: 2026-12-31,Windows 全套 42,861 通過、0 紅、33 略過;eslint 只有既有之 1 條;Linux 全套(完整映像,746 檔)42,343 通過、415 略過,紅案除環境限制之 12 檔外只有 `test/fsCopyFolder.test.mjs` 1 檔 2 案(前提與規則 6 相反),改後重跑該檔為綠;機械變異 430 項,存活者皆已補案或附等價之理由(`src/execProcess.mjs`、`src/_execTmpFolder.mjs` 各抽 40 項);下游 8 個套件跑完全部單元測試(w-zip、w-dwdata-hub、w-dwload-dlp、w-manage-ai、w-dispatch-ai、w-serv-broadcast、w-conver-core、w-data-scheduler),只有 w-data-scheduler 1 紅,以 1.9.132 單跑同樣為紅(#461).
 
 ### ws1973(2026-12-30;接 1.9.131,晚於 1.9.131 之版本起生效):

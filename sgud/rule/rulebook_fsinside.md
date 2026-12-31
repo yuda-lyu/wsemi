@@ -27,7 +27,7 @@
 ## R-FS-PATHOVERLAP-01 一組路徑有無重疊 `fsIsPathOverlap`
 
 - **規則**: `fsIsPathOverlap(ps)`(固定內建 `fs`、`path`)與 `fsIsPathOverlapCore(ps, { fs, path })` 依**實際位置**判定一組路徑是否有任兩個指向同一位置或互相包含;不設 `real` 選項(2026-12-22 排程第 1461 項;編號不用 `R-FS-OVERLAP-01`,該號已為複製與同步之來源目標重疊,見 `rulebook_fssync.md`).
-  1. 實際位置與身分判定之**單一實作**為 `src/_pathRealOf.mjs`(自 `isPathInside` 之 `opt.real` 抽出,兩處共用,不得另寫一份;不於模組頂層匯入 Node 內建模組,`isPathInside` 之瀏覽器打包不受影響);判定口徑與 `isPathInside(a, b, { includeSelf: true, real: true })` 兩個方向逐案相同.
+  1. 實際位置與身分判定之**單一實作**為 `src/_pathRealOf.mjs`(其中轉絕對路徑之 `absOf` 於 2026-12-31 移至 `src/_fsPathAbs.mjs`,與 R-FS-CWD-01 共用;自 `isPathInside` 之 `opt.real` 抽出,兩處共用,不得另寫一份;不於模組頂層匯入 Node 內建模組,`isPathInside` 之瀏覽器打包不受影響);判定口徑與 `isPathInside(a, b, { includeSelf: true, real: true })` 兩個方向逐案相同.
   2. 每個路徑之實際位置只取一次再兩兩比對;身分判定之 `statSync` 同一路徑只取一次(不存在之錯誤亦記住).
   3. `ps` 須為陣列(`Array.isArray`)且每個元素皆為非空、不含 NUL 之字串(只有一個元素時亦檢查);`length` 經 `readLength`(R-ARRAY-LENGTH-01,少報者不得略過其後路徑)、元素各只讀一次;不合或讀取拋錯一律同步拋 `Error('invalid ps: must be an array of non-empty strings without NUL characters')`;先於相依檢查.
   4. **判不出即拋錯,不回 `false`**: 任一路徑之實際位置無從判定(無權限、某段為懸空連結;只有一個路徑亦取其實際位置;其他路徑已重疊亦拋)為 `Error('invalid ps: must be paths whose real location can be read')`,`code` 為原錯誤之系統錯誤碼(懸空連結為 `EINVAL`;注入之 fs 所拋沒有代碼者不設);注入之 `path` 方法拋錯為 `invalid opt.path: must be an object whose methods do not throw`.訊息固定,不帶輸入值與原錯誤.身分判定之取狀態失敗同此:每一對之兩個方向皆判定完才回傳,不提早回 `true`,故結果與陣列順序無關(`['./a', './a/b']` 與對調一律相同).

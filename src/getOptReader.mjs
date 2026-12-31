@@ -1,23 +1,50 @@
 import getOptReaderBase, { NAME_MAX, KEY_MAX } from './_getOptReaderBase.mjs'
 import chkPathMsg from './_chkPathMsg.mjs'
+import { platformPath } from './_fsPathAbs.mjs'
+
+
+//MSG_ABS_SEGMENT, MSG_ABS_PATH, spec.abs之程式誤用(同check、list之誤用, 於呼叫當下拋錯而不論該鍵有無給): 單一檔名或資料夾名不是路徑, 轉為絕對路徑無意義; 執行環境沒有path模組(瀏覽器)
+let MSG_ABS_SEGMENT = 'invalid spec.abs: must not be used with spec.segment'
+let MSG_ABS_PATH = 'invalid spec.abs: must be used where the path module of Node.js is available'
 
 
 //addStrictPath, 於讀取函數rd加上rd.strictPath; 其餘之讀取見_getOptReaderBase(分開之理由見該檔)
 function addStrictPath(rd, { nm, names, nameOf, strictRead }) {
 
-    //strictPath, 嚴格版之路徑讀取(K3例外之路徑鍵; 第1081項⑫, 規則18): 拋錯之條件經strictRead(opt非一般物件、key非字串、未給取def, 與rd.strict同一份), 給了即以chkPath之單一實作(_chkPathMsg)判定, 訊息為其V19字串; spec之三個旗標於首次判定時讀一次(getOptReader('wsemi chkPath', spec), 與chkPath同一讀法: 非一般物件視為{}); 本讀取不警告
+    //strictPath, 嚴格版之路徑讀取(K3例外之路徑鍵; 第1081項⑫, 規則18): 拋錯之條件經strictRead(opt非一般物件、key非字串、未給取def, 與rd.strict同一份), 給了即以chkPath之單一實作(_chkPathMsg)判定, 訊息為其V19字串; spec之各旗標讀一次(getOptReader('wsemi chkPath', spec), 與chkPath同一讀法: 非一般物件視為{}); 本讀取不警告
+    //  spec.abs為true者以原字串判定後, 回傳該次呼叫當下之工作目錄所定之絕對路徑(R-FS-CWD-01); path.resolve拋錯(posix之工作目錄已被刪除)者視為無效而拋錯, 不交出相對路徑
     rd.strictPath = (key, def, spec) => {
         let rs = null
         let nMax = names.has(key) ? NAME_MAX : Math.max(KEY_MAX, nm.length + 61) //未給name者整串至多64字元(同chkPath), 較長之name不使鍵名被截去
-        let msgOf = (v, n) => {
+        let getRs = () => {
             if (rs === null) {
                 rs = getOptReaderBase('wsemi chkPath', spec)
             }
-            return chkPathMsg(v, n, rs, nMax)
+            return rs
         }
-        let check = (x) => msgOf(x, nameOf(key)) === '' //strictRead於key為字串時才呼叫check
-        let failMsg = (n, e) => msgOf(e.s === 'given' ? e.v : undefined, n) //讀取拋錯者以undefined判定, 得'must be a non-empty string'
-        return strictRead(key, def, check, () => 'a non-empty string', failMsg)
+        let flag = (k) => spec !== undefined && getRs()(k, false, (x) => typeof x === 'boolean', 'a boolean', 'false') === true
+        let abs = flag('abs')
+        if (abs && flag('segment')) {
+            throw new Error(MSG_ABS_SEGMENT)
+        }
+        let path = abs ? platformPath() : null
+        if (abs && !path) {
+            throw new Error(MSG_ABS_PATH)
+        }
+        let msgOf = (v, n) => chkPathMsg(v, n, getRs(), nMax)
+        let fpAbs = null
+        let check = (x) => { //strictRead於key為字串時才呼叫check
+            if (msgOf(x, nameOf(key)) !== '') {
+                return false
+            }
+            if (abs) {
+                fpAbs = path.resolve(x) //拋錯者strictRead視為無效
+            }
+            return true
+        }
+        let failMsg = (n, e) => msgOf(e.s === 'given' ? e.v : undefined, n) || `invalid ${n}: must be an absolute path when the working folder can not be read` //讀取拋錯者以undefined判定, 得'must be a non-empty string'; 路徑有效而仍無效者為path.resolve拋錯
+        let v = strictRead(key, def, check, () => 'a non-empty string', failMsg)
+        return fpAbs === null ? v : fpAbs
     }
 
 }
@@ -47,7 +74,9 @@ function addStrictPath(rd, { nm, names, nameOf, strictRead }) {
  * 15. 列舉類(rd.enum、rd.strictEnum，第1081項⑦)之共同規則：list須為非空陣列(Array.isArray為true且length大於0；元素預期為原始值，以===比對，故NaN不等於任何輸入，物件元素僅同一參照才相等)，否則於呼叫當下同步拋Error('invalid list: must be a non-empty array')，不論opt為何種狀態、不論該鍵是否給了，先於其餘之判定；已撤銷之Proxy等讀取拋錯者同；list於呼叫時複製一份快照，其後呼叫端改寫list不影響該次讀取。desc為非空字串才採用(淨化同規則7，至多200字元)，否則自動組為one of 'a', 'b'：元素依序以逗號加空格相接；字串元素加單引號(內容至多32字元，超過者截為32字元並加...，控制字元與零寬字元換成?，空字串為'')，number、bigint、boolean以String轉(超過32字元者同截為32字元並加...，bigint可為任意長)，null為null，undefined為undefined，其餘(symbol、物件、函數)為?；整串至多200字元，放不下時於最後一個放得下之元素後加', ...'結尾(至少呈現第1個元素)。def不要求在list內(可為null表未設)
  * 16. rd.enum(key, def, list, desc)寬鬆之列舉讀取：未給(undefined、null)取def；給了且等於list之某元素(===)原樣回傳；給了而不在list，以及讀取拋錯，取def並於debug時警告同規則7(desc同規則15；defDesc由def自動組：字串以規則15之元素寫法加單引號，數字、布林、bigint、null、undefined以String轉，其餘種類以', using the default'結尾)；opt為'invalid'或'unreadable'時一般之鍵視為未給而取def(同rd)；除list誤用(規則15)外永不拋錯
  * 17. rd.strictEnum(key, def, list, desc)嚴格版之列舉讀取(K3例外之鍵)：list誤用同規則15拋錯，先於其餘；其餘拋錯之條件與訊息同規則5(經rd.strict，不另寫一份)：opt為'invalid'或'unreadable'拋Error('invalid opt: must be a readable object')；key非字串拋Error('invalid opt.?: must be <desc>')；未給(undefined、null)原樣回傳def(不檢測，def不要求在list內)；給了而不在list或讀取拋錯拋Error('invalid opt.<key>: must be <desc>')，訊息不含傳入之值，不警告。例：invalid opt.mode: must be one of 'a', 'b'
- * 18. rd.strictPath(key, def, spec)嚴格版之路徑讀取(K3例外之路徑鍵：寫入目標、資料夾、檔案路徑，第1081項⑫)：spec為chkPath之opt(segment、nonBlank、file、winName、platform、wellFormed，意義同chkPath；非一般物件視為{}，不拋錯)；拋錯之條件經rd.strict(不另寫一份)：opt為'invalid'或'unreadable'拋Error('invalid opt: must be a readable object')；key非字串拋Error('invalid opt.?: must be a non-empty string')；未給(undefined、null)原樣回傳def(不檢查def)；給了則以chkPath(v, 'opt.<key>', spec)判定(名稱見規則19、32，key經淨化，至多64字元)：回''原樣回傳(不轉換、不trim)，否則拋Error(chkPath之說明字串)，如'invalid opt.fdData: must be a non-empty string'、'invalid opt.fdData: must not contain a NUL character'、'invalid opt.name: must be a single file or folder name (...)'、'invalid opt.fp: must be a file path'(V19，不含傳入之值)；讀取拋錯者拋chkPath(undefined, 'opt.<key>', spec)之說明字串(同'invalid opt.<key>: must be a non-empty string')；本讀取不警告(spec之debug與funLog為chkPath之設定，spec之鍵非預期時之警告其tag為'wsemi chkPath')。給了''(空字串)即拋錯，要把''視為未給者不適用本函數(另以rd.strict自訂check)；不提供寬鬆版rd.path
+ * 18. rd.strictPath(key, def, spec)嚴格版之路徑讀取(K3例外之路徑鍵：寫入目標、資料夾、檔案路徑，第1081項⑫)：spec為chkPath之opt(segment、nonBlank、file、winName、platform、wellFormed，意義同chkPath；非一般物件視為{}，不拋錯)；拋錯之條件經rd.strict(不另寫一份)：opt為'invalid'或'unreadable'拋Error('invalid opt: must be a readable object')；key非字串拋Error('invalid opt.?: must be a non-empty string')；未給(undefined、null)原樣回傳def(不檢查def)；給了則以chkPath(v, 'opt.<key>', spec)判定(名稱見規則19、32，key經淨化，至多64字元)：回''原樣回傳(不轉換、不trim；spec另給abs為true者見下)，否則拋Error(chkPath之說明字串)，如'invalid opt.fdData: must be a non-empty string'、'invalid opt.fdData: must not contain a NUL character'、'invalid opt.name: must be a single file or folder name (...)'、'invalid opt.fp: must be a file path'(V19，不含傳入之值)；讀取拋錯者拋chkPath(undefined, 'opt.<key>', spec)之說明字串(同'invalid opt.<key>: must be a non-empty string')；本讀取不警告(spec之debug與funLog為chkPath之設定，spec之鍵非預期時之警告其tag為'wsemi chkPath')。給了''(空字串)即拋錯，要把''視為未給者不適用本函數(另以rd.strict自訂check)；不提供寬鬆版rd.path。
+ * spec.abs(布林，須恰為true，預設false)：供其後有等待、計時器、事件或子行程才用到該路徑者，於入口即定案。給了且有效者回傳path.resolve後之絕對路徑(呼叫rd.strictPath當下之工作目錄，執行平台之path；'.'、'..'與結尾之分隔字元依path.resolve處置，故posix之「連結/..」以字面消去)，檢測與訊息仍以原字串；未給者仍原樣回傳def(不轉換，def為相對路徑而須定案者由呼叫端自行path.resolve)；
+ * path.resolve拋錯(posix之工作目錄已被刪除)者拋Error('invalid opt.<key>: must be an absolute path when the working folder can not be read')。與segment為true同給，或執行環境無path模組(瀏覽器)，為程式誤用：於呼叫當下拋Error('invalid spec.abs: must not be used with spec.segment')、Error('invalid spec.abs: must be used where the path module of Node.js is available')，不論該鍵有無給
  * 19. ropt.name(訊息中代表設定物件之名稱，預設'opt')：上列規則訊息中之'opt'一律改為name，含嚴格讀取之'invalid <name>.<key>: …'、'invalid <name>.?: …'、'invalid <name>: must be a readable object'，警告之'[tag] invalid <name>.<key>: …'與未宣告鍵之'<name>.<鍵>'／'<name>'，以及rd.strictPath；呼叫端之設定不是opt本身時用之(如設定檔之區段'cfg.claims'，訊息即'invalid cfg.claims.staleMs: …')。讀法同keys、known(一般物件之自有資料屬性，存取器不呼叫，讀取拋錯不拋)；非非空字串者用'opt'；控制字元與零寬字元換成?，至多200字元(可放入檔名等較長之名稱，超過者只取前200字元；rd.strictPath之訊息其鍵名至多60字元)；建立時讀一次。未給或給'opt'者訊息與警告之去重識別皆與原本相同；不同name之同tag、同鍵之警告各自成立(各警告一次)；funLog收到之資訊({ fn, reason, key })不因name改變。不提供逐次呼叫之改名：一個讀取器對應一個設定物件，多個區段各建一個讀取器(見範例)
  * 20. ropt.removed(已移除或改名之鍵，給了即拒，輸入參數之檢測機制V6)：{ <已移除之鍵>: '<改用之說明>' }(程式常數)；於建立讀取器時依removed宣告之順序(自有可列舉字串鍵之順序)逐鍵判定，該鍵給了(非undefined、null，false與0亦算給了)或讀取拋錯(存取器、已撤銷之Proxy之陷阱)即同步拋Error('invalid <name>.<key>: removed, use <說明>')，說明為空字串、非字串或未給者為'invalid <name>.<key>: removed'；多個鍵同時給了拋第一個；該鍵未給不拋；opt非一般物件或不可讀(rd.opt為'invalid'、'unreadable')時各鍵視為未給，不因removed拋錯；每鍵只取一次描述子、只讀自有屬性(同規則2，與keys共用快取，故同一鍵於keys與removed並列亦只讀一次)，讀取時點於debug與funLog之後、任何警告(含規則13之未宣告鍵提示)之前，故opt.debug為true時亦先拋錯；已移除之鍵於known並用時不列為未宣告之鍵(值為undefined、null者亦然)。removed須為一般物件之自有資料屬性且其值為一般物件，其說明須為該鍵之自有資料屬性，非字串者視為空字串；removed本身非一般物件、不可讀者視為未給，各鍵至多取1024個，皆不拋錯(比照keys、known、name之讀法)。訊息只含程式常數(鍵名、說明，不含傳入之值)，控制字元與零寬字元換成?，鍵名至多64字元，說明至多200字元；本規則屬拒絕而非取預設(已移除之鍵給了不改用預設，因其值已不被讀取，靜默忽略會使使用端誤以為仍生效)，不讀取「決定刪除、接管或寫入範圍」之鍵；未給removed時行為與本規則新增前逐位相同
  * 21. ropt.prefix(拋錯訊息之前綴，常為函數名)：凡因輸入而拋之訊息一律改為'<prefix>: <原訊息>'，含rd.strict與其衍生之strictInt、strictNum、strictEnum、strictPath，以及removed(規則20)、rejectUnknown(規則22)、assertOpt(規則23)與rest所帶存取器(規則24)之訊息，如'killPort: invalid opt.port: must be an integer from 1 to 65535'；程式誤用之訊息(invalid check、invalid list、invalid rejectUnknown、invalid known、invalid omit)與警告(已有[tag])不加。讀法同ropt.name(一般物件之自有資料屬性；非字串、空字串、存取器、讀取拋錯視為未給；控制字元與零寬字元換成?，至多64字元；建立時讀一次)；未給時訊息與本規則新增前逐位相同

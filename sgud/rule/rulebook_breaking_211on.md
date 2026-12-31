@@ -267,3 +267,25 @@
    - **現在**: `invalid <name>: must not contain a name with control characters or <>:"|?*`.
    - **不變**: 其他平台;給 `file: true` 者(原即拒收).
    - **使用端要做什麼**: 不必改;比對 `chkPath` 結果之測試依新訊息更新.
+
+261.(wl2094;R-DL-VERIFY-01 規則 5)`fsDownloadFileVerify`(含 `Core`)失敗時之錯誤(權杖類,只記現行行為):
+   - **現在**: `err.url` 只有來源與路徑(`https://host/path/file.zip`),不含帳號密碼、查詢與片段;無法解析者為 `(invalid-url)`,不是 http(s) 者只有協定.訊息、`cause` 各層與 `rejectText` 內之查詢參數值與帳號密碼一律為 `***`,主機與路徑仍可辨認;轉址後之網址同此.
+   - **不變**: 錯誤碼、步驟、重試次數;`opt.onTrace` 之事件;成功時之結果.
+   - **使用端要做什麼**: 以 `err.url` 重新下載者改用自己所給之網址;比對 `err.url` 之測試更新.
+
+262.(wl2094;R-DIAG-01 規則 35)`maskDiagText`、`maskDiagErr`、`maskDiagCopy`、`genDiagStreamMasker` 與 `getDiag` 之輸出,對網址查詢內之簽章(權杖類,只記現行行為):
+   - **現在**: 前一字元為 `?` 或 `&` 之 `sig`、`signature`、`X-Amz-Signature`、`X-Goog-Signature`(不分大小寫),其值為 `***`,不須列於秘密清單.
+   - **不變**: 一般文字之 `signature: …`、`sig=…`;名稱只是含有這些字者(`signatures`、`my-signature`);`opt.credPatterns` 為 `false` 者;其他查詢參數.
+   - **使用端要做什麼**: 不必改;比對遮罩後文字之測試更新.
+
+263.(wl2094;R-FS-CWD-01)收檔案或資料夾路徑而需要等待之函數(站點見該條之表),呼叫後才切換工作目錄(`process.chdir`)者,舊 → 新:
+   - **以前**: 相對路徑於實際讀寫時才解析,可能讀寫切換後之工作目錄下之項目.
+   - **現在**: 一律以呼叫當時之工作目錄為準.`fsCopyFolder` 非同步模式之 `opt.funSkip` 第 2 引數改為絕對路徑(同步模式原即如此);`opt.path` 有給而提供 `resolve` 之 `Core`,交給 `opt.fs` 者為絕對路徑;`fsWatchFile`、`fsWatchFolder` 交給 chokidar 者為絕對路徑.
+   - **不變**: 絕對路徑;回傳值、訊息與事件欄位之寫法;自給 `opt.fs` 而未給 `opt.path` 者.
+   - **使用端要做什麼**: 以 `opt.funSkip` 第 2 引數比對相對路徑者改用第 1 引數 `rel`;測試之替身 `opt.fs` 若比對所收到之路徑,改以絕對路徑比對.
+
+264.(wl2094;R-FS-OVERLAP-01 規則 6)`fsEnsureBins`(含 `Core`、`fsEnsureBinsBudget`)於 Linux、macOS,鏡像資料夾(`opt.mirror`、`W_BIN_MIRROR`)與清單檔之路徑於連結之後接 `..`(`link/../a`)者,舊 → 新:
+   - **以前**: 先依字面消去,讀取另一位置.
+   - **現在**: 以作業系統實際到達之位置為準,同 `opt.pkgRoot`、`opt.cacheDir`.
+   - **不變**: Windows;沒有連結後接 `..` 者;`opt.path` 沒有 `sep` 者.
+   - **使用端要做什麼**: 要字面消去者先以 `path.resolve` 處理.

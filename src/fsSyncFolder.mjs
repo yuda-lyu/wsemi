@@ -27,6 +27,8 @@ import mergeInject from './_mergeInject.mjs'
  *
  * 非Windows之系統上，fdSrc與fdTar之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，reject之訊息為'invalid fdSrc: must be an existing folder'(code：'ENOENT')；目標reject之訊息為'invalid fdTar: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立
  *
+ * 相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，讀寫之位置不變；自給opt.fs而未給opt.path者(如虛擬檔案系統)不轉換，照原字串交給opt.fs。
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsSyncFolder.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fdSrc 輸入來源資料夾字串

@@ -1,3 +1,4 @@
+import path from 'path'
 import { spawn } from 'child_process'
 import genPm from './genPm.mjs'
 import delay from './delay.mjs'
@@ -24,6 +25,7 @@ import isAbortSignal from './isAbortSignal.mjs'
 import readNewKey from './_optNewKey.mjs'
 import { execAbort, untilAbort, delayAbort } from './_execAbort.mjs'
 import execExitTrace from './_execExitTrace.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 
 
 //buildSpawnArgs, buildSpawnEnv, 共用核心已抽至execCliCore
@@ -632,7 +634,7 @@ function parseInput(command, args, opt) {
         onceOpt.cwd = process.cwd()
     }
     else {
-        onceOpt.cwd = cwd
+        onceOpt.cwd = fsPathAbs(cwd, path) //於呼叫當時定案為絕對路徑(R-FS-CWD-01): 重試與失敗之判定在其後
     }
 
     //input: 傳入stdin的字串, 無效回退預設undefined(未提供 = 不寫stdin)
@@ -766,6 +768,8 @@ function readBeforeRetry(h, def) {
  * Windows下npm全域安裝之命令為.cmd批次檔，Node.js spawn無法直接執行(CVE-2024-27980安全修正後回EINVAL)，內部已參考cross-spawn自動解析.cmd入口並繞過cmd.exe，故可支援含多行文字之參數
  * 本函數不throw，除由opt.signal中止者以signal.reason reject外亦不reject，一律以結果物件之ok與error欄位回報成敗，error不含args與env之值(子程序自身之輸出另見stdout、stderr)；opt之任一鍵讀取拋錯(getter拋錯；opt.debug、opt.funLog除外，視為未給而照常執行)時亦以結果物件回報，error為固定訊息'invalid opt: must be a readable object'(不含呼叫端所拋出之文字與錯誤碼；子進程未能啟動，code為null、attempts為1)；opt本身非一般物件(陣列、類別實例、已撤銷之Proxy等)者整份視為未給、照預設執行，選項值為已撤銷之Proxy者視為該鍵未給；args之元素不可讀(含陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者)為'invalid args: must be a readable array'，opt.env不可讀為'invalid opt.env: must be a readable object'(皆於入口讀為快照，其後不再觸及呼叫端之值)；command含NUL(空字元)時不啟動，error為'invalid command: must not contain a NUL character'(attempts為0)
  * 取代child_process.spawnSync(含execFileSync)時須留意三項預設，必要時明給：①逾時，spawnSync預設不逾時，本函數預設opt.timeoutMs為120000(120秒)，逾時即樹殺並回報ok為false、error為'TIMEOUT after 120s'、failReason為'timeout'；②輸出上限，opt.maxBuffer預設10485760(約10MB，單位為字元而非位元組，stdout與stderr各自累積)，超過者之後之輸出被丟棄(子進程不中止)，結果仍可為ok為true但帶truncated為true，把stdout當整份內容(如整份JSON)取用者須同時給opt.failOnTruncated為true(超過即失敗，error為'OUTPUT_TRUNCATED'、failReason為'truncated')，或給足夠大之有限opt.maxBuffer；③失敗輸出之保留，失敗結果(非零離開碼、逾時、驗證失敗)之stdout、stderr預設只截至500字元(非零離開碼之stderr為1000字元)並註記原始總長，需完整診斷輸出者須給opt.keepFailOutput為true(仍受opt.maxBuffer限制)
+ *
+ * opt.cwd之相對路徑以呼叫當時之工作目錄為準，重試時亦同。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execCli.test.mjs Github}
  * @memberOf wsemi

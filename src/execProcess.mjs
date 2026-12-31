@@ -1,4 +1,5 @@
 import codec from './_execProcessCodec.mjs'
+import path from 'path'
 import cp from 'child_process'
 import genPm from './genPm.mjs'
 import isbol from './isbol.mjs'
@@ -26,6 +27,7 @@ import isAbortSignal from './isAbortSignal.mjs'
 import readNewKey from './_optNewKey.mjs'
 import { execAbort, untilAbort } from './_execAbort.mjs'
 import execExitTrace from './_execExitTrace.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import { hasTmpEnv, createTmpFolder, removeTmpFolder } from './_execTmpFolder.mjs'
 
 
@@ -35,6 +37,8 @@ let RULE_TIMEOUT = { fn: 'execProcess', name: 'opt.timeout', kind: 'enum', chk: 
 
 /**
  * 呼叫執行檔執行
+ *
+ * opt.cwd之相對路徑以呼叫當時之工作目錄為準。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/execProcess.test.mjs Github}
  * @memberOf wsemi
@@ -171,7 +175,8 @@ function execProcess(prog, args, opt = {}) {
 
         //cwd, 非空字串才採用(同execCli), 否則為undefined即本進程之工作目錄(同未給時之既有行為)
         v = execOptRead(rd, 'cwd')
-        cwd = isestr(v) ? v : undefined
+        //  於呼叫當時定案為絕對路徑(R-FS-CWD-01): 啟動失敗之判定於其後之事件內
+        cwd = isestr(v) ? fsPathAbs(v, path) : undefined
 
         //env, 判型與快照同execCli: 非物件視為未給, 內容不可讀者以'invalid opt.env: must be a readable object'回報; 併入process.env於啟動當下進行
         v = execOptRead(rd, 'env')

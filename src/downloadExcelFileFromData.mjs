@@ -12,12 +12,13 @@ import toResultError from './_toResultError.mjs'
 import getDiag from './getDiag.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
+import fsPathAbs, { platformPath } from './_fsPathAbs.mjs'
 
 
 /**
  * 下載資料成為Excel檔案，前後端都可用
  *
- * 本函數為async function，前端觸發瀏覽器下載，後端寫入檔案(fileName可含路徑)
+ * 本函數為async function，前端觸發瀏覽器下載，後端寫入檔案(fileName可含路徑，相對路徑以呼叫當時之工作目錄為準)
  *
  * 失敗一律resolve { error }(不reject、不拋錯)，error除寫檔失敗為帶code之Error外皆為固定字串，皆不含輸入值(V19、V20；原console.log帶出fileName與整份data，含NUL之檔名與寫檔失敗以Node原生錯誤reject而回顯路徑)：fileName非非空字串為'invalid fileName: must be a non-empty string'，fileName含NUL字元為'invalid fileName: must not contain a NUL character'，後端(非瀏覽器)之fileName以'/'或'\'結尾、為根、磁碟根、UNC分享根、\\.\或\\?\起首而不含磁碟代號之裝置路徑(含具名管道)、最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)為'invalid fileName: must be a file path'(不依存在與否，先於轉換與寫檔；前端觸發下載者之fileName為下載名稱，不在此限)，data非陣列為'invalid data: must be an array'，data之第一列為非空物件(視為ltdt)而其後有不是物件之列者為'invalid data[<索引>]: must be an object'(第一個無效列，索引自0起算)，寫檔失敗為Error，訊息為'operation failed (code <錯誤碼>)'(不帶路徑)、code為該錯誤碼(R-FS-STATEERR-01)：不建立上層資料夾，上層不存在或為檔案者為'ENOENT'，fileName為資料夾或指向資料夾之連結者為'EISDIR'，另如'EPERM'、'EBUSY'；建活頁簿失敗回傳getExcelWorkbookFromData之{ error }(固定字串)，寫成Excel位元組失敗(如分頁名含Excel禁用字元、超過31字元)為'can not convert data to Excel'(不含分頁名稱；原回傳寫檔器之Error，其訊息帶出分頁名稱)；檢測順序為fileName、data，且先於任何轉換與寫檔
  *
@@ -86,6 +87,7 @@ async function downloadExcelFileFromData(fileName, sheetName = 'data', data, opt
             }
         }
     }
+    let fpWrite = fsPathAbs(fileName, isWindow() ? null : platformPath()) //後端寫檔之路徑於呼叫當時定案為絕對路徑(R-FS-CWD-01), 寫檔在轉換與動態載入fs之等待之後; 前端為下載名稱, 不轉換
     if (!isestr(sheetName)) {
         sheetName = 'data'
     }
@@ -146,7 +148,7 @@ async function downloadExcelFileFromData(fileName, sheetName = 'data', data, opt
         let keyFs = 'fs'
         let fs = await import(/* webpackIgnore: true */ /* @vite-ignore */ keyFs)
         try {
-            fs.default.writeFileSync(fileName, u8a)
+            fs.default.writeFileSync(fpWrite, u8a)
         }
         catch (err) {
             return {

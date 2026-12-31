@@ -9,6 +9,7 @@ import optVal from './_optVal.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import chkHashType from './_chkHashType.mjs'
 import { BLOB_HASH_TYPES, isBlobFs } from './_fsBlob.mjs'
 import readUseSync from './_readUseSync.mjs'
@@ -42,6 +43,7 @@ function prep(fp, opt, sync) {
 
     //讀取opt與check, opt之一般鍵之getter可拋錯與注入之fs之lstatSync拋錯須於此攔截
     let fs = null
+    let path = null
     let crypto = null
     let type = ''
     let chunkSize = 0
@@ -49,9 +51,10 @@ function prep(fp, opt, sync) {
     let ent = null
     try {
 
-        //fs, crypto
-        let dep = fsDepsOpt(opt, ['fs', 'crypto', LINK_KEY])
+        //fs, path, crypto
+        let dep = fsDepsOpt(opt, ['fs', 'path', 'crypto', LINK_KEY])
         fs = dep.fs
+        path = dep.path
         crypto = dep.crypto
         followLink = dep[LINK_KEY] === true
         opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
@@ -104,7 +107,7 @@ function prep(fp, opt, sync) {
         return { ok: false, caught: true, e: wantErr(ent, 'file', 'invalid fp: must be an existing file') }
     }
 
-    return { ok: true, fs, crypto, type, chunkSize, followLink }
+    return { ok: true, fs, path, crypto, type, chunkSize, followLink }
 }
 
 
@@ -168,10 +171,11 @@ function run(fp, opt) {
         pm.reject(p.caught ? fsErrRej(p.e) : p.msg)
         return pm
     }
+    let fpAbs = fsPathAbs(fp, p.path) //給了path者於呼叫當時定案為絕對路徑(R-FS-CWD-01), 開檔在其後
     if (p.type === 'xxhash64') {
-        return fsGetFileXxHashCore(fp, { fs: p.fs, chunkSize: p.chunkSize, [LINK_KEY]: p.followLink })
+        return fsGetFileXxHashCore(fpAbs, { fs: p.fs, chunkSize: p.chunkSize, [LINK_KEY]: p.followLink })
     }
-    return fsGetFileBasicHashCore(fp, { fs: p.fs, crypto: p.crypto, type: p.type, [LINK_KEY]: p.followLink })
+    return fsGetFileBasicHashCore(fpAbs, { fs: p.fs, crypto: p.crypto, type: p.type, [LINK_KEY]: p.followLink })
 }
 
 

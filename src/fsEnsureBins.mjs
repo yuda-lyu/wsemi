@@ -37,7 +37,7 @@ import ensureBinsOpt from './_ensureBinsOpt.mjs'
  *
  * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid opt.cacheDir: must not contain a parent folder name with control characters or <>:"|?*'。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.cacheDir: must not contain a lone surrogate'
  *
- * 非Windows之系統上，opt.pkgRoot、opt.cacheDir與W_BIN_CACHE於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之路徑亦在其下；鏡像資料夾(opt.mirror、W_BIN_MIRROR)與清單檔本身之相對路徑則先依字面消去'..'
+ * 非Windows之系統上，opt.pkgRoot、opt.cacheDir、W_BIN_CACHE、鏡像資料夾(opt.mirror、W_BIN_MIRROR)與清單檔之路徑，於連結之後接'..'者(如'link/../a')以作業系統實際到達之位置為準，回傳之路徑亦在其下
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs Github}(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs; 跨程序鎖: test/fsEnsureBinsLock.test.mjs)
  * @memberOf wsemi

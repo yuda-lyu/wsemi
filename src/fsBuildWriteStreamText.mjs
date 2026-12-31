@@ -1,4 +1,5 @@
 import fs from 'fs'
+import path from 'path'
 import genPm from './genPm.mjs'
 import { fsErrRej } from './_toResultError.mjs'
 import { fsPlainErr, fsStateErr } from './_fsErrMsg.mjs'
@@ -6,6 +7,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import { isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 import { watchClose, waitClose } from './_fsStreamDone.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 
 
 /**
@@ -24,6 +26,8 @@ import { watchClose, waitClose } from './_fsStreamDone.mjs'
  * 於write回傳false之後立即等候者，待寫之內容同樣受限，但組成下一段與寫出前一段不能同時進行；磁碟較慢而每段須時間組成者，於寫入之前才等候較快
  *
  * 串流失敗時drain()亦落定，且早於create之Promise拒絕：要於失敗時提早離開迴圈者，於create之Promise之catch記下失敗，並於drain()之後再讓出一次事件圈(如setImmediate)才查看；未提早離開者，其後之write不寫入，失敗仍由create之Promise得知
+ *
+ * 相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，讀寫之位置不變。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsBuildWriteStreamText.test.mjs Github}
  * @memberOf wsemi
@@ -135,8 +139,9 @@ function fsBuildWriteStreamText() {
         }
 
         //createWriteStream, 同步拋錯(無效路徑已於上方檢查, 此處為其他原因)時轉為reject
+        //  串流於下一輪事件才開檔, 故以呼叫create當時之絕對路徑開啟(R-FS-CWD-01)
         try {
-            stream = watchClose(fs.createWriteStream(fp, { flags: 'w', encoding: 'utf8' }))
+            stream = watchClose(fs.createWriteStream(fsPathAbs(fp, path), { flags: 'w', encoding: 'utf8' }))
         }
         catch (err) {
             stream = null //無開啟中之串流, end直接resolve

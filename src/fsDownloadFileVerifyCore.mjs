@@ -6,6 +6,9 @@ import isfun from './isfun.mjs'
 import optVal from './_optVal.mjs'
 import cst from './_const.mjs'
 import getTrace from './getTrace.mjs'
+import getDiagSecrets from './getDiagSecrets.mjs'
+import maskDiagErr from './maskDiagErr.mjs'
+import maskDiagHttpUrl from './maskDiagHttpUrl.mjs'
 import { maskUrlCred } from './_diagKit.mjs'
 import { fsErrCode, fsErrCause, fsErrSan } from './_fsErrMsg.mjs'
 import { isProtectedFilePath } from './_fsLink.mjs'
@@ -60,8 +63,44 @@ function now() {
 }
 
 
-//errMsg, 任意拋出值之訊息字串; 本函數自建之錯誤(身分判定)取其message(已不含路徑、網址與輸入值); Node原生錯誤(帶code之真Error, 如ENOENT、EPERM)之message帶出路徑與網址, 改回固定詞彙加錯誤碼'operation failed (code ENOENT)'(R-FS-ERRMSG-01, V20)
-function errMsg(err) {
+//hide, 外來值(傳入之fetch、期望值函數、fs與串流所拋之值, 回應之狀態文字)之憑證移除: 於其併入訊息或附為cause之前處理, 使重試通知(opt.onRetry)與最終錯誤之各層皆不帶出; 本函數自己之固定詞彙不經此處理(查詢值可為一般單字)
+//  mk為{ urls, ss }: urls為本次呼叫之網址與轉址後之網址, ss為其秘密清單(帳密與每個查詢值; 主機與路徑不列, 仍可辨認), 只於失敗時建立
+function hide(mk, v) {
+    if (mk.ss === null) {
+        mk.ss = getDiagSecrets({ urls: mk.urls }, { queryValues: 'all', keepHttpHost: true })
+    }
+    return maskDiagErr(v, mk.ss)
+}
+
+
+//noteUrl, 登記轉址後之網址(回應之url), 其查詢值亦為秘密(如轉至預簽網址); 讀取拋錯者略過
+function noteUrl(mk, res) {
+    try {
+        let u = get(res, 'url')
+        if (typeof u === 'string' && u !== '' && !mk.urls.includes(u)) {
+            mk.urls.push(u)
+            mk.ss = null
+        }
+    }
+    catch (err) {}
+}
+
+
+//causeOf, 取可附於cause之錯誤(fsErrCause: 固定詞彙加錯誤碼), 無錯誤碼者其文字為外來者另經hide
+function causeOf(err, mk) {
+    let e = fsErrCause(err)
+    return fsErrCode(err) === null ? hide(mk, e) : e
+}
+
+
+//sanOf, 使用端自拋之值附為cause: Node原生錯誤(帶code)改為固定詞彙加錯誤碼之新Error(V20), 其餘經hide(不含憑證者為原物件)
+function sanOf(err, mk) {
+    return fsErrCode(err) === null ? hide(mk, err) : fsErrSan(err)
+}
+
+
+//errMsg, 任意拋出值之訊息字串(外來者經hide); 本函數自建之錯誤(身分判定)取其message(已不含路徑、網址與輸入值); Node原生錯誤(帶code之真Error, 如ENOENT、EPERM)之message帶出路徑與網址, 改回固定詞彙加錯誤碼'operation failed (code ENOENT)'(R-FS-ERRMSG-01, V20)
+function errMsg(err, mk) {
     try {
         let m = get(err, 'message')
         if (isOwnErr(err) && isestr(m)) {
@@ -71,10 +110,7 @@ function errMsg(err) {
         if (c !== null) {
             return `operation failed (code ${c})`
         }
-        if (isestr(m)) {
-            return m
-        }
-        return String(err)
+        return hide(mk, isestr(m) ? m : String(err))
     }
     catch (e) {
         return 'unknown error'
@@ -83,8 +119,8 @@ function errMsg(err) {
 
 
 //describeNet, 網路層錯誤(undici之TypeError: fetch failed/terminated, 原因在cause)轉為簡短說明: 只附原因之錯誤碼(如ECONNREFUSED), 不附原因之訊息(帶出主機與埠)
-function describeNet(err) {
-    let msg = errMsg(err)
+function describeNet(err, mk) {
+    let msg = errMsg(err, mk)
     let d = ''
     try {
         let c = fsErrCode(get(err, 'cause'))
@@ -93,7 +129,7 @@ function describeNet(err) {
         }
     }
     catch (e) {}
-    return maskUrl(d ? `${msg} (code ${d})` : msg) //底層錯誤文字可能帶回請求之網址, 一併遮蔽帳密
+    return d ? `${msg} (code ${d})` : msg
 }
 
 
@@ -294,10 +330,10 @@ function openReq(ctx, step) {
 
 
 //tagErr, 整理請求過程之錯誤: 計時器中止的以中止原因為準, 非本函數定義之錯誤視為網路錯誤
-function tagErr(err, req, step) {
+function tagErr(ctx, err, req, step) {
     let e = req.reason() || err
     if (!isOwnErr(e)) {
-        e = mkErr('E_NETWORK', describeNet(e), { cause: fsErrCause(e) }) //cause不附原錯誤(其message、path、input帶出路徑與網址), 改附固定詞彙加錯誤碼之Error
+        e = mkErr('E_NETWORK', describeNet(e, ctx.mk), { cause: causeOf(e, ctx.mk) }) //cause不附原錯誤(其message、path、input帶出路徑與網址), 改附固定詞彙加錯誤碼之Error
     }
     if (!e.step) {
         e.step = step
@@ -342,7 +378,7 @@ async function getExpected(ctx, attempt) {
             retryable = get(err, 'retryable') === true
         }
         catch (e) {}
-        throw mkErr('E_EXPECTED', `the expected function failed: ${errMsg(err)}`, { step: 'expected', retryable, cause: err })
+        throw mkErr('E_EXPECTED', `the expected function failed: ${errMsg(err, ctx.mk)}`, { step: 'expected', retryable, cause: hide(ctx.mk, err) })
     }
     finally {
         clearTimeout(timer)
@@ -352,7 +388,7 @@ async function getExpected(ctx, attempt) {
         r = normExpected(v)
     }
     catch (err) {
-        r = { err: `can not be read (${errMsg(err)})` }
+        r = { err: `can not be read (${errMsg(err, ctx.mk)})` }
     }
     if (r.err) {
         throw mkErr('E_EXPECTED', `the expected function returned an invalid value: ${r.err}`, { step: 'expected' })
@@ -440,6 +476,7 @@ async function fetchToTemp(ctx, exp, tmp) {
             return fnFetch(ctx.urlIn, { signal: req.signal })
         })
         res = await req.guard(pmFetch)
+        noteUrl(ctx.mk, res)
         req.touch('headers')
         let isOk = get(res, 'ok')
         if (ctx.trace) {
@@ -449,7 +486,7 @@ async function fetchToTemp(ctx, exp, tmp) {
             let status = get(res, 'status')
             let statusText = get(res, 'statusText', '') || ''
             dropBody(res)
-            throw mkErr('E_HTTP', `HTTP ${status} ${statusText}`.trim(), { status, step })
+            throw mkErr('E_HTTP', `HTTP ${hide(ctx.mk, `${status} ${statusText}`)}`.trim(), { status, step })
         }
 
         //回應宣告之大小與期望不同(且未經內容編碼與分塊傳輸)即不必下載, 常見於期望值與檔案因快取而不同步
@@ -472,8 +509,8 @@ async function fetchToTemp(ctx, exp, tmp) {
         }
         catch (err) {
             dropBody(res)
-            let msg = codeOf(err) === 'EEXIST' ? 'the temporary file already exists and does not belong to this call' : `can not create the temporary file: ${errMsg(err)}`
-            throw mkErr('E_FS', msg, { step, cause: fsErrCause(err) })
+            let msg = codeOf(err) === 'EEXIST' ? 'the temporary file already exists and does not belong to this call' : `can not create the temporary file: ${errMsg(err, ctx.mk)}`
+            throw mkErr('E_FS', msg, { step, cause: causeOf(err, ctx.mk) })
         }
         tmp.owned = true
         if (ctx.trace) {
@@ -488,10 +525,10 @@ async function fetchToTemp(ctx, exp, tmp) {
                 ctx.fs.closeSync(fd)
             }
             catch (e) {
-                noteClose = `; closing its descriptor also failed: ${errMsg(e)}`
+                noteClose = `; closing its descriptor also failed: ${errMsg(e, ctx.mk)}`
             }
             dropBody(res)
-            throw mkErr('E_FS', `can not write the temporary file: ${errMsg(err)}${noteClose}`, { step, cause: fsErrCause(err) })
+            throw mkErr('E_FS', `can not write the temporary file: ${errMsg(err, ctx.mk)}${noteClose}`, { step, cause: causeOf(err, ctx.mk) })
         }
 
         //錯誤之歸屬: pipeline因一端出錯而銷毀其他端時, 其他端亦以同一錯誤emit error, 故以最先出錯之一端判定(寫入端最先者為磁碟錯誤, 不論有無syscall)
@@ -515,7 +552,7 @@ async function fetchToTemp(ctx, exp, tmp) {
             }
             catch (err) {
                 //回應本體不是WHATWG ReadableStream(如傳入之fetch回傳Node之Readable本體): 確定性之介面不相容, 不是暫時性之網路錯誤, 不重試(本體由finally取消)
-                throw mkErr('E_ARG', `opt.fetch must return a Response whose body is a WHATWG ReadableStream: ${errMsg(err)}`, { step, cause: fsErrCause(err) })
+                throw mkErr('E_ARG', `opt.fetch must return a Response whose body is a WHATWG ReadableStream: ${errMsg(err, ctx.mk)}`, { step, cause: causeOf(err, ctx.mk) })
             }
             bodyTaken = true
         }
@@ -577,7 +614,7 @@ async function fetchToTemp(ctx, exp, tmp) {
             if (isOwnErr(err)) {
                 throw err
             }
-            throw mkErr('E_FS', `can not read back the temporary file: ${errMsg(err)}`, { step, cause: fsErrCause(err) })
+            throw mkErr('E_FS', `can not read back the temporary file: ${errMsg(err, ctx.mk)}`, { step, cause: causeOf(err, ctx.mk) })
         }
         if (ctx.trace) {
             ctx.trace('verify', { n: ctx.n, phase: 'disk', size: disk.size, sizeOk: disk.size === size, hashOk: disk.sha256 === sha256 })
@@ -602,9 +639,9 @@ async function fetchToTemp(ctx, exp, tmp) {
         }
 
         if (req.reason() === null && !isOwnErr(err) && bWs) {
-            throw mkErr('E_FS', `can not write the temporary file: ${errMsg(errWs)}`, { step: 'download', cause: fsErrCause(errWs) })
+            throw mkErr('E_FS', `can not write the temporary file: ${errMsg(errWs, ctx.mk)}`, { step: 'download', cause: causeOf(errWs, ctx.mk) })
         }
-        throw tagErr(err, req, step)
+        throw tagErr(ctx, err, req, step)
     }
     finally {
         req.close()
@@ -646,7 +683,7 @@ async function renameFinal(ctx, fpTmp, exp) {
             }
         }
     }
-    throw mkErr('E_RENAME', `the verified temporary file can not be renamed to the output path: ${errMsg(lastErr)}`, { step: 'rename', cause: fsErrCause(lastErr) })
+    throw mkErr('E_RENAME', `the verified temporary file can not be renamed to the output path: ${errMsg(lastErr, ctx.mk)}`, { step: 'rename', cause: causeOf(lastErr, ctx.mk) })
 }
 
 
@@ -718,7 +755,7 @@ async function attemptOnce(ctx, attempt) {
             ctx.trace('temp', { n: attempt, act: 'remove', ok: errClean === null })
         }
         if (errClean !== null) {
-            ctx.leftovers.push({ fp: tmp.fp, error: fsErrCause(errClean) }) //error不附原錯誤(其message、path帶出路徑), 位置見fp欄位
+            ctx.leftovers.push({ fp: tmp.fp, error: causeOf(errClean, ctx.mk) }) //error不附原錯誤(其message、path帶出路徑), 位置見fp欄位
         }
     }
 
@@ -798,7 +835,7 @@ function hintOf(err, ctx) {
 function finalErr(ctx, errLast, nAttempt, noteStop) {
     let code = get(errLast, 'code')
     let step = get(errLast, 'step') || 'unknown'
-    let lines = [`failed to download (code ${code}, step ${step}, attempt ${nAttempt}): ${errMsg(errLast)}`] //訊息不帶網址與檔案路徑(V20); 網址(已遮蔽帳密)與路徑見錯誤物件之url、fp欄位
+    let lines = [`failed to download (code ${code}, step ${step}, attempt ${nAttempt}): ${errMsg(errLast, ctx.mk)}`] //訊息不帶網址與檔案路徑(V20); 網址(只含來源與路徑)與檔案路徑見錯誤物件之url、fp欄位
     let hint = hintOf(errLast, ctx)
     if (hint) {
         lines.push(hint)
@@ -813,7 +850,7 @@ function finalErr(ctx, errLast, nAttempt, noteStop) {
         lines.push('note: the output file was not modified by this call')
     }
     for (let v of ctx.leftovers) {
-        lines.push(`note: a temporary file could not be removed (${errMsg(v.error)}), it is not a verified file, remove it manually (see leftovers)`)
+        lines.push(`note: a temporary file could not be removed (${errMsg(v.error, ctx.mk)}), it is not a verified file, remove it manually (see leftovers)`)
     }
     let err = mkErr(code, maskUrl(lines.join('\n')), { //訊息內任何出現處之網址帳密皆遮蔽(含底層錯誤文字帶回之網址)
         step,
@@ -910,6 +947,7 @@ async function run(ctx) {
 
 //buildCtx, 檢核參數並建立執行脈絡, 不通過者拋E_ARG; 呼叫端傳入之模組與函數於此取出並綁定, 之後不再讀取opt
 function buildCtx(urlIn, fpOut, expected, opt) {
+    let mk = { urls: typeof urlIn === 'string' ? [urlIn] : [], ss: null } //外來文字之遮罩(見hide)
     let bad = (msg, cause) => {
         let extra = { step: 'argument', attempts: 0 }
         if (cause !== undefined) {
@@ -966,7 +1004,7 @@ function buildCtx(urlIn, fpOut, expected, opt) {
             r = normExpected(expected)
         }
         catch (err) {
-            throw bad(`invalid expected: must be a readable value`, fsErrSan(err)) //cause: 使用端自拋之錯誤(無code)原物件保留, Node原生錯誤(帶code)改為固定詞彙加錯誤碼之新Error(V20)
+            throw bad(`invalid expected: must be a readable value`, sanOf(err, mk)) //cause: 見sanOf
         }
         if (r.err) {
             throw bad(r.err)
@@ -1042,7 +1080,7 @@ function buildCtx(urlIn, fpOut, expected, opt) {
         if (isOwnErr(err)) {
             throw err
         }
-        throw bad(`invalid opt: must be a readable object`, fsErrSan(err)) //同上: Node原生錯誤之cause改固定詞彙加錯誤碼, 使用端自拋者原樣
+        throw bad(`invalid opt: must be a readable object`, sanOf(err, mk)) //cause: 見sanOf
     }
 
     //fetch, 未給時於每次請求時取用全域fetch; 此時網址須可解析且為http或https(其餘為參數錯誤, 不視為可重試之網路錯誤)
@@ -1076,7 +1114,8 @@ function buildCtx(urlIn, fpOut, expected, opt) {
 
     return {
         urlIn,
-        urlShow: maskUrl(urlIn),
+        urlShow: maskDiagHttpUrl(urlIn, { keepPath: true }), //只留來源與路徑: 帳密、查詢與#片段(其內常含權杖)皆不交出
+        mk,
         fp: fpOut,
         fpAbs: '',
         expFn,
@@ -1178,9 +1217,9 @@ function joinJob(job, ctx) {
  *
  * 同程序內對同一fpOut(以其絕對路徑判定, Windows不分大小寫)、同一網址、同一期望值(物件比對sha256與size, 函數比對是否同一函數)、同一opt.fs、opt.crypto、opt.Readable、opt.pipeline與opt.fetch、同樣之maxAttempts、retryOnMismatch與useSkipIfMatch之併發呼叫共用同一次下載, 共用者收到同一個結果物件或錯誤物件(其中fp為最先呼叫者所給之字串), 等待以各自之totalMs為上限(逾時者E_TIMEOUT_TOTAL, step為'share', 共用之下載續行且其後仍可能更新fpOut); 其餘選項(stallMs、retryDelayMs、onRetry)依最先呼叫者。不符上述條件者各自下載, 同一fpOut之期望值不同時以最後完成更名者為最終內容。opt.useShare為false時各自下載。
  *
- * 網址與請求: 未給opt.fetch而使用全域fetch時, 網址須為可解析之http或https且不得帶帳密(user:password@, E_ARG), 需要認證時請傳入自訂之opt.fetch; 錯誤訊息與錯誤物件之url會遮蔽網址內之帳密。傳入之opt.fetch須回傳本體(body)為WHATWG ReadableStream之Response(如undici之fetch), 回傳Node之Readable本體者不支援(E_ARG, step為download, 不重試); opt.fetch給了卻不是函數者為E_ARG(只有undefined或null才使用全域fetch)。傳入之函數(期望值函數、fetch、pipeline、onRetry)皆不帶接收者呼叫(this為undefined)。共用之下載以最先呼叫者之totalMs計時, totalMs較長之後到者亦收到該次下載因其totalMs用盡之失敗。本體寫完後等待暫存檔寫入串流關閉至多5秒(同時輪詢串流之closed屬性, 以emitClose:false建立而不發出close事件者亦可判定), 失敗清理時不重複等待; 該等待不受totalMs約束。
+ * 網址與請求: 未給opt.fetch而使用全域fetch時, 網址須為可解析之http或https且不得帶帳密(user:password@, E_ARG), 需要認證時請傳入自訂之opt.fetch; 錯誤物件之url只含來源(協定、主機與埠)與路徑，不含帳密、查詢參數與#片段(同maskDiagHttpUrl給keepPath: 無法解析之網址為'(invalid-url)', http、https以外者只有協定如'ftp:'); 傳入之函數與模組所拋值之文字(及其所附之cause)、回應之狀態文字, 其內之網址帳密與網址(含轉址後者)之查詢參數值以***取代, 主機與路徑照留, 不含應遮者為原值; opt.onRetry收到之error同此。傳入之opt.fetch須回傳本體(body)為WHATWG ReadableStream之Response(如undici之fetch), 回傳Node之Readable本體者不支援(E_ARG, step為download, 不重試); opt.fetch給了卻不是函數者為E_ARG(只有undefined或null才使用全域fetch)。傳入之函數(期望值函數、fetch、pipeline、onRetry)皆不帶接收者呼叫(this為undefined)。共用之下載以最先呼叫者之totalMs計時, totalMs較長之後到者亦收到該次下載因其totalMs用盡之失敗。本體寫完後等待暫存檔寫入串流關閉至多5秒(同時輪詢串流之closed屬性, 以emitClose:false建立而不發出close事件者亦可判定), 失敗清理時不重複等待; 該等待不受totalMs約束。
  *
- * 安全相關之參數(影響下載來源、校驗與輸出位置者: urlIn、fpOut、expected之sha256與size、opt.fetch與注入之fs、crypto、Readable、pipeline)給了而無效即E_ARG拒絕(fail-closed), 不改用預設; 包裝物件(new String、new Number、new Boolean)一律無效, 不解包後接受(檢查之值即使用之值); opt.retryOnMismatch、opt.useShare、opt.useSkipIfMatch之非原始布林(含包裝布林)視為未給而改用預設。size為非負安全整數, 或十進位整數字串(前後空白可); 小數、指數、十六進位、帶正負號、超過安全整數之字串為E_ARG。本函數自建之錯誤以身分判定(傳入元件所拋值即使帶同名code, 亦不視為本函數之錯誤: 傳入fs之getter拋出者為E_ARG, 傳入fetch拋出者為E_NETWORK, 先出錯之寫入端為E_FS)。錯誤訊息一律不帶網址、檔案路徑、期望值與實際值(V20), Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'、'TypeError: fetch failed (code ECONNREFUSED)'), cause亦為只含固定詞彙與錯誤碼之Error(不保留原錯誤之path、input、cause鏈); 網址(已遮蔽帳密)、路徑與期望值、實際值、刪不掉之暫存檔位置見錯誤物件之url、fp、expected、actual、leftovers欄位。
+ * 安全相關之參數(影響下載來源、校驗與輸出位置者: urlIn、fpOut、expected之sha256與size、opt.fetch與注入之fs、crypto、Readable、pipeline)給了而無效即E_ARG拒絕(fail-closed), 不改用預設; 包裝物件(new String、new Number、new Boolean)一律無效, 不解包後接受(檢查之值即使用之值); opt.retryOnMismatch、opt.useShare、opt.useSkipIfMatch之非原始布林(含包裝布林)視為未給而改用預設。size為非負安全整數, 或十進位整數字串(前後空白可); 小數、指數、十六進位、帶正負號、超過安全整數之字串為E_ARG。本函數自建之錯誤以身分判定(傳入元件所拋值即使帶同名code, 亦不視為本函數之錯誤: 傳入fs之getter拋出者為E_ARG, 傳入fetch拋出者為E_NETWORK, 先出錯之寫入端為E_FS)。錯誤訊息一律不帶網址、檔案路徑、期望值與實際值(V20), Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'、'TypeError: fetch failed (code ECONNREFUSED)'), cause亦為只含固定詞彙與錯誤碼之Error(不保留原錯誤之path、input、cause鏈); 網址(只含來源與路徑)、路徑與期望值、實際值、刪不掉之暫存檔位置見錯誤物件之url、fp、expected、actual、leftovers欄位。
  *
  * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpOut: must be a file path'，上層資料夾名之訊息為'invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限(依執行平台判定)。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpOut: must not contain a lone surrogate'
  *
@@ -1249,7 +1288,7 @@ async function fsDownloadFileVerifyCore(urlIn, fpOut, expected, opt = {}) {
         ctx.fpAbs = (ctx.win32 ? /[\\/]$/ : /\/$/).test(real) ? `${real}${name}` : `${real}${ctx.win32 ? '\\' : '/'}${name}`
     }
     catch (err) {
-        let e = mkErr('E_FS', `can not prepare the output folder: ${errMsg(err)}`, { step: 'prepare', attempts: 0, cause: fsErrCause(err) })
+        let e = mkErr('E_FS', `can not prepare the output folder: ${errMsg(err, ctx.mk)}`, { step: 'prepare', attempts: 0, cause: causeOf(err, ctx.mk) })
         let errFinal = finalErr(ctx, e, 0, '')
         if (ctx.trace) {
             ctx.trace('settle', { ok: false, code: codeStr(errFinal), attempts: 0 })

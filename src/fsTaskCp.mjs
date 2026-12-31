@@ -1,3 +1,4 @@
+import path from 'path'
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
 import genPm from './genPm.mjs'
@@ -10,12 +11,15 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
 import { chkRecordFolder, readRecord, writeRecord } from './_fsRecord.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 
 
 /**
  * 後端nodejs偵測指定資料夾下之檔案變化，分來源與偵測端
  *
  * Windows上，fdSrc與fdTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面同步拋出Error，訊息為'invalid <參數名>: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid <參數名>: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid <參數名>: must not contain a lone surrogate'
+ *
+ * fdSrc與fdTar之相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，其後各次讀寫紀錄之位置不變。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsTaskCp.test.mjs Github}
  * @memberOf wsemi
@@ -196,6 +200,10 @@ function fsTaskCp(fdSrc, fdTar, opt = {}) {
     if (msgPath) {
         throw new Error(msgPath)
     }
+
+    //fdSrc, fdTar, 於呼叫當時定案為絕對路徑(R-FS-CWD-01): 讀寫紀錄與監看皆在其後
+    fdSrc = fsPathAbs(fdSrc, path)
+    fdTar = fsPathAbs(fdTar, path)
 
     //optDiag, 診斷之兩鍵(opt.logDetail須===true、opt.funLog須為函數, 其餘視為未給; 建立時讀一次), 轉傳給偵測端內部之fsWatchFile
     let optDiag = pickDiagOpt(opt)

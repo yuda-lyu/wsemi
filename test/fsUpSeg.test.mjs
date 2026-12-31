@@ -33,6 +33,7 @@ import fsRenameFolderSafe from '../src/fsRenameFolderSafe.mjs'
 import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import fsWatchFile from '../src/fsWatchFile.mjs'
 import fsWatchFolder from '../src/fsWatchFolder.mjs'
+import fsEnsureBins from '../src/fsEnsureBins.mjs'
 import fsEnsureBinsCore from '../src/fsEnsureBinsCore.mjs'
 import fsSyncFolder from '../src/fsSyncFolder.mjs'
 import fsSyncFolderCore from '../src/fsSyncFolderCore.mjs'
@@ -572,6 +573,40 @@ describe(`posix路徑內'..'之展開(R-FS-OVERLAP-01規則6)`, function() {
             assert.deepEqual([r.value.code, fps], ['E_MANIFEST', ['/q/x/out/bin.json']])
         })
 
+        it(`should read the manifest file at the place that the system finds for '..' after a link, relative or absolute`, async function() {
+            let fpOf = async (opt, path) => {
+                let fps = []
+                let readFileSync = (fp) => {
+                    fps.push(fp)
+                    throw Object.assign(new Error('x'), { code: 'ENOENT' })
+                }
+                let r = await rejOf({ pkgRoot: '/r', ...opt, fs: { readFileSync } }, path)
+                assert.equal(r.value.code, 'E_MANIFEST', String(r.value))
+                return fps.join()
+            }
+            assert.equal(await fpOf({ manifest: 'lnk/../m.json' }), '/q/x/m.json')
+            assert.equal(await fpOf({ manifest: '/r/lnk/../m.json' }), '/q/x/m.json')
+            assert.equal(await fpOf({ manifest: 'src/../m.json' }), '/r/m.json') //不接在連結之後者
+            assert.equal(await fpOf({ manifest: './none/../m.json' }), '/r/m.json') //到不了者照字面
+            assert.equal(await fpOf({ manifest: '/r/src/m.json' }), '/r/src/m.json')
+            assert.equal(await fpOf({ manifest: 'lnk/../m.json' }, { resolve: px.resolve, join: px.join }), '/r/m.json') //沒有sep者
+        })
+
+        it(`should look for the files in the mirror folder that the system finds for '..' after a link`, async function() {
+            let mirrorOf = async (opt, path) => {
+                let r = await rejOf(opt, path)
+                assert.equal(r.value.code, 'E_OFFLINE_MISSING', String(r.value))
+                return r.value.missing[0].mirrorPath
+            }
+            let rel = await mirrorOf({ mirror: '/m' })
+            assert.ok(rel.startsWith('/m/w-t/'), rel)
+            rel = rel.slice(2)
+            assert.equal(await mirrorOf({ mirror: '/r/lnk/../m' }), `/q/x/m${rel}`)
+            assert.equal(await mirrorOf({ env: { W_BIN_MIRROR: '/r/lnk/../m' } }), `/q/x/m${rel}`)
+            assert.equal(await mirrorOf({ mirror: '/r/src/../m' }), `/r/m${rel}`)
+            assert.equal(await mirrorOf({ mirror: '/r/lnk/../m' }, { resolve: px.resolve, join: px.join }), `/r/m${rel}`)
+        })
+
     })
 
     describe('with real symbolic links (platforms whose path.sep is /)', function() {
@@ -609,6 +644,22 @@ describe(`posix路徑內'..'之展開(R-FS-OVERLAP-01規則6)`, function() {
             assert.deepEqual(fs.readdirSync(path.join(root, 'q/x/src')).sort(), ['a', 'sub'])
             assert.equal(fsIsPathOverlap([at('b/src'), at('b/lnk/../in')]), true)
             assert.equal(fsIsPathOverlap([at('b/src'), at('b/lnk/../src')]), false)
+        })
+
+        it('fsEnsureBins should read the manifest file and the mirror folder that the operating system finds', async function() {
+            let c = 'tool'
+            let sha256 = crypto.createHash('sha256').update(c).digest('hex')
+            fs.writeFileSync(path.join(root, 'q/x/m.json'), JSON.stringify({ schema: 1, pkg: 'w-t', mode: 'pinned', repo: 'a/b', commit: '0'.repeat(40), files: [{ name: 't.bin', path: 'bin/t.bin', sha256, size: c.length }] }))
+            let opt = { pkgRoot: path.join(root, 'b'), cacheDir: path.join(root, 'cache'), mirror: `${root}/b/lnk/../m`, env: {}, offline: true }
+            let r = await run(fsEnsureBins('lnk/../m.json', opt))
+            assert.equal(r.value.code, 'E_OFFLINE_MISSING', String(r.value))
+            let fp = r.value.missing[0].mirrorPath
+            assert.ok(fp.startsWith(path.join(root, 'q/x/m/')), fp)
+            fs.mkdirSync(path.dirname(fp), { recursive: true })
+            fs.writeFileSync(fp, c)
+            r = await run(fsEnsureBins('lnk/../m.json', opt))
+            assert.equal(r.state, 'resolved', String(r.value))
+            assert.ok(!fs.existsSync(path.join(root, 'b/m')))
         })
 
         it('clean, delete and list should agree with the operating system', async function() {

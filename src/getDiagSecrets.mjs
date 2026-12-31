@@ -311,6 +311,10 @@ let addInfo = (info, add) => {
 // eslint-disable-next-line no-control-regex
 const RE_URL_HEAD = /^[\u0000- ]*(?:[A-Za-z][A-Za-z0-9+.\t\n\r-]*:)?[/\\\t\n\r]*/
 
+//RE_HTTP_HEAD, 以http:或https:起首者(前可有空白與C0控制字元): 供無法解析之網址判定其為http(s)
+// eslint-disable-next-line no-control-regex
+const RE_HTTP_HEAD = /^[\u0000- ]*https?:/i
+
 
 //addWritten, 帳密段之原字面(含tab、CR、LF): URL解析器讀取前剔除此類字元, 但錯誤值內之config.url等仍可為原字面(解析器另容許反斜線、省略斜線之寫法);
 //帳密段含此類字元者, 原字面與剔除後(實際送出者)兩種寫法各依addInfo衍生; 帳密段之範圍取聯集(只會多遮): 至首個/?#、至首個/\?#(特殊協定之反斜線同斜線)、不設終點(密碼內含未編碼之/?#)
@@ -360,57 +364,14 @@ let addValue = (v, add) => {
 }
 
 
-//fromUrl, 連線字串之秘密(add(s, detail最短長度, reject最短長度), 最短長度為Infinity者不列入該清單)
-let fromUrl = (u, add) => {
-    add(u, 1, 1) //整串
-    let i = u.indexOf('://')
-    let rest = i >= 0 ? u.slice(i + 3) : u
-    let end = rest.search(/[/?#]/)
-    let authority = end >= 0 ? rest.slice(0, end) : rest
+//isReversed, 帳密段本身形如主機:埠且帳號部分形如主機(含.、localhost或[IPv6]), 疑為反向筆誤(主機:埠@帳號:密碼); 一般帳號配短數字密碼(admin:1234@host)不判
+let isReversed = (info, user) => {
+    return info.indexOf(':') >= 0 && RE_HOSTPORT.test(info) && /\.|^localhost$|^\[/i.test(user)
+}
 
-    //帳密段: 嚴格(權限段內最後一個@)與寬鬆(整串最後一個@)兩種解析之聯集
-    let parses = []
-    let at1 = authority.lastIndexOf('@')
-    parses.push({ info: at1 >= 0 ? authority.slice(0, at1) : null, hostPart: at1 >= 0 ? authority.slice(at1 + 1) : authority })
-    let at2 = rest.lastIndexOf('@')
-    if (at2 >= 0 && at2 !== at1) {
-        parses.push({ info: rest.slice(0, at2), hostPart: rest.slice(at2 + 1).split(/[/?#]/)[0] })
-    }
-    let users = new Set() //解析所得之帳號(畸形網址之片段等於帳號者不列入reject)
-    for (let { info, hostPart } of parses) {
-        let reversed = false
-        if (info !== null) {
-            let user = addInfo(info, add)
-            users.add(user)
-            users.add(lenientDecode(user)) //百分比編碼之帳號亦以解碼形比對畸形片段
-            //帳密段本身形如主機:埠且帳號部分形如主機(含.、localhost或[IPv6]), 疑為反向筆誤(主機:埠@帳號:密碼); 一般帳號配短數字密碼(admin:1234@host)不判
-            reversed = info.indexOf(':') >= 0 && RE_HOSTPORT.test(info) && /\.|^localhost$|^\[/i.test(user)
-        }
-        //主機項: 無@時全部、有@時不合主機樣式者、疑為反向筆誤時全部(含埠), 皆視為憑證
-        for (let h of hostPart.split(',')) {
-            if (h === '') {
-                continue
-            }
-            if (info === null || !RE_HOSTPORT.test(h) || reversed) {
-                add(h, 3, 3)
-                if (reversed) {
-                    let ci = h.lastIndexOf(':')
-                    if (ci >= 0) {
-                        add(h.slice(ci + 1), 3, 4)
-                    }
-                }
-            }
-        }
-    }
 
-    //畸形網址(權限段之後仍有@): 以@ / : ? #分段之各片段(至少3字元)
-    if (end >= 0 && rest.indexOf('@', end) >= 0) {
-        for (let tok of rest.split(/[@/:?#]/)) {
-            add(tok, 3, users.has(tok) || users.has(lenientDecode(tok)) ? Infinity : 3)
-        }
-    }
-
-    //查詢參數
+//addNamedQuery, 查詢參數名稱屬憑證或帳號者之值
+let addNamedQuery = (u, add) => {
     let qi = u.indexOf('?')
     if (qi >= 0) {
         let q = u.slice(qi + 1).split('#')[0]
@@ -459,6 +420,88 @@ let fromUrl = (u, add) => {
             }
         }
     }
+}
+
+
+//fromHttpUrl, opt.keepHttpHost為true時http(s)網址之秘密, 回傳是否已處理(false者照fromUrl): 主機(含埠)、路徑與整串皆不列, 只列帳密、名稱屬憑證或帳號之查詢值, 與自?或#起至結尾之整段(原字面與解析後; 查詢參數名稱無從判斷或值過短者, 於整個網址被輸出時仍遮到)
+//以URL解析器之結果為準: 路徑與查詢內之@(如/@scope/pkg)不是帳密段; 無法解析而含@者、疑為反向筆誤者照fromUrl(fail-closed)
+let fromHttpUrl = (u, add) => {
+    let o = typeof URL === 'function' ? tryDo((x) => new URL(x), u) : null
+    if (o === null ? !RE_HTTP_HEAD.test(u) || u.indexOf('@') >= 0 : o.protocol !== 'http:' && o.protocol !== 'https:') {
+        return false
+    }
+    let auth = u.slice(RE_URL_HEAD.exec(u)[0].length).split(/[/\\?#]/)[0]
+    let at = auth.lastIndexOf('@')
+    let infos = at >= 0 ? [auth.slice(0, at), auth.slice(0, at).replace(/[\t\n\r]/g, '')] : [] //原字面, 與解析器剔除tab、CR、LF後之實際送出者(同addWritten)
+    if (o !== null && (o.username !== '' || o.password !== '')) {
+        infos.push(o.password !== '' ? `${o.username}:${o.password}` : o.username)
+    }
+    if (infos.some((x) => isReversed(x, x.split(':')[0]))) {
+        return false
+    }
+    for (let x of new Set(infos)) {
+        addInfo(x, add)
+    }
+    addNamedQuery(u, add)
+    let ti = u.search(/[?#]/)
+    for (let t of [ti >= 0 ? u.slice(ti) : '', o === null ? '' : `${o.search}${o.hash}`]) {
+        add(t, 3, 4)
+    }
+    return true
+}
+
+
+//fromUrl, 連線字串之秘密(add(s, detail最短長度, reject最短長度), 最短長度為Infinity者不列入該清單)
+let fromUrl = (u, add) => {
+    add(u, 1, 1) //整串
+    let i = u.indexOf('://')
+    let rest = i >= 0 ? u.slice(i + 3) : u
+    let end = rest.search(/[/?#]/)
+    let authority = end >= 0 ? rest.slice(0, end) : rest
+
+    //帳密段: 嚴格(權限段內最後一個@)與寬鬆(整串最後一個@)兩種解析之聯集
+    let parses = []
+    let at1 = authority.lastIndexOf('@')
+    parses.push({ info: at1 >= 0 ? authority.slice(0, at1) : null, hostPart: at1 >= 0 ? authority.slice(at1 + 1) : authority })
+    let at2 = rest.lastIndexOf('@')
+    if (at2 >= 0 && at2 !== at1) {
+        parses.push({ info: rest.slice(0, at2), hostPart: rest.slice(at2 + 1).split(/[/?#]/)[0] })
+    }
+    let users = new Set() //解析所得之帳號(畸形網址之片段等於帳號者不列入reject)
+    for (let { info, hostPart } of parses) {
+        let reversed = false
+        if (info !== null) {
+            let user = addInfo(info, add)
+            users.add(user)
+            users.add(lenientDecode(user)) //百分比編碼之帳號亦以解碼形比對畸形片段
+            reversed = isReversed(info, user)
+        }
+        //主機項: 無@時全部、有@時不合主機樣式者、疑為反向筆誤時全部(含埠), 皆視為憑證
+        for (let h of hostPart.split(',')) {
+            if (h === '') {
+                continue
+            }
+            if (info === null || !RE_HOSTPORT.test(h) || reversed) {
+                add(h, 3, 3)
+                if (reversed) {
+                    let ci = h.lastIndexOf(':')
+                    if (ci >= 0) {
+                        add(h.slice(ci + 1), 3, 4)
+                    }
+                }
+            }
+        }
+    }
+
+    //畸形網址(權限段之後仍有@): 以@ / : ? #分段之各片段(至少3字元)
+    if (end >= 0 && rest.indexOf('@', end) >= 0) {
+        for (let tok of rest.split(/[@/:?#]/)) {
+            add(tok, 3, users.has(tok) || users.has(lenientDecode(tok)) ? Infinity : 3)
+        }
+    }
+
+    //查詢參數
+    addNamedQuery(u, add)
 
     //WHATWG URL解析所得之帳號與密碼(編碼形式)
     if (typeof URL === 'function') {
@@ -487,6 +530,9 @@ let fromUrl = (u, add) => {
  * 查詢參數值依名稱判斷(opt.queryValues預設'named')。簽章網址(sig、s、k等)、一次性下載碼等名稱無從判斷者給'all': urls(與conns之連線字串)之每個查詢值皆視為秘密，
  * 衍生形式同上，另取URL解析後(請求實際送出)之編碼形，兩份清單皆列(reject至少4字元)，值為true、false、null者不列；'named'以外之其他值、非一般物件之opt、存取器皆視為'named'(任何輸入皆不拋錯)
  *
+ * opt.keepHttpHost為true時，urls(與conns)中之http、https網址不列主機(含埠)、路徑與整串，遮罩後仍可看出是哪個主機與檔案(供錯誤訊息)：只列帳密各形、查詢值(取法依opt.queryValues)，與自?或#起至結尾之整段(故名稱無從判斷之查詢值於整個網址被輸出時仍遮到)。
+ * 以URL規範之解析結果為準(路徑、查詢內之@不視為帳密段)；無法解析而含@者、帳密段形如主機:埠者(反向筆誤)照未給此選項處理。其他協定之連線字串不受影響；須恰為true才生效，讀法同queryValues
+ *
  * username、password(單值或陣列，各項皆列): 帳號、密碼、帳號:密碼與其base64(依原索引成對〔空洞與轉不成字串之項不使其後之項錯位〕，一方只有一項者與另一方之每一項成對；密碼為空者不列)；paths: 儲存路徑(由套件以path模組算好之原樣、正規化、絕對、暫存檔路徑)，本函數只加正反斜線、磁碟機代號大小寫、UNC兩式等字串變體，全為路徑符號者不收；values: 原樣(如權杖)，另列去頭尾空白者與再去開頭之方案名稱(Bearer、Basic、Digest、Negotiate、Token，不分大小寫)者(detail至少3字元、reject至少4字元；所得恰為方案名稱者不列)；
  * conns: 連線位址(ORM等之設定可為連線字串或檔案型資料庫之位置者)，各項依其字串(包裝字串解包)分類：含'://'或'@'者為連線字串，同urls(帳密為憑證，兩份清單皆列)，其餘為儲存路徑，同paths(只列detail，對外錯誤值不遮儲存路徑，dspec Q3)；
  * 與套件自行分類後分別給urls、paths之結果相同(取代各套件各寫一份之分類，如w-serv-orm之getUrlSecrets)
@@ -514,6 +560,7 @@ let fromUrl = (u, add) => {
  * @param {String|Array} [src.conns] 輸入連線位址(連線字串或檔案型資料庫之位置，依內容自動分類為urls或paths)或其陣列
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.queryValues='named'] 輸入網址查詢參數值之取法，'named'為名稱屬憑證或帳號者之值、'all'為每個值，預設'named'
+ * @param {Boolean} [opt.keepHttpHost=false] 輸入http、https網址之主機(含埠)、路徑與不含查詢之整串是否不列入清單布林值，須恰為true才生效，預設false
  * @returns {Object} 回傳秘密清單物件{ detail, reject }，兩者皆為凍結之字串陣列(長者在前；來源無法讀取時最末另含失敗標記字串)
  * @example
  *
@@ -537,6 +584,10 @@ let fromUrl = (u, add) => {
  * console.log(ss4.reject.includes('Zx81qLm'), ss5.reject.includes('Zx81qLm'), ss5.reject.includes('2'))
  * // => false true false
  *
+ * let ss6 = getDiagSecrets({ urls: ['https://u1:pw5678@h.example:8443/a.bin?k=Zx81qLm'] }, { queryValues: 'all', keepHttpHost: true })
+ * console.log(maskDiagText('GET https://u1:pw5678@h.example:8443/a.bin?k=Zx81qLm refused by h.example:8443', ss6))
+ * // => 'GET https://***@h.example:8443/a.bin*** refused by h.example:8443'
+ *
  */
 function getDiagSecrets(src, opt = {}) {
     let detail = new Set()
@@ -544,6 +595,9 @@ function getDiagSecrets(src, opt = {}) {
 
     //allQuery, opt只讀一般物件之自有資料屬性(不執行getter; Proxy不讀); 非'all'者同未給
     let allQuery = !isProxy(opt) && ownPlain(opt, 'queryValues') === 'all'
+
+    //keepHost, 讀法同上, 須恰為true
+    let keepHost = !isProxy(opt) && ownPlain(opt, 'keepHttpHost') === true
 
     //add, 加入一個基底(含全部變體); minDetail、minReject為各清單之最短長度(Infinity為不列入)
     let add = (s, minDetail, minReject) => {
@@ -581,8 +635,10 @@ function getDiagSecrets(src, opt = {}) {
         let isConnStr = (s) => s.indexOf('://') >= 0 || s.indexOf('@') >= 0
         for (let u of [...each('urls'), ...conns.filter(isConnStr)]) {
             try {
-                fromUrl(u, add)
-                addWritten(u, add)
+                if (!keepHost || !fromHttpUrl(u, add)) {
+                    fromUrl(u, add)
+                    addWritten(u, add)
+                }
                 if (allQuery) {
                     addAllQuery(u, add)
                 }

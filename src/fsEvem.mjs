@@ -26,6 +26,7 @@ import { getDiagEmit } from './_getDiagEmit.mjs'
 import { isMissing, statOrNull, fileId } from './_fsLink.mjs'
 import { mkErr } from './_fsRecord.mjs'
 import { realUpDiff } from './_fsUpSeg.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import { BUSY_CODES, retryBusy, removeEntry, ownedId } from './_fsSafe.mjs'
 
 
@@ -77,6 +78,8 @@ function checkEvName(evName) {
  * Windows上，opt.fd之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面同步拋出Error，訊息為'invalid opt.fd: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid opt.fd: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.fd: must not contain a lone surrogate'
  *
  * 非Windows之系統上，opt.fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準
+ *
+ * opt.fd之相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，其後讀寫事件檔之位置不變。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEvem.test.mjs Github}
  * @memberOf wsemi
@@ -147,7 +150,8 @@ function fsEvem(opt = {}) {
     }
 
     //fd, posix之連結後接'..'者先展開為實際位置(R-FS-OVERLAP-01規則6): 建立資料夾依作業系統之次序, 寫檔與監看之路徑(path.resolve)則先依字面消去, 不展開則兩者為不同之資料夾
-    fd = realUpDiff(fd, { fs, path })
+    //  並於呼叫當時定案為絕對路徑(R-FS-CWD-01): 寫檔與監看皆在其後
+    fd = fsPathAbs(realUpDiff(fd, { fs, path }), path)
 
     //polling
     let polling = get(opt, 'polling')

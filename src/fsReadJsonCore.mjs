@@ -16,6 +16,8 @@ import chkFsPath from './_chkFsPath.mjs'
  *
  * 失敗之種類由state分辨：讀設定檔或狀態檔者只有'missing'可當成沒有資料而用預設值；'corrupt'與'unreadable'(如暫時被占用)若亦用預設值，下一次存檔會覆寫原檔
  *
+ * 非同步模式給了opt.path(提供resolve)者，相對路徑以呼叫當時之工作目錄為準，交給opt.fs者為絕對路徑；未給者照原字串交給opt.fs。
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsReadJsonCore.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入JSON檔案名稱
@@ -24,6 +26,7 @@ import chkFsPath from './_chkFsPath.mjs'
  * @param {Boolean} [opt.useSync=true] 輸入是否同步讀取布林值，須恰為false才改為非同步讀取並回傳Promise(只讀自有屬性)，給了而非布林(如'false'、0、null)或讀取拋錯者視為未給取預設true(同步)，同步模式期間整個執行緒不能處理其他事，檔案大或數量多時用非同步(false)，預設true
  * @param {Boolean} [opt.logDetail=false] 輸入讀檔失敗(Node原生錯誤被改為固定詞彙時)或JSON解析失敗時是否於console.log輸出遮罩後之細節(讀檔之原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)；解析之原SyntaxError之位置與堆疊)布林值(經getDiag之出口)，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，格式為(label, safe, detail)=>{}(同getDiag；safe為{ errType, errCode })，給予時診斷只交給它而不寫console：讀檔失敗(Node原生錯誤被改為固定詞彙時)之label為'[wsemi fsReadJson] can not read file'(detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，JSON解析失敗之label為'[wsemi fsReadJson] can not parse json'；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
+ * @param {Object} [opt.path] 選配之path物件，只用於把相對路徑轉為絕對路徑(須提供resolve，另讀sep)，見上；未給或不提供resolve者不轉換
  * @returns {Object|Promise} 回傳結果物件(opt.useSync為false時回傳Promise，一律resolve同形之結果物件，含參數與相依無效者)，提供鍵success代表解析後之物件或陣列，提供鍵error代表錯誤訊息並提供鍵state代表失敗之種類(讀檔之錯誤：Node原生錯誤(如ENOENT)改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code)；JSON解析失敗為固定訊息'invalid json: must be a valid JSON text'之SyntaxError，不帶檔案內容片段)，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；state為'missing'(檔案或其上層不存在，或上層是檔案：錯誤碼為ENOENT或ENOTDIR)、'corrupt'(讀得內容而不是合法JSON，含空檔)、'invalid'(路徑參數無效：非字串、空字串或含NUL；或opt.fs缺漏或無效。皆為呼叫端之程式錯誤，不是檔案之狀態)或'unreadable'(其餘：路徑為資料夾、權限不足、被占用等)，成功之結果不含state；讀檔失敗(Node原生錯誤)與JSON解析失敗者，原錯誤另附於不可列舉之cause(JSON.stringify與展開不含；含路徑或檔案內容片段，只供程式內使用，不可原樣寫入記錄或回應)
  * @example
  * need test in nodejs.
@@ -41,7 +44,7 @@ import chkFsPath from './_chkFsPath.mjs'
 function fsReadJsonCore(fp, opt = {}) {
 
     //dep, opt只判定一次(非一般物件之opt與讀取拋錯皆視為未給, R-FS-DEPS-01規則7)
-    let dep = fsDepsOpt(opt, ['fs', 'useSync'])
+    let dep = fsDepsOpt(opt, ['fs', 'path', 'useSync'])
 
     //dctx, 診斷出口之快照(R-FS-DIAG-01), 入口取一次, 讀檔失敗與解析失敗共用(讀取拋錯同未給)
     let dctx = fsDiagCtx(dep.opt, 'fsReadJson', 'read file')
@@ -50,7 +53,7 @@ function fsReadJsonCore(fp, opt = {}) {
     let useSync = useSyncOf(dep.useSync, true)
 
     //rj, 讀檔失敗之診斷以本函數之label出一次(R-FS-DIAG-01規則6)
-    let rj = readTextWith(fp, { fs: dep.fs, useSync }, dctx)
+    let rj = readTextWith(fp, { fs: dep.fs, path: dep.path, useSync }, dctx)
 
     //bPath, 路徑參數本身是否無效(非字串、空字串、含NUL)
     let bPath = chkFsPath(fp, 'fp') !== null

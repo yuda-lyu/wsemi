@@ -14,6 +14,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
+import fsPathAbs, { canPathAbs } from './_fsPathAbs.mjs'
 import { readLength } from './_arrayLength.mjs'
 import { statFollowOrNull, fileId, isSameFileFollow, detachTarget, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
 import { watchClose, waitClose, destroyStream } from './_fsStreamDone.mjs'
@@ -101,6 +102,8 @@ function chkParts(fpsIn, { fs }, optPath) {
  *
  * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpOut: must be a file path'，上層資料夾名之訊息為'invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpOut: must not contain a lone surrogate'
  *
+ * 給了opt.path(提供resolve)者，相對路徑以呼叫當時之工作目錄為準，交給opt.fs者為絕對路徑；未給者照原字串交給opt.fs；回傳值與訊息仍為所給之字串。
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFiles.test.mjs Github}
  * @memberOf wsemi
  * @param {Array} fpsIn 輸入合併前各切片檔案路徑陣列；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者視同非陣列(reject 'invalid fpsIn: must be a non-empty array'；Proxy另以ownKeys隱藏索引鍵者無從偵測)
@@ -124,6 +127,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
     //  讀取陣列與元素(isearr亦會讀取元素)置於try內: 元素為getter(或陣列為已撤銷之Proxy)而拋出時, 其拒絕值同其他出口
     let isArr = false
     let msgPath = null
+    let parts = [] //入口所讀之各元素, 供下方之受保護判定與轉絕對路徑(每個元素於入口只讀一次, 同原)
     try {
         isArr = isearr(fpsIn)
         //陣列Proxy謊報length者視同非陣列(R-ARRAY-LENGTH-01): 原NaN即輸出空檔並成功, 少報即只合併前段並刪除該段切片; 此處讀得0者亦同(isearr讀得非0)
@@ -135,7 +139,6 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
         }
         if (isArr) {
             msgPath = chkFsPath(fpOut, 'fpOut')
-            let parts = [] //入口所讀之各元素, 供下方之受保護判定(每個元素於入口只讀一次, 同原)
             for (let i = 0; msgPath === null && i < fpsIn.length; i++) {
                 let fp = fpsIn[i]
                 parts.push(fp)
@@ -240,30 +243,36 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             return Promise.reject(msgName)
         }
 
+        //fps, fpTo, 各切片與輸出於呼叫當時定案為絕對路徑(R-FS-CWD-01), 其後之核對、開檔與刪除只用此值: 開檔晚於核對, 其間工作目錄改變者會寫入或刪除另一處之同名檔案
+        //  各切片取入口所讀之值; 沒有給path而不能轉換者仍讀原陣列
+        let fps = canPathAbs(optPath.path) ? parts.map((fp) => fsPathAbs(fp, optPath.path)) : fpsIn
+        let fpTo = fsPathAbs(fpOut, optPath.path)
+
         //check, 全部切片皆為既存檔案(R-FS-MERGE-CHK-01), 先於其他核對: 切片不存在與「與輸出同一檔」「切片重複」並存者先報不存在
-        for (let i = 0; i < fpsIn.length; i++) {
-            chkPartKind(fpsIn[i], i, { fs })
+        for (let i = 0; i < fps.length; i++) {
+            chkPartKind(fps[i], i, { fs })
         }
 
         //check, 輸出與任一切片為同一檔者, 於建立資料夾、開啟(截空)輸出與刪除任何切片之前拒收(R-FS-SAMEFILE-01); 判定之讀取錯誤由下方catch回報其碼
-        if (fpsIn.some((fp) => isSameFileFollow(fp, fpOut, { fs }))) {
+        //  經fpsIn之some: 帶Symbol.toStringTag之偽陣列物件無此方法, 於此拒收而不建立輸出、不刪切片(R-ARRAY-LENGTH-01)
+        if (fpsIn.some((fp, i) => isSameFileFollow(fps[i], fpTo, { fs }))) {
             throw fsStateErr(MSG_MERGE_SAME, 'EINVAL')
         }
 
         //check, 全部切片彼此不為同一檔且能開啟讀取(R-FS-MERGE-CHK-01), 先於建立上層資料夾、開啟(截空)輸出與刪除任何切片; 通過者切片皆已存在, 與輸出為同一目錄項者已由上方判出
-        chkParts(fpsIn, { fs }, optPath)
+        chkParts(fps, { fs }, optPath)
 
         //fdOut, 依平台推導上層資料夾(R-FS-PARENT-01); 注入之path.dirname拋出者由下方catch回報
-        let fdOut = fsParentDir(fpOut, optPath)
+        let fdOut = fsParentDir(fpTo, optPath)
 
         //createFolderRaw, 上層資料夾建立失敗即拋原錯誤, 經下方之catch回報其碼(R-FS-MKDIR-CHK-01; 原丟棄建立之結果, 誤報為其後開檔之ENOENT); 置於try內: 注入之fs之lstatSync可拋出任意值, 於try外即以原值reject
         createFolderRaw(fdOut, fs)
 
         //detachTarget, 輸出已存在且為他檔之硬連結者先移除該名稱再寫(R-FS-HARDLINK-01; 與切片同一檔者已於上方拒收), 其他名稱之內容不變; 符號連結照舊經之寫入
-        detachTarget(fpOut, { fs })
+        detachTarget(fpTo, { fs })
 
         //streamWrite
-        streamWrite = watchClose(fs.createWriteStream(fpOut))
+        streamWrite = watchClose(fs.createWriteStream(fpTo))
 
         //error, 若有error則不會觸發finish
         streamWrite.on('error', (err) => {
@@ -293,7 +302,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
 
         // pathUploadTemp, packageId, chunkTotal, filename,
 
-        for (let i = 0; i < fpsIn.length; i++) {
+        for (let i = 0; i < fps.length; i++) {
 
             //check, 寫入流已出錯則不再處理後續切片
             if (bErrWrite) {
@@ -301,7 +310,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             }
 
             //fpIn
-            let fpIn = fpsIn[i]
+            let fpIn = fps[i]
             // console.log('fpIn', fpIn)
 
             //check, 事前核對之後才消失(他方刪除)、讀不到狀態或元素之值已變者於此攔下(核對之後才被占用者於下方讀取時失敗)
@@ -310,7 +319,7 @@ async function fsMergeFilesCore(fpsIn, fpOut, opt = {}) {
             //check, 本片即輸出本身者中止(事前核對未能判定之別名, 如不分大小寫之非Windows檔案系統上另一大小寫之寫法, 或事後成為輸出之別名): 邊讀邊寫無止境增長, 讀畢又刪除輸出; 此處判定出錯(如輸出建立後屬性不可讀)視為無法判定而照常合併
             let bSelf = false
             try {
-                bSelf = isSameFileFollow(fpIn, fpOut, { fs })
+                bSelf = isSameFileFollow(fpIn, fpTo, { fs })
             }
             catch (err) {}
             if (bSelf) {

@@ -5,6 +5,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import { useSyncOf } from './_readUseSync.mjs'
 import { copyByStream } from './_fsStreamDone.mjs'
 import { isSameFileFollow, detachHardLink, copyFileErr, isProtectedFilePath, isLocalPipeOut } from './_fsLink.mjs'
@@ -91,9 +92,9 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt, dctx) {
 
     }
 
-    //fsCopyFileCoreAsyncCore
+    //fsCopyFileCoreAsyncCore, 兩路徑於呼叫當時定案為絕對路徑(R-FS-CWD-01): 串流於其後才開檔; 成功訊息仍為所給之路徑
     let r = null
-    await fsCopyFileCoreAsyncCore(fpSrc, fpTar)
+    await fsCopyFileCoreAsyncCore(fsPathAbs(fpSrc, path), fsPathAbs(fpTar, path))
         .then(() => {
             r = {
                 success: 'done: ' + fpTar
@@ -117,6 +118,8 @@ async function fsCopyFileCoreAsync(fpSrc, fpTar, opt, dctx) {
  * 目標已存在且為他檔之硬連結(lstatSync之nlink大於1，非連結、非資料夾，與來源非同一檔)時，先移除目標此一名稱(unlinkSync，用到時才檢查)再寫入新檔(R-FS-HARDLINK-01)：其他硬連結之內容與屬性不變，目標成為新檔(識別碼、建立時間、權限、唯讀屬性為新檔者)；缺unlinkSync回傳error說明字串'invalid opt.fs: must be an object providing unlinkSync'而不寫入。目標本身為符號連結者照舊經連結寫入其指向(目標為呼叫端給定之路徑)
  *
  * Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpTar: must be a file path'，上層資料夾名之訊息為'invalid fpTar: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpTar: must not contain a lone surrogate'
+ *
+ * opt.useSync為false而opt.path提供resolve者，相對路徑以呼叫當時之工作目錄為準，交給opt.fs者為絕對路徑；回傳值與訊息仍為所給之字串。同步模式於返回前即完成，照原字串交給opt.fs。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFile.test.mjs Github}
  * @memberOf wsemi

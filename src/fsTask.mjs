@@ -24,6 +24,7 @@ import toResultError from './_toResultError.mjs'
 import { entryOf, wantErr, GONE_KEY, BROKEN_KEY } from './_fsSafe.mjs'
 import { fsStateErr } from './_fsErrMsg.mjs'
 import { chkRecordFolder, readRecord, writeRecord } from './_fsRecord.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 
 
 //levelLimit: opt類參數, 有效整數且為個數(iseint, use: 'count', min: 1), 非預期(含0、負數、小數、Infinity、'0x10'、包裝物件等)視為未給、改用預設1, 不報錯
@@ -37,6 +38,8 @@ let RULE_TIME_INTERVAL = { fn: 'fsTask', name: 'opt.timeInterval', kind: 'enum',
  * 後端nodejs偵測指定資料夾下之檔案變化
  *
  * Windows上，opt.fdStorage之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面同步拋出Error，訊息為'invalid opt.fdStorage: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid opt.fdStorage: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.fdStorage: must not contain a lone surrogate'
+ *
+ * fd與opt.fdStorage之相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，其後各次掃描與讀寫紀錄之位置不變。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsTask.test.mjs Github}
  * @memberOf wsemi
@@ -222,6 +225,10 @@ function fsTask(fd, opt = {}) {
     if (msgStorage !== null) {
         throw new Error(msgStorage)
     }
+
+    //fd, fdStorage, 於呼叫當時定案為絕對路徑(R-FS-CWD-01): 每輪掃描與讀寫紀錄皆在其後, 工作目錄改變者不得改為掃描另一處(原有之檔全數視為刪除)或把紀錄寫到他處
+    fd = fsPathAbs(fd, path)
+    fdStorage = fsPathAbs(fdStorage, path)
 
     //typeHash, 雜湊演算法(安全相關opt, W-08): 未給(undefined、null)取預設'md5', 給了而無效即同步拋錯(C20, 先於建立紀錄資料夾與啟動計時器), 不改用預設; 允許集合為'xxhash64'與crypto.getHashes()
     let typeHash = get(opt, 'typeHash')

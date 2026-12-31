@@ -226,7 +226,7 @@ describe(`fsWatchFile`, function() {
                 let w = ws[0]
 
                 //chokidar.watch之引數與監聽器: all、error、ready各一
-                assert.strict.deepStrictEqual([w.args[0], w.args[1].awaitWriteFinish, w.args[1].usePolling], [fp, true, false])
+                assert.strict.deepStrictEqual([w.args[0], w.args[1].awaitWriteFinish, w.args[1].usePolling], [path.resolve(fp), true, false])
                 assert.strict.deepStrictEqual([w.listenerCount('all'), w.listenerCount('error'), w.listenerCount('ready')], [1, 1, 1])
 
                 w.emit('ready')
@@ -251,7 +251,7 @@ describe(`fsWatchFile`, function() {
                 ev.clear()
                 await rec.wait((e) => e.type === 'closed', iClear)
                 assert.strict.deepStrictEqual(rec.types(iClear), ['clear', 'unwatch', 'closed'])
-                assert.strict.deepStrictEqual([w.unwatched, w.closeCount], [[fp], 1])
+                assert.strict.deepStrictEqual([w.unwatched, w.closeCount], [[path.resolve(fp)], 1])
                 let n = rec.mark()
                 let nOrder = order.length
                 w.emit('ready')

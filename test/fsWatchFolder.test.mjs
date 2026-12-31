@@ -272,7 +272,7 @@ describe(`fsWatchFolder`, function() {
                 let w = ws[0]
 
                 //chokidar.watch之引數與監聽器: all、error各一, 傳了onTrace才多監聽ready
-                assert.strict.deepStrictEqual([w.args[0], w.args[1].awaitWriteFinish, w.args[1].usePolling], [fd, true, false])
+                assert.strict.deepStrictEqual([w.args[0], w.args[1].awaitWriteFinish, w.args[1].usePolling], [path.resolve(fd), true, false])
                 assert.strict.deepStrictEqual([w.listenerCount('all'), w.listenerCount('error'), w.listenerCount('ready')], [1, 1, 1])
 
                 w.emit('ready')
@@ -297,7 +297,7 @@ describe(`fsWatchFolder`, function() {
                 ev.clear()
                 await rec.wait((e) => e.type === 'closed', iClear)
                 assert.strict.deepStrictEqual(rec.types(iClear), ['clear', 'unwatch', 'closed'])
-                assert.strict.deepStrictEqual([w.unwatched, w.closeCount], [[fd], 1])
+                assert.strict.deepStrictEqual([w.unwatched, w.closeCount], [[path.resolve(fd)], 1])
                 let n = rec.mark()
                 w.emit('ready')
                 w.emit('all', 'add', `${fd}/b.txt`, undefined)
@@ -378,7 +378,7 @@ describe(`fsWatchFolder`, function() {
                     await rec.wait((e) => e.type === 'closed', from)
                     assert.strict.deepStrictEqual(rec.events.slice(from).filter((e) => e.type !== 'tick').map((e) => `${e.type}${e.kind ? ':' + e.kind : ''}${e.src ? ':' + e.src : ''}`), ['emit:unlinkDir:timer', 'unwatch', 'closed'])
                     assert.strict.deepStrictEqual(got, [{ type: 'unlinkDir', fp: path.resolve(fd), stats: undefined }])
-                    assert.strict.deepStrictEqual([ws[0].unwatched, ws[0].closeCount], [[fd], 1])
+                    assert.strict.deepStrictEqual([ws[0].unwatched, ws[0].closeCount], [[path.resolve(fd)], 1])
 
                     //closed後輪詢不再派發; 再現後重新建立watcher(第2個)
                     let ic = rec.events.findIndex((e, i) => i >= from && e.type === 'closed')

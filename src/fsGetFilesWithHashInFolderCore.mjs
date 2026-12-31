@@ -9,6 +9,7 @@ import { fsErrRej } from './_toResultError.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import chkHashType from './_chkHashType.mjs'
 import chkFsLevelOpt from './_chkFsLevelOpt.mjs'
 import { BLOB_HASH_TYPES, isBlobFs } from './_fsBlob.mjs'
@@ -16,6 +17,8 @@ import { BLOB_HASH_TYPES, isBlobFs } from './_fsBlob.mjs'
 
 /**
  * 後端nodejs列舉指定資料夾下的全部檔案與對應HASH值
+ *
+ * 相對路徑以呼叫當時之工作目錄為準。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFilesWithHashInFolder.test.mjs Github}
  * @memberOf wsemi
@@ -75,6 +78,9 @@ async function fsGetFilesWithHashInFolderCore(fd, opt = {}) {
         if (type === undefined || type === null) {
             type = 'md5'
         }
+
+        //fd, 於呼叫當時定案為絕對路徑(R-FS-CWD-01): 列舉所得之路徑本為絕對, 雜湊之後之核對(chkGone)仍取本資料夾之狀態
+        fd = fsPathAbs(fd, path)
 
         //check
         let e = entryOf(fd, { fs })

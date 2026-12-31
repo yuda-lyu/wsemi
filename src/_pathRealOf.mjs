@@ -1,6 +1,7 @@
 import isPathInsideCore from './_isPathInside.mjs'
 import { rePipe, realFn, isMissing, statFollowOrNull, sameOfStats } from './_fsLink.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
+import { absOf } from './_fsPathAbs.mjs'
 
 
 //本檔為內部使用, 不由index匯出: 路徑之實際位置與依實際位置之「位於資料夾內」判定之單一實作, 供對外isPathInside之opt.real(R-FS-INSIDE-01)與fsIsPathOverlap(R-FS-PATHOVERLAP-01)共用(排程第1461項自isPathInside抽出, 行為不變)
@@ -22,20 +23,6 @@ function fsFail(err, code, fp = null) {
 //isFsFail, 捕捉之值是否為fsFail所建之標記: 呼叫端以之辨識後拋自己之固定訊息(可取其code), 其餘為path之方法拋錯
 function isFsFail(e) {
     return FS_FAIL.has(e)
-}
-
-
-//absOf, 實體位置判定所用之絕對路徑(排程第917項外審): Windows語意(sep為反斜線)經path.resolve('..'本即依字面消去: Win32之路徑正規化於解析連結之前);
-//  posix語意之'..'由檔案系統解析(連結之後之'..'為所指處之上層, 不先以字面消去而改變落點): 絕對路徑原樣, 相對路徑接於工作目錄(path.resolve('.'))之後
-function absOf(x, sep, pm) {
-    if (sep === '\\') {
-        return pm.resolve(x)
-    }
-    if (pm.isAbsolute(x)) {
-        return x
-    }
-    let c = pm.resolve('.')
-    return c.endsWith('/') ? c + x : `${c}/${x}`
 }
 
 

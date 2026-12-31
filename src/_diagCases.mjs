@@ -1023,13 +1023,24 @@ add('S09', 'maskDiagCopy', '200列×3欄×600次之耗時(相對基準, 本行�
         //先暖機(首次執行之編譯不計), 兩段各量約0.3秒以上: CPU時間之計量粒度於Windows約15.6ms, 只量到數格時差一格即差數成
         runCopy(50)
         runBase(1000)
-        let t0 = cpu()
-        runCopy(600)
-        let t1 = cpu()
-        runBase(12000) //換算為600次
-        let t2 = cpu()
+        //整機滿載時兩段所分到之核心與時脈不同, 單次之比值可差數倍: 未達標者重量, 至多5次, 取比值最小者(實作真的變慢者各次皆不達標)
         let us = (a, b) => (a === null ? null : (b.user + b.system) - (a.user + a.system))
-        return { out, mine: us(t0, t1), base: t1 === null ? null : us(t1, t2) / 20 }
+        let r = null
+        for (let i = 0; i < 5; i++) {
+            let t0 = cpu()
+            runCopy(600)
+            let t1 = cpu()
+            runBase(12000) //換算為600次
+            let t2 = cpu()
+            let v = { out, mine: us(t0, t1), base: t1 === null ? null : Math.max(us(t1, t2) / 20, 1000) }
+            if (r === null || v.mine / v.base < r.mine / r.base) {
+                r = v
+            }
+            if (r.mine === null || r.mine <= r.base * 60) {
+                break
+            }
+        }
+        return r
     },
     expect: {
         check: (r, ctx) => {
@@ -1039,7 +1050,7 @@ add('S09', 'maskDiagCopy', '200列×3欄×600次之耗時(相對基準, 本行�
                 return 'bad output'
             }
             //相對基準(同次數之JSON往返)之倍數上限60(2026-12-22本機Node 24.24與26.15實測約5～20倍): 擋數量級之退化(每節點產生例外、平方成本)
-            return r.mine === null || r.mine <= Math.max(r.base, 1000) * 60 || `cpu ${r.mine}us vs base ${r.base}us`
+            return r.mine === null || r.mine <= r.base * 60 || `cpu ${r.mine}us vs base ${r.base}us`
         },
     },
 })

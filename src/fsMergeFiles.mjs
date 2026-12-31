@@ -1,3 +1,4 @@
+import path from 'path'
 import fs from 'fs'
 import fsMergeFilesCore from './fsMergeFilesCore.mjs'
 import { fsErrRej } from './_toResultError.mjs'
@@ -20,6 +21,8 @@ import mergeInject from './_mergeInject.mjs'
  * 輸出為某檔之資料流者(只於Windows語意，路徑最末段含冒號，如'a.txt:s'；磁碟代號不計，如'C:a.txt'不屬之)reject說明字串'invalid fpOut: must be a file path'，不查狀態、不開啟任何檔、不刪除任何切片：資料流附屬於該檔，該檔若為切片，合併後刪除切片即連同輸出一併消失；輸出為本機之Windows具名管道者不在此限
  *
  * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpOut: must be a file path'，上層資料夾名之訊息為'invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpOut: must not contain a lone surrogate'
+ *
+ * 相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，讀寫之位置不變；回傳值與訊息仍為所給之字串；自給opt.fs而未給opt.path者(如虛擬檔案系統)不轉換，照原字串交給opt.fs。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsMergeFiles.test.mjs Github}
  * @memberOf wsemi
@@ -89,7 +92,7 @@ import mergeInject from './_mergeInject.mjs'
  */
 async function fsMergeFiles(fpsIn, fpOut, opt = {}) {
     try {
-        return fsMergeFilesCore(fpsIn, fpOut, mergeInject({ fs }, opt)) //opt.fs給undefined視為未給取Node內建fs(V5)
+        return fsMergeFilesCore(fpsIn, fpOut, mergeInject({ path, fs }, opt)) //opt.fs、opt.path給undefined視為未給取Node內建(V5)
     }
     catch (err) {
         //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 不經fsMergeFilesCore, 與其拒絕值同格式(fsErrRej): Node原生錯誤改固定詞彙加錯誤碼並保留code(W-23), 其他Error原樣, 非Error之值轉字串

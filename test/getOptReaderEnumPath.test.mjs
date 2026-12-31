@@ -758,7 +758,7 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
             assert.ok(!/from '\.\/getOptReader\.mjs'/.test(msg))
         })
 
-        it(`getOptReader.mjs之靜態匯入閉包: 不含循環(閉包內任一模組皆不經匯入回到getOptReader.mjs)、不含fs系重模組(_fsLink、_chkFsDeps、getClearPathName、getPathParent), 閉包為下列20檔(增減即紅, 供低層級打包套件之體積把關)`, function() {
+        it(`getOptReader.mjs之靜態匯入閉包: 不含循環(閉包內任一模組皆不經匯入回到getOptReader.mjs)、不含fs系重模組(_fsLink、_chkFsDeps、getClearPathName、getPathParent), 閉包為下列21檔(增減即紅, 供低層級打包套件之體積把關)`, function() {
             let deps = (f) => depsOfSource(fs.readFileSync('./src/' + f, 'utf8'))
             let closure = (f, seen = new Set()) => {
                 if (seen.has(f)) {
@@ -776,6 +776,7 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
                 '_chkFsPath.mjs',
                 '_chkPathMsg.mjs',
                 '_const.mjs',
+                '_fsPathAbs.mjs', //執行平台之path模組(rd.strictPath之spec.abs所用, R-FS-CWD-01), 本檔不匯入任何模組
                 '_fsProtected.mjs', //R-FS-PROTECTED-01之單一實作(自_fsLink移出, 本檔不匯入任何模組)
                 '_getOptReaderBase.mjs', //不含rd.strictPath之本體(R-OPT-READER-BASE-01)
                 '_numOpt.mjs',
@@ -798,9 +799,9 @@ describe(`getOptReader 第1081項⑫ rd.strictPath`, function() {
             for (let heavy of ['_fsLink.mjs', '_chkFsDeps.mjs', 'getClearPathName.mjs', 'getPathParent.mjs']) {
                 assert.ok(!all.includes(heavy), `${heavy}不得在getOptReader.mjs之匯入閉包內`)
             }
-            //R-OPT-READER-BASE-01: 本體之閉包不含路徑之判定鏈(即上列去掉_chkPathMsg與只由其帶入者)
+            //R-OPT-READER-BASE-01: 本體之閉包不含路徑之判定鏈(即上列去掉_chkPathMsg與只由其帶入者)與轉絕對路徑者(_fsPathAbs)
             let base = [...closure('_getOptReaderBase.mjs')].sort()
-            let chain = ['_chkFsPath.mjs', '_chkPathMsg.mjs', '_fsProtected.mjs', '_winDevName.mjs', '_winNameRule.mjs', 'chkOrmStr.mjs', 'isFileName.mjs']
+            let chain = ['_chkFsPath.mjs', '_chkPathMsg.mjs', '_fsPathAbs.mjs', '_fsProtected.mjs', '_winDevName.mjs', '_winNameRule.mjs', 'chkOrmStr.mjs', 'isFileName.mjs']
             assert.deepStrictEqual(base, all.filter((m) => m !== 'getOptReader.mjs' && !chain.includes(m)))
         })
 

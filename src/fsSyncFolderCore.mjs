@@ -23,6 +23,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import chkHashType from './_chkHashType.mjs'
 import isPathInside from './_isPathInside.mjs'
 import { MSG_SYNC_TAR_LINK, MSG_SYNC_SRC_LINK, MSG_COPY_TAR_LINK, MSG_COPY_SRC_LINK, MSG_COPY_SRC_FILE, isMissing, statOrNull, kindByLstat, fileId, nameKey, copyTarOf } from './_fsLink.mjs'
@@ -65,6 +66,8 @@ let MS_RELIST = 30
  * Windows上，fdTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fdTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid fdTar: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fdTar: must not contain a lone surrogate'
  *
  * 非Windows之系統上，fdSrc與fdTar之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，reject之訊息為'invalid fdSrc: must be an existing folder'(code：'ENOENT')；目標reject之訊息為'invalid fdTar: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立。注入之opt.fs未提供readlinkSync者，連結之後之'..'仍先依字面消去
+ *
+ * 相對路徑以呼叫當時之工作目錄為準，交給opt.fs者為絕對路徑。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsSyncFolder.test.mjs Github}
  * @memberOf wsemi
@@ -301,8 +304,9 @@ async function core(fdSrc, fdTar, { path, fs, crypto, type, rd }) {
 
     //fdSrc, fdTar, posix之路徑含'..'者先展開為實際位置, 使列舉、判定、複製與刪除為同一位置(R-FS-OVERLAP-01規則6); 作業系統到不了者原樣, 由下方拒收
     let tarCode = upCode(fdTar, { fs, path })
-    fdSrc = realUpExist(fdSrc, { fs, path })
-    fdTar = realUpExist(fdTar, { fs, path })
+    //  並於呼叫當時定案為絕對路徑(R-FS-CWD-01): 雜湊、重新列舉與寫入之前皆有等待, 其間工作目錄改變者不得改為比對、刪除或寫入另一處之同名資料夾
+    fdSrc = fsPathAbs(realUpExist(fdSrc, { fs, path }), path)
+    fdTar = fsPathAbs(realUpExist(fdTar, { fs, path }), path)
 
     //check, 讀不到狀態者拋出該錯誤, 不當成不存在(R-FS-STATE-01)
     let eSrc = entryOf(fdSrc, { fs })

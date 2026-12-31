@@ -18,6 +18,8 @@ import readUseSync, { omitUseSync } from './_readUseSync.mjs'
  *
  * 路徑寫法之檢查(非空字串、不含NUL、以點或半形空白結尾之名稱、保留裝置名等)先於任何opt.fs之呼叫：寫法無效者不呼叫opt.fs之任何函數即回傳error
  *
+ * 相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，讀寫之位置不變；回傳值與訊息仍為所給之字串；自給opt.fs而未給opt.path者(如虛擬檔案系統)不轉換，照原字串交給opt.fs。
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolder.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fpSrc 輸入來源資料夾路徑字串

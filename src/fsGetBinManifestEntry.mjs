@@ -8,6 +8,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import { rePipe } from './_fsLink.mjs'
 import { wantErr } from './_fsSafe.mjs'
 import { isBinName, isBinRel, binUrlProblem } from './_binRules.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 
 
 //MSG_FP, 不是檔案之固定訊息
@@ -18,6 +19,8 @@ let MSG_FP = 'invalid fp: must be an existing file'
  * 後端nodejs依實檔產生外部執行檔清單之一項{ name, path或url, sha256, size }, 供各套件之toolg/genBinManifest.mjs產生bin/manifest.json(清單不手寫sha256與大小)
  *
  * 清單之格式與用法見fsEnsureBins(規格: 外部執行檔之存放下載校驗與離線, 規則帳本R-BIN-ENSURE-01)。name、path與url須合fsEnsureBins之規則(與其共用同一規則: url須為GitHub版本標籤之資產網址https://github.com/<owner>/<repo>/releases/download/<tag>/<檔>或ref為40碼提交之GitHub原始檔網址, 不得帶帳密、查詢字串、片段、埠號, 規格M2、F15), path與url不可同給, 不合者reject。檔案組(fsEnsureBins之bundles)之組內各檔以opt.path給組內相對路徑(取其path、sha256、size), 壓縮檔之成員亦同(先解出至暫存夾再對各成員呼叫本函數)。sha256為小寫64碼, size為位元組數; 計算對象為檔案之原始位元組, 自有檔須與GitHub上之內容(git blob)相同, 文字檔請以.gitattributes設為binary(不轉換換行)。
+ *
+ * 相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，讀取之檔案不變。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetBinManifestEntry.test.mjs Github}
  * @memberOf wsemi
@@ -144,7 +147,7 @@ async function fsGetBinManifestEntry(fp, opt = {}) {
     let size = 0
     let rs = null
     try {
-        rs = fs.createReadStream(fp)
+        rs = fs.createReadStream(fsPathAbs(fp, path)) //串流於下一輪事件才開檔, 故以呼叫當時之絕對路徑開啟(R-FS-CWD-01)
         for await (let chunk of rs) {
             size += chunk.length
             h.update(chunk)

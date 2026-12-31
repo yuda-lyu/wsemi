@@ -112,6 +112,13 @@ const RE_EOL = /[\r\n]|$/g
 //Bearer憑證(群組1為Bearer與空白); 前一字元為英數或底線者視為一般文字
 const RE_BEARER = /(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi
 
+//預簽網址之簽章(群組1為鍵與其前之?或&, 群組2為值): 只認網址查詢形(前一字元為?或&), 一般文字之signature: …、sig=…不算; 值之範圍同RE_VAL之無引號值, 另止於#、<、>; 值尾之標點不屬值, 見RE_SIGN_END
+//  sig為Azure SAS, Signature為AWS SigV2、CloudFront與GCS V2, X-Amz-Signature為AWS SigV4, X-Goog-Signature為GCS V4; 同網址之X-Amz-Security-Token已由憑證鍵值對遮蔽, 其餘參數(金鑰代號、範圍、期限、Policy)不是憑證
+const RE_SIGN_QUERY = /([?&](?:sig|signature|x-amz-signature|x-goog-signature)=)([^"'\s&;}\]#<>]+)/gi
+
+//簽章值尾不屬值之字元: 反斜線屬其後之引號(字串內再嵌JSON), 右括號與句讀屬包住網址之文字(如「(url: /a?sig=…)」); 簽章為base64、十六進位或其網址安全寫法, 不以這些字元結尾
+const RE_SIGN_END = /[\\),.:!]/
+
 //陣列之正規索引鍵(0或無前導零之十進位, 值小於2^32-1)
 const RE_INDEX = /^(?:0|[1-9][0-9]*)$/
 
@@ -1411,7 +1418,7 @@ let addPairs = (s, ivs, ext) => {
 }
 
 
-//addPairsCore, 憑證鍵值對與Bearer之區間(只遮值, 保留鍵、分隔與引號)
+//addPairsCore, 憑證鍵值對、Bearer與預簽網址之簽章之區間(只遮值, 保留鍵、分隔與引號)
 //cookie之值段內可能另有憑證鍵(cookie: none; token: x、{useCookie:true,password:"x"}), 而該鍵之值在段外: 遮罩區間照取整段, 續找位置則退回第一段之結尾
 //(無引號值之第一段止於空白、;、&、}、]或引號之前; 引號值與陣列值之第一段為整個值), 第一段內另有非cookie之憑證鍵者退回該鍵之起點, 使其後之憑證鍵與無此cookie鍵時一樣被找到; 相交之區間由applyIvs合併
 //值起於上一個cookie值段(止於oq.ve)內之cookie鍵, 其值整個在該段內者不另取區間(各值段不重疊, 總成本為線性); 引號值與陣列之內容在段外者照取
@@ -1504,6 +1511,20 @@ let addPairsCore = (s, ivs, ext) => {
             continue
         }
         ivs.push([m.index + m[1].length, m.index + m[0].length])
+        if (ext) {
+            ext.push([m.index, m.index + m[0].length])
+        }
+    }
+    let rq = RE_SIGN_QUERY
+    rq.lastIndex = 0
+    while ((m = rq.exec(s)) !== null) {
+        let n = m[2].length
+        while (n > 0 && RE_SIGN_END.test(m[2][n - 1])) {
+            n--
+        }
+        if (n > 0) {
+            ivs.push([m.index + m[1].length, m.index + m[1].length + n])
+        }
         if (ext) {
             ext.push([m.index, m.index + m[0].length])
         }

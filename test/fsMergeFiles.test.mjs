@@ -904,7 +904,8 @@ describe(`fsMergeFiles 輸出為某檔之資料流(R-FS-MERGE-CHK-01規則7)`, f
         for (let out of NOT) {
             let k = rec()
             let r = await settleOf(fsMergeFilesCore([IN], out, { fs: k.fs, path: path.win32 }))
-            assert.strict.deepStrictEqual({ out, s: r.s, open: k.calls.filter((c) => c[0] === 'createWriteStream') }, { out, s: 'resolve', open: [['createWriteStream', out]] })
+            let opened = /^[A-Za-z]:[^\\/]/.test(out) ? path.win32.resolve(out) : out //磁碟相對路徑於呼叫當時定案(R-FS-CWD-01)
+            assert.strict.deepStrictEqual({ out, s: r.s, open: k.calls.filter((c) => c[0] === 'createWriteStream') }, { out, s: 'resolve', open: [['createWriteStream', opened]] })
         }
     })
 

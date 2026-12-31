@@ -55,3 +55,22 @@
      - 已知限制: 經一般物件回到祖先錯誤之循環,該處為 `'[Circular]'`(只經錯誤與陣列之循環則指向副本);`maskDiagCopy` 未套用本條,堆疊將盡時仍可能部分為 `'[Uncopyable]'`(只用於診斷輸出).
      - 測試: `test/maskDiagErrRoom.test.mjs`.
   34. **`pickDiagOpt` 只讀一般物件之自有鍵(2026-12-29,wb1930;規則 18 之修訂;破壞性變更第 225 項)**: 與其他 opt 之讀法一致(dspec V4);改前連繼承鍵與類別實例之 `opt` 亦取用,受污染之 `Object.prototype` 會使細節外流至他人之 `funLog`;以本函數取兩鍵之內部站點(`fsDiagCtx`、`_evEmitCore`、`_diagIfAsked` 與 `fs*` 包裝)同步改變.測試: `test/pickDiagOpt.test.mjs`、`test/fsDiagOut.test.mjs` 之 C1.
+  35. **網址查詢之簽章(2026-12-31,wl2094,晚於 1.9.134;破壞性變更第 262 項)**: 未列於秘密清單時,`sig`、`signature`、`X-Amz-Signature`、`X-Goog-Signature`(不分大小寫)只在前一字元為 `?` 或 `&` 而後接 `=` 時遮其值(`src/_diagKit.mjs` 之 `RE_SIGN_QUERY`,於 `addPairsCore` 末).這些字不列入 `credKind`: 一般文字與原始碼常有 `signature: …`、`sig=…`,以鍵名判定會多遮.
+     - 值至引號、空白、`&`、`;`、`}`、`]`、`#`、`<`、`>` 為止;值尾之反斜線、右括號與句讀(`,`、`.`、`:`、`!`)不屬值,原樣留下(簽章不以這些字元結尾;錯誤訊息常以括號包住網址);串流遮罩器之切點不落在參數名與值之間.`opt.credPatterns` 為 `false` 者不作用.
+     - 常見預簽網址之參數逐一判定(名稱取自各服務之公開文件):
+
+       | 服務 | 遮 | 不遮(理由) |
+       |---|---|---|
+       | Azure SAS | `sig` | `sv`、`st`、`se`、`sr`、`sp`、`sip`、`spr`、`skoid`、`sktid` 等(版本、期限、範圍、識別碼) |
+       | AWS SigV4 | `X-Amz-Signature`;`X-Amz-Security-Token`(名稱含 `token`,由規則 30 遮) | `X-Amz-Credential`(存取鍵之識別碼與範圍,不是秘密鍵)、`X-Amz-Algorithm`、`X-Amz-Date`、`X-Amz-Expires`、`X-Amz-SignedHeaders` |
+       | AWS SigV2、CloudFront | `Signature` | `AWSAccessKeyId`、`Key-Pair-Id`(識別碼)、`Policy`、`Expires`(沒有簽章即不能使用) |
+       | Google Cloud Storage | `X-Goog-Signature`(V4)、`Signature`(V2) | `X-Goog-Credential`、`GoogleAccessId` 等(識別碼與範圍) |
+
+     - 已知限制: 參數之分隔字元已轉寫者(`&amp;`、`\u0026`、百分比編碼之巢狀網址)與其他服務之參數名不遮;秘密已知者一律列入秘密清單(`getDiagSecrets` 之 `urls` 配 `queryValues: 'all'`),不依賴樣式.
+     - 測試: `test/diagUrlSecret.test.mjs` 之 S1.固定語料(本套件之文件、JSDoc、測試與固定種子之隨機組合)改前改後對拍,差異只有上列參數之值.
+  36. **`getDiagSecrets` 之 `opt.keepHttpHost`(2026-12-31,wl2094;接規則 28)**: 預設 `false`(輸出不變).為 `true` 時,`urls` 與 `conns` 內之 http(s) 網址不列主機(含埠)與不含查詢之整串,使錯誤訊息仍看得出是哪個主機之哪個檔案;帳密之各種寫法、依 `queryValues` 之查詢值、與自 `?` 或 `#` 起至結尾之整段照列.
+     - 須恰為 `true`,只讀 `opt` 之自有資料屬性;其他值與未給相同.
+     - 帳密段以 WHATWG URL 解析為準: 路徑或查詢內之 `@` 不是帳密.無法解析而含 `@` 者、帳密與主機寫反者(`主機:埠@帳號:密碼`)照未給時全部列入.無法解析而不含 `@` 者主機不列.
+     - 非 http(s) 之連線字串(`postgres://`、`mongodb://`)、相對網址與 `paths`、`values` 等不受影響.
+     - 已知限制: 密碼含未編碼之 `/` 而使解析結果沒有帳密者(`http://user:12/34@host/a` 解析為埠 12),該段視為路徑.
+     - 使用處: `src/fsDownloadFileVerifyCore.mjs`.測試: `test/diagUrlSecret.test.mjs` 之 S2.

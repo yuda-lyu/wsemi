@@ -1883,8 +1883,8 @@ describe(`fsDownloadFileVerify with a local server`, function() {
             return new Response('nf', { status: 404 })
         }
         let err2 = await catchErr(fsDownloadFileVerify(`http://user:secret@127.0.0.1:${port}/cred`, fpOf('cred'), exp, { fetch: fn404 }))
-        //V20: 訊息不帶網址(連遮蔽後者亦不帶), 遮蔽帳密後之網址見err.url
-        assert.strict.deepStrictEqual([err2.code, err2.message.includes('secret'), err2.message.includes('127.0.0.1'), err2.message.includes('/cred'), err2.url], ['E_HTTP', false, false, false, `http://***@127.0.0.1:${port}/cred`]) //傳入之fetch所拋錯誤之文字帶回網址時之遮蔽見下方「R03 should mask credentials in the message and the url of an error」
+        //V20: 訊息不帶網址(連遮蔽後者亦不帶), 只含來源與路徑之網址見err.url
+        assert.strict.deepStrictEqual([err2.code, err2.message.includes('secret'), err2.message.includes('127.0.0.1'), err2.message.includes('/cred'), err2.url], ['E_HTTP', false, false, false, `http://127.0.0.1:${port}/cred`]) //傳入之fetch所拋錯誤之文字帶回網址時之遮蔽見下方「R03 should mask credentials in the message and the url of an error」
     })
 
     it(`R10/R11 should not leak a raw error when a supplied fs throws a value whose code getter throws (rename, unlink, open)`, async function() {

@@ -7,6 +7,7 @@ import optVal from './_optVal.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import { isBlobFs, openBlob } from './_fsBlob.mjs'
 import { watchClose, destroyStream, genSettle } from './_fsStreamDone.mjs'
 import getFileXxHash from './getFileXxHash.mjs'
@@ -21,6 +22,8 @@ let RULE_CHUNK_SIZE = { fn: 'fsGetFileXxHashCore', name: 'opt.chunkSize', kind: 
 /**
  * 後端nodejs計算檔案xxHash64值
  *
+ * 給了opt.path(提供resolve)者，相對路徑以呼叫當時之工作目錄為準，交給opt.fs者為絕對路徑；未給者照原字串交給opt.fs。
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFileXxHash.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入檔案路徑字串
@@ -29,6 +32,7 @@ let RULE_CHUNK_SIZE = { fn: 'fsGetFileXxHashCore', name: 'opt.chunkSize', kind: 
  * @param {Number|String} [opt.chunkSize=64*1024*1024] 輸入切片長度，單位位元，opt類參數(有效整數，1~2^30即1024*1024*1024即1gb，數字字串亦可，去頭尾空白後取值)，非預期之輸入(非有效整數、0、負數、小數、超過上限、Infinity、'0x10'、包裝物件等)視為未給而改用預設，不報錯，預設64*1024*1024(64mb)
  * @param {Boolean} [opt.debug=false] 輸入是否於chunkSize為非預期之輸入而改用預設時輸出警告，非布林視為false，警告為固定詞彙(不含傳入之值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告出口函數，以(msg, { fn, reason, key })呼叫，未給則用console.warn，預設null
+ * @param {Object} [opt.path] 選配之path物件，只用於把相對路徑轉為絕對路徑(須提供resolve，另讀sep)，見上；未給或不提供resolve者不轉換
  * @returns {Promise} 回傳Promise，以createReadStream讀取者成功與失敗皆於檔案關閉後才落定(R-FS-STREAM-DONE-01)，故可立即改名、刪除該檔案或其所在之資料夾，resolve回傳檔案HASH值，引數無效時reject字串，其餘reject帶code之Error，由code得知原因(如檔案不存在為'ENOENT'；R-FS-STATEERR-01)：路徑參數須為非空字串且不含NUL字元，無效時reject說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；路徑不是檔案(連結不算檔案)時reject訊息為'invalid fp: must be an existing file'之Error，不存在者code為'ENOENT'、資料夾為'EISDIR'、連結與特殊項目(裝置、具名管道等)為'EINVAL'；讀不到路徑之狀態(如無權限、開啟之檔案過多)者不當成不存在，不開啟檔案，與讀檔失敗同為訊息'operation failed (code EPERM)'而code為該系統錯誤碼之Error(R-FS-STATE-01，不帶路徑)
  * @example
  * need test in nodejs.
@@ -54,9 +58,9 @@ async function fsGetFileXxHashCore(fp, opt = {}) {
     //stream無法被try catch, 此處是攔截stream以外錯誤; 讀取opt與前置檢查亦置於try內(opt之一般鍵之getter可拋錯, 注入之fs之lstatSync可拋出任意值, 於async函數內未捕捉即以Error物件reject)
     try {
 
-        //fs
-        let dep = fsDepsOpt(opt, ['fs', LINK_KEY])
-        let fs = dep.fs
+        //fs, path
+        let dep = fsDepsOpt(opt, ['fs', 'path', LINK_KEY])
+        let { fs, path } = dep
         opt = dep.opt //非一般物件之opt各鍵視為未給(R-FS-DEPS-01規則7)
 
         //chunkSize, opt類參數(預設64mb), 須為有效整數且為1~2^30, 非預期(含Infinity、0、負數、小數、超過上限)視為未給、改用預設
@@ -78,6 +82,9 @@ async function fsGetFileXxHashCore(fp, opt = {}) {
             pm.reject(msgDeps)
             return pm
         }
+
+        //fp, 給了path者於呼叫當時定案為絕對路徑(R-FS-CWD-01), 載入wasm之後才開檔
+        fp = fsPathAbs(fp, path)
 
         //check, 一次取得種類, 讀不到狀態者不當成不存在(R-FS-STATE-01)
         let ent = entryOf(fp, { fs, followLink: dep[LINK_KEY] === true })

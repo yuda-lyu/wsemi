@@ -867,6 +867,10 @@ function buildCtx(opt, col) {
     let mirror = typeof o.mirror === 'string' ? (o.mirror.trim() === '' ? '' : o.mirror) : o.envMirror
     let mirrorKind = ''
     let mirrorBase = ''
+
+    //toAbs, 套件根、快取夾、鏡像資料夾與清單檔之絕對路徑: posix之連結後接'..'者先展開為實際位置(R-FS-OVERLAP-01規則6; path.resolve與path.join先依字面消去, 不展開則讀寫另一資料夾), 其餘寫法不變
+    let toAbs = (p) => o.path.resolve(realUpDiff(p, { fs: o.fsRaw, path: o.pathRaw }))
+
     if (mirror !== '') {
         let reUrl = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//
         if (!reUrl.test(mirror) && reUrl.test(mirror.trim())) { //網址之前帶空白: 原值不是網址, 若當成資料夾則一律讀不到而悄悄改從來源網址下載
@@ -897,13 +901,11 @@ function buildCtx(opt, col) {
                 throw bad('invalid opt.mirror (or W_BIN_MIRROR): must not contain a NUL character')
             }
             mirrorKind = 'dir'
-            mirrorBase = o.path.resolve(mirror)
+            mirrorBase = toAbs(mirror)
         }
     }
 
-    //toAbs, 套件根與快取夾之絕對路徑: posix之連結後接'..'者先展開為實際位置(R-FS-OVERLAP-01規則6; path.resolve與path.join先依字面消去, 不展開則讀寫另一資料夾), 其餘寫法不變
-    let toAbs = (p) => o.path.resolve(realUpDiff(p, { fs: o.fsRaw, path: o.pathRaw }))
-
+    let pkgRoot = toAbs(o.pkgRoot)
     let fetchRaw = isfun(o.fetchRaw) ? o.fetchRaw : null
     return {
         fs: o.fs,
@@ -922,7 +924,11 @@ function buildCtx(opt, col) {
                 return globalThis.fetch(u, init)
             },
         onProgress: isfun(o.onProgress) ? o.onProgress : null,
-        pkgRoot: toAbs(o.pkgRoot),
+        pkgRoot,
+        manifestPathOf: (fp) => {
+            //相對路徑以套件根為基準; posix(sep為'/')者先接於套件根之後再經toAbs, 直接以path.resolve則先依字面消去連結之後之'..'而讀到另一個檔案
+            return get(o.pathRaw, 'sep') === '/' ? toAbs(fp.startsWith('/') ? fp : `${pkgRoot}/${fp}`) : o.path.resolve(pkgRoot, fp)
+        },
         names: o.names,
         cacheDir: isStr(o.cacheDir) ? toAbs(o.cacheDir) : '',
         envCache: o.envCache !== '' ? toAbs(o.envCache) : '',
@@ -3404,7 +3410,7 @@ function setRejectText(e) {
  *
  * Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，訊息為'invalid opt.cacheDir: must not contain a parent folder name with control characters or <>:"|?*'。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.cacheDir: must not contain a lone surrogate'
  *
- * 非Windows之系統上，opt.pkgRoot、opt.cacheDir與W_BIN_CACHE於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之路徑亦在其下；鏡像資料夾(opt.mirror、W_BIN_MIRROR)與清單檔本身之相對路徑則先依字面消去'..'
+ * 非Windows之系統上，opt.pkgRoot、opt.cacheDir、W_BIN_CACHE、鏡像資料夾(opt.mirror、W_BIN_MIRROR)與清單檔之路徑，於連結之後接'..'者(如'link/../a')以作業系統實際到達之位置為準，回傳之路徑亦在其下
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs Github}(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs)
  * @memberOf wsemi
@@ -3505,7 +3511,7 @@ function checkManifestArg(manifest) {
 function loadBase(ctx, manifest) {
     let raw = manifest
     if (typeof manifest === 'string') {
-        let fp = ctx.path.resolve(ctx.pkgRoot, manifest)
+        let fp = ctx.manifestPathOf(manifest)
         try {
             raw = JSON.parse(String(ctx.fs.readFileSync(fp, 'utf8')).replace(/^\uFEFF/, ''))
         }

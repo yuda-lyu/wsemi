@@ -1,3 +1,4 @@
+import path from 'path'
 import fs from 'fs'
 import crypto from 'crypto'
 import fsGetFileBasicHashCore from './fsGetFileBasicHashCore.mjs'
@@ -7,6 +8,8 @@ import mergeInject from './_mergeInject.mjs'
 
 /**
  * 後端nodejs計算檔案HASH值
+ *
+ * 相對路徑以呼叫當時之工作目錄為準：呼叫後才切換工作目錄(process.chdir)者，讀寫之位置不變；自給opt.fs而未給opt.path者(如虛擬檔案系統)不轉換，照原字串交給opt.fs。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFileBasicHash.test.mjs Github}
  * @memberOf wsemi
@@ -60,7 +63,7 @@ import mergeInject from './_mergeInject.mjs'
  */
 function fsGetFileBasicHash(fp, opt = {}) {
     try {
-        return fsGetFileBasicHashCore(fp, mergeInject({ fs, crypto }, opt)) //opt.fs、opt.crypto給undefined視為未給取Node內建(V5)
+        return fsGetFileBasicHashCore(fp, mergeInject({ path, fs, crypto }, opt)) //opt.path、opt.fs、opt.crypto給undefined視為未給取Node內建(V5)
     }
     catch (err) {
         return Promise.reject(fsErrRej(err)) //opt本身或其屬性不可讀(getter拋錯、已撤銷之Proxy)時展開即拋出, 本函數非async, 於try外即成同步拋錯; 拋出者為Node原生錯誤時改固定詞彙加錯誤碼並保留code(W-23), 沒有code之Error原樣
