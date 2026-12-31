@@ -133,7 +133,9 @@ function isBuiltin(v) {
     if (pp === null || Object.getPrototypeOf(pp) !== null) {
         return false
     }
-    return Object.keys(brands).some((tag) => isBrand(v, tag))
+    //先核對標籤所示之種類: 不合之種類須試到拋錯才得知, 逐一試則每個值約多6微秒; 標籤可自訂, 故其結果仍以內部槽為準, 不符者再逐一核對
+    let tag = Object.prototype.toString.call(v)
+    return (Object.prototype.hasOwnProperty.call(brands, tag) && isBrand(v, tag)) || Object.keys(brands).some((k) => isBrand(v, k))
 }
 
 

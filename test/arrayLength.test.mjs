@@ -256,10 +256,10 @@ describe(`R-ARRAY-LENGTH-01 陣列Proxy之length(第845項②、第867項)`, fun
         assert.strictEqual(r.v, 'invalid files[0]: must be a File')
     })
 
-    it(`blobs2u8arrs: 讀取索引鍵之陷阱拋錯以固定訊息reject`, async function() {
+    it(`blobs2u8arrs: 讀取length之屬性描述之陷阱拋錯以固定訊息reject`, async function() {
         let p = new Proxy([new Blob(['a'])], {
-            ownKeys: () => {
-                throw new Error('keys boom')
+            getOwnPropertyDescriptor: () => {
+                throw new Error('desc boom')
             },
         })
         let r = await settleOf(blobs2u8arrs(p))

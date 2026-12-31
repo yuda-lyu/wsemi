@@ -455,9 +455,10 @@ describe('fsChkFileTarget and the atomic write use one implementation (R-FS-TARG
         for (let n of ['fpMsgOf', 'resolveTar', 'parentErrOf']) {
             let count = (s, re) => (s.match(re) || []).length
             assert.equal(count(flow, new RegExp(`^function ${n}\\(`, 'gm')), 1, n)
-            //寫入流程與檢測各呼叫一次
+            //寫入流程呼叫一次
             assert.equal(count(flow, new RegExp(`= ${n}\\(`, 'g')), 1, `write: ${n}`)
-            assert.equal(count(code, new RegExp(`[=?:] ${n}\\(`, 'g')), 1, `check: ${n}`)
+            //  檢測之resolveTar另有一次: 將建立上層資料夾者, 目標之種類以化簡後之寫法再判一次(規則10), 仍為同一實作
+            assert.equal(count(code, new RegExp(`[=?:] ${n}\\(`, 'g')), n === 'resolveTar' ? 2 : 1, `check: ${n}`)
             assert.ok(!code.includes(`function ${n}(`), n)
         }
     })

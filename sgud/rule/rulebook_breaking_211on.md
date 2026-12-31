@@ -1,6 +1,6 @@
 # 規則帳本: 破壞性變更(第 211 項起)
 
-本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(第 211～225 項: 2026-12-29,wb1930,晚於 1.9.129;第 226～232 項: 2026-12-30,wc1966,晚於 1.9.130;第 233～238 項: 2026-12-30,ws1973,晚於 1.9.131;第 239～255 項: 2026-12-31,ws1708,晚於 1.9.132).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
+本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(第 211～225 項: 2026-12-29,wb1930,晚於 1.9.129;第 226～232 項: 2026-12-30,wc1966,晚於 1.9.130;第 233～238 項: 2026-12-30,ws1973,晚於 1.9.131;第 239～255 項: 2026-12-31,ws1708,晚於 1.9.132;第 256～260 項: 2026-12-31,ws2063,晚於 1.9.133).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
 
 211.(wb1930;R-BIN-ENSURE-01 規則 26 與〈環境變數與鏡像網址之取用〉)`fsEnsureBins`、`fsEnsureBinsBudget` 之環境變數、鏡像與快取夾,舊 → 新(舊為 1.9.129):
    - **以前**: `missing` 之 `mirrorPath` 以所給之鏡像字串組成,與實際請求之網址可能不同;`opt.cacheDir` 只有空白者於 Linux、macOS 建立以空白為名之夾;`opt.mirror` 先去除首尾空白.
@@ -237,3 +237,33 @@
    - **現在**: 全部輸出為 `***`.
    - **不變**: `getDiagSecrets` 可傳入整個設定物件,其餘之鍵不影響結果;值為 `undefined`、`null` 者為未給.
    - **使用端要做什麼**: 秘密置於所列之鍵;`diag.with` 只給這些鍵.
+
+256.(ws2063;R-OPT-READER-01 規則 22)`getOptReader` 之 `rejectUnknown: true` 之訊息,舊 → 新:
+   - **以前**: `invalid opt: must only have keys a, b`;鍵多者於 1000 字元處截斷,可能斷在鍵名中間.
+   - **現在**: 第一個未宣告之鍵為 32 字元以內之識別字者,末尾加 ` (unknown key: zz)`;鍵多者只列完整之鍵名,其後 ` and N more`.
+   - **不變**: 拒收與否;合計 1000 字元以內而該鍵不是識別字者之訊息.
+   - **使用端要做什麼**: 更新比對整句之測試;鍵名可能為祕密者不把訊息交給他人.
+
+257.(ws2063;R-ARRAY-LENGTH-01 規則 1)收陣列而核對 `length` 之函數,對造假之陣列 Proxy,舊 → 新:
+   - **以前**: 少報 `length` 而略過者全為空位、不可列舉或經 `ownKeys` 隱藏者放行;`ownKeys` 拋錯者拒收.
+   - **現在**: 前三者拒收;`ownKeys` 拋錯而 `length` 相符者放行.`chkValues` 對屬性描述陷阱於某索引拋錯者,訊息指出該元素.
+   - **不變**: 真陣列;不攔截 `length` 之 Proxy.
+   - **使用端要做什麼**: 不必改.
+
+258.(ws2063;R-FS-TARGET-01 規則 10)`fsChkFileTarget` 於 Linux、macOS 對含 `..` 或重複分隔字元之路徑,舊 → 新:
+   - **以前**: `不存在/../a.txt`、`a//b.txt` 一類之結果可能與實際寫入不同.
+   - **現在**: 與實際寫入相同(`opt.atomic` 給與不給皆是;最末段為懸空連結而未給 `opt.atomic` 者仍拒收).
+   - **不變**: Windows;沒有此類寫法之路徑.
+   - **使用端要做什麼**: 不必改.
+
+259.(ws2063;R-FS-OVERLAP-01 規則 6)`fsRenameFolder` 於 Linux、macOS 之新路徑,`..` 之前有一段不存在或為檔案者,舊 → 新:
+   - **以前**: 先建立該段再改名;改名失敗時該段仍留下.
+   - **現在**: 回 `invalid fdNew: must be a folder or not exist`(`ENOENT`、`ENOTDIR`),不建立任何資料夾,同 `fsRenameFolderSafe`.
+   - **不變**: Windows;`新夾/a` 一類尚未建立之上層.
+   - **使用端要做什麼**: 要字面消去者先以 `path.resolve` 處理.
+
+260.(ws2063;R-CHKPATH-01 規則 6)`chkPath`、`rd.strictPath` 之 `winName: true`,於 Windows 語意下最末段含控制字元或 `<>:"|?*` 者,舊 → 新:
+   - **以前**: 放行,至寫檔或建立資料夾時才失敗.
+   - **現在**: `invalid <name>: must not contain a name with control characters or <>:"|?*`.
+   - **不變**: 其他平台;給 `file: true` 者(原即拒收).
+   - **使用端要做什麼**: 不必改;比對 `chkPath` 結果之測試依新訊息更新.

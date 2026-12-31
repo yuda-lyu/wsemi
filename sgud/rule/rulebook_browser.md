@@ -86,6 +86,8 @@
    - **複本內有名稱之單選鈕改用本次呼叫專用之名稱**(`isolateRadio`,`__domConvertToPic<序號>_<原名>`,元素本身為 radio 時亦處理): 複本內各鈕仍同組、勾選狀態與外觀不變,不再與頁面上之同名原件同組,原件之勾選不被改動(呼叫後頁面上之單選狀態不變).
 4. 輸出尺寸為複本之版面尺寸,**元素之外距計入**(複本外層為絕對定位之區塊格式化脈絡,子元素外距不外溢)——既有行為,JSDoc 載明,測試鎖定.
 
+5. (2026-12-31,ws2063;使用端回報)**`opt.background`**: 輸出只含元素本身而不含祖先之背景,深色頁面之淺色文字因而看不清楚,故可指定 CSS 顏色.以 `background-color` 設於複本之外層容器(截圖之對象),三種 `picType` 皆適用;不用 snapdom 之 `backgroundColor`(對 svg 無作用).是否為顏色由瀏覽器判定(指定後仍為空字串者不是),不合者不補背景,`opt.debug` 時警告一次.
+
 ### 站點全集與判準
 
 - 盤點指令: `Grep "cloneNode\(" src/`(2026-11-25: `domConvertToPic.mjs`、`domDragPreview.mjs` 兩處);`Grep "snapdom" src/`(只有 `domConvertToPic.mjs`).
@@ -102,6 +104,16 @@
 
 - `test/domConvertToPic.test.mjs`(29 案,真 Chromium;基建見 `rulebook_test.md` R-TEST-BROWSER-01): 輸出(尺寸、`opt.scale`、`opt.picType`、`opt.toBase64`、外距)、DOM 殘留與並行、截圖失敗與無效輸入、canvas(紅藍區塊顏色、位圖尺寸≠CSS 尺寸、`scale`、元素本身為 canvas、多 canvas 巢狀、原 canvas 不被改動、跨源污染、OffscreenCanvas)、表單現值(select 以屬性設定 = 以 `selected` 設定之輸出像素雜湊相同,含元素本身為 select;input／checkbox／radio／textarea／range 同)、單選鈕(頁面上同名原件之勾選不被改動、複本之勾選仍呈現)、壞圖高度(10 個新頁面之首次呼叫、同頁第 2 次起)、已載入圖片、無 `src` 之 `<img>`、遠端 lazy 圖、永不載入之圖(上限).**不比對標準圖**,改以尺寸、指定區塊平均色與非白像素數、同次執行內兩輸出之像素雜湊.
 - 修前紅(以改前之 `src/domConvertToPic.mjs` 取代頁面載入之檔,環境變數 `WSEMI_DOMCONVERTTOPIC_SRC`): 29 案中 11 案紅(截圖失敗之殘留 1、canvas 5、select 2、單選鈕原件勾選 1、壞圖首次呼叫 1〔機率性,每輪 10 頁約 76%,實測兩輪皆紅〕與第 2 次起 1〔確定性〕).變異 14 項(`tmp` 內單點變異,以同一環境變數載入)中 12 項被殺、2 項存活皆為等價: ①複選 select 亦複製選取(其選取不呈現於輸出,見規則 1);②單選鈕只改名已勾選者(未勾選者加入同名群組不影響原件之勾選,可觀察行為相同;現行實作改名全部有名稱者,較單純).`complete` 過濾之變異須有「無 `src` 之 img」案才被殺(首輪存活,補案後被殺).
+
+## R-DOM-DETECT-HIDE-01 `domDetect` 之 `opt.emitHide`: 由顯示變為未顯示時發出獨立之 `hide` 事件
+
+- **依據**: 尺寸變為 0 者不發出 `resize`(既有行為,使用端依其尺寸繪圖時不會得到 0),使用端因此無從得知元素已隱藏(使用端回報).改為發出 `resize` 會使既有使用端收到尺寸 0,故另設事件而不改 `resize` 之語意.
+- **規則**(2026-12-31,ws2063;只新增選項,非破壞):
+  1. `opt.emitHide` 恰為 `true` 才發出;未給者事件之種類、次數、次序皆不變.
+  2. 寬或高由大於 0 變為任一為 0(`display:none`、祖先隱藏、內容清空、移出頁面、取不到元素、換成未顯示之新節點)時發出一次,內容 `{ sold, snew, ele }`;一開始即未顯示、未顯示期間之尺寸或視窗改變,不發出.
+  3. 與 `resize` 之先後: `hide` 仍待發出時,先前延後之 `resize` 照發;`hide` 發出後不補發先前節流中之 `resize`;發出前又量得顯示者取消.其後再顯示必發 `resize`(給 `opt.getBase` 者須於 `hide` 內使其回傳 0).
+  4. 延後與同步之作法同 `resize`(`opt.sync` 且由 ResizeObserver 回報者同步);不受 `opt.throttle` 節流.`opt.onTrace` 有對應之 `hide`.
+- **測試**: `test/domDetect.test.mjs`〈emitHide〉(替身環境,以事件同步).
 
 ## R-DOM-PICK-01 選檔、拖曳、檢視圖片之元素與監聽器只屬於該次呼叫
 

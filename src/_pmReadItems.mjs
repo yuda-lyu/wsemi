@@ -14,7 +14,7 @@ const RE_INDEX = /^(0|[1-9]\d*)$/
  * 真陣列(Array.isArray)以索引迴圈複製為明確建立之普通陣列(不使用slice：其結果由使用端之Symbol.species決定，且保留空洞語意)；
  * 鍵值物件(isobj為真，或isarr為真而非真陣列者即以Symbol.toStringTag偽稱Array之物件)依自有可列舉字串鍵(Object.keys)展開為[{ k, v }]，length與其他鍵同為一般鍵，不依其length迭代；
  * 判定或讀取拋錯(元素getter拋錯、已撤銷Proxy、Symbol.toStringTag讀取即拋錯等)時，已讀到之元素若為先行產生之原生Promise則先標記已處理(其後不會被取用，否則其reject成為未處理之rejection)，再將該錯誤拋出，由呼叫端以reject回報
- * 陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者(isArrayLengthOk)回傳null(呼叫端以其固定訊息reject)，其元素中之原生Promise標記已處理
+ * 陣列Proxy之length非合法陣列長度或小於其屬性描述所示之實際長度者(isArrayLengthOk)回傳null(呼叫端以其固定訊息reject)，其元素中之原生Promise標記已處理
  *
  * @param {*} rs 輸入容器
  * @param {Boolean} [onlyArray=false] 輸入是否只接受真陣列，預設false

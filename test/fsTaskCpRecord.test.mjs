@@ -177,6 +177,26 @@ describe(`fsTaskCp 紀錄檔讀寫失敗之回報與鍵表(R-FS-RECORD-01)`, fun
             }
         })
 
+        it(`should skip exactly one BOM at the start of the record and write it back without BOM`, function() {
+            let d = mkCase()
+            let ev = fsTaskCp(join(d, 'src'), join(d, 'tar')).buildSrc()
+            let fp = join(d, 'src', 'fpHash.json')
+            let bom = String.fromCharCode(0xfeff)
+            fs.writeFileSync(fp, `${bom}{"a":"h1","${bom}b":"${bom}h2"}`)
+            assert.strict.strictEqual(fs.readFileSync(fp)[0], 0xef) //夾具確有BOM
+            assert.strict.strictEqual(ev.get('a'), 'h1')
+            assert.strict.strictEqual(ev.get(`${bom}b`), `${bom}h2`) //其他位置之U+FEFF照留
+            ev.set('c', 'h3')
+            assert.strict.strictEqual(fs.readFileSync(fp, 'utf8'), `{"a":"h1","${bom}b":"${bom}h2","c":"h3"}`)
+            for (let raw of [`${bom}${bom}{"a":"h1"}`, bom, `{"a":"h1"}${bom}`, ` ${bom}{"a":"h1"}`, `${bom}[]`, `${bom}null`]) {
+                fs.writeFileSync(fp, raw)
+                let err = thrownBy(() => ev.readKp())
+                assert.ok(err instanceof Error, `must throw for ${JSON.stringify(raw)}`)
+                assert.strict.strictEqual(err.message, 'invalid task record: must be a JSON object')
+                assert.strict.strictEqual(fs.readFileSync(fp, 'utf8'), raw)
+            }
+        })
+
         it(`should treat a missing record (ENOENT) as an empty record`, function() {
             let d = mkCase()
             let ev = fsTaskCp(join(d, 'src'), join(d, 'tar')).buildSrc()

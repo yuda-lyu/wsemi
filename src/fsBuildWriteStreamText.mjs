@@ -13,21 +13,24 @@ import { watchClose, waitClose } from './_fsStreamDone.mjs'
  *
  * Windows上，create之fp之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject代碼為'EINVAL'之Error，訊息為'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fp: must be a file path'，上層資料夾名之訊息為'invalid fp: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fp: must not contain a lone surrogate'
  *
- * 寫入速度快於磁碟者，尚未寫出之內容累積於記憶體：write回傳false時，先等drain()落定再續寫，待寫之內容即不超過上限加最後一次寫入之內容：
+ * 寫入速度快於磁碟者，尚未寫出之內容累積於記憶體：每段寫入之前先等drain()落定，待寫之內容即不超過上限加最後一次寫入之內容：
  * ```
- * for (let line of lines) {
- *     if (!w.write(line)) {
- *         await w.drain()
- *     }
+ * for (let get of parts) {
+ *     let c = await get() //組成此段, 其間前一段同時寫出
+ *     await w.drain()
+ *     w.write(c)
  * }
  * ```
+ * 於write回傳false之後立即等候者，待寫之內容同樣受限，但組成下一段與寫出前一段不能同時進行；磁碟較慢而每段須時間組成者，於寫入之前才等候較快
+ *
+ * 串流失敗時drain()亦落定，且早於create之Promise拒絕：要於失敗時提早離開迴圈者，於create之Promise之catch記下失敗，並於drain()之後再讓出一次事件圈(如setImmediate)才查看；未提早離開者，其後之write不寫入，失敗仍由create之Promise得知
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsBuildWriteStreamText.test.mjs Github}
  * @memberOf wsemi
  * @returns {Object} 回傳函數物件，提供create、write、drain、end函數：
  * create(fp)創建stream，fp為檔案路徑字串，回傳Promise，全部寫完且檔案已關閉(close)時resolve，故落定後可立即改名、刪除該檔或其所在之資料夾；失敗時一律reject帶code之Error，不同步拋出：①fp無效者code為'EINVAL'，訊息為說明字串(如'invalid fp: must be a non-empty string')，不開檔；fp以'/'或'\'結尾、為根、磁碟根、UNC分享根、裝置路徑或最末段為'.'或'..'者(R-FS-PROTECTED-01，只依字面，兩種分隔字元之解讀取聯集)亦同，訊息為'invalid fp: must be a file path'；本機之Windows具名管道(\\.\pipe\、\\?\pipe\起首，其後之管道名稱非空、不以分隔字元結尾且各段不為'.'或'..')照常開啟 ②開檔、寫入或關閉失敗者由code得知原因(R-FS-STATEERR-01；已開檔者於檔案關閉後才reject；訊息為'operation failed (code ENOENT)'，不帶路徑)：不建立上層資料夾，上層不存在或為檔案者code為'ENOENT'，fp為資料夾或指向資料夾之連結者為'EISDIR'。該Promise已標記為已處理(呼叫端未接時不成為未處理之rejection，await者仍收到reject)
  * write(c)寫入字串與換行，c為字串(預設為行)，須於create後呼叫(未create即呼叫則同步拋錯)；回傳布林值：待寫之內容未達上限(Node之stream之highWaterMark)為true，已達上限為false(內容仍已收下，不必重寫)，create已失敗者不寫入而為true。end()之後不可再write：回傳true而不寫入，其時create之Promise尚未落定者以code為'ERR_STREAM_WRITE_AFTER_END'之Error reject，先前已收下而未寫出之內容可能遺失
- * drain()等待寫之內容寫出，回傳Promise，不reject：不須等候者(自上次全部寫出後未曾有write回傳false，或未create、已失敗、已end)立即resolve；須等候者於內容全部寫出後resolve，其間失敗、關閉或呼叫end()者亦resolve。寫入是否成功由create之Promise得知
+ * drain()等待寫之內容寫出，回傳Promise，不reject：不須等候者(自上次全部寫出後未曾有write回傳false，或未create、已失敗、已end)立即resolve；須等候者於內容全部寫出後resolve，其間失敗、關閉或呼叫end()者亦resolve。宜於每次write之前呼叫(見上)；失敗時早於create之Promise拒絕而resolve，寫入是否成功由create之Promise得知
  * end()結束stream，回傳Promise，於stream關閉(close)後resolve，未create或stream已關閉(如開檔失敗)時直接resolve
  * @example
  * need test in nodejs.
@@ -47,15 +50,25 @@ import { watchClose, waitClose } from './_fsStreamDone.mjs'
  *     let pm = bdw.create(fp)
  *     ms.push({ 'create': '' })
  *
- *     if (!bdw.write('abc')) {
+ *     let failed = false
+ *     pm.catch(() => {
+ *         failed = true
+ *     })
+ *
+ *     let parts = [async () => 'abc', async () => '中文']
+ *     for (let get of parts) {
+ *         let c = await get() //組成此段, 其間前一段同時寫出
  *         await bdw.drain()
+ *         await new Promise((resolve) => setImmediate(resolve)) //讓出一次事件圈, 才看得到失敗
+ *         if (failed) {
+ *             break
+ *         }
+ *         bdw.write(c)
+ *         ms.push({ 'write': c })
  *     }
- *     ms.push({ 'write': 'abc' })
- *     bdw.write('中文')
- *     ms.push({ 'write': '中文' })
  *     bdw.end()
  *
- *     await pm
+ *     await pm //失敗者於此拋出
  *
  *     let c = fs.readFileSync(fp, 'utf8')
  *     ms.push({ 'readFileSync': c })

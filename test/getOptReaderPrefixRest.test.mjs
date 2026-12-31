@@ -169,6 +169,7 @@ describe(`getOptReader ropt.rejectUnknown`, function() {
 
     let R = { known: ['a', 'b'], rejectUnknown: true }
     let MSG = 'invalid opt: must only have keys a, b'
+    let MSG_ZZ = `${MSG} (unknown key: zz)` //第一個未宣告之鍵為短識別字者, 於末尾指出
     let mk = (opt, ropt = R) => getOptReader('t', opt, ropt)
 
     it(`【表】未給、空物件與只含宣告過之鍵(含debug、funLog與removed之鍵)者通過`, function() {
@@ -179,15 +180,28 @@ describe(`getOptReader ropt.rejectUnknown`, function() {
         assert.equal(typeof mk({ a: 1, old: undefined, old2: null }, { ...R, removed: { old: 'a', old2: 'b' } }), 'function')
     })
 
-    it(`【表】含未宣告之鍵即拋錯: 只列鍵名不讀值, 值為undefined或getter拋錯者亦拒, 訊息不列傳入之鍵名`, function() {
-        assert.equal(msgOf(() => mk({ a: 1, zz: 1 })), MSG)
-        assert.equal(msgOf(() => mk({ zz: undefined })), MSG)
+    it(`【表】含未宣告之鍵即拋錯: 只列鍵名不讀值, 值為undefined或getter拋錯者亦拒, 不是識別字之鍵名不指出`, function() {
+        assert.equal(msgOf(() => mk({ a: 1, zz: 1 })), MSG_ZZ)
+        assert.equal(msgOf(() => mk({ zz: undefined })), MSG_ZZ)
         let o = { a: 1 }
         let cnt = withGet(o, 'zz', boom)
         let cntA = withGet(o, 'b', () => 1)
-        assert.equal(msgOf(() => mk(o)), MSG)
+        assert.equal(msgOf(() => mk(o)), MSG_ZZ)
         assert.deepEqual([cnt.n, cntA.n], [0, 0]) //存取器未被呼叫
         assert.equal(msgOf(() => mk({ [SECRET]: SECRET })), MSG)
+    })
+
+    it(`指出第一個未宣告之鍵(依鍵之列舉次序), 限32字元以內之識別字(判定同未宣告鍵之警告); 第一個不合者不指出, 亦不改指其後者`, function() {
+        assert.equal(msgOf(() => mk({ a: 1, yy: 1, zz: 1 })), `${MSG} (unknown key: yy)`)
+        assert.equal(msgOf(() => mk({ zz: 1, yy: 1 })), MSG_ZZ)
+        for (let k of ['$', '_x9', 'A', 'k'.repeat(32), 'constructor', 'toString']) {
+            assert.equal(msgOf(() => mk({ [k]: 1 })), `${MSG} (unknown key: ${k})`)
+        }
+        for (let k of ['', ' ', 'a b', 'a.b', 'a-b', '9x', 'k'.repeat(33), '鍵', 'zz\n', 'a\u0000']) {
+            assert.equal(msgOf(() => mk({ [k]: 1, zz: 1 })), MSG, JSON.stringify(k))
+        }
+        assert.equal(msgOf(() => mk({ zz: 1, 5: 1 })), MSG) //整數鍵先列舉
+        assert.equal(msgOf(() => mk(JSON.parse('{"__proto__":1}'))), `${MSG} (unknown key: __proto__)`)
     })
 
     it(`【表】不可列舉鍵、Symbol鍵與繼承鍵不檢查`, function() {
@@ -215,20 +229,21 @@ describe(`getOptReader ropt.rejectUnknown`, function() {
 
     it(`【表】name與prefix皆反映於訊息`, function() {
         let ropt = { ...R, name: 'cfg', prefix: 'fun' }
-        assert.equal(msgOf(() => mk({ zz: 1 }, ropt)), 'fun: invalid cfg: must only have keys a, b')
+        assert.equal(msgOf(() => mk({ zz: 1 }, ropt)), 'fun: invalid cfg: must only have keys a, b (unknown key: zz)')
         assert.equal(msgOf(() => mk([], ropt)), 'fun: invalid cfg: must be a readable object')
     })
 
     it(`先後: removed之鍵與未宣告之鍵並存時先拋removed`, function() {
         let ropt = { ...R, removed: { old: 'opt.a' } }
         assert.equal(msgOf(() => mk({ zz: 1, old: 1 }, ropt)), 'invalid opt.old: removed, use opt.a')
-        assert.equal(msgOf(() => mk({ zz: 1, old: null }, ropt)), MSG)
+        assert.equal(msgOf(() => mk({ zz: 1, old: null }, ropt)), MSG_ZZ)
+        assert.equal(msgOf(() => mk({ old: null, zz: 1 }, ropt)), MSG_ZZ) //removed之鍵不算未宣告
     })
 
     it(`拋錯時opt.debug為true亦無任何警告; 通過者不提示未宣告之鍵`, function() {
         let out = []
         let funLog = (m) => out.push(m)
-        assert.equal(msgOf(() => mk({ a: 1, zz: 1, debug: true, funLog })), MSG)
+        assert.equal(msgOf(() => mk({ a: 1, zz: 1, debug: true, funLog })), MSG_ZZ)
         assert.deepEqual(out, [])
         mk({ a: 1, debug: true, funLog })
         assert.deepEqual(out, [])
@@ -284,18 +299,29 @@ describe(`getOptReader ropt.rejectUnknown`, function() {
         assert.equal(cnt.n, 0) //known以存取器給出者不呼叫
     })
 
-    it(`known之非字串與空字串元素不列入訊息; 不套用警告用之1024個上限; 清單過長者訊息截短`, function() {
-        assert.equal(msgOf(() => mk({ zz: 1 }, { rejectUnknown: true, known: [1, 'a', '', null, 'b'] })), MSG)
+    it(`known之非字串與空字串元素不列入訊息; 不套用警告用之1024個上限; 清單過長者只列放得下之完整鍵名並註明尚餘幾個`, function() {
+        assert.equal(msgOf(() => mk({ zz: 1 }, { rejectUnknown: true, known: [1, 'a', '', null, 'b'] })), MSG_ZZ)
         let known = Array.from({ length: 3000 }, (_, i) => `k${i}`)
         assert.equal(typeof mk({ k0: 1, k1500: 1, k2999: 1 }, { rejectUnknown: true, known }), 'function')
         let msg = msgOf(() => mk({ k2999: 1, k3000: 1 }, { rejectUnknown: true, known }))
-        assert.equal(msg, `invalid opt: must only have keys ${known.join(', ').slice(0, 1000)}`)
+        let nk = 0
+        while (known.slice(0, nk + 1).join(', ').length <= 1000) {
+            nk++
+        }
+        assert.ok(nk > 100 && nk < 3000)
+        assert.equal(msg, `invalid opt: must only have keys ${known.slice(0, nk).join(', ')} and ${3000 - nk} more (unknown key: k3000)`)
+        //恰為1000字元者全列, 多1字元即截去最後一個; 空字串不計入尚餘之個數
+        let listOf = (known) => msgOf(() => mk({ 'a b': 1 }, { rejectUnknown: true, known })).slice('invalid opt: must only have keys '.length)
+        let ka = 'a'.repeat(498)
+        assert.equal(listOf([ka, 'b'.repeat(500)]), `${ka}, ${'b'.repeat(500)}`)
+        assert.equal(listOf([ka, 'b'.repeat(501), '', 'c']), `${ka} and 2 more`)
+        assert.equal(listOf(['a'.repeat(1001), 'b']), `${'a'.repeat(1000)} and 1 more`) //至少呈現第1個
         //debug為true時亦不把超出上限之宣告鍵提示為未宣告
         let out = []
         mk({ k2999: 1, debug: true, funLog: (m) => out.push(m) }, { rejectUnknown: true, known })
         assert.deepEqual(out, [])
         //宣告清單之鍵名經淨化
-        assert.equal(msgOf(() => mk({ zz: 1 }, { rejectUnknown: true, known: ['a\nb'] })), 'invalid opt: must only have keys a?b')
+        assert.equal(msgOf(() => mk({ zz: 1 }, { rejectUnknown: true, known: ['a\nb'] })), 'invalid opt: must only have keys a?b (unknown key: zz)')
     })
 
 })

@@ -9,7 +9,7 @@ import { readLength } from './_arrayLength.mjs'
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/blobs2u8arrs.test.mjs Github}
  * @memberOf wsemi
- * @param {Blob|File} bbs 輸入Blob或File陣列；陣列Proxy之length非合法陣列長度或小於其自有可列舉索引鍵所示者視同非陣列(Proxy另以ownKeys隱藏索引鍵者無從偵測)
+ * @param {Blob|File} bbs 輸入Blob或File陣列；陣列Proxy之length非合法陣列長度或小於其屬性描述所示之實際長度者視同非陣列(Proxy連屬性描述一併造假者無從偵測)
  * @returns {Promise} 回傳Promise，resolve回傳各Blob或File的Uint8Array資料陣列，reject回傳錯誤訊息
  * @example
  * need test in browser

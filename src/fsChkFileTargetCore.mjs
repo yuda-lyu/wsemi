@@ -93,6 +93,40 @@ function statCode(fp, fs) {
 }
 
 
+//reOdd, 含重複之分隔字元或'..'之段之路徑(posix)
+let reOdd = /\/\/|(?:^|\/)\.\.(?:\/|$)/
+
+
+//plainPath, 將建立上層資料夾而寫入者, 供判定所用之寫法(只於path.sep為'/'者, 其餘照所給; Windows由系統先依字面消去), 回傳{ q, made }
+//  ①去掉重複之分隔字元與'.'(起首之分隔字元照留, 其皆指根): 否則dirname留下尾端分隔字元, 'f//x'之上層為'f/', 對檔案查得ENOTDIR而視為不存在, 再往上即略過f
+//  ②消去「不存在之段/..」: 寫入時逐層建立上層資料夾, 該段先被建立, 其後之'..'回到原處. '..'之前為既存之目錄項者照留, 由作業系統解讀(連結之後為其所指處之上層, 檔案之後為ENOTDIR)
+//  made, q本身是否為②所消去之段(如'a/../a'): 寫入時已先被建立為資料夾, 其處不能再寫入檔案
+function plainPath(fp, { fs, path }) {
+    if (path.sep !== '/' || !reOdd.test(fp)) {
+        return { q: fp, made: false }
+    }
+    let head = /^\/*/.exec(fp)[0]
+    let segs = []
+    let gone = []
+    for (let s of fp.split('/')) {
+        if (s === '' || s === '.') {
+            continue
+        }
+        if (s === '..' && segs.length > 0 && segs[segs.length - 1] !== '..') {
+            let pre = head + segs.join('/')
+            if (followKind(pre, fs) === 'none' && entryState(pre, fs) === 'none') {
+                gone.push(pre)
+                segs.pop()
+                continue
+            }
+        }
+        segs.push(s)
+    }
+    let q = head + segs.join('/')
+    return { q, made: gone.includes(q) }
+}
+
+
 //chkAncestor, fp不存在時往上找最近之既存上層(跟進連結), 須確認為資料夾, 取不到狀態者不放行; 依所給寫法逐層取dirname(不先正規化: 經連結之'..'由作業系統解讀); 回傳''(合格)或於該處建立資料夾將得之錯誤碼
 function chkAncestor(fp, { fs, path }) {
     let cur = fp
@@ -198,7 +232,13 @@ function chkAtomic(fp, nm, { fs, path, followLink, createParent }) {
         if (errParent !== null) {
             return ofErr(errParent)
         }
-        let w = writeErrOf(rt.tar, { fs, path })
+        //q, 將建立上層資料夾者, 改名就位時所遇之目錄項以plainPath之寫法才查得到(依所給寫法查為不存在), 其種類須再判一次
+        let { q, made } = createParent ? plainPath(rt.tar, { fs, path }) : { q: rt.tar, made: false }
+        let rq = q === rt.tar ? {} : resolveTar(q, nm, { fs, path, followLink: false })
+        if (rq.error) {
+            return ofErr(rq.error)
+        }
+        let w = writeErrOf(q, { fs, path }) || (made ? ['must be a file or not exist', 'EISDIR'] : null)
         return w === null ? { msg: '', code: null, path: rt.tar } : bad(`invalid ${nm}: ${w[0]}`, w[1])
     }
     catch (err) {
@@ -321,7 +361,8 @@ function chkDirect(fp, nm, { fs, path, nameMax, chkReadOnly }) {
         }
 
         //check, 目前之狀態
-        let r = chkState(fp, { fs, path })
+        let { q, made } = plainPath(fp, { fs, path })
+        let r = chkState(q, { fs, path }) || (made ? 'file' : '')
         if (r === 'file') {
             return `invalid ${nm}: must be a file or not exist`
         }

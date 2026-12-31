@@ -178,6 +178,73 @@ describe(`domConvertToPic (real browser)`, function() {
             assert.strict.deepStrictEqual(r.types, ['string', 'string', 'string', 'string', 'string'])
         })
 
+        it(`should fill the whole output (margin included) behind the element with opt.background, for every picType and scale`, async function() {
+            let body = `<div id="bg" style="position:relative;width:60px;height:30px;margin:0 10px 10px 0"><div style="position:absolute;left:4px;top:4px;width:20px;height:10px;background:#f00"></div></div>`
+            let { page } = await open({ body })
+            let pts = [{ x: 0, y: 0 }, { x: 10, y: 8 }, { x: 68, y: 38 }]
+            for (let [picType, tol] of [['image/png', 2], ['image/jpeg', 16], ['svg', 2]]) {
+                let { a } = await shot(page, 'bg', { picType, background: '#0000ff' }, [], pts)
+                assert.strict.deepStrictEqual([a.width, a.height], [70, 40], picType)
+                assert.strict.deepStrictEqual(a.points.map((p) => p[3]), [255, 255, 255], picType)
+                near(a.points[0], [0, 0, 255], tol, `${picType} corner`)
+                near(a.points[1], [255, 0, 0], tol, `${picType} red block stays in front`)
+                near(a.points[2], [0, 0, 255], tol, `${picType} margin`)
+            }
+            let { a } = await shot(page, 'bg', { scale: 2, background: 'rgb(0, 128, 0)' }, [], [{ x: 0, y: 0 }, { x: 138, y: 78 }])
+            assert.strict.deepStrictEqual([a.width, a.height], [140, 80])
+            near(a.points[0], [0, 128, 0], 2, 'scaled corner')
+            near(a.points[1], [0, 128, 0], 2, 'scaled margin')
+        })
+
+        it(`should keep the opacity of a translucent opt.background in PNG and put white under it in JPEG`, async function() {
+            let { page } = await open({ body: FX_T })
+            let png = await shot(page, 'tp', { background: 'rgba(0, 0, 255, 0.5)' }, [], [{ x: 0, y: 0 }])
+            assert.ok(Math.abs(png.a.points[0][3] - 128) <= 2, `alpha ${png.a.points[0][3]}`)
+            let jpg = await shot(page, 'tp', { picType: 'image/jpeg', background: 'rgba(0, 0, 255, 0.5)' }, [], [{ x: 0, y: 0 }])
+            near(jpg.a.points[0], [127, 127, 255], 6, 'jpeg over white')
+        })
+
+        it(`should add no background and give the same output as before when opt.background is not given or is not a CSS color; warn once with opt.debug, without the value`, async function() {
+            let { page } = await open({ body: FX_T })
+            let r = await page.evaluate(async () => {
+                let ele = document.getElementById('tp')
+                let f = window.mods.domConvertToPic.default
+                let base = await f(ele, {})
+                let svg = await f(ele, { picType: 'svg' })
+                let same = []
+                for (let v of [undefined, null, '', ' ', 'SECRET', 'url(/x.png)', 'linear-gradient(red, blue)', '#12', 'red; color: blue', 'red !important', 123, true, ['red'], {}, new String('red'), () => 'red']) { // eslint-disable-line no-new-wrappers
+                    same.push(await f(ele, { background: v }) === base && await f(ele, { background: v, picType: 'svg' }) === svg)
+                }
+                let logs = []
+                let funLog = (msg, info) => logs.push([msg, info])
+                await f(ele, { background: 'SECRET', funLog })
+                await f(ele, { background: '#fff', debug: true, funLog })
+                await f(ele, { background: null, debug: true, funLog })
+                let n0 = logs.length
+                await f(ele, { background: 'SECRET', debug: true, funLog })
+                await f(ele, { background: 5, debug: true, funLog })
+                return { same, n0, logs }
+            })
+            assert.strict.deepStrictEqual(r.same, new Array(16).fill(true))
+            assert.strict.deepStrictEqual(r.n0, 0)
+            assert.strict.deepStrictEqual(r.logs, [['[wsemi domConvertToPic] invalid opt.background: must be a CSS color string, using no background', { fn: 'domConvertToPic', reason: 'invalid', key: 'opt.background' }]])
+        })
+
+        it(`JSDoc limits: styles that depend on an ancestor are lost in the copy, styles on the element or on body are kept; giving the ancestor keeps them`, async function() {
+            let sq = (id, css = '') => `<div id="${id}" class="sq" style="width:20px;height:20px;${css}"></div>`
+            let body = `<style>.card .sq { background: #f00 } body .own { background: #0a0 } .card { --c: #00f; color: #f0f }</style>` +
+                `<div id="card" class="card" style="width:20px">${sq('sel')}${sq('va', 'background:var(--c, #ff0)')}${sq('inh', 'background:currentColor')}<div id="own" class="own" style="width:20px;height:20px"></div></div>`
+            let { page } = await open({ body })
+            let at = async (id, y = 10) => (await shot(page, id, {}, [], [{ x: 10, y }])).a.points[0]
+            assert.strict.deepStrictEqual((await at('sel'))[3], 0, 'selector with an ancestor')
+            near(await at('va'), [255, 255, 0], 2, 'CSS variable of an ancestor')
+            near(await at('inh'), [0, 0, 0], 2, 'color inherited from an ancestor')
+            near(await at('own'), [0, 170, 0], 2, 'style that depends on body only')
+            near(await at('card', 10), [255, 0, 0], 2, 'ancestor given: selector')
+            near(await at('card', 30), [0, 0, 255], 2, 'ancestor given: CSS variable')
+            near(await at('card', 50), [255, 0, 255], 2, 'ancestor given: inherited color')
+        })
+
     })
 
 

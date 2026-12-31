@@ -57,7 +57,7 @@ let NAME_MAX = 200
 let KEY_MAX = 64
 
 
-//KNOWN_DESC_MAX, 規則22之訊息內, 宣告過之鍵清單至多之字元數
+//KNOWN_DESC_MAX, 規則22之訊息內, 宣告過之鍵清單至多之字元數(不含其後之' and N more')
 let KNOWN_DESC_MAX = 1000
 
 
@@ -488,6 +488,22 @@ function enumDesc(L, desc) {
 }
 
 
+//knownDesc, 規則22之訊息內宣告過之鍵清單(空字串者不列, 至少有一個非空字串): 以', '相接, 至多KNOWN_DESC_MAX字元; 放不下時只列放得下之完整鍵名(至少呈現第1個), 其後註明尚餘幾個
+function knownDesc(ks) {
+    let ts = ks.filter((k) => k !== '')
+    let s = safeText(ts[0], KNOWN_DESC_MAX, '?')
+    let i = 1
+    for (; i < ts.length; i++) {
+        let add = `, ${safeText(ts[i], KNOWN_DESC_MAX, '?')}`
+        if (s.length + add.length > KNOWN_DESC_MAX) {
+            break
+        }
+        s += add
+    }
+    return i < ts.length ? `${s} and ${ts.length - i} more` : s
+}
+
+
 //enumDefDesc, rd.enum之預設值描述(警告用): 字串以enumItem之寫法加單引號, 數字、布林、bigint、null、undefined以String轉, 其餘為undefined(警告結尾為', using the default')
 function enumDefDesc(def) {
     return typeof def === 'string' ? enumItem(def) : defText(def)
@@ -586,22 +602,22 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
         }
     }
 
-    //rejectUnknown, 拒收未宣告之鍵(規則22): 只列鍵名、不讀值, 先於任何警告; 訊息只列宣告過之鍵, 不列傳入者
+    //rejectUnknown, 拒收未宣告之鍵(規則22): 只列鍵名、不讀值, 先於任何警告; 訊息列宣告過之鍵, 傳入者只指出第一個未宣告之鍵且限短識別字(判定同下方未宣告鍵之警告)
     if (knownAll !== null) {
         if (st === 'invalid' || st === 'unreadable') {
             throw errOpt()
         }
         if (st === 'object') {
             let set = new Set([...knownAll, ...keysOwn, ...removed.map((x) => x[0])])
-            let ok = false
+            let ku = '' //第一個未宣告之鍵, 沒有者為undefined
             try {
-                ok = objKeys(opt).every((k) => set.has(k))
+                ku = objKeys(opt).find((k) => !set.has(k))
             }
             catch (err) {
-                ok = false //鍵之列舉拋錯(Proxy), 無法確認無未宣告之鍵
+                ku = '' //鍵之列舉拋錯(Proxy), 無法確認無未宣告之鍵, 亦無從指出
             }
-            if (!ok) {
-                throw mkErr(`invalid ${nm}: must only have keys ${safeText(knownAll.filter((k) => k !== '').join(', '), KNOWN_DESC_MAX, '?')}`)
+            if (ku !== undefined) {
+                throw mkErr(`invalid ${nm}: must only have keys ${knownDesc(knownAll)}${IDENT.test(ku) ? ` (unknown key: ${ku})` : ''}`)
             }
         }
     }

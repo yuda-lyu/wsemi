@@ -89,6 +89,24 @@ describe('cloneData opt.keepInstance', function() {
         assert.ok(r.cls === R.cls)
     })
 
+    it('為true者: 自訂標籤與實際種類不符者, 依實際種類決定', function() {
+        for (let tag of ['Map', 'Date', 'Number', 'Array', 'X']) {
+            //類別實例自稱為內建種類者, 仍為類別實例
+            let v = new Res()
+            v[Symbol.toStringTag] = tag
+            assert.ok(cloneData({ v }, { keepInstance: true }).v === v, tag)
+            //內建種類自稱為他種者, 仍照常複製
+            let date = new Date(5)
+            let num = Object(7)
+            date[Symbol.toStringTag] = tag
+            num[Symbol.toStringTag] = tag
+            let r = cloneData({ date, num }, { keepInstance: true })
+            assert.ok(r.date !== date && r.num !== num, tag)
+            assert.equal(Date.prototype.getTime.call(r.date), 5)
+            assert.equal(Number.prototype.valueOf.call(r.num), 7)
+        }
+    })
+
     it('循環與共用之參照照舊', function() {
         let v = new Res()
         let o = { v, list: [] }

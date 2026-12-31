@@ -28,6 +28,7 @@ import fsCopyFolderCore from '../src/fsCopyFolderCore.mjs'
 import fsCopyFolderSafe from '../src/fsCopyFolderSafe.mjs'
 import fsCopyFolderSafeCore from '../src/fsCopyFolderSafeCore.mjs'
 import fsRenameFolderCore from '../src/fsRenameFolderCore.mjs'
+import fsRenameFolder from '../src/fsRenameFolder.mjs'
 import fsRenameFolderSafe from '../src/fsRenameFolderSafe.mjs'
 import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import fsWatchFile from '../src/fsWatchFile.mjs'
@@ -451,6 +452,57 @@ describe(`posix路徑內'..'之展開(R-FS-OVERLAP-01規則6)`, function() {
 
         }
 
+        it(`fsRenameFolderCore should refuse a new path that the system can not reach through a missing part or a file before '..', and create nothing`, function() {
+            let rows = [
+                ['/r/none/../out', 'ENOENT'],
+                ['/r/none/../new', 'ENOENT'], //依字面消去後尚不存在: 改前先建立none而改名成功
+                ['/r/none/../new/deep', 'ENOENT'],
+                ['/r/none/../new//', 'ENOENT'],
+                ['/r/none/../lnk/../n', 'ENOENT'],
+                ['/r/none/../src/in', 'ENOENT'], //依字面消去後在來源之內: 先於重疊判定, 同fsRenameFolderSafeCore
+                ['/r/src/a/../../new', 'ENOTDIR'],
+            ]
+            for (let [t, code] of rows) {
+                for (let f of [fsRenameFolderCore, fsRenameFolderSafeCore]) {
+                    let m = world()
+                    let before = m.snapshot()
+                    assert.deepEqual(f('/r/src', t, { fs: m.fs, path: px }), { error: stateErr('invalid fdNew: must be a folder or not exist', code) }, `${f.name} ${t}`)
+                    assert.deepEqual([m.ops, m.snapshot()], [[], before], `${f.name} ${t}`)
+                }
+            }
+            //來源不可用者先回報來源
+            let m = world()
+            assert.deepEqual(fsRenameFolderCore('/r/none/../src', '/r/none/../out', { fs: m.fs, path: px }), { error: stateErr('invalid fdOld: must be an existing folder', 'ENOENT') })
+        })
+
+        it(`fsRenameFolderCore should still create the missing parents of a new path that has no such '..', and should not judge it without path.sep`, function() {
+            for (let [t, at] of [['/r/new/deep', '/r/new/deep/a'], ['/r/out/../new/deep', '/r/new/deep/a'], ['/r/lnk/../new/deep', '/q/x/new/deep/a']]) {
+                let m = world()
+                assert.deepEqual(fsRenameFolderCore('/r/src', t, { fs: m.fs, path: px }), { success: `done: ${t}` })
+                assert.equal(m.read(at), 'A', t)
+            }
+            let m = world()
+            let r = fsRenameFolderCore('/r/src', '/r/none/../new', { fs: m.fs, path: { dirname: px.dirname } }) //未給sep: 由建立上層與改名之結果決定
+            assert.notEqual(r.error && r.error.message, 'invalid fdNew: must be a folder or not exist')
+        })
+
+        ;(process.platform === 'win32' ? it.skip : it)(`fsRenameFolder should create nothing for 'missing/../a' on a real posix file system`, function() {
+            let fd = path.resolve('./test/_tmp/fsUpSegRename')
+            removeSandbox(fd)
+            fs.mkdirSync(path.join(fd, 'src'), { recursive: true })
+            fs.writeFileSync(path.join(fd, 'f'), 'F')
+            try {
+                assert.deepEqual(fsRenameFolder(`${fd}/src`, `${fd}/none/../a`), { error: stateErr('invalid fdNew: must be a folder or not exist', 'ENOENT') })
+                assert.deepEqual(fsRenameFolder(`${fd}/src`, `${fd}/f/../a`), { error: stateErr('invalid fdNew: must be a folder or not exist', 'ENOTDIR') })
+                assert.deepEqual(fs.readdirSync(fd).sort(), ['f', 'src'])
+                assert.deepEqual(fsRenameFolder(`${fd}/src`, `${fd}/src/../n/a`), { success: `done: ${fd}/src/../n/a` }) //對照: 到得了者照建上層
+                assert.deepEqual(fs.readdirSync(fd).sort(), ['f', 'n'])
+            }
+            finally {
+                removeSandbox(fd)
+            }
+        })
+
         it(`Windows should remove the missing part before '..' by the text, as before`, async function() {
             let pw = path.win32
             let mk = () => makeMemFs(pw, { files: { 'C:/r/src/a': 'A' } })
@@ -458,6 +510,7 @@ describe(`posix路徑內'..'之展開(R-FS-OVERLAP-01規則6)`, function() {
                 (m) => fsCopyFolderCore('C:/r/none/../src', 'C:/r/none/../n', { fs: m.fs, path: pw }),
                 (m) => fsCopyFolderSafeCore('C:/r/none/../src', 'C:/r/none/../n', { fs: m.fs, path: pw }),
                 (m) => fsRenameFolderSafeCore('C:/r/none/../src', 'C:/r/none/../n', { fs: m.fs, path: pw }),
+                (m) => fsRenameFolderCore('C:/r/none/../src', 'C:/r/none/../n', { fs: m.fs, path: pw }),
             ]
             for (let f of rows) {
                 let m = mk()

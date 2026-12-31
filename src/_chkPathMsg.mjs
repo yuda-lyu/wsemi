@@ -2,7 +2,7 @@ import chkFsPath from './_chkFsPath.mjs'
 import isFileName from './isFileName.mjs'
 import safeText from './_safeText.mjs'
 import { isProtectedFilePath } from './_fsProtected.mjs'
-import { hasBadWinName, badCharAt, msgWinName, msgFilePath, msgBadParent, msgLone } from './_winNameRule.mjs'
+import { hasBadWinName, badCharAt, msgWinName, msgFilePath, msgBadParent, msgBadName, msgLone } from './_winNameRule.mjs'
 
 
 //SEGMENT_OPT, 路徑之一段之規則(isFileName): 固定套Windows之嚴格規則而不依執行環境, 同一值於各平台之結果相同
@@ -110,8 +110,15 @@ function chkPathMsg(v, name, rd, nameMax = 64) {
     }
 
     //file, winName, Windows語意下上層各段不含控制字元與<>:"|?*(此類資料夾無從建立); 其他平台為合法名稱故不判定; 排在最後使原已被拒收者之訊息不變
-    if ((file || winName) && isWin32(platform) && badCharAt(v).parent) {
-        return msgBadParent(nm)
+    //  winName另判定最末段(寫檔函數與建立資料夾之函數皆拒收, 先於上層各段; R-CHKPATH-01規則6): 不知該路徑為檔案或資料夾, 故用不分種類之訊息; 給file者最末段已於上方判定
+    if ((file || winName) && isWin32(platform)) {
+        let at = badCharAt(v)
+        if (winName && at.last) {
+            return msgBadName(nm)
+        }
+        if (at.parent) {
+            return msgBadParent(nm)
+        }
     }
 
     return ''

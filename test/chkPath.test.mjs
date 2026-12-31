@@ -369,7 +369,7 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
             for (let v of ['a./b.txt', 'a /b.txt', 'nul/b.txt', 'CON', 'd\\aux', 'x/a.', ' ', 'C:\\w\\com1\\x', '\\\\srv\\share\\nul\\x', 'a.:s']) {
                 assert.strict.deepStrictEqual([chkPath(v, 'fp', { winName: true, platform: 'win32' }), chkPath(v, 'fp', { platform: 'win32' })], [MSGW, ''], v)
             }
-            for (let v of ['nul.txt', 'a/b.txt', 'con.d/x', '.', '..', 'a./../b', 'C:', '\\\\.\\pipe\\a.', 'a/:b.', ':nul']) { //以冒號起首之段沒有檔名部分(冒號之後為資料流名稱), 不判定
+            for (let v of ['nul.txt', 'a/b.txt', 'con.d/x', '.', '..', 'a./../b', 'C:', '\\\\.\\pipe\\a.']) {
                 assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'win32' }), '', v)
             }
         })
@@ -424,6 +424,7 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
     describe(`parent folder names on Windows`, function() {
 
         let MSGP = 'invalid fp: must not contain a parent folder name with control characters or <>:"|?*'
+        let MSGL = 'invalid fp: must not contain a name with control characters or <>:"|?*'
         let bads = ['a?b/c.txt', 'x/a*b/c.txt', 'a|b\\c.txt', 'a<b/c.txt', 'a>b/c.txt', 'a"b/c.txt', 'x/a:b/c.txt', 'C:\\a?b\\c.txt', 'C:/x/C:/c.txt', '\\\\srv\\share\\a?b\\c.txt', '\\\\?\\C:\\a?b\\c.txt', '\\\\.\\C:\\a?b\\c.txt', 'a\u0001b/c.txt', 'a\u001fb/c.txt', 'a?b/x/c.txt', './a?b/c.txt', '../a?b/c.txt', 'a?b//c.txt']
         let goods = ['a/b/c.txt', 'a?b/../c.txt', 'x/a?b/../../c.txt', 'C:\\x\\c.txt', 'C:x\\c.txt', 'C:c.txt', '\\\\srv\\share\\c.txt', '\\\\?\\C:\\x\\c.txt', '\\\\.\\C:\\x\\c.txt', '\\\\?\\UNC\\srv\\share\\x\\c.txt', 'a\u007fb/c.txt', 'a\uff1fb/c.txt', 'con.txt/c.txt']
 
@@ -447,11 +448,27 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
                     assert.strict.deepStrictEqual(chkPath(v, 'fp', { ...o, platform: 'win32' }), '', JSON.stringify([v, o]))
                 }
             }
-            //最末段不屬上層: opt.file以自己之訊息拒收, opt.winName不看字元
+            //最末段不屬上層: opt.file以自己之訊息拒收, opt.winName亦拒收而用不分檔案或資料夾之訊息(見下)
             assert.strict.deepStrictEqual(chkPath('x/a?b', 'fp', { file: true, platform: 'win32' }), 'invalid fp: must be a file path')
-            assert.strict.deepStrictEqual(chkPath('x/a?b', 'fp', { winName: true, platform: 'win32' }), '')
+            assert.strict.deepStrictEqual(chkPath('x/a?b', 'fp', { winName: true, platform: 'win32' }), MSGL)
             //本機具名管道整條不判定
             assert.strict.deepStrictEqual(chkPath('\\\\.\\pipe\\a?b\\c', 'fp', { winName: true, platform: 'win32' }), '')
+        })
+
+        it(`opt.winName also refuses such a character in the last part, with a message that fits a file and a folder; a reserved name is reported first`, function() {
+            let lasts = ['C:/x/a:b.txt', 'a?b', 'x/a*b', 'x\\a|b', 'x/<b', 'x/a>', 'x/a"b', 'x/a\u0001b', 'a\u001fb', 'a/:b.', ':nul', 'C:a:b', 'x/a?b/', 'x/n/../a?b', 'x/a?b/.', '\\\\srv\\share\\a?b', '\\\\?\\C:\\a?b', '\\\\.\\C:\\a?b', '//?/UNC/srv/share/a?b', 'a?b/c:d']
+            for (let v of lasts) {
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'win32' }), MSGL, JSON.stringify(v))
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'linux' }), '', JSON.stringify(v))
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { platform: 'win32' }), '', JSON.stringify(v)) //未給winName者不變
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { file: true, winName: true, platform: 'win32' }), 'invalid fp: must be a file path', JSON.stringify(v)) //併給file者之訊息不變
+            }
+            for (let v of ['nul.txt', 'C:/x/con.txt', 'x/a?b/..', 'x/a\u007fb', 'C:', 'C:/', '//s?v/sh*re', '\\\\.\\pipe\\a:b']) { //可寫入, 或不在判定之列
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'win32' }), '', JSON.stringify(v))
+            }
+            for (let v of ['a?b/nul', 'nul/a?b', 'a.:s', 'nul:s']) {
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'win32' }), 'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space', v)
+            }
         })
 
         it(`is judged last, so a path that was refused before keeps its message`, function() {
@@ -463,7 +480,7 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
             assert.strict.deepStrictEqual(chkPath('nul/c', 'fp', o), 'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space')
         })
 
-        //獨立判準: 以Node之path.win32正規化後取上層段(不經src之切段), 固定種子之隨機路徑
+        //獨立判準: 以Node之path.win32正規化後取各段(不經src之切段), 固定種子之隨機路徑
         it(`agrees with a separate judgement for 5,000 paths from a fixed seed, and never refuses more on other platforms`, function() {
             let seed = 1966
             let rnd = () => {
@@ -475,17 +492,18 @@ describe(`chkPath opt.file (排程第917項第6項, dp916回饋#11)`, function()
             let pick = (a) => a[Math.floor(rnd() * a.length)]
             let heads = ['', '', '/', './', '../', 'C:\\', 'c:/', 'C:', '\\\\srv\\share\\', '//srv/share/']
             let segs = ['a', 'b.txt', '..', '.', 'a?b', 'a*', 'a|b', 'a<b', 'a"b', 'a:b', 'a\u0001', 'a\u007f', '\u4e2d']
-            let n = { bad: 0, good: 0 }
+            let n = { last: 0, bad: 0, good: 0 }
             for (let i = 0; i < 5000; i++) {
                 let v = pick(heads) + Array.from({ length: 1 + Math.floor(rnd() * 4) }, () => pick(segs)).join(pick(['/', '\\']))
                 let norm = path.win32.normalize(v)
-                let up = norm.slice(path.win32.parse(norm).root.length).split('\\').slice(0, -1)
-                let want = up.some((s) => /[<>:"|?*\u0000-\u001f]/.test(s)) // eslint-disable-line no-control-regex
-                assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'win32' }), want ? MSGP : '', JSON.stringify(v))
+                let isBad = (s) => /[<>:"|?*\u0000-\u001f]/.test(s) // eslint-disable-line no-control-regex
+                let all = norm.slice(path.win32.parse(norm).root.length).split('\\')
+                let kind = isBad(all[all.length - 1]) ? 'last' : (all.slice(0, -1).some(isBad) ? 'bad' : 'good') //先報最末段
+                assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'win32' }), { last: MSGL, bad: MSGP, good: '' }[kind], JSON.stringify(v))
                 assert.strict.deepStrictEqual(chkPath(v, 'fp', { winName: true, platform: 'linux' }), '', JSON.stringify(v))
-                n[want ? 'bad' : 'good']++
+                n[kind]++
             }
-            assert.ok(n.bad > 1000 && n.good > 1000, JSON.stringify(n))
+            assert.ok(n.last > 1000 && n.bad > 500 && n.good > 1000, JSON.stringify(n))
         })
 
     })

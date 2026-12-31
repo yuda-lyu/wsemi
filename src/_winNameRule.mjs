@@ -154,6 +154,12 @@ function msgBadParent(name) {
 }
 
 
+//msgBadName, 最末段含Windows不允許之字元而不知其為檔案或資料夾者(chkPath之opt.winName); 寫檔函數知道種類, 檔案為msgFilePath, 資料夾為msgBadParent
+function msgBadName(name) {
+    return `invalid ${name}: must not contain a name with control characters or <>:"|?*`
+}
+
+
 //msgLone, 路徑含孤立之代理碼元(UTF-16代理對只剩一半)者回說明字串, 否則回null; 系統以U+FFFD取代之, 兩個不同之路徑可落在同一檔, 後者覆蓋前者; 判定委派單一擁有者chkOrmStr(R-ORMSTR-01), NUL不在此判定(由_chkFsPath先行拒收)
 function msgLone(fp, name) {
     return chkOrmStr(fp, { nul: false }) === null ? null : `invalid ${name}: must not contain a lone surrogate`
@@ -170,4 +176,4 @@ function msgBadChar(fp, name, isFolder) {
 }
 
 
-export { isSep, rootOfWin32, rootWin32, reLocalPipe, segsOf, hasBadWinName, badCharAt, msgWinName, msgFilePath, msgBadParent, msgLone, msgBadChar }
+export { isSep, rootOfWin32, rootWin32, reLocalPipe, segsOf, hasBadWinName, badCharAt, msgWinName, msgFilePath, msgBadParent, msgBadName, msgLone, msgBadChar }

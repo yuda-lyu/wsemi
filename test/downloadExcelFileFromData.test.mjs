@@ -116,6 +116,31 @@ describe(`downloadExcelFileFromData`, function() {
         assert.strict.deepStrictEqual(fs.existsSync(fp), true)
     })
 
+    //spec: 第一列為非空物件(視為ltdt)而其後有不是物件之列者, 回傳{ error }指出第一個無效列(索引自0起算), 不寫檔; 原轉換失敗時得空白之xlsx而不報錯
+    for (let [label, v] of [['null', null], ['undefined', undefined], ['5', 5], [`'SECRET'`, 'SECRET'], ['an array', ['SECRET']], ['a function', () => 'SECRET']]) {
+        it(`should resolve an error naming the first row that is not an object and write nothing when a row of ltdt data is ${label}`, async function() {
+            let fp = `${fdt}/bad-row.xlsx`
+            for (let [data, i] of [[[{ x: 1 }, v], 1], [[{ x: 1 }, { x: 2 }, v, { x: 3 }, v], 2]]) {
+                let { r, logs } = await quiet(() => downloadExcelFileFromData(fp, 'data', data))
+                assert.strict.deepStrictEqual(r, { error: `invalid data[${i}]: must be an object` })
+                assert.strict.deepStrictEqual(logs, [])
+                assert.strict.deepStrictEqual(fs.existsSync(fp), false)
+            }
+        })
+    }
+
+    it(`should name an empty slot of ltdt data as an invalid row, and accept rows that are empty objects or have other keys`, async function() {
+        let fp = `${fdt}/rows.xlsx`
+        let data = [{ x: 1 }]
+        data[2] = { x: 2 }
+        assert.strict.deepStrictEqual(await downloadExcelFileFromData(fp, 'data', data), { error: 'invalid data[1]: must be an object' })
+        assert.strict.deepStrictEqual(fs.existsSync(fp), false)
+        assert.strict.deepStrictEqual(await downloadExcelFileFromData(fp, 'data', [{ x: 1 }, {}, { y: 'b' }]), undefined)
+        let r = await getDataFromExcelFileU8Arr(fs.readFileSync(fp), { fmt: 'array' })
+        assert.strict.deepStrictEqual(r[0].data[0], ['x', 'y'])
+        assert.strict.deepStrictEqual(r[0].data[r[0].data.length - 1][1], 'b')
+    })
+
     //排程第610項⑤(twsm1): 寫成Excel位元組失敗(寫檔器拒絕, 如分頁名含Excel禁用字元)時, 原自行console.log錯誤本體(含堆疊與分頁名), 使用端關不掉;
     //  改經getDiag(opt)之出口(R-DIAG-01): 預設只console.log固定詞彙label與安全摘要, opt.logDetail為true才輸出遮罩後之細節, opt.funLog為函數時只交給它; 回傳值({ error })不變
     let captureAll = async (fn) => {

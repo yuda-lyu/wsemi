@@ -85,7 +85,7 @@
 ## R-FS-RECORD-01 任務紀錄檔之讀寫失敗一律回報;鍵表為無原型物件
 
 - **規則**:
-  1. 讀取: 不存在(`ENOENT`)為空紀錄;其他讀取錯誤拋 `'failed to read task record'`;內容不是 JSON 物件(含空檔、陣列、`null`、無法解析)拋 `'invalid task record: must be a JSON object'`.
+  1. 讀取: 不存在(`ENOENT`)為空紀錄;其他讀取錯誤拋 `'failed to read task record'`;內容不是 JSON 物件(含空檔、陣列、`null`、無法解析)拋 `'invalid task record: must be a JSON object'`.檔首恰一個 U+FEFF(部分 Windows 編輯器存檔時加上)者略過(2026-12-31 ws2063,同 `fsReadJson`;其他位置與第二個者不略過,寫回時不帶).
   2. 寫入: 經 `fsWriteTextAtomic`(暫存檔再更名;讀取端不讀到寫一半之內容,否則嚴格讀取會把寫入中之空檔誤報為失敗);失敗拋 `'failed to write task record'`;`writeKp` 之 `kp` 不是一般物件拋 `'invalid kp: must be an object'`.
   3. 訊息不帶路徑與原錯誤之訊息;原錯誤帶代碼者其代碼設於 `code`(經 `getDiagBriefErr` 之允許集合:系統錯誤名、Node 內部碼、本套件之 `E_*`),沒有代碼者不設、不另造.紀錄檔之位置為資料夾者 `code` 為 `EISDIR`,為連結或特殊項目者 `EINVAL`(原子寫入家族之狀態不合,於建暫存檔前即拒收;R-FS-ATOMIC-01 規則 1).測試: `test/fsTaskRecordFail.test.mjs`〈writeHash 之 error 事件〉、`test/fsTaskCpRecord.test.mjs`〈writeKp〉;系統錯誤之 `code` 由〈fpResult.json can not be replaced〉(唯讀檔之取代失敗)等案守住.
   4. 鍵表為無原型物件(`Object.create(null)`),鍵照字面儲存與取得(`__proto__`、`constructor`、含 `.` 者);`get` 只取自有鍵(不經 lodash `get` 之路徑解析).

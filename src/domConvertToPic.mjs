@@ -2,9 +2,11 @@ import { snapdom } from '@zumer/snapdom'
 import get from 'lodash-es/get.js'
 import isEle from './isEle.mjs'
 import isbol from './isbol.mjs'
+import isestr from './isestr.mjs'
 import domRemove from './domRemove.mjs'
 import domPrepend from './domPrepend.mjs'
 import optVal from './_optVal.mjs'
+import parseNumOpt from './_numOpt.mjs'
 import { listAll, copyCanvas, copySelect, isolateRadio } from './_domCloneFix.mjs'
 
 
@@ -13,6 +15,17 @@ let RULE_SCALE = { fn: 'domConvertToPic', name: 'opt.scale', kind: 'enum', chk: 
 
 //IMG_WAIT_MAX, 放入頁面後等待複本內<img>載入或失敗之上限毫秒(逾時不再等, 直接截圖, 不報錯)
 let IMG_WAIT_MAX = 5000
+
+
+//isCssColor, v是否為瀏覽器可用之CSS顏色字串: 指定給未放入頁面之元素之background-color, 不合語法者瀏覽器不採用而仍為空字串(url()等亦不採用)
+function isCssColor(v) {
+    if (!isestr(v)) {
+        return false
+    }
+    let style = document.createElement('div').style
+    style.backgroundColor = v
+    return style.backgroundColor !== ''
+}
 
 
 //loadImgNow, 複本內之延遲載入(loading="lazy")之<img>改為即時載入: 複本置於頁面頂端, 其內遠離視窗者不會觸發延遲載入, 否則只能等到waitImg逾時
@@ -77,14 +90,17 @@ function waitImg(ele, ms) {
  *
  * 複本之處理: cloneNode不複製canvas之位圖與單選select之選取, 本函數於複製後補回——各canvas於呼叫當下之內容畫入複本(跨源圖片使canvas被污染而內容無法讀出者, 輸出中該canvas區域為空白並由snapdom於四周畫灰框, 不reject; 控制權已轉移至OffscreenCanvas等無法複製者亦為空白、不reject), 各單選select之選取複製至複本(複選select之選取snapdom不呈現於輸出, 不處理); input與textarea之現值、核取與單選鈕之狀態cloneNode已複製(複本內有名稱之單選鈕改用本次呼叫專用之名稱, 免放入頁面後與同名之原件同組而取消原件之勾選, 原件之狀態不被改動)。複本內之img放入頁面後會重新載入, 載入完成(含失敗)前之版面與完成後不同(如載入失敗之img由width與height屬性之盒變為替代文字盒), 故先等複本之img皆載入或失敗再截圖, 等待至多5秒(逾時不再等、不報錯), loading為lazy者改為即時載入以免遠離視窗者空等至逾時。
  *
- * 限制: 元素內之捲動位置(scrollTop、scrollLeft)不帶入複本, 輸出為未捲動之內容; 其餘以snapdom之能力為準(如跨網域之iframe為占位)。
+ * 背景: 輸出只含元素本身, 不含其後方之祖先背景; 元素沒有背景者, png與svg之該處為透明, jpeg為白色。深色頁面之淺色文字等須有底色才看得清楚者, 以opt.background指定。
+ *
+ * 限制: 元素內之捲動位置(scrollTop、scrollLeft)不帶入複本, 輸出為未捲動之內容; 其餘以snapdom之能力為準(如跨網域之iframe為占位)。複本放在body之下而不在原處, 故依祖先而定之樣式不生效: 選擇器含祖先者(如'.card .title')、自祖先繼承者(如設在祖先之字型、文字顏色)、宣告於祖先之CSS變數、容器查詢; 只依body、html或元素本身者不受影響。須保留者將該祖先元素作為ele傳入, 或把樣式設在元素本身。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/domConvertToPic.test.mjs Github}
  * @memberOf wsemi
  * @param {HTMLElement} ele 輸入元素
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Number} [opt.scale=1] 輸入縮放比例數字，須為不小於1之有效數字(可為數字字串)，非預期之輸入(小於1、Infinity、'0x10'、包裝物件、非數字等)視為未給而改用預設1，不報錯、不reject，預設1
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.scale為非預期之輸入(含小於1)而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程只警告一次，預設false
+ * @param {String} [opt.background=null] 輸入輸出圖片之背景CSS顏色字串，例如'#fff'、'rgba(0, 0, 0, 0.5)'，鋪滿整張輸出(含元素之外距)而位於元素之後方，各picType皆適用；半透明者png與svg保留其透明度，jpeg再以白色為底；只收顏色，不收圖片與漸層；未給或非預期之輸入(非字串、空字串、非CSS顏色)不補背景，不報錯，預設null
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.scale(含小於1)、opt.background為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {Boolean} [opt.toBase64=true] 輸入是否回傳圖片之data URL字串布林值，給true回傳字串(png與jpeg為base64編碼，svg為utf-8之URL編碼)，給false回傳img元素(HTMLImageElement)，預設true
  * @param {String} [opt.picType='image/png'] 輸入輸出圖片格式字串，可選'image/png'、'image/jpeg'(亦可給'image/jpg')與'svg'，png與svg保留透明背景，jpeg之透明處填白色，給其他值則使用'image/png'，預設'image/png'
@@ -123,7 +139,17 @@ async function domConvertToPic(ele, opt = {}) {
         toBase64 = true
     }
 
-    col.flush(opt)
+    //background, 非CSS顏色者視為未給
+    let background = get(opt, 'background', null)
+    let isBadBg = background !== null && background !== undefined && !isCssColor(background)
+
+    let dbg = col.flush(opt, isBadBg)
+    if (isBadBg) {
+        background = null
+        if (dbg.debug) {
+            parseNumOpt.warnOnce('domConvertToPic|invalid|opt.background', '[wsemi domConvertToPic] invalid opt.background: must be a CSS color string, using no background', { fn: 'domConvertToPic', reason: 'invalid', key: 'opt.background' }, dbg.funLog)
+        }
+    }
 
     //body, 取不到body時reject(值為字串, 同上述各檢測), 須先於任何DOM作業
     let body = document.querySelector('body')
@@ -151,6 +177,9 @@ async function domConvertToPic(ele, opt = {}) {
     // eleIn.style.width = `${ele.offsetWidth}px`
     // eleIn.style.height = `${ele.offsetHeight}px`
     eleIn.style.zIndex = -1
+    if (background) {
+        eleIn.style.backgroundColor = background //截圖之對象為eleIn, 故鋪滿整張輸出(snapdom之backgroundColor不適用於svg)
+    }
     eleIn.appendChild(elePic)
 
     //eleOut

@@ -3,7 +3,7 @@ import { mkdirDeep } from './fsCreateFolderCore.mjs'
 import chkFsPath from './_chkFsPath.mjs'
 import chkFsDeps from './_chkFsDeps.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
-import { MSG_RENAME_OVERLAP, isOverlap } from './_fsOverlap.mjs'
+import { MSG_RENAME_OVERLAP, MSG_RENAME_KIND, isOverlap } from './_fsOverlap.mjs'
 import { realUpExist, upCode } from './_fsUpSeg.mjs'
 import { fsStateErr } from './_fsErrMsg.mjs'
 import { rePipe, isProtectedPath } from './_fsLink.mjs'
@@ -12,7 +12,7 @@ import { trimSep, readCoreOpt, entryOf, wantErr, targetKind, sameEntryId, rename
 
 //固定訊息(不帶路徑): 新路徑已存在而未同意取代(或就位前其間出現實體資料夾, 第805項②)、新路徑之種類不合(同意取代而為檔案、連結、特殊項目; 入口與就位前之重判共用)
 let MSG_NEW_EXISTS = 'invalid fdNew: must not already exist'
-let MSG_NEW_KIND = 'invalid fdNew: must be a folder or not exist'
+let MSG_NEW_KIND = MSG_RENAME_KIND
 
 
 //work, 改名主流程, 成功回傳結果物件, 失敗拋錯(輸入無效回結果物件), 由fsRenameFolderSafeCore統一轉為結果物件與收尾

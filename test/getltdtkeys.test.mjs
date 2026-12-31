@@ -128,4 +128,56 @@ describe(`getltdtkeys`, function() {
         assert.strict.deepStrictEqual(r, [])
     })
 
+    //String包裝物件之列不貢獻鍵, 以內部槽判定而不看原型與標籤; 沒有自有屬性length者先行排除(R-ELEM-LEVEL-01)
+    it(`should ignore a String object whatever its prototype, tag or length, and keep the keys of objects that only look like one`, function() {
+        let S = (s) => Object.assign(new String(s), { x: 1 }) // eslint-disable-line no-new-wrappers
+        let strs = [
+            S('ab'),
+            S(''), //空字串: 沒有索引鍵
+            Object.setPrototypeOf(S('ab'), Object.prototype),
+            Object.setPrototypeOf(S(''), null),
+            Object.defineProperty(S('ab'), Symbol.toStringTag, { value: 'Object' }),
+        ]
+        for (let v of strs) {
+            assert.strict.deepStrictEqual(getltdtkeys([{ a: 1 }, v, { b: 1 }]), ['a', 'b'])
+        }
+        let boom = () => {
+            throw new Error('x')
+        }
+        let objs = [
+            Object.assign(Object.create(String.prototype), { k: 1 }),
+            { [Symbol.toStringTag]: 'String', k: 1 },
+            Object.defineProperty({ k: 1 }, 'length', { value: 2, enumerable: false }),
+            Object.defineProperty({ k: 1 }, 'length', { get: boom, enumerable: false }), //不讀取其值
+            Object.assign(Object.create({ length: 1, up: 1 }), { k: 1 }),
+            new Proxy({ k: 1 }, { getOwnPropertyDescriptor: (t, p) => (p === 'length' ? boom() : Reflect.getOwnPropertyDescriptor(t, p)) }), //查length之陷阱拋錯者仍取其鍵
+        ]
+        for (let v of objs) {
+            assert.strict.deepStrictEqual(getltdtkeys([{ a: 1 }, v, { b: 1 }]), ['a', 'k', 'b'])
+        }
+        assert.strict.deepStrictEqual(getltdtkeys([{ length: 2, k: 1 }]), ['length', 'k'])
+        assert.strict.deepStrictEqual(getltdtkeys([new Proxy(S('ab'), {})]), ['0', '1', 'x']) //代理物件沒有字串之內部槽
+    })
+
+    it(`should not test the internal slot by a thrown error for a row that has no own length`, function() {
+        //逐列以拋錯判定占大部分時間: 以替換後之方法計次, 不以耗時判定
+        let old = Object.getOwnPropertyDescriptor(String.prototype, 'valueOf')
+        let n = 0
+        let r = null
+        try {
+            Object.defineProperty(String.prototype, 'valueOf', { // eslint-disable-line no-extend-native -- 計次, finally還原
+                ...old,
+                value: function() {
+                    n++
+                    return old.value.call(this)
+                },
+            })
+            r = [getltdtkeys([{ a: 1 }, { b: 1 }, Object.create(null)]), n, getltdtkeys([{ length: 1 }]), n]
+        }
+        finally {
+            Object.defineProperty(String.prototype, 'valueOf', old) // eslint-disable-line no-extend-native -- 還原
+        }
+        assert.strict.deepStrictEqual(r, [['a', 'b'], 0, ['length'], 1]) //對照: 有length者才判定
+    })
+
 })

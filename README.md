@@ -135,6 +135,43 @@ console.log(fsReadText(fp).success)
 fsDeleteFolder('./_example_wsemi')
 ```
 
+### 呼叫他人所給之函數並自行處置成敗
+`pm2resolve(fun)(參數)` 一律 resolve `{ state, msg }`,`fun` 為同步或 async 函數皆可,同步拋錯與其後失敗都不必另寫 `try`.成敗看 `state`,不看 `msg` 是否為空.
+```alias
+import pm2resolve from 'wsemi/src/pm2resolve.mjs'
+
+let run = async (fun) => {
+    let r = await pm2resolve(fun)('abc')
+    return r.state === 'success' ? `ok: ${r.msg}` : `fail: ${r.msg}`
+}
+console.log(await run((c) => c + '1'))
+// => ok: abc1
+console.log(await run(async () => {
+    throw 'bad'
+}))
+// => fail: bad
+
+//收下已在手上之值: 同步取得他人函數之回傳值而決定不採用, 該值若為Promise, 其後失敗不使行程結束
+let getName = (fun) => {
+    let v = fun()
+    if (typeof v !== 'string') {
+        pm2resolve(() => v)()
+        return 'invalid fun: must return a string'
+    }
+    return v
+}
+console.log(getName(async () => {
+    throw new Error('later')
+}))
+// => invalid fun: must return a string
+```
+下列情形不適用:
+- 錯誤應交由呼叫端處置:直接 `await`.
+- 必須當場同步取得結果:以 `try`、`catch` 呼叫.
+- 失敗之值來自外部而須原樣轉交或分辨:用 `.then(成功, 失敗)`.形如 `{ reason: 'cancelled' }` 之值會成為 `state` 為 `'cancelled'`,原值不保留.
+- 回傳值為只有 `then` 之物件(如資料庫之查詢建構器)而要等其結果:包一層 async 函數,`pm2resolve(async (...a) => await fun(...a))(參數)`.
+- 逾時後須通知對方中止,或須分辨逾時與失敗:兩者皆為 `'error'`,須自行處理.
+
 ## Documentation
 To view documentation or get support, visit [docs](https://yuda-lyu.github.io/wsemi/wsemi.html).
 
@@ -222,6 +259,22 @@ To view some examples for more understanding, visit examples:
 ## Changelog
 
 ### Next release
+- (breaking, after 1.9.133 / 晚於 1.9.133) `chkPath`, and `rd.strictPath` of `getOptReader`, with `winName: true`: on Windows, or with `platform: 'win32'`, a path whose last name has a control character or one of `<>:"|?*`, such as `C:/x/a:b.txt`, is refused: `invalid <name>: must not contain a name with control characters or <>:"|?*`. Before, it was accepted, although the functions that write a file or make a folder refuse it. The check now refuses the same names as those functions. Other platforms, and calls with `file: true`, do not change. What to do: nothing, if the path goes to such a function; the refusal only comes earlier.
+- (breaking, after 1.9.133 / 晚於 1.9.133) `fsRenameFolder` (also `fsRenameFolderCore`) on Linux and macOS: a new path is refused when a part before `..` does not exist or is a file, such as `missing/../a`, because the system can not reach it. The message is `invalid fdNew: must be a folder or not exist`, the code is `ENOENT` or `ENOTDIR`, and no folder is made. `fsRenameFolderSafe` already did this. Before, the folder `missing` was made first, and it stayed there, also when the rename failed. A new path in folders that do not exist yet, such as `new/a`, works as before, and Windows does not change. What to do: call `path.resolve` on the path first.
+- (breaking, after 1.9.133 / 晚於 1.9.133) `fsChkFileTarget` (also `fsChkFileTargetCore`) on Linux and macOS: the answer for a path with `..` or with repeated separators, such as `missing/../a.txt` or `a//b.txt`, is the same as the result of writing to it, with and without `atomic: true`. Before, some paths that can be written were refused, and some that can not be written were accepted. A link whose target does not exist is still refused without `atomic: true`. Windows does not change. What to do: nothing.
+- (breaking, after 1.9.133 / 晚於 1.9.133) `pmMap`, `pmSeries`, `pmChain`, `fsMergeFiles`, `execProcess`, `chkValues`, `mdTable` and the other functions that check the length of an array: the check no longer reads all indexes, so for an array of 2 million items it takes much less than 1 millisecond instead of about 0.1 seconds. The result is different only for a `Proxy` of an array that gives a wrong `length`. One that gives a smaller `length` than its target is refused also when the items that are left out are holes, are not enumerable or are hidden by `ownKeys`; before, these were accepted and the items were skipped. One whose `ownKeys` throws is accepted when its `length` is right. What to do: nothing.
+- (breaking, after 1.9.133 / 晚於 1.9.133) `getOptReader` with `rejectUnknown: true`: the message names the first unknown key when it is an identifier of at most 32 characters, for example `invalid opt: must only have keys a, b (unknown key: zz)`. A long list of keys ends after a whole name, followed by the number of the other keys, such as ` and 12 more`; before, it was cut at 1,000 characters, also in the middle of a name. What to do: update a test that compares the whole message. When a key in `opt` can be a secret (a value that was put in the place of a name), do not show the message to others.
+- New (after 1.9.133 / 晚於 1.9.133) functions, options and events. None of them changes a call that does not use it:
+  - `fsIsRoot(fp)`: whether a path is the root of a drive or of a network share, in any way of writing it (`C:/`, `\\?\C:\`, `C:\a\..`, `//server/share`), also through a link or a folder on which a drive is mounted. Use it to refuse to delete or empty a whole drive. `false` is also given when the path can not be read, so check that with `fsGetEntryKind` too; the documentation has an example.
+  - `arrLength(v)`: the length of an array or a typed array that is safe to loop over, or `null`. A `Proxy` of an array can give any `length`; when it is smaller than the real one or is not an integer, the result is `null`. It never throws.
+  - `foldFileName(name)`: a key to compare file names without upper and lower case, as Windows does. Two names with the same key can be the same file on Windows. The documentation tells where it differs from `toLowerCase` and from NTFS.
+  - `domConvertToPic`: `background`, a CSS color behind the element, for all three kinds of picture. The picture has only the element itself, so light text from a dark page can not be read without it.
+  - `domDetect`: `emitHide: true` gives the event `hide` once when an element that was shown is hidden, is removed, or gets the width or the height 0. The event has `{ sold, snew, ele }`. When the element is shown again, `resize` follows as before.
+- (after 1.9.133 / 晚於 1.9.133) `queue`: a `message` listener that takes an item and calls `cb` at once works with any number of waiting items. Before, the calls were nested, and with some thousands of items the queue stopped with items left in it. Each `message` that is caused inside a listener is now given after the current one has ended.
+- (after 1.9.133 / 晚於 1.9.133) `downloadExcelFileFromData`: when `data` is an array of objects and one of the later items is not an object, the result has the error `invalid data[2]: must be an object` (counted from 0). Before, a file with an empty sheet was written and reported as a success.
+- (after 1.9.133 / 晚於 1.9.133) `fsTask` and `fsTaskCp`: a record file (`fpHash.json`, `fpResult.json`) that starts with a byte order mark, as some Windows editors write, can be read. Before, it was reported as an invalid record.
+- (after 1.9.133 / 晚於 1.9.133) `cloneData` is faster for `Date`, `RegExp` and wrapped values such as `new Number(1)`, and `getltdtkeys` (with the functions that use it, such as `ltdtkeysheads2mat`) for a table with many rows. The results do not change.
+- (after 1.9.133 / 晚於 1.9.133) Documentation: `pm2resolve` tells how to call a function of someone else, how to take a value that may be a Promise and is not used, and when not to use `pm2resolve`. `fsBuildWriteStreamText` shows a faster way to wait for the disk: `await w.drain()` before each `write`, so that the next part is made while the last one is written. After a failure `drain()` settles before the Promise of `create` is rejected, so give the event loop one more turn (for example with `setImmediate`) before you look whether it has failed.
 - (breaking, after 1.9.132 / 晚於 1.9.132) `sanitizeFileName`: a name that is too long is cut between characters as a user sees them, so a letter with a combining mark, a flag or a joined emoji is kept or removed as a whole. Before, such a character could be cut in the middle. The result is different only when the name is cut and has such characters. In an environment without `Intl.Segmenter`, a name is cut between code points, as before. What to do: nothing, unless you compute the name again to find an existing file; then keep the name that was used.
 - (breaking, after 1.9.132 / 晚於 1.9.132) `diag.with(src)` of `getDiag`, and `getDiagSecrets(src)`: `src` must be an object with the known keys, for example `{ values: ['my secret'] }`. For a value that is not an object of this kind, such as `['my secret']`, a string, a number, a `Map` or `URLSearchParams`, all output is hidden (`***`). Before, the value was ignored without a message, and the text was written with the secret in it. `undefined` and `null` still mean that nothing is given. The same now happens when a known key has a value that is not a string, a number or an array, such as `{ values: { a: 'my secret' } }`. `diag.with` also hides all output when the object has any other key with a value, such as `{ token: 'my secret' }`. `getDiagSecrets` still accepts other keys and reads only the known ones, so you can give it a whole connection setting; a secret under another key is not hidden. What to do: give an object with the known keys, and for `diag.with` only these.
 - (breaking, after 1.9.132 / 晚於 1.9.132) `fsEnsureBins`: `W_BIN_OFFLINE` in `opt.env` also works as a boolean or a number, so `true` and `1` mean offline. Before, they were ignored and the files were downloaded. `process.env` always has strings, so nothing changes there. What to do: nothing.

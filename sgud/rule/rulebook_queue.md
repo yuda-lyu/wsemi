@@ -12,9 +12,12 @@
   3. `MessageChannel` 之埠只於有等候者時使行程不結束(`ref`、`unref`),沒有等候者時行程可自行結束.
   4. 取出以指標前移,已取出之格達 1,024 且過半才截去,搬移之總數與個數成正比;不以 `splice(0, 1)` 或 `shift()` 逐一移出.
   5. `queue` 之 `opt.useSnapshot`(預設 `true`)恰為 `false` 者,`message` 事件不帶佇列快照.`pmQueue` 只以 `get` 取用,故內部不傳快照.只於給了該自有鍵時才判定(`readNewKey`),警告與 `takeLimit` 併於同一次 `flush`,`opt.debug` 至多讀一次.
+  6. (2026-12-31,ws2063,晚於 1.9.133)**派發不遞迴**: `message` 監聽器內同步呼叫 `cb`、`push` 所觸發之派發只記下,由最外層依序續派(`src/queue.mjs` 之 `dispatch`).改前逐筆遞迴,同步取用並同步 `cb` 者積壓約兩千筆即超過呼叫堆疊,其後之消息留在佇列而不再派發.
+     - 輪到時重新判定(`isDue`): 佇列已空者不派發;記下後處理中數量增加而達 `takeLimit` 者不派發(增加者完成時之 `cb` 會再觸發);未增加者照派,一次取用多筆而只呼叫一次 `cb` 之寫法才不會停住.`clear` 一併取消所記下者.
+     - 次序: 某次派發之全部監聽器先返回,才派發其間所觸發者;改前為在監聽器中途插入.取用之項目與次數不變.
 - **站點**: `src/pmQueue.mjs`、`src/queue.mjs`.盤點指令: Grep `src` 之 `delay\(1\)`,應為 0(2026-12-30 實跑為 0,同式於改前之 `pmQueue.mjs` 命中 1).
-- **測試**: `test/pmQueueYield.test.mjs`(次序三種寫法、`setTimeout` 不前進仍完成、三種讓出方式、行程之結束、複製與搬移之計數、無 `setImmediate` 之真瀏覽器).效能以計數驗,不以牆鐘時間驗.
-- **變更紀錄**: 2026-12-30 wc1966 新增;破壞性變更第 226 項(時序);`opt.useSnapshot` 只新增選項,非破壞.
+- **測試**: `test/pmQueueYield.test.mjs`(次序三種寫法、`setTimeout` 不前進仍完成、三種讓出方式、行程之結束、複製與搬移之計數、無 `setImmediate` 之真瀏覽器);規則 6 為 `test/queueBacklog.test.mjs`(積壓之筆數、巢狀深度、次序、`takeLimit`、`clear`;以事件閘門控制先後).效能以計數驗,不以牆鐘時間驗.
+- **變更紀錄**: 2026-12-31 ws2063 規則 6(修正缺陷,非破壞).2026-12-30 wc1966 新增;破壞性變更第 226 項(時序);`opt.useSnapshot` 只新增選項,非破壞.
 
 ## R-FRONT-SYNTAX-01 `src` 不使用使瀏覽器下限升高之語法;README 載明最低版本與依據
 

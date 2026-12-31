@@ -8,7 +8,8 @@ import chkFsWinName from './_chkFsWinName.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import { fsStateErr } from './_fsErrMsg.mjs'
 import { rePipe, isProtectedPath } from './_fsLink.mjs'
-import { MSG_RENAME_OVERLAP, isOverlap } from './_fsOverlap.mjs'
+import { MSG_RENAME_OVERLAP, MSG_RENAME_KIND, isOverlap } from './_fsOverlap.mjs'
+import { upCode } from './_fsUpSeg.mjs'
 import { entryOf, wantErr, sameEntryId } from './_fsSafe.mjs'
 
 
@@ -45,7 +46,7 @@ function isInside(fdOld, fdNew, { fs, path }) {
  * @param {Object} [opt.path] 選配之path物件，提供dirname函數者以之推導新路徑之上層資料夾；未給或不提供dirname者依執行平台之dirname語意推導(posix僅'/'為分隔字元，反斜線為合法之檔名字元；Windows之'/'與'\'皆是，保留UNC之前置雙反斜線)；另提供resolve者供判定新路徑是否位於fdOld之內
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值(經getDiag之出口，原錯誤之path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，須為true才生效，入口取快照，預設false(靜默)
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(同getDiag；label為'[wsemi fsRenameFolder] can not rename folder'，detail為原錯誤，其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))；給予時只交給它而不寫console；每次失敗只呼叫一次；回傳值不受其拋錯或回傳之Promise影響；未給且opt.logDetail不為true時不輸出任何東西，預設null
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fdOld不是資料夾時error之訊息為'invalid fdOld: must be an existing folder'(code：不存在為'ENOENT'，其他種類為'ENOTDIR')，fdNew已存在時為'invalid fdNew: must not already exist'(code：'EEXIST'；fdNew為既存之受保護路徑〔根、磁碟根、最末段為'.'或'..'等〕者，與為Windows具名管道者〔不取其狀態〕，為同一訊息之說明字串)，惟fdNew為fdOld同一目錄項之另一寫法者(如Windows之只差大小寫：去尾端分隔字元後之最末段字面不同，兩者之lstatSync({ bigint: true })之dev與非0之ino相同)直接改名而回成功；取不到ino者仍為已存在；fdNew尚不存在而位於fdOld之內(以實際位置判定，含經連結到達)者error之訊息為'invalid fdNew: must not be the same as, inside, or contain fdOld'(code：'EINVAL')，先於建立上層資料夾，opt.path未提供resolve與dirname、opt.fs未提供realpathSync，或取實際位置出錯者不做此判定，由改名之結果決定；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path、dest等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；新路徑之上層資料夾建立失敗即回傳該錯誤(如EPERM)；上層路徑之某一段為檔案者code為'ENOTDIR'，'EEXIST'只表示新路徑本身已存在；成功訊息'done: <fdNew>'維持；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；失敗源自作業系統或Node之原生錯誤者，結果物件另附不可列舉之cause(原錯誤，含路徑，只供程式內使用，不可原樣寫入記錄或回應；其code可與error之code不同，如上層路徑之某一段為檔案者error之code為'ENOTDIR'而cause之code可為'EEXIST')，由本函數自行判定者(引數無效之說明字串、種類不符、路徑已存在之'EEXIST'等)沒有cause：要取原因時，有cause取cause，否則取error
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；fdOld不是資料夾時error之訊息為'invalid fdOld: must be an existing folder'(code：不存在為'ENOENT'，其他種類為'ENOTDIR')，fdNew已存在時為'invalid fdNew: must not already exist'(code：'EEXIST'；fdNew為既存之受保護路徑〔根、磁碟根、最末段為'.'或'..'等〕者，與為Windows具名管道者〔不取其狀態〕，為同一訊息之說明字串)，惟fdNew為fdOld同一目錄項之另一寫法者(如Windows之只差大小寫：去尾端分隔字元後之最末段字面不同，兩者之lstatSync({ bigint: true })之dev與非0之ino相同)直接改名而回成功；取不到ino者仍為已存在；fdNew尚不存在而位於fdOld之內(以實際位置判定，含經連結到達)者error之訊息為'invalid fdNew: must not be the same as, inside, or contain fdOld'(code：'EINVAL')，先於建立上層資料夾，opt.path未提供resolve與dirname、opt.fs未提供realpathSync，或取實際位置出錯者不做此判定，由改名之結果決定；非Windows上fdNew於'..'之前有一段不存在或為檔案者(如'不存在/../a'，作業系統拒絕整個路徑)，error之訊息為'invalid fdNew: must be a folder or not exist'(code：'ENOENT'、'ENOTDIR')，不建立任何資料夾(依opt.path之sep，未給者不做此判定)；Node原生錯誤(如ENOENT、EPERM)之訊息帶出路徑，error改為Error物件，其message為固定詞彙加錯誤碼'operation failed (code ENOENT)'(保留其code，不保留path、dest等屬性)，原錯誤經opt.funLog、opt.logDetail之診斷出口取得；新路徑之上層資料夾建立失敗即回傳該錯誤(如EPERM)；上層路徑之某一段為檔案者code為'ENOTDIR'，'EEXIST'只表示新路徑本身已存在；成功訊息'done: <fdNew>'維持；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；失敗源自作業系統或Node之原生錯誤者，結果物件另附不可列舉之cause(原錯誤，含路徑，只供程式內使用，不可原樣寫入記錄或回應；其code可與error之code不同，如上層路徑之某一段為檔案者error之code為'ENOTDIR'而cause之code可為'EEXIST')，由本函數自行判定者(引數無效之說明字串、種類不符、路徑已存在之'EEXIST'等)沒有cause：要取原因時，有cause取cause，否則取error
  * @example
  * need test in nodejs.
  *
@@ -117,6 +118,12 @@ function fsRenameFolderCore(fdOld, fdNew, opt = {}) {
 
         }
         else {
+
+            //check, posix之fdNew於'..'之前有一段不存在或為檔案者, 作業系統到不了, 不可當成尚未建立而先建立該段(R-FS-OVERLAP-01規則6, 同fsRenameFolderSafeCore); 未注入path.sep者不判定
+            let code = upCode(fdNew, { fs, path })
+            if (code !== null) {
+                throw fsStateErr(MSG_RENAME_KIND, code)
+            }
 
             //check, fdNew位於fdOld之內者不建立上層資料夾
             if (isInside(fdOld, fdNew, { fs, path })) {

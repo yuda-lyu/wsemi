@@ -2,7 +2,14 @@ import isarr from './isarr.mjs'
 
 
 //isStrObj, 是否為String包裝物件(以內部槽判定: String.prototype.valueOf對非String物件拋TypeError, 不受Symbol.toStringTag偽裝影響)
+//  一般物件由拋錯得知, 逐列拋錯占大部分時間; String包裝物件必有不可刪除之自有屬性length, 故沒有者先行排除. 代理物件之陷阱拋錯者不排除, 仍由內部槽判定
 function isStrObj(v) {
+    try {
+        if (!Object.prototype.hasOwnProperty.call(v, 'length')) {
+            return false
+        }
+    }
+    catch (err) {}
     try {
         String.prototype.valueOf.call(v)
         return true

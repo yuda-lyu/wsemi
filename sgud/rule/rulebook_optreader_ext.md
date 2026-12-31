@@ -20,7 +20,8 @@
      - **測試**: `test/getOptReaderRemoved.test.mjs`(行為表每列、讀一次、讀取順序、與 `debug`／`name`／`known` 並用、淨化與長度上限(鍵名 64、說明 200)、1024 鍵、他 realm 與無原型之 `removed`、拋錯後無副作用、說明之描述子取不到仍列為已移除〔fail-closed〕且只對 removed 自有之鍵取描述子);修前紅 18/21(HEAD 之 src 鏡像跑該檔,3 案為「不拋錯」之行為保持).mutcheck(ws1443): 本函數改動行 `readRemoved` 與拋錯段之變異全殺或等價(等價: `readRemoved` 首行之 `d !== undefined && hasOwn.call(d, 'value')` 之 `&&`→`||`,例外被同一 try 接住且 `out` 仍空).
   21. **`ropt.prefix`(因輸入而拋之訊息之前綴;2026-12-24,晚於 1.9.125;收錄依 R-SCOPE-01 判準 1: 使用端以 try/catch 包住各次嚴格讀取,只為在訊息前加函數名)**: 凡因輸入而拋之訊息一律為 `<prefix>: <原訊息>`,含 `rd.strict` 與其衍生者、`removed`(規則 20)、`rejectUnknown`(規則 22)、`assertOpt`(規則 23)與 `rest` 所帶存取器(規則 24).**不加**: 程式誤用(`invalid check`、`invalid list`、`invalid rejectUnknown`、`invalid known`、`invalid omit`)與警告(已有 `[tag]`).讀法、淨化與長度上限同規則 19 之 `name`;未給、空字串、非字串、存取器者不加,訊息逐位同前.程式內凡因輸入而拋者一律經 `mkErr`.
   22. **`ropt.rejectUnknown`(拒收未宣告之鍵;2026-12-24)**: 為 `true` 時,opt 之自有可列舉字串鍵有不在宣告清單(`known`、`debug`、`funLog`、`removed` 之鍵)者,於建立讀取器時拋 `Error('invalid <name>: must only have keys a, b')`.
-     - **訊息**只列宣告過之 `known`(程式常數,淨化,至多 1000 字元),不列傳入之鍵名.
+     - **訊息**列宣告過之 `known`(程式常數,淨化;合計逾 1000 字元者只列放得下之完整鍵名,其後 ` and N more`).
+     - (2026-12-31,ws2063,晚於 1.9.133;使用端回報)**第一個未宣告之鍵為 32 字元以內之識別字者於末尾指出**: ` (unknown key: zz)`,判定同規則 13 之警告(`IDENT`);不是識別字者不指出,亦不改指其後之鍵(改指會使讀者以為只有那一個).鍵之列舉拋錯者不指出.鍵名本身可能為誤置之祕密者(值與鍵寫反),使用端不宜把訊息交給他人;README 載明.
      - **只列鍵名、不讀值**: 值為 `undefined` 之未宣告鍵亦拒;不可列舉鍵、Symbol 鍵、繼承鍵不檢查;鍵之列舉拋錯者同樣拒絕(無法確認即不放行).
      - **opt 本身**: 未給者通過;非一般物件或不可讀拋 `invalid <name>: must be a readable object`.
      - **先後**: 程式誤用 → `removed` → 未宣告之鍵 → 警告;通過者不再提示未宣告之鍵(`ropt.known` 之警告).

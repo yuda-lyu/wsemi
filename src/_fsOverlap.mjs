@@ -12,6 +12,9 @@ let MSG_SYNC_OVERLAP = 'invalid fdTar: must not be the same as, inside, or conta
 let MSG_COPY_OVERLAP = 'invalid fpTar: must not be the same as, inside, or contain fpSrc'
 let MSG_RENAME_OVERLAP = 'invalid fdNew: must not be the same as, inside, or contain fdOld'
 
+//MSG_RENAME_KIND, 資料夾改名之新路徑種類不合, 或作業系統到不了(upCode)之固定訊息(fsRenameFolderCore、fsRenameFolderSafeCore共用)
+let MSG_RENAME_KIND = 'invalid fdNew: must be a folder or not exist'
+
 
 //realLocation, 路徑之實際位置({ real, whole, at }; 各層皆不存在回null), 單一實作見_fsRealLocation(與fsRealPathCore共用, 排程第920項b輪抽出, 行為不變; 本檔只用real與whole)
 
@@ -115,6 +118,7 @@ export {
     MSG_SYNC_OVERLAP,
     MSG_COPY_OVERLAP,
     MSG_RENAME_OVERLAP,
+    MSG_RENAME_KIND,
     isOverlap,
     relNamesInside
 }

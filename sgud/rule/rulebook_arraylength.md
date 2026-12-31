@@ -6,7 +6,7 @@
 
 ### 規則
 
-1. `length` 須為合法陣列長度(原始數字、整數、0~2^32-1),且不小於自有可列舉索引鍵(小於 2^32-1 之無前導零非負整數字串)所示;真陣列恆成立(索引鍵恆小於 `length`;`arr[4294967295]` 一類為一般屬性,不影響 `length`).單一擁有者 `src/_arrayLength.mjs`(`isArrayLengthOk(arr, n)` 收呼叫端已讀得之值;`readLength(arr)` 讀一次並檢核,不可信或讀取拋錯回 `null`).不複製陣列: 元素仍照原順序逐一讀取、逐一使用(blob 系取一個即啟動一個之讀取).
+1. `length` 須為合法陣列長度(原始數字、整數、0~2^32-1),且不小於 `Object.getOwnPropertyDescriptor(arr, 'length')` 所示(2026-12-31 ws2063,晚於 1.9.133;原為不小於自有可列舉索引鍵所示,須列出全部鍵);真陣列恆成立.依據: `length` 為真陣列不可重新設定之自有屬性,Proxy 之屬性描述陷阱不能隱藏它,只攔截 `get` 者之描述即實際長度.單一擁有者 `src/_arrayLength.mjs`(`isArrayLengthOk(arr, n)` 收呼叫端已讀得之值;`readLength(arr)` 讀一次並檢核,不可信或讀取拋錯回 `null`;`typedLen` 為型別陣列之內建長度存取器).對外為 `arrLength(v)`(收真陣列與型別陣列,不可用者回 `null`,不拋錯),與內部為同一份判定.不複製陣列: 元素仍照原順序逐一讀取、逐一使用(blob 系取一個即啟動一個之讀取).
 2. `length` 之檢核值只讀一次即為走訪所用之值;例外 `fsMergeFilesCore` 只在入口檢核(其後之走訪與 `some`、`chkParts` 逐次讀 `length`,避免偽陣列物件與合併中變動之陣列行為改變),入口另拒讀得 0 者(`isearr` 讀得非 0 而檢核時讀得 0).
 3. 不可信者以該函數既有之「容器無效」固定訊息走其失敗通道(不回顯值),不呼叫任何任務、不讀寫檔案、不啟動子程序;pm 系之先行產生原生 Promise 元素逐一包 try 標記已處理(某元素讀取拋錯不改拒絕值、不影響其餘).
 4. 只套於真陣列(`Array.isArray`)分支;以 `Symbol.toStringTag` 偽稱 Array 之物件行為不變.
@@ -41,17 +41,17 @@
 
 ### 測試
 
-`test/arrayLength.test.mjs`(含 exec 家族之真子程序案)、`test/callbackErrors.test.mjs`〈importResources〉.指令: `npx mocha --no-parallel test/arrayLength.test.mjs test/callbackErrors.test.mjs --timeout 60000`.exec 案不以 `NaN` 實跑(修前版以空參數啟動 node 而等待 stdin).
+`test/arrayLength.test.mjs`(含 exec 家族之真子程序案)、`test/arrLength.test.mjs`(對外之 `arrLength`)、`test/callbackErrors.test.mjs`〈importResources〉.指令: `npx mocha --no-parallel test/arrayLength.test.mjs test/callbackErrors.test.mjs --timeout 60000`.exec 案不以 `NaN` 實跑(修前版以空參數啟動 node 而等待 stdin).
 
 ### 已知限制
 
-- Proxy 另以 `ownKeys` 陷阱隱藏索引鍵並少報 `length` 者無從偵測.
-- 索引鍵檢查以 `Object.keys`(只列可列舉者):以不可列舉之索引配合少報 `length` 之 Proxy(不需 `ownKeys` 陷阱)亦無從偵測(2026-12-08 ws920a 外審 sol #04 以 `chkValues` 重現).改以 `Reflect.ownKeys` 核對可補,但改變本規則全部站點(`_arrayLength` 之使用檔)之既有行為,列需裁示,未改.
+- Proxy 之 `get` 與 `getOwnPropertyDescriptor` 兩陷阱一致少報 `length` 者無從偵測(`length` 可寫者,語言規則允許描述之值不同於目標).以 `ownKeys` 陷阱隱藏索引鍵、以不可列舉之索引配合少報者,2026-12-31 起可偵測.
 - 多報(大於實際元素而不超過上界)者與稀疏陣列無從分辨,照走訪(缺之元素依各函數既有處置).
 - `fsMergeFilesCore` 之元素仍逐次讀取(元素為存取器者前後可不同,另有受保護路徑之再判);入口通過後其走訪仍逐次讀 `length`.
-- 索引鍵檢查為 O(n)(實測百萬筆約 90 ms).
+- 檢核之成本與元素數無關(2026-12-31 起;原須列出全部索引鍵,200 萬筆約 0.1 秒).
 
 ### 變更紀錄
 
+- 2026-12-31(ws2063): 規則 1 改以屬性描述核對(破壞性變更第 257 項);新增公開函數 `arrLength`.附帶: `chkValues` 對屬性描述陷阱於某索引拋錯之陣列 Proxy,改報該元素(`invalid <name>[i]: must be a readable value`),原報整個容器.
 - 2026-12-04(ws867、ws867b): ws867 套 `importResources`;ws867b 抽 `_arrayLength` 並套其餘站點(含外審指出之子程序參數與 `requests`);破壞性變更第 108 項.
 - 2026-12-08(ws920a): 〈已知限制〉補不可列舉之索引配合少報 `length` 者無從偵測(`chkValues` 亦經 `_arrayLength`);改以 `Reflect.ownKeys` 列需裁示,本輪未改.

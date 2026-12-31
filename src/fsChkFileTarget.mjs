@@ -25,7 +25,7 @@ import { chkTargetWith } from './fsChkFileTargetCore.mjs'
  *
  * 檢測並解開連結後，以回傳之path寫入而不必再解一次。path於寫入前又被換成連結者：寫入函數不給opt.followLink即以EINVAL拒收，不會寫到連結所指之處，故以path寫入時不給opt.followLink；其上層資料夾被換成連結者不在此限，寫入會經過該連結
  *
- * 判定之界線：只反映呼叫當下之狀態，其後他方改變路徑者不在此限；不檢查寫入權限、唯讀屬性(opt.chkReadOnly為true者除外)、是否被占用與磁碟空間(唯取不到狀態者依⑤⑦⑧拒收)，亦不檢查整段路徑之長度，上層各段之檔名只依②檢查；'..'依作業系統之解讀(POSIX先解開連結)
+ * 判定之界線：只反映呼叫當下之狀態，其後他方改變路徑者不在此限；不檢查寫入權限、唯讀屬性(opt.chkReadOnly為true者除外)、是否被占用與磁碟空間(唯取不到狀態者依⑤⑦⑧拒收)，亦不檢查整段路徑之長度，上層各段之檔名只依②檢查；'..'依作業系統之解讀(POSIX先解開連結)。非Windows上，重複之分隔字元視為一個，'..'之前一段不存在者以兩者相消後之位置判定(寫入時先建立該段，如'不存在/../a.txt'之結果同'a.txt')，回傳之path仍為所給之寫法
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsChkFileTarget.test.mjs Github}
  * @memberOf wsemi

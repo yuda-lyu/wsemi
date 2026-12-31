@@ -393,10 +393,10 @@ describe(`getOptReader之陣列讀取、告知之開頭與去重範圍、巢狀�
         })
 
         it(`rejectUnknown為true時二鍵同未宣告之鍵一併拒收(值為undefined者亦拒); 列於known者收`, function() {
-            let M = 'invalid opt.retry: must only have keys max'
+            let M = (o) => `invalid opt.retry: must only have keys max (unknown key: ${Object.keys(o).find((k) => k !== 'max')})`
             let mk = (o, nested, known = ['max']) => getOptReader('t', o, { name: 'opt.retry', known, rejectUnknown: true, nested })
             for (let o of [{ max: 1, debug: true }, { max: 1, funLog: () => 1 }, { debug: false }, { funLog: undefined }]) {
-                assert.equal(msgOf(() => mk(o, true)), M)
+                assert.equal(msgOf(() => mk(o, true)), M(o))
                 for (let nested of [false, undefined, null]) { //對照: 未給者照舊視為宣告過
                     assert.equal(msgOf(() => mk(o, nested)), '(未拋錯)')
                 }

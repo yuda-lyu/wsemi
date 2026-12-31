@@ -9,6 +9,16 @@
 - 1.9.119～1.9.130 之歷輪紀錄 16 段已移至 `sgud/state/state_rounds_20261230.md`(2026-12-30;只搬移、未改寫;各段之「已知限制」「刻意不做」仍有效,以函數名或代號 Grep 該檔).
 - 較早之歷輪紀錄 54 段已移至 `sgud/state/state_rounds_20261221.md`(只搬移、未改寫;需要某輪之細節時以代號或日期 Grep 該檔,不必整份讀入).
 
+### ws2063(2026-12-31;接 1.9.133,晚於 1.9.133 之版本起生效):
+
+- **已做**(新公開函數): `fsIsRoot`(是否為磁碟根、分享根,含連結所指;`src/_fsIsRoot.mjs`,R-FS-ROOT-01)、`arrLength`(可用於走訪之長度;R-ARRAY-LENGTH-01)、`foldFileName`(不分大小寫比對檔名;R-NAME-FOLD-01).
+- **已做**(檔案): `fsChkFileTarget` 於 Linux、macOS 對重複分隔字元與 `..` 之判定同實際寫入(R-FS-TARGET-01 規則 10);`fsRenameFolder` 同 Safe 版拒收到不了之新路徑(R-FS-OVERLAP-01 規則 6);紀錄檔略過開頭 1 個 BOM(R-FS-RECORD-01);`winName` 另判最末段之字元(R-CHKPATH-01 規則 6).
+- **已做**(資料、佇列、選項): `queue` 迴圈式派發,大量積壓不再停住(R-QUEUE-YIELD-01 規則 6);陣列長度以屬性描述核對(R-ARRAY-LENGTH-01);`rejectUnknown` 指出第一個未宣告之鍵(R-OPT-READER-01 規則 22);`downloadExcelFileFromData` 夾有無效列者回 `error`;`cloneData`、`getltdtkeys` 較快而結果不變.
+- **已做**(瀏覽器): `domDetect` 之 `emitHide`(R-DOM-DETECT-HIDE-01);`domConvertToPic` 之 `background`(R-DOMPIC-01 規則 5).
+- **破壞性變更**: 第 256～260 項(`rulebook_breaking_211on.md`).
+- **已知缺口**: `fsIsRoot` 讀不到實際位置時回 `false`,用於拒絕破壞性操作者須另以 `fsGetEntryKind` 確認讀得到;`foldFileName` 與 NTFS 之大小寫表不完全相同(判為相同而磁碟為兩檔者,種類見其 JSDoc);未給 `opt.atomic` 之 `fsChkFileTarget` 對最末段之懸空連結仍拒收;`domDetect` 之 `hide` 須由元件庫之指令轉交才用得到(#465);`cloneData` 對帶有自有 `Symbol.toStringTag` 屬性之 `Map`、`Set` 會拋錯(#469,既有).
+- **最近一次驗證**: 2026-12-31,Windows 全套 42,975 通過、0 紅、34 略過;eslint 只有既有之 1 條;Linux 受影響之 96 檔 6,046 通過、231 略過,紅案只有環境限制之 2 檔(缺 Linux 版 rollup、沒有瀏覽器);機械變異 489 項,存活者皆已補案或附等價之理由;下游 6 個套件試跑受影響之測試檔,20 紅皆為訊息之全等比對(#466、#470).
+
 ### ws1708(2026-12-31;接 1.9.132,晚於 1.9.132 之版本起生效):
 
 - **已做**(Linux): 全套測試於 Linux 可跑;路徑含「連結/..」者於列舉、清空、暫存路徑、`fsEvem`、`fsWatchFolder`、`fsWatchFile`、`fsEnsureBins` 之套件根與快取夾以作業系統實際到達之位置為準,`..` 之前有一段不存在或為檔案者,複製、同步、改名(Safe)、清空與刪除一律不執行(`src/_fsUpSeg.mjs`,R-FS-OVERLAP-01 規則 6);工作目錄為檔案、行程名稱 `MainThread`、呼叫位置之判定(第 245、247、248 項).

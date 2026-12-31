@@ -117,7 +117,7 @@
 - `R-OBJ-ITER-01` → `rulebook_obj.md`: R-OBJ-ITER-01 迭代使用端傳入之物件:只依自有可列舉字串鍵,`length` 鍵不得使走訪改成陣列樣
 - `R-OPT-VAL-01` → `rulebook_optval.md`(已套／未套站點見 `rulebook_judge_sites_r1.md` 末節〈第 221 項第二批第一級發布 A 處置結果〉): R-OPT-VAL-01 opt 類數值參數遇非預期之輸入(含超出範圍)視為未給、改用預設(共用 `_optVal.mjs`、`opt.debug` 警告固定詞彙不含值),必須參數才報錯;廣義數字陣列 `opt.base` 與每陣列至少 1 個有效數字(尾端 `undefined`／`null` 視為未給 opt);`preciseNum` 整數路徑;`arrFilterByENum`;`setTimeoutHp`／`setIntervalHp` 之 `interval` 用 `positive` 不設上限;發布 A 只含下游 0 站點之函數,ws270(7 個)、ws272a(計時與流程類 19 個,判準:交給原生計時器者 `use:'timer'`、只與時間差比較者不設上限)、ws272b(字串、陣列、數值、編碼類 19 個;`bufWrite` 照 IEEE754 原樣編碼、成功回 `true`)與 ws272c(`_optNum` 退役〔6 個呼叫端 19 處,`inf:'keep'` 移除〕、DOM 類 9 個、`fsTask`、ws272b 回報後續 6 項;`Infinity` 一律非預期)續納入
 - `R-ORMSTR-01` → `rulebook_orm-str.md`: R-ORMSTR-01 w-orm 系列字串良構: 單一擁有者 `chkOrmStr` / `chkOrmData`、契約案例表 `_cvOrmStrCases`、只因良構性拒收
-- `R-ARRAY-LENGTH-01` → `rulebook_arraylength.md`: 收陣列而照 `length` 走訪之非同步流程,須先確認 `length` 為合法陣列長度且不小於自有索引鍵所示(2026-12-04 ws867b)
+- `R-ARRAY-LENGTH-01` → `rulebook_arraylength.md`: 收陣列而照 `length` 走訪之非同步流程,須先確認 `length` 為合法陣列長度且不小於其屬性描述所示;對外 `arrLength`(2026-12-04 ws867b;2026-12-31 ws2063)
 - `R-CALLBACK-01` → `rulebook_callback.md`: 選填回呼之呼叫錯誤依其契約承接;函式庫自行消費之回傳值不得留下未處理之拒絕;述詞回呼回傳 generator 物件視為失敗(2026-12-04 ws867)
 - `R-PRNG-01` → `rulebook_random.md`: 偽隨機數一律經 `pseudoRandom` 之 MT19937(`genrand_real2`),輸出以公開參考值與獨立實作驗;逐值產生器用 `pseudoRandom(seed, true)`;種子非 `'start1'`／有限數字／字串即拋錯(2026-12-04 ws885、ws885b,排程第 885 項)
 - `R-RAND-COUNT-01` → `rulebook_random.md`: 亂數族(`random*`／`pseudoRandom*` 之 `…Range` 批次函數 6 個)之 `n` 是個數,0 回 `[]` 且不取亂數;非預期值取 1(2026-12-19 ws1369b,排程第 1369 項)
@@ -184,4 +184,7 @@
 - `R-EXEC-TMPFOLDER-01` → `rulebook_execabort.md`: R-EXEC-TMPFOLDER-01 `execProcess` 之 `opt.useTmpFolder`: 子程序用專屬之暫存資料夾,結束後整夾刪除(2026-12-31)
 - `R-EXEC-FAIL-01` 規則 18 → `rulebook_exec.md`: Windows 工作目錄過長者指明是工作目錄(2026-12-30)
 - `R-QUEUE-YIELD-01` → `rulebook_queue.md`: R-QUEUE-YIELD-01 佇列於作業間讓出執行權而不用計時器;成本不隨積壓平方成長(2026-12-30)
+- `R-FS-ROOT-01` → `rulebook_fsroot.md`: R-FS-ROOT-01 路徑是否為磁碟或網路分享之根: 單一判定 `fsIsRoot(fp)`(2026-12-31)
+- `R-NAME-FOLD-01` → `rulebook_fsroot.md`: R-NAME-FOLD-01 不分大小寫之檔名比對鍵 `foldFileName(name)`(2026-12-31)
+- `R-DOM-DETECT-HIDE-01` → `rulebook_browser.md`: R-DOM-DETECT-HIDE-01 `domDetect` 之 `opt.emitHide`: 由顯示變為未顯示時發出獨立之 `hide` 事件(2026-12-31)
 - `R-FRONT-SYNTAX-01` → `rulebook_queue.md`: R-FRONT-SYNTAX-01 `src` 不使用使瀏覽器下限升高之語法(2026-12-30)

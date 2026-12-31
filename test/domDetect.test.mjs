@@ -2790,6 +2790,403 @@ describe(`domDetect`, function() {
         }
     })
 
+    //--- opt.emitHide: 由顯示變為未顯示時另發出hide事件(見JSDoc) ---
+
+    //evs, 另記錄hide, 回傳依序之事件: resize為['resize', 高], hide為['hide', sold之高, snew之寬, snew之高]
+    let evs = (r) => {
+        let vs = []
+        r.d.on('resize', (m) => vs.push(['resize', m.snew.offsetHeight]))
+        r.d.on('hide', (m) => vs.push(['hide', m.sold.offsetHeight, m.snew.offsetWidth, m.snew.offsetHeight]))
+        return vs
+    }
+
+    //withClock, 以假時鐘執行(R-TRACE-01 P5), 結束時清除偵測器並還原
+    let withClock = async (fn) => {
+        let clock = useFakeClock()
+        try {
+            let env = mkEnv()
+            await fn(env, clock)
+            clearAll(env)
+        }
+        finally {
+            clock.restore()
+        }
+    }
+
+    for (let mode of ['observer', 'polling']) {
+        it(`emitHide (${mode}): should emit hide once when a shown element becomes zero, nothing while it stays zero, and resize when it is shown again at the same size`, async function() {
+            await withClock(async (env, clock) => {
+                let el = new Ele(0, 0, { display: 'none' })
+                let r = env.dd(() => el, { emitHide: true, ...(mode === 'polling' ? { mode, timeInterval: 5 } : {}) })
+                let vs = evs(r)
+                let msgs = []
+                r.d.on('hide', (m) => msgs.push(m))
+                let go = async () => {
+                    env.frame()
+                    await clock.advance(20)
+                }
+                await go()
+                env.resizeWindow(1000, 700)
+                await go()
+                assert.strict.deepStrictEqual(vs, []) //一開始即為0: 不發出, 視窗改變亦不發出
+                show(el, 300, 40)
+                await go()
+                hide(el)
+                await go()
+                assert.strict.deepStrictEqual(vs, [['resize', 40], ['hide', 40, 0, 0]])
+                assert.ok(msgs[0].ele === el, 'ele')
+                assert.strict.deepStrictEqual([Object.keys(msgs[0]), msgs[0].sold.width, msgs[0].sold.height], [['sold', 'snew', 'ele'], 300, 40])
+                let n = r.rww.length
+                env.resizeWindow(900, 600)
+                env.fireRO(el)
+                await go()
+                assert.strict.deepStrictEqual([vs.length, r.rww.length], [2, n]) //未顯示期間皆不發出
+                show(el, 300, 40)
+                await go()
+                assert.strict.deepStrictEqual(vs.slice(2), [['resize', 40]])
+                assert.strict.deepStrictEqual(r.resize[1].sold.height, 0)
+            })
+        })
+    }
+
+    it(`emitHide: should not emit hide when it is not given or is not exactly true, and leave the other events as they are`, async function() {
+        for (let emitHide of [undefined, null, false, 'true', 1, {}]) {
+            await withClock(async (env, clock) => {
+                let el = new Ele(300, 40)
+                let r = env.dd(() => el, { emitHide })
+                let vs = evs(r)
+                for (let f of [() => {}, () => hide(el), () => show(el, 300, 40)]) {
+                    f()
+                    env.frame()
+                    await clock.advance(5)
+                }
+                assert.strict.deepStrictEqual(vs, [['resize', 40], ['resize', 40]], String(emitHide))
+            })
+        }
+    })
+
+    it(`emitHide: should also report an element with only one zero dimension, carrying the other dimension`, async function() {
+        await withClock(async (env, clock) => {
+            let el = new Ele(300, 40)
+            let vs = evs(env.dd(() => el, { emitHide: true }))
+            env.frame()
+            await clock.advance(5)
+            el.size(300, 0) //仍被繪製而高度為0
+            env.frame()
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(vs, [['resize', 40], ['hide', 40, 300, 0]])
+        })
+    })
+
+    it(`emitHide: should be synchronous in the ResizeObserver callback with sync, and deferred otherwise and on refresh`, async function() {
+        for (let sync of [true, false]) {
+            await withClock(async (env, clock) => {
+                let el = new Ele(300, 40)
+                let tr = traceRec()
+                let r = env.dd(() => el, { emitHide: true, sync, onTrace: tr.on })
+                let vs = evs(r)
+                env.frame()
+                await clock.advance(5)
+                hide(el)
+                env.frame()
+                assert.strict.deepStrictEqual(vs.length, sync ? 2 : 1)
+                await clock.advance(5)
+                assert.strict.deepStrictEqual(vs, [['resize', 40], ['hide', 40, 0, 0]])
+                show(el, 300, 50)
+                env.frame()
+                await clock.advance(5)
+                hide(el)
+                r.d.refresh() //refresh一律延後
+                assert.strict.deepStrictEqual(vs.length, 3)
+                await clock.advance(5)
+                assert.strict.deepStrictEqual(vs.slice(3), [['hide', 50, 0, 0]])
+                assert.strict.deepStrictEqual(tr.events.filter((e) => e.type === 'hide').map((e) => [Object.keys(e).join(','), Object.isFrozen(e), e.deferred]), [['type,deferred', true, !sync], ['type,deferred', true, true]])
+            })
+        }
+    })
+
+    it(`emitHide: should cancel a hide that is not emitted yet when the element is measured visible again, and emit it once for repeated hides`, async function() {
+        await withClock(async (env, clock) => {
+            let el = new Ele(300, 40)
+            let vs = evs(env.dd(() => el, { emitHide: true }))
+            env.frame()
+            await clock.advance(5)
+            hide(el)
+            env.frame()
+            show(el, 300, 60)
+            env.frame()
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(vs, [['resize', 40], ['resize', 60]])
+            hide(el)
+            env.frame()
+            show(el, 300, 70)
+            env.frame()
+            hide(el)
+            env.frame()
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(vs.slice(2), [['hide', 70, 0, 0]])
+        })
+    })
+
+    it(`emitHide: should keep no timer of a hide that was cancelled or emitted`, async function() {
+        //已取消或已發出者不留在待清理之計時器內, 否則長期使用時每次隱藏皆累積一筆
+        await withClock(async (env, clock) => {
+            let el = new Ele(300, 40)
+            let r = env.dd(() => el, { emitHide: true })
+            env.frame()
+            await clock.advance(5)
+            hide(el)
+            env.frame()
+            show(el, 300, 60) //取消
+            env.frame()
+            await clock.advance(5)
+            hide(el) //發出
+            env.frame()
+            await clock.advance(5)
+            let ct = globalThis.clearTimeout
+            let n = 0
+            globalThis.clearTimeout = (id) => {
+                n++
+                return ct(id)
+            }
+            try {
+                r.d.clear()
+            }
+            finally {
+                globalThis.clearTimeout = ct
+            }
+            assert.strict.deepStrictEqual(n, 0)
+        })
+    })
+
+    it(`emitHide: should emit hide when the element is removed or not found, and resize when it comes back at the same size`, async function() {
+        for (let gone of [false, true]) {
+            await withClock(async (env, clock) => {
+                let el = new Ele(300, 40)
+                let cur = el
+                let r = env.dd(() => cur, { emitHide: true })
+                let vs = evs(r)
+                let eles = []
+                r.d.on('hide', (m) => eles.push(m.ele))
+                env.frame()
+                await clock.advance(5)
+                el.isConnected = false
+                el.size(0, 0)
+                cur = gone ? null : el
+                env.frame()
+                await clock.advance(5)
+                assert.strict.deepStrictEqual(vs, [['resize', 40], ['hide', 40, 0, 0]])
+                assert.ok(eles.length === 1 && eles[0] === (gone ? null : el), 'ele')
+                el.isConnected = true
+                el.size(300, 40)
+                cur = el
+                env.fireMO()
+                env.frame()
+                await clock.advance(5)
+                assert.strict.deepStrictEqual(vs.slice(2), [['resize', 40]])
+            })
+        }
+    })
+
+    it(`emitHide: should not emit hide when a visible node replaces the old one`, async function() {
+        await withClock(async (env, clock) => {
+            let el = new Ele(300, 40)
+            let cur = el
+            let vs = evs(env.dd(() => cur, { emitHide: true }))
+            env.frame()
+            await clock.advance(5)
+            el.isConnected = false
+            el.size(0, 0)
+            cur = new Ele(300, 40)
+            env.fireRO(el)
+            env.frame()
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(vs, [['resize', 40]])
+        })
+    })
+
+    it(`emitHide: should emit hide when a deferred resize is skipped because the element was hidden in between, without waiting for another report`, async function() {
+        await withClock(async (env, clock) => {
+            let el = new Ele(300, 40)
+            let vs = evs(env.dd(() => el, { emitHide: true }))
+            env.frame()
+            hide(el) //量測之後、延後發出之前隱藏; 其後瀏覽器不再回報
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(vs, [['hide', 40, 0, 0]])
+            env.frame()
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(vs.length, 1)
+        })
+    })
+
+    it(`emitHide: should not be throttled, and should not be followed by a throttled resize of the size before it`, async function() {
+        await withClock(async (env, clock) => {
+            let el = new Ele(300, 40)
+            let base = { width: null, height: 40 } //寬不比較: 變為0而未判定為變化者, 節流中之可見量測仍待發出
+            let tr = traceRec()
+            let vs = evs(env.dd(() => el, { emitHide: true, throttle: 60, getBase: () => base, onTrace: tr.on }))
+            el.size(300, 50)
+            env.frame()
+            await clock.advance(5)
+            el.size(300, 60)
+            env.frame()
+            await clock.advance(5)
+            base = { width: null, height: null }
+            el.size(300, 0)
+            env.frame()
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(vs, [['resize', 50], ['hide', 60, 300, 0]])
+            await clock.advance(100)
+            assert.strict.deepStrictEqual(vs.length, 2)
+            //略過者(高60之量測)以skip通知其序號與原因
+            let seq = tr.events.find((e) => e.type === 'check' && e.changed && e.height === 60).seq
+            assert.strict.deepStrictEqual(tr.events.filter((e) => e.type === 'skip').map((e) => ({ ...e })), [{ type: 'skip', seq, reason: 'hidden' }])
+        })
+    })
+
+    it(`emitHide: should still emit a deferred resize that comes before the deferred hide`, async function() {
+        await withClock(async (env, clock) => {
+            let el = new Ele(300, 40)
+            let vs = evs(env.dd(() => el, { emitHide: true }))
+            env.frame()
+            el.size(300, 0) //仍被繪製而高度為0: 兩者皆延後發出
+            env.frame()
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(vs, [['resize', 40], ['hide', 40, 300, 0]])
+        })
+    })
+
+    it(`emitHide: with getBase the element shown again is compared with the size of the consumer, so it is emitted when getBase gives 0 after hide`, async function() {
+        for (let reset of [false, true]) {
+            await withClock(async (env, clock) => {
+                let el = new Ele(300, 40)
+                let base = { width: 300, height: 40 }
+                let r = env.dd(() => el, { emitHide: true, getBase: () => base })
+                r.d.on('hide', () => {
+                    if (reset) {
+                        base = { width: 0, height: 0 }
+                    }
+                })
+                let vs = evs(r)
+                env.frame()
+                await clock.advance(5)
+                hide(el)
+                env.frame()
+                await clock.advance(5)
+                show(el, 300, 40)
+                env.frame()
+                await clock.advance(5)
+                assert.strict.deepStrictEqual(vs, [['hide', 40, 0, 0], ...(reset ? [['resize', 40]] : [])])
+            })
+        }
+    })
+
+    it(`emitHide: should not emit after clear, and should report a throwing listener to the error event on the deferred path`, async function() {
+        await withClock(async (env, clock) => {
+            let el = new Ele(300, 40)
+            let r = env.dd(() => el, { emitHide: true })
+            let vs = evs(r)
+            env.frame()
+            await clock.advance(5)
+            hide(el)
+            env.frame()
+            r.d.clear()
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(vs, [['resize', 40]])
+
+            show(el, 300, 40)
+            let q = env.dd(() => el, { emitHide: true })
+            let errs = []
+            q.d.on('error', (m) => errs.push([m.name, m.msg.message]))
+            q.d.on('hide', () => {
+                throw new Error('boom')
+            })
+            env.frame()
+            await clock.advance(5)
+            hide(el)
+            env.frame()
+            await clock.advance(5)
+            assert.strict.deepStrictEqual(errs, [['hide', 'boom']])
+        })
+    })
+
+    it(`emitHide: the deferred hide should be emitted 1 ms later, and a throwing listener should be reported through the diagnostic output when no error listener is registered`, async function() {
+        await withClock(async (env, clock) => {
+            let el = new Ele(300, 40)
+            let r = env.dd(() => el, { emitHide: true })
+            let vs = evs(r)
+            r.d.on('hide', () => {
+                throw new Error('boom')
+            })
+            env.frame()
+            await clock.advance(5)
+            hide(el)
+            env.frame()
+            let printed = []
+            let saved = console.error
+            console.error = (...a) => printed.push(a)
+            try {
+                await clock.advance(1)
+            }
+            finally {
+                console.error = saved
+            }
+            assert.strict.deepStrictEqual(vs, [['resize', 40], ['hide', 40, 0, 0]])
+            assert.strict.deepStrictEqual(printed.map((a) => a[0]), ['[wsemi domDetect] listener threw'])
+        })
+    })
+
+    it(`emitHide: on random sequences the resize events are the same with and without it, and the last event tells whether the element is shown`, async function() {
+        let seed = 20261231
+        let rnd = () => {
+            seed = (seed + 0x6D2B79F5) | 0
+            let v = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+            v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v
+            return ((v ^ (v >>> 14)) >>> 0) / 4294967296
+        }
+        let ends = { hide: 0, resize: 0 }
+        await withClock(async (env, clock) => {
+            for (let k = 0; k < 120; k++) {
+                let sync = k % 2 === 0
+                let el = new Ele(300, 40)
+                let a = env.dd(() => el, { sync })
+                let b = env.dd(() => el, { sync, emitHide: true })
+                let vs = evs(b)
+                let h = 40
+                for (let i = 0; i < 20; i++) {
+                    let x = rnd()
+                    if (x < 0.3) {
+                        hide(el)
+                    }
+                    else {
+                        h = x < 0.5 ? h : 20 + Math.floor(rnd() * 60)
+                        show(el, 300, h)
+                    }
+                    if (rnd() < 0.7) {
+                        env.frame()
+                    }
+                    if (rnd() < 0.6) {
+                        await clock.advance(3)
+                    }
+                }
+                for (let j = 0; j < 3; j++) {
+                    env.frame()
+                    await clock.advance(3)
+                }
+                assert.strict.deepStrictEqual(b.resize.map((m) => m.snew.offsetHeight), a.resize.map((m) => m.snew.offsetHeight), `run=${k}`)
+                let last = vs[vs.length - 1]
+                if (last) {
+                    assert.strict.deepStrictEqual(last[0], el.display === 'none' ? 'hide' : 'resize', `run=${k} ${JSON.stringify(vs)}`)
+                    assert.ok(last[0] === 'hide' || Math.abs(last[1] - h) <= 1, `run=${k}`)
+                    ends[last[0]]++
+                }
+                a.d.clear()
+                b.d.clear()
+            }
+        })
+        assert.ok(ends.hide > 10 && ends.resize > 10, JSON.stringify(ends))
+    })
+
 })
 
 

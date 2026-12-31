@@ -25,7 +25,7 @@
 | 〈三〉`arr2dt` | 規則 4、5;陣列 values(含 `['']`、`[null]`、`[{}]`、`[]`)一律為值陣列,值陣列之函數元素視為 `null`(ws492b);長度不符 `{}`＋規則 6;新增第 3 參數 `opt` | `arr2dt.mjs` |
 | 〈四〉`dtmapping` | 規則 3、4、5;值為 `undefined` 填 def;不支援 Map(非 `isobj`) | `dtmapping.mjs` |
 | 〈五〉`ltdtmapping` | 逐列 `dtmapping`;`[{}]`→`[{a:''}]`、`[null]`→`[{}]` | `ltdtmapping.mjs` |
-| 〈六〉`getltdtkeys` | 只有非陣列、非函數之物件列貢獻(字串、String 物件、陣列、TypedArray／DataView、函數不貢獻);`Set` 累積(20000 個相異鍵由約 12 秒降至毫秒級,結果與順序不變) | `getltdtkeys.mjs` |
+| 〈六〉`getltdtkeys` | 只有非陣列、非函數之物件列貢獻(字串、String 物件、陣列、TypedArray／DataView、函數不貢獻;2026-12-31 ws2063: 沒有自有 `length` 者先行排除為 String 物件,不再逐列以拋錯得知,十萬列 3 鍵省約 98%,結果不變);`Set` 累積(20000 個相異鍵由約 12 秒降至毫秒級,結果與順序不變) | `getltdtkeys.mjs` |
 | 〈七〉`iseobj` | `isobj(v)` 且至少一個自有可列舉字串鍵(`for…in`＋`hasOwnProperty`,遇到即回傳) | `iseobj.mjs` |
 | 〈八〉`ltdtDiffByKey` | 列非物件／陣列／缺自有主鍵、主鍵值非「非空字串或有限數字」、同側重複、`1` 與 `'1'` 並存(同側或跨側)皆拋錯;內容比對為鍵排序之 JSON(先 `JSON.stringify` 取 JSON 語意再 `JSON.parse` 後排序輸出);`infor` 之 `'__proto__'` 為一般欄位;檢測之主鍵值即其後使用之值 | `ltdtDiffByKey.mjs` |
 | 〈九〉`ltdt2vrtsable` | 每格須為 `{ value, style }`(value 自有、style 可省略預設 `{}`);缺欄(含繼承欄)、格非物件或為 null、缺 value → 雙模式 error `invalid ltdt, every row must have a cell {value, style} for every column` | `ltdt2vrtsable.mjs` |

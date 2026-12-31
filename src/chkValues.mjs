@@ -13,7 +13,7 @@ let lookupGetter = typeof Object.prototype.__lookupGetter__ === 'function' ? Fun
  * 【範疇】
  * dspec〈輸入參數之檢測機制〉§7之資料陣列檢測(§3.6 A1、A3；§7.2〈資料陣列〉)，元素之判定同chkValue(種類、opt之意義見chkValue)(排程第920項)。
  * 容器須Array.isArray為真(含陣列Proxy)，否則無效(`invalid <name>: must be an array`；opt.nonEmpty為true時為`must be a non-empty array`)；length不可信(Proxy謊報、讀取拋錯)者無效(`must be a readable array`)。
- * 已知限制：length之核對以Object.keys列自有可列舉之索引，以不可列舉之索引配合謊報較短length之陣列Proxy，該索引不檢測(同R-ARRAY-LENGTH-01)；陣列Proxy之getOwnPropertyDescriptor陷阱於後方索引拋錯者先報容器(`must be a readable array`)。
+ * 已知限制：length以其屬性描述核對，陣列Proxy連該屬性描述一併謊報較短之length者無從得知，其後之元素不檢測(同R-ARRAY-LENGTH-01)。
  * name與訊息合計超過字串上限而無法組訊息者，msg為'chkValues: can not build the message'。
  * 元素以自有屬性描述讀取(不呼叫存取器)：存取器元素無效(`invalid <name>[i]: must be a readable value`)，空洞(稀疏陣列)視為undefined再依種類判定。
  * 遇第一個無效元素即停止，訊息帶索引(如`invalid data[3]: must be a valid number`)，不做部分處理；訊息不含輸入值(V20)。
@@ -25,11 +25,11 @@ let lookupGetter = typeof Object.prototype.__lookupGetter__ === 'function' ? Fun
  *
  * 【效能】
  * 宣告只解析一次(未給opt之宣告另快取)，逐元素判定不另配置物件，輸出陣列依已核對之length預配置。
- * 可確知非Proxy之真陣列(需util.types.isProxy，故僅Node)，元素為自有且非存取器之原始數值時直接取值，免列索引鍵與建屬性描述；
+ * 可確知非Proxy之真陣列(需util.types.isProxy，故僅Node)，元素為自有且非存取器之原始數值時直接取值，免逐元素建屬性描述；
  * 遇第一個空洞、存取器或非原始數值起改走原路徑。兩路徑之回傳相同。
  * 成本以每元素為主(呼叫固定成本約25奈秒)：快路徑仍須逐元素判自有屬性與存取器，另判種類、寫入輸出，Node約29奈秒/元素，其中不呼叫getter之存取器判定(__lookupGetter__)約15奈秒。
- * 瀏覽器無法由頁面程式偵測Proxy(Array.isArray與各內建皆穿透Proxy)，不能安全地走快路徑：原路徑之Object.keys(讀length時以_arrayLength檢核自有索引鍵)與逐元素Object.getOwnPropertyDescriptor為語意所需
- * (Proxy之陷阱呼叫與結果依之)，瀏覽器之成本主要在此兩項，明顯高於Node。
+ * 瀏覽器無法由頁面程式偵測Proxy(Array.isArray與各內建皆穿透Proxy)，不能安全地走快路徑：原路徑之逐元素Object.getOwnPropertyDescriptor為語意所需
+ * (Proxy之陷阱呼叫與結果依之)，瀏覽器之成本主要在此，明顯高於Node。
  * 量測(本機，kind為'N2'，隨機原始數值之真陣列，5次中位數；Node v24.22.1／headless shell Chromium 159)：
  * 1024點 0.029ms／0.052ms，65536點 1.9ms／4.6ms，1048576點 31ms／81ms。逐值自行判定(如迴圈呼叫isenum)較快，但不含空洞、存取器與不可信length之判定。
  *

@@ -241,6 +241,19 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
         })
     }
 
+    it(`should skip exactly one BOM at the start of fpResult.json and write it back without BOM`, function() {
+        let bom = String.fromCharCode(0xfeff)
+        let c = mk('result-bom', { result: bom + JSON.stringify({ 'a|h': item('x'), 'b|h': item('y') }) })
+        let ev = fsTask(c.fd, { fdStorage: c.st, timeInterval: 100000 })
+        try {
+            assert.strict.deepStrictEqual(ev.getAndEliminateResult('a', 'h'), item('x'))
+        }
+        finally {
+            ev.clear()
+        }
+        assert.strict.strictEqual(fs.readFileSync(join(c.st, 'fpResult.json'), 'utf8'), JSON.stringify({ 'b|h': item('y') }))
+    })
+
     it(`should document in the JSDoc the options it actually reads: opt.typeHash (not opt.type) and opt.fdStorage, and use opt.typeHash as the hash method`, async function() {
         //wsemi-run09: JSDoc原寫opt.type而程式讀opt.typeHash(給opt.type無作用), 且opt.fdStorage未列入JSDoc; 以程式與語意為準(typeHash不與事件之type混淆), 改JSDoc
         let src = fs.readFileSync(join(__dirname, '..', 'src', 'fsTask.mjs'), 'utf8')

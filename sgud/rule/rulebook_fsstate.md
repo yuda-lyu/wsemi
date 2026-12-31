@@ -83,7 +83,7 @@
   8. (2026-12-30,晚於 1.9.131;使用端回報)**無法如字面建立之名稱同在入口拒收**,判定同 `chkPath` 之 `opt.file`、`opt.winName`(R-CHKPATH-01 規則 5、7、8),單一實作亦為 `_winNameRule`(`msgLone`、`badCharAt`、`msgBadChar`):
      - **孤立之代理碼元,各平台皆拒收**: `invalid <參數名>: must not contain a lone surrogate`.系統以 U+FFFD 存檔,兩個不同之路徑會落在同一檔而皆回成功.
      - **Windows 語意下任一段含控制字元(0x00～0x1F)或 `<>:"|?*` 者拒收**(分段與除外者同規則 3): 路徑為檔案且在最末段者 `invalid <參數名>: must be a file path`,其餘 `invalid <參數名>: must not contain a parent folder name with control characters or <>:"|?*`(資料夾類參數之最末段亦用此訊息).改前多為寫出時之 `ENOENT`;惟含冒號者(`a.txt:1`)寫入 `a.txt` 之資料流而回成功,原子寫入則為 `EINVAL` 並留下空的 `a.txt`.
-     - **次序**: 受保護路徑(R-FS-PROTECTED-01)→ 孤立代理 → 規則 2 之名稱 → 最末段之字元 → 上層段之字元.`chkPath` 給 `file` 者同此次序,惟其最末段另套較嚴之 `isFileName`.
+     - **次序**: 受保護路徑(R-FS-PROTECTED-01)→ 孤立代理 → 規則 2 之名稱 → 最末段之字元 → 上層段之字元.`chkPath` 給 `file` 者同此次序,惟其最末段另套較嚴之 `isFileName`.`chkPath` 只給 `winName` 者拒收之名稱與本條恰同(孤立代理除外,須另給 `wellFormed`;2026-12-31 起含最末段之字元,R-CHKPATH-01 規則 6).
      - `genTmpFilePath` 只於 `opt.reserve: true`(會建立檔案)時對 `opt.fd` 判定本項;`opt.fd` 為既存之資料夾,故不套規則 2.
 - **站點全集**(27 個建立類函數、`fsChkFileTarget` 與 `genTmpFilePath`〔只規則 8〕,皆已套;`chkFsWinName` 27 檔 31 處):
 

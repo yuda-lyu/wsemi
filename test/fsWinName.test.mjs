@@ -13,6 +13,7 @@ import { runChildCase } from './tools/runChildCase.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import chkPath from '../src/chkPath.mjs'
 import getOptReader from '../src/getOptReader.mjs'
+import { isProtectedFilePath } from '../src/_fsProtected.mjs'
 
 
 //將建立之檔案或資料夾之路徑是否含Windows上其他程式無法開啟或刪除之名稱(規則R-FS-WINNAME-01), 字面判定之單一實作為src/_winNameRule.mjs, 寫檔函數經src/_chkFsWinName.mjs(加上平台), chkPath之opt.winName經src/_chkPathMsg.mjs
@@ -716,11 +717,16 @@ describe(`fsWinName`, function() {
     })
 
     //第1627項: 使用端於工作開始前先檢查輸出路徑, 判定須恰同寫檔函數之拒收(不多拒、不少拒)
+    //  最末段含Windows不允許之字元者(R-CHKPATH-01規則6): chkPath不知該路徑為檔案或資料夾, 用MSG_NAME; 寫檔函數為MSG_FILE, 建立資料夾之函數為MSG_PARENT. 其餘訊息逐字相同
     //  受保護路徑(R-FS-PROTECTED-01)由寫檔函數先行拒收而為另一訊息, 該類另以chkPath之opt.file比對; opt.file之最末段另套更嚴之檔名規則(如拒收'nul.txt'), 故與寫檔函數對拍者只給winName
     describe(`chkPath with { winName: true } gives the same answer as the functions that write`, function() {
 
+        //asWriter, 把chkPath之訊息換成該函數之寫法
+        let MSG_NAME = (name) => `invalid ${name}: must not contain a name with control characters or <>:"|?*`
+        let asWriter = (msg, p, isFolder) => (msg === MSG_NAME(p) ? (isFolder ? MSG_PARENT(p) : MSG_FILE(p)) : msg)
+
         //NAMES, 名稱: 拒收者、相似而可用者
-        let NAMES = [...BAD, 'nul', 'PRN', 'aux', 'COM0', 'lpt9', 'CONOUT$', 'com\xB2', 'b. ', 'b .', 'nul.', 'nul ', 'x:', 'ok', 'ok:s', 'nul.txt', 'con.tar.gz', 'NUL .txt', 'COM10', 'NULL', '.a', '..a', ' a', '\u3000', 'a\u3000', '...a']
+        let NAMES = [...BAD, ...CHARS, 'nul', 'PRN', 'aux', 'COM0', 'lpt9', 'CONOUT$', 'com\xB2', 'b. ', 'b .', 'nul.', 'nul ', 'x:', 'ok', 'ok:s', 'nul.txt', 'con.tar.gz', 'NUL .txt', 'COM10', 'NULL', '.a', '..a', ' a', '\u3000', 'a\u3000', '...a']
         //POS, 段位: 最末、中間、首段、結尾帶分隔字元、其後接'..'、其前接'.'
         let POS = {
             'last': (mk, n) => mk('d', n),
@@ -744,6 +750,7 @@ describe(`fsWinName`, function() {
                     let refused = 0
                     let prot = 0
                     let parent = 0
+                    let last = 0
                     let diff = []
                     for (let [form, mk] of Object.entries(FORMS)) {
                         for (let [pos, at] of Object.entries(POS)) {
@@ -751,8 +758,11 @@ describe(`fsWinName`, function() {
                                 let t = at(mk, name)
                                 let r = run(t, { fs: makeMemFs(P, {}).fs, path: P, crypto })
                                 let got = typeof r.error === 'string' && r.error.startsWith('invalid f') ? r.error : '' //入口之拒收; 其餘(寫成或fs之錯誤)為放行
-                                let isProt = got === `invalid ${p}: must be a file path`
-                                let exp = chkPath(fn === 'fsCreateFolderCore' ? `${t}\\b` : t, p, { [isProt ? 'file' : 'winName']: true, platform: plat }) //資料夾本身之名稱即其內項目之上層段
+                                let isFolder = fn === 'fsCreateFolderCore'
+                                let isProt = !isFolder && isProtectedFilePath(t) //以受保護路徑之判定本身分辨: 只看訊息會把最末段含不允許之字元者(訊息相同)也算入
+                                let one = chkPath(t, p, { [isProt ? 'file' : 'winName']: true, platform: plat })
+                                last += one === MSG_NAME(p) ? 1 : 0
+                                let exp = asWriter(one, p, isFolder)
                                 n++
                                 prot += isProt ? 1 : 0
                                 refused += got.includes('reserved on Windows') ? 1 : 0
@@ -765,6 +775,7 @@ describe(`fsWinName`, function() {
                     }
                     assert.deepEqual(diff.slice(0, 5), [])
                     assert.equal(plat === 'win32' ? parent > 0 : parent === 0, true, String(parent))
+                    assert.equal(plat === 'win32' ? last > 200 : last === 0, true, String(last))
                     assert.equal(n, NAMES.length * 7 * 10)
                     assert.equal(plat === 'win32' ? refused > 500 : refused === 0, true, String(refused)) //兩種結果皆有案例
                     assert.equal(fn === 'fsCreateFolderCore' ? prot === 0 : prot > 0 && prot < n / 4, true, String(prot)) //受保護路徑只占少數, 其餘皆以winName比對
@@ -782,13 +793,13 @@ describe(`fsWinName`, function() {
                 build()
                 await inBase(async () => {
                     for (let [form, at] of Object.entries(PLACES)) {
-                        for (let name of NAMES.filter((v) => !v.includes(':'))) {
+                        for (let name of NAMES) {
                             for (let segs of [[name], [name, 'b.txt'], ['x', name]]) {
                                 for (let [f, p] of [['fsWriteTextAtomic', 'fp'], ['fsCreateFolder', 'fd']]) {
                                     wipe(long('d'))
                                     fs.mkdirSync(long('d'))
                                     let t = at(...segs)
-                                    let exp = chkPath(t, p, { winName: true })
+                                    let exp = asWriter(chkPath(t, p, { winName: true }), p, f === 'fsCreateFolder')
                                     let r = f === 'fsCreateFolder' ? w[f](t) : w[f](t, 'x')
                                     assert.deepEqual([r.error || '', fs.readdirSync(long('d')).length > 0], [exp, exp === ''], `${f}, ${form}, ${JSON.stringify(segs)}`)
                                     n++
@@ -811,6 +822,9 @@ describe(`fsWinName`, function() {
             assert.throws(() => rd.strictPath('fpOut', '', { file: true, winName: true, platform: 'win32' }), { message: MSG('opt.fpOut') })
             assert.equal(rd.strictPath('fpOut', '', { file: true, winName: true, platform: 'linux' }), 'nul/a.txt')
             assert.equal(rd.strictPath('fpOut', '', { file: true }), 'nul/a.txt')
+            let rd2 = getOptReader('t', { fpOut: 'C:/x/a:b.txt' })
+            assert.throws(() => rd2.strictPath('fpOut', '', { winName: true, platform: 'win32' }), { message: 'invalid opt.fpOut: must not contain a name with control characters or <>:"|?*' })
+            assert.equal(rd2.strictPath('fpOut', '', { winName: true, platform: 'linux' }), 'C:/x/a:b.txt')
         })
     })
 

@@ -55,7 +55,7 @@ function toKp(o) {
 }
 
 
-//readRecord, 讀紀錄檔: 不存在(ENOENT)回空之無原型物件; 其他讀取錯誤拋'failed to read <label>'; 內容非JSON物件(含空檔、陣列、null)拋'invalid <label>: must be a JSON object'
+//readRecord, 讀紀錄檔: 不存在(ENOENT)回空之無原型物件; 其他讀取錯誤拋'failed to read <label>'; 檔首恰一個BOM(U+FEFF, 如經Windows之編輯器存檔)略過; 內容非JSON物件(含空檔、陣列、null)拋'invalid <label>: must be a JSON object'
 function readRecord(fp, label) {
     let j = null
     try {
@@ -69,7 +69,7 @@ function readRecord(fp, label) {
     }
     let o = null
     try {
-        o = JSON.parse(j)
+        o = JSON.parse(j.charCodeAt(0) === 0xFEFF ? j.slice(1) : j) //檔首之BOM只移除恰一個(同fsReadJson), 其他位置之U+FEFF不處理; 寫回時不帶
     }
     catch (err) {
         o = null

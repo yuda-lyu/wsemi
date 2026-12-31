@@ -127,7 +127,16 @@ describe('chkValues', function() {
         sp.length = 2
         Object.setPrototypeOf(sp, proto)
         assert.deepStrictEqual(chkValues(sp, 'N2', 'data'), FAIL('invalid data[1]: must be a valid number'))
-        //讀length時之Object.keys亦經getOwnPropertyDescriptor陷阱: 該處拋錯為不可讀之陣列; 元素讀取時才拋錯者為該元素不可讀
+        //核對length時只讀其屬性描述(R-ARRAY-LENGTH-01規則1): 該處拋錯為不可讀之陣列; 索引之屬性描述拋錯者為該元素不可讀
+        let gpLen = new Proxy([1, 2, 3], {
+            getOwnPropertyDescriptor(t, k) {
+                if (k === 'length') {
+                    throw new Error('pw1234')
+                }
+                return Reflect.getOwnPropertyDescriptor(t, k)
+            }
+        })
+        assert.deepStrictEqual(chkValues(gpLen, 'N2', 'data'), FAIL('invalid data: must be a readable array'))
         let gp0 = new Proxy([1, 2, 3], {
             getOwnPropertyDescriptor(t, k) {
                 if (k === '2') {
@@ -135,16 +144,19 @@ describe('chkValues', function() {
                 } return Reflect.getOwnPropertyDescriptor(t, k)
             }
         })
-        assert.deepStrictEqual(chkValues(gp0, 'N2', 'data'), FAIL('invalid data: must be a readable array'))
+        assert.deepStrictEqual(chkValues(gp0, 'N2', 'data'), FAIL('invalid data[2]: must be a readable value'))
+        //核對length不走訪索引: 各索引之屬性描述只於讀取該元素時讀一次
         let c2 = 0
         let gp = new Proxy([1, 2, 3], {
             getOwnPropertyDescriptor(t, k) {
-                if (k === '2' && c2++ >= 1) {
-                    throw new Error('pw1234')
-                } return Reflect.getOwnPropertyDescriptor(t, k)
+                if (k === '2') {
+                    c2++
+                }
+                return Reflect.getOwnPropertyDescriptor(t, k)
             }
         })
-        assert.deepStrictEqual(chkValues(gp, 'N2', 'data'), FAIL('invalid data[2]: must be a readable value'))
+        assert.deepStrictEqual(chkValues(gp, 'N2', 'data').vs, [1, 2, 3])
+        assert.strictEqual(c2, 1)
     })
 
     //排程第1369項①之快路徑(帳本R-CHK-VALUE-01): 原生陣列之原始數值元素免建立屬性描述物件; 透明Proxy走原路徑, 兩路徑之回傳須逐值相同
