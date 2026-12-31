@@ -72,6 +72,8 @@ import quoteShellArg, { hasLineBreak } from './_execShellQuote.mjs'
 import isAbortSignal from './isAbortSignal.mjs'
 import readNewKey from './_optNewKey.mjs'
 import { execAbort, untilAbort } from './_execAbort.mjs'
+import execExitTrace from './_execExitTrace.mjs'
+import { hasTmpEnv, createTmpFolder, removeTmpFolder } from './_execTmpFolder.mjs'
 
 
 //timeout: opt類參數(預設null=不限時), 有效數字且為大於0之計時毫秒(isenum, gt: 0, use: 'timer', 可帶小數; 交給setTimeout), 非預期(含Infinity、超過上限、0、負數)改用預設null(不限時)
@@ -91,14 +93,15 @@ let RULE_TIMEOUT = { fn: 'execProcess', name: 'opt.timeout', kind: 'enum', chk: 
  * @param {Function} [opt.cbStderr=null] 輸入回調stderr函數，預設null，行為同cbStdout
  * @param {String} [opt.codeCmd='utf8'] 輸入解碼stdout與stderr之編碼字串，預設'utf8'。可給TextDecoder支援之標籤，例如'utf8'、'big5'、'gbk'、'gb18030'、'shift_jis'、'euc-kr'、'euc-jp'、'latin1'、'utf-16le'，亦可給Windows字碼頁編號寫法如'cp950'、'950'、'cp936'、'cp932'、'cp949'、'cp1252'，以及TextDecoder不支援而由內建對照表解碼之單位元組OEM字碼頁'cp437'、'cp720'、'cp737'、'cp775'、'cp850'、'cp852'、'cp855'、'cp857'、'cp858'、'cp862'(未定義之位元組為U+FFFD)。Windows有兩個字碼頁，子程序用哪一個由該程式決定：給'system'表示用主控台(OEM)字碼頁，win32以chcp查詢一次後快取，適合tasklist、netstat等主控台程式；給'ansi'表示用系統ANSI字碼頁，win32以reg.exe讀登錄檔之ACP值一次後快取(只讀)，適合以ANSI字碼頁寫管線之程式(如未指定編碼之Python與其打包程式)；兩者查詢失敗時皆以utf-8解碼且下次重查，其他平台皆為utf-8；給'auto'表示先以utf-8嚴格解碼，遇非utf-8位元組之串流改用主控台(OEM)字碼頁，適合可能輸出utf-8之主控台程式。中日韓、泰、越語系之兩個字碼頁相同，'auto'亦可用於以ANSI字碼頁輸出之程式；其他語系不同(美國為437與1252，西歐為850與1252)，對該類程式給'auto'或'system'會把0x80以上之位元組解成別的字元，須給'ansi'。非有效字串或不支援之編碼(非TextDecoder支援之標籤、非上列字碼頁、非'system'、'ansi'與'auto')一律視為未設定而用預設值'utf8'(K3，不報錯、不回顯該標籤；opt.debug為true時警告一次)。輸出開頭之utf-8 BOM會被移除
  * @param {Boolean} [opt.useChcp=false] 輸入是否於指令前置chcp 65001，僅'exec'模式生效，預設false。可使主控台工具改以utf-8輸出，副作用是其訊息語言可能變為英文；使用時codeCmd請維持預設'utf8'或給'auto'，不要搭配'system'或'ansi'
- * @param {Number} [opt.timeout=null] 輸入逾時毫秒數，須為有效數字且大於0至2147483647(計時器上限)之內，可帶小數，數字字串亦可，預設null表示不限制；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設null(不限時，不報錯、不夾至上限；Infinity不代表有限的逾時)；逾時觸發時會調用execProcessKillPid強制關閉子進程及其子孫程序，並reject回傳逾時訊息；樹殺後3秒仍未收到子進程之close(例如子進程已結束而其衍生之行程仍握著管線、或樹殺失敗而子進程仍存活)時，不再等待，逕以同樣之逾時訊息(已收到之輸出)reject並銷毀管線，onTrace之settle事件同為reason 'timeout'(code為null)；逾時為強制終止，子程序無從自行收尾，其暫存檔會留下：如單檔打包之程式(PyInstaller之onefile)執行時解開至系統暫存夾之資料夾(_MEI開頭)不會移除，須由呼叫端另行清理
+ * @param {Number} [opt.timeout=null] 輸入逾時毫秒數，須為有效數字且大於0至2147483647(計時器上限)之內，可帶小數，數字字串亦可，預設null表示不限制；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設null(不限時，不報錯、不夾至上限；Infinity不代表有限的逾時)；逾時觸發時會調用execProcessKillPid強制關閉子進程及其子孫程序，並reject回傳逾時訊息；樹殺後3秒仍未收到子進程之close(例如子進程已結束而其衍生之行程仍握著管線、或樹殺失敗而子進程仍存活)時，不再等待，逕以同樣之逾時訊息(已收到之輸出)reject並銷毀管線，onTrace之settle事件同為reason 'timeout'(code為null)，子進程其後真正結束時另有exit事件；逾時為強制終止，子程序無從自行收尾，其暫存檔會留下：如單檔打包之程式(PyInstaller之onefile)執行時解開至系統暫存夾之資料夾(_MEI開頭)不會移除，須由呼叫端另行清理，或給opt.useTmpFolder使其隨該次呼叫刪除
  * @param {AbortSignal} [opt.signal=null] 輸入取消執行用之AbortSignal，中止時以與opt.timeout相同之方式(execProcessKillPid)強制關閉子進程及其子孫程序，待終止程序回報且子進程已close後以signal.reason(原值，abort()未給者為名稱'AbortError'之DOMException)reject，以signal.aborted判別取消，已收到之輸出不附於拒絕值(需要者用cbStdout、cbStderr)；呼叫時已中止者不起任何子程序即reject，查詢字碼頁期間中止者亦不起子程序；中止、逾時、自然結束以先發生者定案，逾時已觸發或子進程已close後之中止不生作用，並移除於signal上之監聽；終止程序回報後3秒仍未收到close(情形同opt.timeout)時不再等待，逕行reject並銷毀管線，此時衍生行程可能仍在執行；終止程序至多等15秒；給了而非AbortSignal者(AbortController、形狀相似之物件等)不起子程序而reject'invalid opt.signal: must be an AbortSignal'，undefined與null視為未給；強制終止使子程序無從收尾，其暫存檔之處理同opt.timeout，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeout或opt.codeCmd為非預期之輸入(不含未給)時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程同一鍵只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {String} [opt.cwd=process.cwd()] 輸入子進程工作目錄字串(同execCli)，預設process.cwd()，非非空字串時亦用預設；三種模式皆生效('exec'為shell之工作目錄)；不存在或非資料夾時(符號連結與junction依其目標判定)reject為`spawn[ENOENT]:\ninvalid cwd: must be an existing folder`(未能啟動子程序，onTrace之settle其reason為'spawn')；Windows之工作目錄長度上限為258字元(MAX_PATH)，過長者系統以ENOENT拒絕(與找不到執行檔同碼)，reject為`spawn[ENOENT]:\ninvalid cwd: must not be longer than 258 characters on Windows`；包裝字串(new String)不拆包，請傳原始字串(同execCli，R-WRAPPER-01規則3)，node拒收時reject為`spawn[ERR_INVALID_ARG_TYPE]:\noperation failed (code ERR_INVALID_ARG_TYPE)`
  * @param {Object} [opt.env=undefined] 輸入本次呼叫額外注入之環境變數物件，三種模式皆生效，會併入process.env之後(同名以此為準)，僅作用於該次子程序而不影響本進程之process.env，故並行呼叫可各自帶不同值；值為undefined代表移除該變數，值為null會成為字面字串'null'故建議勿傳，其餘值轉為字串；Windows下環境變數不分大小寫，同名不同大小寫(如Path與PATH)亦視為同名覆蓋；非物件視為未給；鍵或值讀取拋錯時於建立子程序之前reject'invalid opt.env: must be a readable object'；與execCli之差異為不另加PYTHONIOENCODING，要使Python以utf-8輸出者自行給{ PYTHONIOENCODING: 'utf-8' }；預設undefined代表沿用process.env
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，事件不含args之內容；type為'spawn'時為子程序已建立(含mode為執行模式字串、pid為子程序pid數字，無pid者為null；exec模式之pid為shell之pid)，'data'時為收到stdout或stderr之一個chunk並已解碼(含which為'out'或'err'、bytes為chunk位元組數、text為解碼後字串，該chunk僅含尚未完整之多位元組序列時為空字串；於呼叫cbStdout、cbStderr之前通知)，'switch'時為codeCmd為'auto'之該串流首次遇到非utf-8位元組而改用系統字碼頁(含which、label為改用之解碼標籤；每串流至多一次，通知於觸發改判之那個data事件之前)，'timeout'時為已達opt.timeout而即將殺子進程(含ms為逾時毫秒數)，'kill'時為逾時或中止而即將調用execProcessKillPid殺整棵程序樹(含pid；不轉傳onTrace，其事件不混入本回調)，'settle'時為即將resolve或reject(含ok為是否resolve、reason為落定原因字串、code為子程序離開碼數字，因訊號結束或未執行至結束者為null；reason為'ok'代表離開碼0而resolve，'code'代表離開碼非0，'timeout'代表逾時，'abort'代表由opt.signal中止(code恆為null)，'signal'代表opt.signal無效，'spawn'代表無法啟動子程序(同步拋錯、error事件或取系統字碼頁失敗；error事件者其後node仍會發出之close不再通知，故每次呼叫至多一個settle)，'args'代表args無效(型別不符、元素無效或含NUL)，'prog'代表prog無效(非有效字串、含NUL、spawn模式含引號))；opt不可讀者(含onTrace屬性之getter拋錯)屬取得回調前之失敗，reject說明字串且不通知；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
- * @returns {Promise} 回傳Promise，resolve回傳stdout與stderr依到達順序合併之字串，不另加換行，子程序自己的換行原樣保留；reject回傳錯誤訊息字串：離開碼非0時為`code[N]:\n訊息`，訊息為子程序之輸出，子程序因訊號結束時N為null；逾時為`timeout[Nms]:\n訊息`；由opt.signal中止者為signal.reason之原值(不一定是字串)；無法啟動子程序時(找不到執行檔、權限不足、非有效執行檔、參數過長、系統資源用盡等)為`spawn[錯誤碼]:\n訊息`，Node原生錯誤(帶錯誤碼者)之訊息改為固定詞彙加錯誤碼`operation failed (code ENOENT)`，不含執行檔路徑、args與環境變數之內容(V20)；cwd不存在或非資料夾時訊息為`invalid cwd: must be an existing folder`，Windows上過長時為`invalid cwd: must not be longer than 258 characters on Windows`；子程序執行中其stdout或stderr管線讀取失敗(罕見)時輸出已不完整，以失敗落定並結束子程序；prog無效(非有效字串、含NUL、spawn模式含引號)、args無效(型別不符、元素無效、含NUL)時為固定說明字串(格式見prog與args參數，不含其值)，皆於建立子程序之前；opt.signal無效時為`invalid opt.signal: must be an AbortSignal`；opt不可讀(opt或其選項值之getter拋錯、已撤銷之Proxy等)時為固定說明字串`invalid opt: must be a readable object`(不含呼叫端所拋出之文字)；本函數不同步拋錯
+ * @param {Boolean} [opt.useTmpFolder=false] 輸入是否為本次子程序建立專用之暫存資料夾布林值，須恰為true才生效。為true時於系統暫存資料夾內建立名稱唯一之空資料夾，以環境變數TEMP與TMP(Windows)或TMPDIR(其他平台)給子程序，子程序結束後連同內容刪除，並於刪除處理完才resolve或reject；刪除失敗者重試至多約2秒，仍失敗不影響結果，只由onTrace之cleanup事件回報；逾時或中止後不再等待而逕行reject者(見opt.timeout)，待子程序真正結束時才刪除。opt.env已給同名變數者(Windows不分大小寫，值為undefined亦算已給)以opt.env為準而不建立資料夾；無法建立者不起子程序而reject(見回傳)。用於會在系統暫存資料夾留下檔案之程式，例如單檔打包之程式(PyInstaller之onefile)於逾時或中止時留下之_MEI資料夾。本程序於子程序結束之前就結束者(含被強制終止)，該資料夾會留下，其名稱以'wsemi-exec-'起首；衍生行程仍在使用其內檔案者亦可能刪不掉；只刪本次所建之資料夾，已被換成別的項目者不刪。預設false，不建立資料夾，子程序之環境變數不變
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，事件不含args之內容；type為'spawn'時為子程序已建立(含mode為執行模式字串、pid為子程序pid數字，無pid者為null；exec模式之pid為shell之pid)，'data'時為收到stdout或stderr之一個chunk並已解碼(含which為'out'或'err'、bytes為chunk位元組數、text為解碼後字串，該chunk僅含尚未完整之多位元組序列時為空字串；於呼叫cbStdout、cbStderr之前通知)，'switch'時為codeCmd為'auto'之該串流首次遇到非utf-8位元組而改用系統字碼頁(含which、label為改用之解碼標籤；每串流至多一次，通知於觸發改判之那個data事件之前)，'timeout'時為已達opt.timeout而即將殺子進程(含ms為逾時毫秒數)，'kill'時為逾時或中止而即將調用execProcessKillPid殺整棵程序樹(含pid；不轉傳onTrace，其事件不混入本回調)，'settle'時為即將resolve或reject(含ok為是否resolve、reason為落定原因字串、code為子程序離開碼數字，因訊號結束或未執行至結束者為null；reason為'ok'代表離開碼0而resolve，'code'代表離開碼非0，'timeout'代表逾時，'abort'代表由opt.signal中止(code恆為null)，'signal'代表opt.signal無效，'spawn'代表無法啟動子程序(同步拋錯、error事件或取系統字碼頁失敗；error事件者其後node仍會發出之close不再通知，故每次呼叫至多一個settle)，'args'代表args無效(型別不符、元素無效或含NUL)，'prog'代表prog無效(非有效字串、含NUL、spawn模式含引號)，'tmpFolder'代表opt.useTmpFolder為true而無法建立資料夾)，'exit'時為終止程序後3秒仍未收到close而已逕行reject者，其子程序真正結束(含pid；code為離開碼數字，因訊號結束者為null；signal為訊號名稱字串，非因訊號結束者為null)，於settle之後通知一次，按時收到close者沒有此事件；此事件只表示該子程序本身已結束，其衍生之行程可能仍在執行(子程序早已結束而衍生行程仍握著管線者，逕行reject並銷毀管線後隨即通知)；本程序先結束者不通知，等候此事件不使本程序延後結束，'cleanup'時為opt.useTmpFolder所建之資料夾已處理完(含ok為是否已不存在、code為失敗之錯誤碼字串，成功或失敗而無錯誤碼者為null、n為嘗試刪除之次數)，於settle之前通知，已逕行reject者於exit之後通知；opt不可讀者(含onTrace屬性之getter拋錯)屬取得回調前之失敗，reject說明字串且不通知；除逕行reject後之exit與cleanup外，事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
+ * @returns {Promise} 回傳Promise，resolve回傳stdout與stderr依到達順序合併之字串，不另加換行，子程序自己的換行原樣保留；reject回傳錯誤訊息字串：離開碼非0時為`code[N]:\n訊息`，訊息為子程序之輸出，子程序因訊號結束時N為null；逾時為`timeout[Nms]:\n訊息`；由opt.signal中止者為signal.reason之原值(不一定是字串)；無法啟動子程序時(找不到執行檔、權限不足、非有效執行檔、參數過長、系統資源用盡等)為`spawn[錯誤碼]:\n訊息`，Node原生錯誤(帶錯誤碼者)之訊息改為固定詞彙加錯誤碼`operation failed (code ENOENT)`，不含執行檔路徑、args與環境變數之內容(V20)；cwd不存在或非資料夾時訊息為`invalid cwd: must be an existing folder`，Windows上過長時為`invalid cwd: must not be longer than 258 characters on Windows`；子程序執行中其stdout或stderr管線讀取失敗(罕見)時輸出已不完整，以失敗落定並結束子程序；prog無效(非有效字串、含NUL、spawn模式含引號)、args無效(型別不符、元素無效、含NUL)時為固定說明字串(格式見prog與args參數，不含其值)，皆於建立子程序之前；opt.signal無效時為`invalid opt.signal: must be an AbortSignal`；opt.useTmpFolder為true而無法建立資料夾時為`tmpFolder[錯誤碼]:\ncan not create a temporary folder for the child process`，不起子程序；opt不可讀(opt或其選項值之getter拋錯、已撤銷之Proxy等)時為固定說明字串`invalid opt: must be a readable object`(不含呼叫端所拋出之文字)；本函數不同步拋錯
  * @example
  * //need test in nodejs
  *
@@ -165,6 +168,7 @@ function execProcess(prog, args, opt = {}) {
     let timeout = null
     let cwd
     let env //opt.env之快照, 未給者為undefined而不傳env(沿用本進程之process.env)
+    let useTmpFolder = false
     let trace = null
 
     //signal, 未給為null; 給了而無效者無從取消故拒絕, 不視為未給(於prog、args之後回報, 見下方)
@@ -174,7 +178,7 @@ function execProcess(prog, args, opt = {}) {
     //  各鍵經execOptRead讀, 其getter拋錯者(不可讀)拋出, 由下方catch以固定訊息reject(同修前)
     //dbg, debug與funLog已由getOptReader於入口讀過(讀取拋錯一律視為未給, 不外拋), 其後不再讀opt(V11)
     //  keys於入口依序預讀全部業務鍵(getOptReader規則3: 順序為keys之各鍵、debug、funLog), 使opt.debug晚於全部業務鍵、各鍵與debug皆只讀一次(V11、排程第437項①)
-    let rd = getOptReader('wsemi execProcess', opt, { keys: ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'env', 'onTrace'] })
+    let rd = getOptReader('wsemi execProcess', opt, { keys: ['mode', 'cbStdout', 'cbStderr', 'codeCmd', 'useChcp', 'timeout', 'cwd', 'env', 'useTmpFolder', 'onTrace'] })
     let dbg = { debug: rd.debug, funLog: rd.funLog }
 
     //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①); 其後之鍵讀取拋錯而reject時亦於reject前警告(同修前)
@@ -219,6 +223,9 @@ function execProcess(prog, args, opt = {}) {
         //env, 判型與快照同execCli: 非物件視為未給, 內容不可讀者以'invalid opt.env: must be a readable object'回報; 併入process.env於啟動當下進行
         v = execOptRead(rd, 'env')
         env = isobj(v) ? snapEnv(v) : undefined
+
+        //useTmpFolder, 恰為true才生效
+        useTmpFolder = execOptRead(rd, 'useTmpFolder') === true
 
         //trace, 觀察回調(opt.onTrace), 未給時為null; 置於其餘選項之讀取之後, 使opt不可讀之既有失敗路徑不變; 以入口讀得之自有屬性組成物件交給getTrace(不讓getTrace讀呼叫端之opt)
         trace = getTrace({ onTrace: execOptRead(rd, 'onTrace') })
@@ -346,12 +353,49 @@ function execProcess(prog, args, opt = {}) {
     //start, 建立子進程並接線, labelSystem為查得之字碼頁標籤('auto'與'system'為主控台字碼頁, 'ansi'為ANSI字碼頁), codeCmd為固定標籤時不需要
     let start = (labelSystem) => {
 
+        //traceAll, 落定後仍須通知者(exit、cleanup)用, trace於落定後會改為null
+        let traceAll = trace
+
+        //tmp, 子程序專用之暫存夾(R-EXEC-TMPFOLDER-01), null為不使用; opt.env已給同名變數者以其為準而不建立; 建立失敗者不起子程序
+        let tmp = null
+        if (useTmpFolder &amp;&amp; !hasTmpEnv(env)) {
+            let t = createTmpFolder()
+            if (t.tmp === null) {
+                if (trace) {
+                    trace('settle', { ok: false, reason: 'tmpFolder', code: null })
+                }
+                pm.reject(`tmpFolder[${t.code}]:\ncan not create a temporary folder for the child process`)
+                return
+            }
+            tmp = t.tmp
+        }
+
+        //cleanThen, 刪除暫存夾(至多一次)後執行fun; 不使用暫存夾者同步執行, 時序與事件不變
+        let pmClean = null
+        let cleanThen = (fun) => {
+            if (tmp === null) {
+                fun()
+                return
+            }
+            if (pmClean === null) {
+                pmClean = removeTmpFolder(tmp).then((c) => {
+                    if (traceAll) {
+                        traceAll('cleanup', c)
+                    }
+                })
+            }
+            pmClean.then(fun)
+        }
+
         //r
         let r = null
         try {
 
             //optEnv, 給了opt.env才帶env鍵; 不同於execCli不另加PYTHONIOENCODING(輸出之編碼由codeCmd決定, 給不給env不應改變子程序之輸出編碼)
             let optEnv = env === undefined ? {} : { env: mergeEnv(process.env, env) }
+            if (tmp !== null) {
+                optEnv = { env: mergeEnv(optEnv.env === undefined ? process.env : optEnv.env, tmp.env) }
+            }
 
             //prog與args已於入口檢測(原始字串、不含NUL、元素為字串, 檢測之值即使用之值), 此處不再轉型
             if (mode === 'spawn') {
@@ -396,10 +440,12 @@ function execProcess(prog, args, opt = {}) {
         catch (err) {
             //同步拋錯(EPERM、UNKNOWN、ENAMETOOLONG等), 帶錯誤碼之Node原生錯誤改固定詞彙加錯誤碼(fixed, 不含路徑與參數值, R-EXEC-FAIL-01規則15); 無錯誤碼而拋出非Error之值者保留該值之文字(_execThrownMsg); cwd不存在所致之ENOENT改指cwd(R-EXEC-FAIL-01規則7)
             let e = execSpawnError(err, { cwd, fixed: true })
-            if (trace) {
-                trace('settle', { ok: false, reason: 'spawn', code: null })
-            }
-            pm.reject(`spawn[${e.code}]:\n${execThrownMsg(e, err)}`)
+            cleanThen(() => {
+                if (trace) {
+                    trace('settle', { ok: false, reason: 'spawn', code: null })
+                }
+                pm.reject(`spawn[${e.code}]:\n${execThrownMsg(e, err)}`)
+            })
             return
         }
 
@@ -412,7 +458,7 @@ function execProcess(prog, args, opt = {}) {
         let timer = null
         let bTimeout = false
         let stuckTimer = null //逾時樹殺後之強制定案計時器(close遲未到時)
-        let bStuck = false //已由強制定案落定, 其後之close不再重複落定與通知
+        let bStuck = false //已由強制定案落定(逾時或中止後仍無close), 其後之close不重複落定, 只通知exit
         let ab = null //opt.signal之中止處理, 於下方各監聽與計時器設定完成後建立
 
         //error, 須於存取stdout與stderr前監聽: node對EMFILE、ENFILE不建立stdio即於nextTick發出'error', 先存取會拋TypeError且'error'無人監聽而拉倒程序
@@ -428,11 +474,19 @@ function execProcess(prog, args, opt = {}) {
                 ab.off()
             }
             let e = execSpawnError(err, { cwd, fixed: true }) //cwd不存在所致之ENOENT改指cwd(R-EXEC-FAIL-01規則7); 帶錯誤碼之原生錯誤改固定詞彙(規則15)
-            if (trace) {
-                trace('settle', { ok: false, reason: 'spawn', code: null })
-                trace = null //已落定, 其後node仍會發出close(無法啟動者error後必有close), 不再通知
+            let t = trace
+            trace = null //落定後node仍會發出close(無法啟動者error後必有close), 不再通知
+            let end = () => {
+                if (t) {
+                    t('settle', { ok: false, reason: 'spawn', code: null })
+                }
+                pm.reject(`spawn[${e.code}]:\n${e.message}`)
             }
-            pm.reject(`spawn[${e.code}]:\n${e.message}`)
+            if (typeof r.pid === 'number') {
+                end() //執行中之管線讀取失敗: 子程序仍在, 暫存夾於close後才刪除
+                return
+            }
+            cleanThen(end)
         }
         r.on('error', onErr)
 
@@ -595,7 +649,7 @@ function execProcess(prog, args, opt = {}) {
         }
 
         //close
-        r.on('close', (code) => {
+        r.on('close', (code, sig) => {
             // console.log('close code', code)
             if (timer !== null) {
                 clearTimeout(timer)
@@ -604,7 +658,9 @@ function execProcess(prog, args, opt = {}) {
                 clearTimeout(stuckTimer)
             }
             if (bStuck) {
-                return //已由強制定案落定(其後之close不重複落定)
+                execExitTrace(traceAll, r.pid, code, sig) //已由強制定案落定, 只通知子程序已結束(R-EXEC-EXIT-01)
+                cleanThen(() => {})
+                return
             }
             if (ab.aborted()) {
                 ab.closed() //中止先發生: 待終止程序回報後由下方onEnd落定
@@ -612,24 +668,26 @@ function execProcess(prog, args, opt = {}) {
             }
             ab.off()
             let cmsg = buildMsg()
-            if (bTimeout) {
-                if (trace) {
-                    trace('settle', { ok: false, reason: 'timeout', code: typeof code === 'number' ? code : null })
+            cleanThen(() => {
+                if (bTimeout) {
+                    if (trace) {
+                        trace('settle', { ok: false, reason: 'timeout', code: typeof code === 'number' ? code : null })
+                    }
+                    pm.reject(`timeout[${timeout}ms]:\n${cmsg}`)
                 }
-                pm.reject(`timeout[${timeout}ms]:\n${cmsg}`)
-            }
-            else if (code !== 0) {
-                if (trace) {
-                    trace('settle', { ok: false, reason: 'code', code: typeof code === 'number' ? code : null })
+                else if (code !== 0) {
+                    if (trace) {
+                        trace('settle', { ok: false, reason: 'code', code: typeof code === 'number' ? code : null })
+                    }
+                    pm.reject(`code[${code}]:\n${cmsg}`)
                 }
-                pm.reject(`code[${code}]:\n${cmsg}`)
-            }
-            else {
-                if (trace) {
-                    trace('settle', { ok: true, reason: 'ok', code: 0 })
+                else {
+                    if (trace) {
+                        trace('settle', { ok: true, reason: 'ok', code: 0 })
+                    }
+                    pm.resolve(cmsg)
                 }
-                pm.resolve(cmsg)
-            }
+            })
         })
 
         //ab, 中止時清逾時計時器並終止整棵程序樹, 待其結束後以signal.reason落定; 已收到之輸出不附於拒絕值(拒絕值為呼叫端之原值)
@@ -642,15 +700,21 @@ function execProcess(prog, args, opt = {}) {
                 }
             },
             onEnd: (stuck) => {
-                rejectAbort()
-                trace = null //已落定, 其後仍可能到達之輸出與close不再通知
-                if (stuck) {
-                    for (let s of [r.stdin, r.stdout, r.stderr]) {
-                        try {
-                            s.destroy()
-                        }
-                        catch (err) {}
+                let end = () => {
+                    rejectAbort()
+                    trace = null //已落定, 其後仍可能到達之輸出不再通知
+                }
+                if (!stuck) {
+                    cleanThen(end)
+                    return
+                }
+                bStuck = true //子程序可能仍在: 立即落定, exit與暫存夾之刪除留待其後之close
+                end()
+                for (let s of [r.stdin, r.stdout, r.stderr]) {
+                    try {
+                        s.destroy()
                     }
+                    catch (err) {}
                 }
             },
         })
@@ -698,7 +762,7 @@ export default execProcess
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 11:31:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 18:40:44 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

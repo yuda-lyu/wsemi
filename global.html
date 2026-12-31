@@ -7822,7 +7822,7 @@ bAlways為false(預設)時，opt未給funLog亦未開logDetail則不輸出任何
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execCli.mjs.html">execCli.mjs</a>, <a href="execCli.mjs.html#line71">line 71</a>
+        <a href="execCli.mjs.html">execCli.mjs</a>, <a href="execCli.mjs.html#line72">line 72</a>
     </li></ul></dd>
     
 
@@ -8438,7 +8438,7 @@ bAlways為false(預設)時，opt未給funLog亦未開logDetail則不輸出任何
 
     
 
-    <h4 class="name" id="failFields"><span class="type-signature"></span>failFields<span class="signature">(reason, err<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+    <h4 class="name" id="failFields"><span class="type-signature"></span>failFields<span class="signature">(reason, err<span class="signature-attributes">opt</span>, code<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Object}</span></h4>
 
     
 
@@ -8454,7 +8454,7 @@ bAlways為false(預設)時，opt未給funLog亦未開logDetail則不輸出任何
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_execFailReason.mjs.html">_execFailReason.mjs</a>, <a href="-_execFailReason.mjs.html#line64">line 64</a>
+        <a href="-_execFailReason.mjs.html">_execFailReason.mjs</a>, <a href="-_execFailReason.mjs.html#line65">line 65</a>
     </li></ul></dd>
     
 
@@ -8518,6 +8518,8 @@ bAlways為false(預設)時，opt未給funLog亦未開logDetail則不輸出任何
         
 
         
+        <th>Default</th>
+        
 
         <th class="last">Description</th>
     </tr>
@@ -8551,6 +8553,10 @@ bAlways為false(預設)時，opt未給funLog亦未開logDetail則不輸出任何
                 </td>
             
 
+            
+                <td class="default">
+                
+                </td>
             
 
             <td class="description last"><p>輸入失敗原因字串，取EXEC_REASON之值</p></td>
@@ -8586,8 +8592,52 @@ bAlways為false(預設)時，opt未給funLog亦未開logDetail則不輸出任何
             
 
             
+                <td class="default">
+                
+                </td>
+            
 
             <td class="description last"><p>輸入未能啟動時之錯誤值，只於reason為error時取其錯誤碼，真Error且code為英數字與底線字串(不含本套件E_起頭者)才帶errorCode，取不到時不帶此鍵</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>code</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>''</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入execSpawnError所得之錯誤碼，取得到err之錯誤碼且有給時以此為準(cwd無效者其碼一律為ENOENT)，使errorCode與error文字所列者相同，預設''</p></td>
         </tr>
 
     
@@ -17623,7 +17673,7 @@ j2o以本函數加診斷出口組成；不需診斷輸出之內部呼叫端直�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_execProcList.mjs.html">_execProcList.mjs</a>, <a href="-_execProcList.mjs.html#line348">line 348</a>
+        <a href="-_execProcList.mjs.html">_execProcList.mjs</a>, <a href="-_execProcList.mjs.html#line371">line 371</a>
     </li></ul></dd>
     
 
@@ -18171,9 +18221,9 @@ j2o以本函數加診斷出口組成；不需診斷輸出之內部呼叫端直�
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>值轉為markdown表格之一格，內容視為行內markdown(粗體、連結、行內程式碼照留；連結之網址以&lt;與&gt;包住者除外，見④)，任何值都不會多出欄、斷列或使標籤生效</p>
+    <dd class="tag-description"><ul class="dummy"><li><p>值轉為markdown表格之一格，內容視為行內markdown(粗體、連結、行內程式碼照留)，任何值都不會多出欄、斷列或使標籤生效</p>
 <p>①值轉文字依_textOf；②含換行之空白壓成一個半形空格，去頭尾之半形空格與Tab；③<code>|</code>補反斜線(已跳脫者不重複補；行內程式碼內亦補，表格分欄時還原)；
-④行內程式碼以外，標籤起首之<code>&lt;</code>(其後為英文字母、/、!、?)寫成<code>&amp;lt;</code>，其前已有反斜線者連同反斜線一併換成<code>&amp;lt;</code>(反斜線會被緊鄰之網址吃掉而使標籤生效)；連結之網址以<code>&lt;</code>與<code>&gt;</code>包住而以該四類字元起首者亦被改寫，連結會失效；
+④行內程式碼以外，標籤起首之<code>&lt;</code>(其後為英文字母、/、!、?)寫成<code>&amp;lt;</code>，其前已有反斜線者連同反斜線一併換成<code>&amp;lt;</code>(反斜線會被緊鄰之網址吃掉而使標籤生效)；連結之網址以<code>&lt;</code>與<code>&gt;</code>包住而以該四類字元起首者，寫法單純(見readWrap)時改寫為不包住，其餘亦寫成<code>&amp;lt;</code>而使連結失效；
 ⑤行內程式碼內之<code>&lt;</code>原樣(寫成實體會照字面顯示)，惟反引號是否為程式碼之起點不能確定者(見conv)，整格之行內程式碼內亦寫成<code>&amp;lt;</code>
 輸出再轉一次結果不變</p></li></ul></dd>
     
@@ -18181,7 +18231,7 @@ j2o以本函數加診斷出口組成；不需診斷輸出之內部呼叫端直�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_mdCell.mjs.html">_mdCell.mjs</a>, <a href="-_mdCell.mjs.html#line287">line 287</a>
+        <a href="-_mdCell.mjs.html">_mdCell.mjs</a>, <a href="-_mdCell.mjs.html#line340">line 340</a>
     </li></ul></dd>
     
 
@@ -20040,7 +20090,7 @@ debug: 本函數不讀呼叫端之opt、不警告; 須警告者一律經optVal.d
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execCli.mjs.html">execCli.mjs</a>, <a href="execCli.mjs.html#line553">line 553</a>
+        <a href="execCli.mjs.html">execCli.mjs</a>, <a href="execCli.mjs.html#line560">line 560</a>
     </li></ul></dd>
     
 
@@ -27416,7 +27466,7 @@ opt.base以isenum判定, 非預期(K3)視為未給、改用預設, opt.debug為t
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_tmpPath.mjs.html">_tmpPath.mjs</a>, <a href="-_tmpPath.mjs.html#line58">line 58</a>
+        <a href="-_tmpPath.mjs.html">_tmpPath.mjs</a>, <a href="-_tmpPath.mjs.html#line59">line 59</a>
     </li></ul></dd>
     
 
@@ -30924,7 +30974,7 @@ offM為偏移取最接近之整分(roundOffMin), isoWall為「時刻加該整分
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 11:31:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 18:40:45 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

@@ -49890,7 +49890,7 @@ Windows下npm全域安裝之命令為.cmd批次檔，Node.js spawn無法直接�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execCli.mjs.html">execCli.mjs</a>, <a href="execCli.mjs.html#line850">line 850</a>
+        <a href="execCli.mjs.html">execCli.mjs</a>, <a href="execCli.mjs.html#line857">line 857</a>
     </li></ul></dd>
     
 
@@ -50856,7 +50856,7 @@ Windows下npm全域安裝之命令為.cmd批次檔，Node.js spawn無法直接�
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'attempt'時為即將啟動第n次嘗試(含n，由1起算)，'retry'時為上次嘗試失敗而即將等待ms毫秒後啟動第n次嘗試(含n、ms；n由2起算，ms即實際間隔)，'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數、size為處理後該串流已累積之字元數、kept為該段是否被累積；累積量已達maxBuffer者kept為false且size不變；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'full'時為該串流累積量首次達到maxBuffer(含stream、size)，'timeout'時為timeoutMs逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺(含pid)，'grace'時為子進程已exit而逾opt.exitGraceMs仍未close、即將定案(含ms為exitGraceMs；只於給了該鍵時)，'settle'時為本次嘗試即將定案(含reason：'ok'為離開碼0且通過驗證，'exit'為非零離開碼或被訊號終止(被訊號終止者另含signal；結果之failReason則分為'exit'與'signal')，'timeout'為逾時樹殺後close，'validate'為驗證失敗，'error'為子進程未能啟動，'stuck'為樹殺後3秒仍未收到close而強制定案，'truncated'為離開碼0而輸出被丟棄且opt.failOnTruncated為true，'abort'為由opt.signal中止(code與signal皆為null)；reason與結果之failReason共用同一詞彙來源，'params'與'signal'不是settle事件之reason：輸入無效於啟動前即回報而無事件，被訊號終止者reason為'exit'；另含code為離開碼數字或null、signal為終止訊號字串或null)，'done'時為整個呼叫即將回傳(含n為實際嘗試次數、ok、reason：成功為'ok'，失敗為'spawn'(無法啟動子進程之同步錯誤)、'truncated'(離開碼0而輸出被丟棄且opt.failOnTruncated為true)、'enoent'(命令不存在)、'code2'(離開碼2)等不可重試者，'stopped'為opt.stopRetryIf或opt.beforeRetry中止重試，由opt.signal中止為'abort'(呼叫時已中止、等待重試期間中止者沒有執行中之嘗試，只有done而無settle)，其餘含maxRetries為0者為'exhausted')；command或opt.signal無效或opt不可讀而在啟動前即回報者無事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'attempt'時為即將啟動第n次嘗試(含n，由1起算)，'retry'時為上次嘗試失敗而即將等待ms毫秒後啟動第n次嘗試(含n、ms；n由2起算，ms即實際間隔)，'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數、size為處理後該串流已累積之字元數、kept為該段是否被累積；累積量已達maxBuffer者kept為false且size不變；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'full'時為該串流累積量首次達到maxBuffer(含stream、size)，'timeout'時為timeoutMs逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺(含pid)，'grace'時為子進程已exit而逾opt.exitGraceMs仍未close、即將定案(含ms為exitGraceMs；只於給了該鍵時)，'settle'時為本次嘗試即將定案(含reason：'ok'為離開碼0且通過驗證，'exit'為非零離開碼或被訊號終止(被訊號終止者另含signal；結果之failReason則分為'exit'與'signal')，'timeout'為逾時樹殺後close，'validate'為驗證失敗，'error'為子進程未能啟動，'stuck'為樹殺後3秒仍未收到close而強制定案，'truncated'為離開碼0而輸出被丟棄且opt.failOnTruncated為true，'abort'為由opt.signal中止(code與signal皆為null)；reason與結果之failReason共用同一詞彙來源，'params'與'signal'不是settle事件之reason：輸入無效於啟動前即回報而無事件，被訊號終止者reason為'exit'；另含code為離開碼數字或null、signal為終止訊號字串或null)，'exit'時為樹殺後3秒仍未收到close而已強制定案之子進程(逾時者settle之reason為'stuck'，中止者為'abort')真正結束且管線皆已關閉(含pid；code為離開碼數字，因訊號結束者為null；signal為訊號名稱字串，非因訊號結束者為null)，於該次settle之後通知一次，按時收到close者沒有此事件；只表示子進程本身已結束，其衍生之行程可能仍在執行；未給opt.exitGraceMs者強制定案時不銷毀管線，衍生行程放開管線後才通知，故可能晚於其後之attempt與done；等候此事件不使本程序延後結束，'done'時為整個呼叫即將回傳(含n為實際嘗試次數、ok、reason：成功為'ok'，失敗為'spawn'(無法啟動子進程之同步錯誤)、'truncated'(離開碼0而輸出被丟棄且opt.failOnTruncated為true)、'enoent'(命令不存在)、'code2'(離開碼2)等不可重試者，'stopped'為opt.stopRetryIf或opt.beforeRetry中止重試，由opt.signal中止為'abort'(呼叫時已中止、等待重試期間中止者沒有執行中之嘗試，只有done而無settle)，其餘含maxRetries為0者為'exhausted')；command或opt.signal無效或opt不可讀而在啟動前即回報者無事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null</p></td>
         </tr>
 
     
@@ -51966,7 +51966,7 @@ test()
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，原樣轉交execCli(事件種類與語意同execCli.onTrace，如'attempt'、'retry'、'settle'、'done')，供測試以事件(而非等待時間)同步與診斷，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，原樣轉交execCli(事件種類與語意同execCli.onTrace，如'attempt'、'retry'、'settle'、'done'、'exit')，供測試以事件(而非等待時間)同步與診斷，預設null</p></td>
         </tr>
 
     
@@ -52052,7 +52052,7 @@ test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execCliJsonRpc.mjs.html">execCliJsonRpc.mjs</a>, <a href="execCliJsonRpc.mjs.html#line94">line 94</a>
+        <a href="execCliJsonRpc.mjs.html">execCliJsonRpc.mjs</a>, <a href="execCliJsonRpc.mjs.html#line95">line 95</a>
     </li></ul></dd>
     
 
@@ -52778,7 +52778,7 @@ test()
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，原樣轉交execCliSession，事件即其工作階段之事件(type為spawn、data、write、stop、grace、timeout、kill、settle，欄位與時機見execCliSession之opt.onTrace，其中write為每則請求或通知寫入stdin一次，timeout之ms為本函數之timeoutMs，stop與grace之ms為exitGraceMs)，本函數自身無計時器亦不另通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數；opt.onTrace屬性本身不可讀(getter拋錯)與onStderr相同，errorType為params，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，原樣轉交execCliSession，事件即其工作階段之事件(type為spawn、data、write、stop、grace、timeout、kill、settle、exit，欄位與時機見execCliSession之opt.onTrace，其中write為每則請求或通知寫入stdin一次，timeout之ms為本函數之timeoutMs，stop與grace之ms為exitGraceMs；exit只於子進程被強制定案後才真正結束時通知，可能晚於本函數之resolve)，本函數自身無計時器亦不另通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數；opt.onTrace屬性本身不可讀(getter拋錯)與onStderr相同，errorType為params，預設null</p></td>
         </tr>
 
     
@@ -52857,7 +52857,7 @@ Windows下npm全域安裝之命令為.cmd批次檔，內部經execCliCore.buildS
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execCliSession.mjs.html">execCliSession.mjs</a>, <a href="execCliSession.mjs.html#line93">line 93</a>
+        <a href="execCliSession.mjs.html">execCliSession.mjs</a>, <a href="execCliSession.mjs.html#line94">line 94</a>
     </li></ul></dd>
     
 
@@ -53580,7 +53580,7 @@ Windows下npm全域安裝之命令為.cmd批次檔，內部經execCliCore.buildS
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'write'時為一次寫入stdin定案(含ok為是否寫入成功、len為字元數；因已結束、已stop()或stdin不可寫而拒絕者len為null，已settle後之寫入不通知)，'stop'時為首次呼叫stop()而即將關閉stdin並起算寬限(含ms為exitGraceMs；已settle或未能spawn者不通知，重複呼叫不通知)，'grace'時為寬限期已到而子進程仍未退出，即將樹殺(含ms為exitGraceMs)，'timeout'時為timeoutMs整體逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺並起算killWaitMs(含pid、ms為killWaitMs)，'settle'時為工作階段即將定案而於onExit與stop()落定之前通知(含code為離開碼數字或null、signal為終止訊號字串或null、exited、timeout、killed、error字串，欄位同結果物件，exited為false代表樹殺後逾killWaitMs仍未退出)；輸入不可讀、command無效、spawn失敗者只有settle事件；opt.onTrace屬性本身不可讀(getter拋錯)與其他回調相同，視為輸入不可讀；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響工作階段，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'write'時為一次寫入stdin定案(含ok為是否寫入成功、len為字元數；因已結束、已stop()或stdin不可寫而拒絕者len為null，已settle後之寫入不通知)，'stop'時為首次呼叫stop()而即將關閉stdin並起算寬限(含ms為exitGraceMs；已settle或未能spawn者不通知，重複呼叫不通知)，'grace'時為寬限期已到而子進程仍未退出，即將樹殺(含ms為exitGraceMs)，'timeout'時為timeoutMs整體逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺並起算killWaitMs(含pid、ms為killWaitMs)，'settle'時為工作階段即將定案而於onExit與stop()落定之前通知(含code為離開碼數字或null、signal為終止訊號字串或null、exited、timeout、killed、error字串，欄位同結果物件，exited為false代表樹殺後逾killWaitMs仍未退出)，'exit'時為樹殺後逾killWaitMs仍未退出而已強制定案之子進程(settle之exited為false)真正結束且管線皆已關閉(含pid；code為離開碼數字，因訊號結束者為null；signal為訊號名稱字串，非因訊號結束者為null)，於settle之後通知一次，按時退出者沒有此事件；只表示子進程本身已結束，其衍生之行程可能仍在執行；衍生行程仍握著管線者於其放開後才通知；本程序之結束時刻不因等候此事件而改變；輸入不可讀、command無效、spawn失敗者只有settle事件；opt.onTrace屬性本身不可讀(getter拋錯)與其他回調相同，視為輸入不可讀；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響工作階段，預設null</p></td>
         </tr>
 
     
@@ -53902,7 +53902,7 @@ if (true) {
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="execProcess.mjs.html">execProcess.mjs</a>, <a href="execProcess.mjs.html#line100">line 100</a>
+        <a href="execProcess.mjs.html">execProcess.mjs</a>, <a href="execProcess.mjs.html#line103">line 103</a>
     </li></ul></dd>
     
 
@@ -54354,7 +54354,7 @@ if (true) {
                 </td>
             
 
-            <td class="description last"><p>輸入逾時毫秒數，須為有效數字且大於0至2147483647(計時器上限)之內，可帶小數，數字字串亦可，預設null表示不限制；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設null(不限時，不報錯、不夾至上限；Infinity不代表有限的逾時)；逾時觸發時會調用execProcessKillPid強制關閉子進程及其子孫程序，並reject回傳逾時訊息；樹殺後3秒仍未收到子進程之close(例如子進程已結束而其衍生之行程仍握著管線、或樹殺失敗而子進程仍存活)時，不再等待，逕以同樣之逾時訊息(已收到之輸出)reject並銷毀管線，onTrace之settle事件同為reason 'timeout'(code為null)；逾時為強制終止，子程序無從自行收尾，其暫存檔會留下：如單檔打包之程式(PyInstaller之onefile)執行時解開至系統暫存夾之資料夾(_MEI開頭)不會移除，須由呼叫端另行清理</p></td>
+            <td class="description last"><p>輸入逾時毫秒數，須為有效數字且大於0至2147483647(計時器上限)之內，可帶小數，數字字串亦可，預設null表示不限制；非預期(0、負數、Infinity、超過2147483647、'0x10'、包裝物件、非數字等)視為未給而改用預設null(不限時，不報錯、不夾至上限；Infinity不代表有限的逾時)；逾時觸發時會調用execProcessKillPid強制關閉子進程及其子孫程序，並reject回傳逾時訊息；樹殺後3秒仍未收到子進程之close(例如子進程已結束而其衍生之行程仍握著管線、或樹殺失敗而子進程仍存活)時，不再等待，逕以同樣之逾時訊息(已收到之輸出)reject並銷毀管線，onTrace之settle事件同為reason 'timeout'(code為null)，子進程其後真正結束時另有exit事件；逾時為強制終止，子程序無從自行收尾，其暫存檔會留下：如單檔打包之程式(PyInstaller之onefile)執行時解開至系統暫存夾之資料夾(_MEI開頭)不會移除，須由呼叫端另行清理，或給opt.useTmpFolder使其隨該次呼叫刪除</p></td>
         </tr>
 
     
@@ -54559,6 +54559,46 @@ if (true) {
 
         <tr>
             
+                <td class="name"><code>useTmpFolder</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Boolean</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>false</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入是否為本次子程序建立專用之暫存資料夾布林值，須恰為true才生效。為true時於系統暫存資料夾內建立名稱唯一之空資料夾，以環境變數TEMP與TMP(Windows)或TMPDIR(其他平台)給子程序，子程序結束後連同內容刪除，並於刪除處理完才resolve或reject；刪除失敗者重試至多約2秒，仍失敗不影響結果，只由onTrace之cleanup事件回報；逾時或中止後不再等待而逕行reject者(見opt.timeout)，待子程序真正結束時才刪除。opt.env已給同名變數者(Windows不分大小寫，值為undefined亦算已給)以opt.env為準而不建立資料夾；無法建立者不起子程序而reject(見回傳)。用於會在系統暫存資料夾留下檔案之程式，例如單檔打包之程式(PyInstaller之onefile)於逾時或中止時留下之_MEI資料夾。本程序於子程序結束之前就結束者(含被強制終止)，該資料夾會留下，其名稱以'wsemi-exec-'起首；衍生行程仍在使用其內檔案者亦可能刪不掉；只刪本次所建之資料夾，已被換成別的項目者不刪。預設false，不建立資料夾，子程序之環境變數不變</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
                 <td class="name"><code>onTrace</code></td>
             
 
@@ -54592,7 +54632,7 @@ if (true) {
                 </td>
             
 
-            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，事件不含args之內容；type為'spawn'時為子程序已建立(含mode為執行模式字串、pid為子程序pid數字，無pid者為null；exec模式之pid為shell之pid)，'data'時為收到stdout或stderr之一個chunk並已解碼(含which為'out'或'err'、bytes為chunk位元組數、text為解碼後字串，該chunk僅含尚未完整之多位元組序列時為空字串；於呼叫cbStdout、cbStderr之前通知)，'switch'時為codeCmd為'auto'之該串流首次遇到非utf-8位元組而改用系統字碼頁(含which、label為改用之解碼標籤；每串流至多一次，通知於觸發改判之那個data事件之前)，'timeout'時為已達opt.timeout而即將殺子進程(含ms為逾時毫秒數)，'kill'時為逾時或中止而即將調用execProcessKillPid殺整棵程序樹(含pid；不轉傳onTrace，其事件不混入本回調)，'settle'時為即將resolve或reject(含ok為是否resolve、reason為落定原因字串、code為子程序離開碼數字，因訊號結束或未執行至結束者為null；reason為'ok'代表離開碼0而resolve，'code'代表離開碼非0，'timeout'代表逾時，'abort'代表由opt.signal中止(code恆為null)，'signal'代表opt.signal無效，'spawn'代表無法啟動子程序(同步拋錯、error事件或取系統字碼頁失敗；error事件者其後node仍會發出之close不再通知，故每次呼叫至多一個settle)，'args'代表args無效(型別不符、元素無效或含NUL)，'prog'代表prog無效(非有效字串、含NUL、spawn模式含引號))；opt不可讀者(含onTrace屬性之getter拋錯)屬取得回調前之失敗，reject說明字串且不通知；事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null</p></td>
+            <td class="description last"><p>輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷，事件不含args之內容；type為'spawn'時為子程序已建立(含mode為執行模式字串、pid為子程序pid數字，無pid者為null；exec模式之pid為shell之pid)，'data'時為收到stdout或stderr之一個chunk並已解碼(含which為'out'或'err'、bytes為chunk位元組數、text為解碼後字串，該chunk僅含尚未完整之多位元組序列時為空字串；於呼叫cbStdout、cbStderr之前通知)，'switch'時為codeCmd為'auto'之該串流首次遇到非utf-8位元組而改用系統字碼頁(含which、label為改用之解碼標籤；每串流至多一次，通知於觸發改判之那個data事件之前)，'timeout'時為已達opt.timeout而即將殺子進程(含ms為逾時毫秒數)，'kill'時為逾時或中止而即將調用execProcessKillPid殺整棵程序樹(含pid；不轉傳onTrace，其事件不混入本回調)，'settle'時為即將resolve或reject(含ok為是否resolve、reason為落定原因字串、code為子程序離開碼數字，因訊號結束或未執行至結束者為null；reason為'ok'代表離開碼0而resolve，'code'代表離開碼非0，'timeout'代表逾時，'abort'代表由opt.signal中止(code恆為null)，'signal'代表opt.signal無效，'spawn'代表無法啟動子程序(同步拋錯、error事件或取系統字碼頁失敗；error事件者其後node仍會發出之close不再通知，故每次呼叫至多一個settle)，'args'代表args無效(型別不符、元素無效或含NUL)，'prog'代表prog無效(非有效字串、含NUL、spawn模式含引號)，'tmpFolder'代表opt.useTmpFolder為true而無法建立資料夾)，'exit'時為終止程序後3秒仍未收到close而已逕行reject者，其子程序真正結束(含pid；code為離開碼數字，因訊號結束者為null；signal為訊號名稱字串，非因訊號結束者為null)，於settle之後通知一次，按時收到close者沒有此事件；此事件只表示該子程序本身已結束，其衍生之行程可能仍在執行(子程序早已結束而衍生行程仍握著管線者，逕行reject並銷毀管線後隨即通知)；本程序先結束者不通知，等候此事件不使本程序延後結束，'cleanup'時為opt.useTmpFolder所建之資料夾已處理完(含ok為是否已不存在、code為失敗之錯誤碼字串，成功或失敗而無錯誤碼者為null、n為嘗試刪除之次數)，於settle之前通知，已逕行reject者於exit之後通知；opt不可讀者(含onTrace屬性之getter拋錯)屬取得回調前之失敗，reject說明字串且不通知；除逕行reject後之exit與cleanup外，事件皆於resolve或reject之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null</p></td>
         </tr>
 
     
@@ -54625,7 +54665,7 @@ if (true) {
 
         
 <div class="param-desc">
-    <p>回傳Promise，resolve回傳stdout與stderr依到達順序合併之字串，不另加換行，子程序自己的換行原樣保留；reject回傳錯誤訊息字串：離開碼非0時為<code>code[N]:\n訊息</code>，訊息為子程序之輸出，子程序因訊號結束時N為null；逾時為<code>timeout[Nms]:\n訊息</code>；由opt.signal中止者為signal.reason之原值(不一定是字串)；無法啟動子程序時(找不到執行檔、權限不足、非有效執行檔、參數過長、系統資源用盡等)為<code>spawn[錯誤碼]:\n訊息</code>，Node原生錯誤(帶錯誤碼者)之訊息改為固定詞彙加錯誤碼<code>operation failed (code ENOENT)</code>，不含執行檔路徑、args與環境變數之內容(V20)；cwd不存在或非資料夾時訊息為<code>invalid cwd: must be an existing folder</code>，Windows上過長時為<code>invalid cwd: must not be longer than 258 characters on Windows</code>；子程序執行中其stdout或stderr管線讀取失敗(罕見)時輸出已不完整，以失敗落定並結束子程序；prog無效(非有效字串、含NUL、spawn模式含引號)、args無效(型別不符、元素無效、含NUL)時為固定說明字串(格式見prog與args參數，不含其值)，皆於建立子程序之前；opt.signal無效時為<code>invalid opt.signal: must be an AbortSignal</code>；opt不可讀(opt或其選項值之getter拋錯、已撤銷之Proxy等)時為固定說明字串<code>invalid opt: must be a readable object</code>(不含呼叫端所拋出之文字)；本函數不同步拋錯</p>
+    <p>回傳Promise，resolve回傳stdout與stderr依到達順序合併之字串，不另加換行，子程序自己的換行原樣保留；reject回傳錯誤訊息字串：離開碼非0時為<code>code[N]:\n訊息</code>，訊息為子程序之輸出，子程序因訊號結束時N為null；逾時為<code>timeout[Nms]:\n訊息</code>；由opt.signal中止者為signal.reason之原值(不一定是字串)；無法啟動子程序時(找不到執行檔、權限不足、非有效執行檔、參數過長、系統資源用盡等)為<code>spawn[錯誤碼]:\n訊息</code>，Node原生錯誤(帶錯誤碼者)之訊息改為固定詞彙加錯誤碼<code>operation failed (code ENOENT)</code>，不含執行檔路徑、args與環境變數之內容(V20)；cwd不存在或非資料夾時訊息為<code>invalid cwd: must be an existing folder</code>，Windows上過長時為<code>invalid cwd: must not be longer than 258 characters on Windows</code>；子程序執行中其stdout或stderr管線讀取失敗(罕見)時輸出已不完整，以失敗落定並結束子程序；prog無效(非有效字串、含NUL、spawn模式含引號)、args無效(型別不符、元素無效、含NUL)時為固定說明字串(格式見prog與args參數，不含其值)，皆於建立子程序之前；opt.signal無效時為<code>invalid opt.signal: must be an AbortSignal</code>；opt.useTmpFolder為true而無法建立資料夾時為<code>tmpFolder[錯誤碼]:\ncan not create a temporary folder for the child process</code>，不起子程序；opt不可讀(opt或其選項值之getter拋錯、已撤銷之Proxy等)時為固定說明字串<code>invalid opt: must be a readable object</code>(不含呼叫端所拋出之文字)；本函數不同步拋錯</p>
 </div>
 
 
@@ -55169,7 +55209,7 @@ if (true) {
 清單之完整性依子指令之離開碼與逐列解析(Windows另核對尾標筆數)；procps設有LIBPROC_HIDE_KERNEL者不列核心執行緒
 子指令不經shell、Windows隱藏視窗(windowsHide)、逾時即強制結束</p>
 <p>清單為一次查詢之快照；失敗不以部分清單代替：指令無法啟動、逾時、離開碼非0、輸出不完整或任一列無法解析、清單為空(至少應含查詢者本身)皆reject</p>
-<p>欄位：pid、ppid為整數；name為映像名稱(Windows如'node.exe'，其中pid為0者為'System Idle Process'；Linux之comm取至多15字元(核心執行緒除外，如'kworker/u16:4-ext4-rsv-conversion'較長)；macOS取comm之完整路徑之檔名，comm亦可能為程序自訂之argv[0]或'(名稱)'形式)；不提供命令列；startMs為起始時間之毫秒時間戳，系統未提供者為null，Linux/macOS只到秒(Linux之ps以取整秒之開機時刻換算，可比實際早近2秒)；memBytes為常駐記憶體位元組數(Windows之工作集，Linux/macOS之rss)；cpuMs為使用者與核心之累計CPU時間毫秒(ps之time於Linux只到秒)
+<p>欄位：pid、ppid為整數；name為映像名稱(Windows如'node.exe'，其中pid為0者為'System Idle Process'；Linux之comm取至多15字元(核心執行緒除外，如'kworker/u16:4-ext4-rsv-conversion'較長)，comm為主執行緒之名稱而node 24起一律為'MainThread'，故該名稱者改取執行檔之檔名(如'node'；讀不到者，如他人之行程，仍為'MainThread'；給opt.exec者不改)；macOS取comm之完整路徑之檔名，comm亦可能為程序自訂之argv[0]或'(名稱)'形式)；不提供命令列；startMs為起始時間之毫秒時間戳，系統未提供者為null，Linux/macOS只到秒(Linux之ps以取整秒之開機時刻換算，可比實際早近2秒)；memBytes為常駐記憶體位元組數(Windows之工作集，Linux/macOS之rss)；cpuMs為使用者與核心之累計CPU時間毫秒(ps之time於Linux只到秒)
 判斷父子關係時須注意：Windows之ppid於父程序結束後仍留在子程序上而PID會回收，須另以startMs確認子程序不早於父程序</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/execProcessList.test.mjs">Github</a></p></li></ul></dd>
     
@@ -56350,7 +56390,7 @@ if (true) {
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="filepathToTree.mjs.html">filepathToTree.mjs</a>, <a href="filepathToTree.mjs.html#line694">line 694</a>
+        <a href="filepathToTree.mjs.html">filepathToTree.mjs</a>, <a href="filepathToTree.mjs.html#line695">line 695</a>
     </li></ul></dd>
     
 
@@ -58709,13 +58749,14 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>使用stream從檔案讀utf8文字</p>
+<p>line事件為同步派發，不等候監聽器：監聽器為async函數時，其內之await不會使後續各列暫停，close亦可能早於各監聽器完成。須逐列等候(如逐列寫入資料庫)或讀到某列即停止者，改用Node內建之node:readline/promises以for await逐列讀取(見下方範例二)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsBuildReadStreamText.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsBuildReadStreamText.mjs.html">fsBuildReadStreamText.mjs</a>, <a href="fsBuildReadStreamText.mjs.html#line75">line 75</a>
+        <a href="fsBuildReadStreamText.mjs.html">fsBuildReadStreamText.mjs</a>, <a href="fsBuildReadStreamText.mjs.html#line107">line 107</a>
     </li></ul></dd>
     
 
@@ -58762,7 +58803,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>need test in nodejs.let test = async () => {    let ms = []    let fdt = './_test_fsBuildReadStreamText'    fsCreateFolder(fdt) //創建臨時任務資料夾    let fn = 't1.txt'    let fp = `${fdt}/${fn}`    fs.writeFileSync(fp, `abc測試中文def123xyz`, 'utf8')    let ev = fsBuildReadStreamText(fp)    ev.on('create', () => {        console.log('create')        ms.push({ 'create': '' })    })    ev.on('line', (line) => {        console.log('line', line)        ms.push({ line })    })    let pm = genPm()    ev.on('close', () => {        console.log('close')        pm.resolve()        ms.push({ 'close': '' })    })    await pm    fsDeleteFolder(fdt) //刪除臨時任務資料夾    console.log('ms', ms)    return ms}await test()// create// line abc// line 測試中文// line def123xyz// close// ms [//   { create: '' },//   { line: 'abc' },//   { line: '測試中文' },//   { line: 'def123xyz' },//   { close: '' }// ]</code></pre>
+    <pre class="prettyprint"><code>need test in nodejs.let test = async () => {    let ms = []    let fdt = './_test_fsBuildReadStreamText'    fsCreateFolder(fdt) //創建臨時任務資料夾    let fn = 't1.txt'    let fp = `${fdt}/${fn}`    fs.writeFileSync(fp, `abc測試中文def123xyz`, 'utf8')    let ev = fsBuildReadStreamText(fp)    ev.on('create', () => {        console.log('create')        ms.push({ 'create': '' })    })    ev.on('line', (line) => {        console.log('line', line)        ms.push({ line })    })    let pm = genPm()    ev.on('close', () => {        console.log('close')        pm.resolve()        ms.push({ 'close': '' })    })    await pm    fsDeleteFolder(fdt) //刪除臨時任務資料夾    console.log('ms', ms)    return ms}await test()// create// line abc// line 測試中文// line def123xyz// close// ms [//   { create: '' },//   { line: 'abc' },//   { line: '測試中文' },//   { line: 'def123xyz' },//   { close: '' }// ]//範例二: 逐列等候, 並於讀到指定之列即停止import fs from 'fs'import readline from 'node:readline/promises'let test2 = async () => {    let fdt = './_test_fsBuildReadStreamText2'    fsCreateFolder(fdt)    let fp = `${fdt}/t1.txt`    fs.writeFileSync(fp, 'abc\nstop\nxyz\n', 'utf8')    let stream = fs.createReadStream(fp, { encoding: 'utf8' })    let rl = readline.createInterface({ input: stream, crlfDelay: Infinity })    let ls = []    for await (let line of rl) {        if (line === 'stop') {            break //離開迴圈即關閉rl        }        await delay(10) //下一列會等候本列完成        ls.push(line)    }    stream.destroy() //提早離開者須自行關閉stream    fsDeleteFolder(fdt)    console.log(ls)    return ls}await test2()// => [ 'abc' ]</code></pre>
 
 
 
@@ -59003,7 +59044,7 @@ end()結束stream，回傳Promise，於stream關閉(close)後resolve，未create
 <p>判定依序為：
 ① 字面：同chkPath(fp, name, { nonBlank: true, file: true })，即非空白字串、不含純空白之段、不含NUL、不以'/'或反斜線結尾、最末段為合法之單一檔名(各平台皆套Windows之嚴格規則)、Windows上層各段不含控制字元與&lt;&gt;:&quot;|?*、不含孤立之代理碼元、非根與裝置命名空間等；不合回chkPath之訊息
 ② Windows上任一段以點或半形空白結尾，或為不含副檔名之保留裝置名(NUL、CON等)：'invalid <name>: must not contain a name that is reserved on Windows or ends with a dot or space'(寫入類函數亦拒收此類路徑，不論該項目是否已存在)
-③ 最末段檔名超過平台上限(Windows為255個UTF-16碼元，其他平台為255個UTF-8位元組)：'invalid <name>: file name too long'；opt.nameMax為false時不檢查
+③ 最末段檔名超過平台上限(Windows為255個UTF-16碼元，其他平台為255個UTF-8位元組)：'invalid <name>: file name too long'；opt.nameMax為false時不檢查，但其他平台之作業系統於取狀態時即以檔名過長拒絕，此時依⑧
 ④ 既存之一般檔，或跟進連結後為一般檔之連結：''
 ⑤ 既存之資料夾、指向資料夾之連結(含junction)、FIFO、裝置檔、socket，以及跟進不到之連結(懸空、循環、權限不足等，不論錯誤碼)：'invalid <name>: must be a file or not exist'
 ⑥ 不存在，且最近之既存上層(跟進連結)為資料夾：''(上層資料夾不存在者由寫入函數建立)
@@ -60381,13 +60422,14 @@ test()
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs清空資料夾</p>
 <p>Windows上不建立名稱以點或半形空白結尾、或為不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)之資料夾(路徑之任一段皆同)，其不存在時回傳error為說明字串'invalid fd: must not contain a name that is reserved on Windows or ends with a dot or space'；任一段含控制字元或&lt;&gt;:&quot;|?<em>者(磁碟代號、UNC之伺服器名與分享名、\?\前綴除外)同，訊息為'invalid fd: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'；含孤立代理碼元之路徑(各平台)同，訊息為'invalid fd: must not contain a lone surrogate'；既存者仍可清空。其他平台不受此限</p>
+<p>非Windows之系統上，路徑於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，與其他程式一致</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCleanFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCleanFolder.mjs.html">fsCleanFolder.mjs</a>, <a href="fsCleanFolder.mjs.html#line96">line 96</a>
+        <a href="fsCleanFolder.mjs.html">fsCleanFolder.mjs</a>, <a href="fsCleanFolder.mjs.html#line98">line 98</a>
     </li></ul></dd>
     
 
@@ -60712,13 +60754,14 @@ test()
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs清空資料夾</p>
 <p>Windows上不建立名稱以點或半形空白結尾、或為不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)之資料夾(路徑之任一段皆同)，其不存在時回傳error為說明字串'invalid fd: must not contain a name that is reserved on Windows or ends with a dot or space'；任一段含控制字元或&lt;&gt;:&quot;|?<em>者(磁碟代號、UNC之伺服器名與分享名、\?\前綴除外)同，訊息為'invalid fd: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'；含孤立代理碼元之路徑(各平台)同，訊息為'invalid fd: must not contain a lone surrogate'；既存者仍可清空。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台</p>
+<p>非Windows之系統上，路徑於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，與其他程式一致</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCleanFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCleanFolderCore.mjs.html">fsCleanFolderCore.mjs</a>, <a href="fsCleanFolderCore.mjs.html#line31">line 31</a>
+        <a href="fsCleanFolderCore.mjs.html">fsCleanFolderCore.mjs</a>, <a href="fsCleanFolderCore.mjs.html#line34">line 34</a>
     </li></ul></dd>
     
 
@@ -61085,13 +61128,14 @@ test()
 <p>目標與來源為同一檔(兩路徑字串相同，或跟進連結後dev與ino相同；含目標經連結、硬連結或其他寫法到達來源者)時回成功而不寫入。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫(細節見fsCopyFileCore)</p>
 <p>目標已存在且為他檔之硬連結(連結數大於1，與來源非同一檔)時，先移除目標此一名稱再寫入新檔，其他硬連結之內容不變(R-FS-HARDLINK-01)；目標本身為符號連結者照舊經連結寫入其指向。詳見fsCopyFileCore</p>
 <p>Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpTar: must be a file path'，上層資料夾名之訊息為'invalid fpTar: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpTar: must not contain a lone surrogate'</p>
+<p>路徑寫法之檢查(非空字串、不含NUL、以點或半形空白結尾之名稱、保留裝置名等)先於任何opt.fs之呼叫：寫法無效者不呼叫opt.fs之任何函數即回傳error</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFile.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCopyFile.mjs.html">fsCopyFile.mjs</a>, <a href="fsCopyFile.mjs.html#line107">line 107</a>
+        <a href="fsCopyFile.mjs.html">fsCopyFile.mjs</a>, <a href="fsCopyFile.mjs.html#line109">line 109</a>
     </li></ul></dd>
     
 
@@ -63154,13 +63198,15 @@ test()
 <p>任何寫入之前先以實際路徑判定來源與目標：兩者相同或互相包含(含經連結、大小寫不同寫法等到達；目標尚不存在者取其最近之既存上層)回傳error，其訊息為'invalid fpTar: must not be the same as, inside, or contain fpSrc'(code：'EINVAL')，不寫入任何項目
 來源任一層含連結(符號連結、Windows之junction)回傳error，其訊息為'invalid fpSrc: must not contain a link'(code：'EINVAL')；寫入目標之對應路徑(fpTar本身除外)含連結回傳error，其訊息為'invalid copy target: must not be or cross a link inside fpTar'(code：'EINVAL')；兩者皆於任何寫入之前判定，不把連結建到目標。目標與來源為同一檔(dev與ino相同，不論連結數)者不寫入(視為已同步；磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫)；覆寫目標內連結數大於1之其他檔案(硬連結)時先移除該目標路徑再寫入，其他硬連結不受影響，該目標檔成為新檔(細節見fsCopyFolderCore)</p>
 <p>Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid fpTar: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpTar: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，fpSrc與fpTar之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，回傳error，其訊息為'invalid fpSrc: must be an existing folder'(code：'ENOENT')；目標回傳error，其訊息為'invalid fpTar: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立</p>
+<p>路徑寫法之檢查(非空字串、不含NUL、以點或半形空白結尾之名稱、保留裝置名等)先於任何opt.fs之呼叫：寫法無效者不呼叫opt.fs之任何函數即回傳error</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCopyFolder.mjs.html">fsCopyFolder.mjs</a>, <a href="fsCopyFolder.mjs.html#line222">line 222</a>
+        <a href="fsCopyFolder.mjs.html">fsCopyFolder.mjs</a>, <a href="fsCopyFolder.mjs.html#line226">line 226</a>
     </li></ul></dd>
     
 
@@ -63608,13 +63654,14 @@ test()
 覆寫既存目標檔之前以dev與ino({ bigint: true })比對來源與目標，兩者為同一檔(不論連結數，含目標經不同路徑到達來源本身者)時不寫入，視為已同步；注入之opt.fs取不到ino(未回傳或為0)者無法判定，照常覆寫；忽略{ bigint: true }而回Number識別碼者照樣比對(超過2^53之識別碼可能使不同檔被視為同一檔，結果為不寫入)。磁碟區層級之複本(陰影複本、整顆複製之磁碟)可能識別碼相同而內容不同，此時視為同一檔而不寫
 覆寫目標內連結數(nlink)大於1之檔案(硬連結)時，先移除該目標路徑再寫入：其他硬連結之內容與屬性不變，該目標檔成為新檔(檔案識別碼、建立時間、權限、擁有者與ACL依新檔，唯讀屬性不保留舊值；原唯讀者亦被取代)</p>
 <p>Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid fpTar: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpTar: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，fpSrc與fpTar之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，回傳error，其訊息為'invalid fpSrc: must be an existing folder'(code：'ENOENT')；目標回傳error，其訊息為'invalid fpTar: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立。注入之opt.path未提供sep者不作本段之處理；注入之opt.fs未提供readlinkSync者，連結之後之'..'仍先依字面消去</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCopyFolderCore.mjs.html">fsCopyFolderCore.mjs</a>, <a href="fsCopyFolderCore.mjs.html#line461">line 461</a>
+        <a href="fsCopyFolderCore.mjs.html">fsCopyFolderCore.mjs</a>, <a href="fsCopyFolderCore.mjs.html#line472">line 472</a>
     </li></ul></dd>
     
 
@@ -64132,13 +64179,14 @@ test()
 <p>複製中途中止或失敗時，目標不會是新舊混雜或複製一半之資料夾(fsCopyFolder逐檔寫入目標，失敗時已寫入之檔保留)。目標已存在時：opt.overwrite非true回傳error，其訊息為'invalid fpTar: must not already exist'(code：'EEXIST')(本函數不合併)；opt.overwrite為true時整份取代既存之實體資料夾(舊目標先改名移開、新資料夾改名就位、刪除舊目標；就位失敗則移回舊目標)，目標為檔案、連結或特殊項目者回傳error，其訊息為'invalid fpTar: must be a folder or not exist'(code：'ENOTDIR')。來源與目標相同或互相包含、來源含連結者皆於寫入前拒收(同fsCopyFolder之訊息)</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；重試用盡即回傳error，目標維持原內容。任何失敗路徑皆清除暫存資料夾；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。暫存資料夾與移開之舊目標於清除前比對建立時或判定種類時所記之dev與ino，已被他方換成另一項目(另一實體資料夾、連結、檔案等)或取不到識別者不刪除而記入leftovers(fail-closed；被換掉者訊息為'not removed: the folder was replaced by another entry')；就位前與移回前亦比對，暫存資料夾已被換掉者不就位(error為'not committed: the folder was replaced by another entry')、移開之舊目標已被換掉者不移回(leftovers之'not restored: the folder was replaced by another entry')；就位前與移回前另重判目標之種類，目標於其間被他方放入項目者不就位(error為目標已存在或種類不合，同入口之檢查)、不移回(leftovers之'not restored: the target already exists')，不蓋掉他方之項目。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsCopyFolderSafeCore</p>
 <p>Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid fpTar: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpTar: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，fpSrc與fpTar之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，回傳error，其訊息為'invalid fpSrc: must be an existing folder'(code：'ENOENT')；目標回傳error，其訊息為'invalid fpTar: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCopyFolderSafe.mjs.html">fsCopyFolderSafe.mjs</a>, <a href="fsCopyFolderSafe.mjs.html#line61">line 61</a>
+        <a href="fsCopyFolderSafe.mjs.html">fsCopyFolderSafe.mjs</a>, <a href="fsCopyFolderSafe.mjs.html#line63">line 63</a>
     </li></ul></dd>
     
 
@@ -64666,13 +64714,14 @@ test()
 <p>暫存資料夾於建立後、既存之舊目標於判定為實體資料夾時(移開之前)，即以lstatSync({ bigint: true })記其dev與ino；清除前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同，或已非實體資料夾〔被換成連結(含junction)、檔案等〕；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。就位(commit)與移回(restore)亦於每次嘗試之rename前(該次attempt事件之後)重取比對：暫存資料夾已被他方換掉者不就位而回傳error，其訊息為'not committed: the folder was replaced by another entry'(code：'E_REPLACED')(他方之項目不搬到目標，其後之清除依上述比對不刪而記入leftovers)；移開之舊目標已被他方換掉者不移回而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者就位與移回時不比對(照常改名；改名不刪除任何內容，故不比照清除之fail-closed)。就位與移回亦於每次嘗試之rename前以lstatSync重判目標之種類(就位時先於識別之比對，移回時後於之)(第805項②，同fsCopyFileSafe之就位)：目標於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位，error同入口檢查(opt.overwrite非true或放入者為實體資料夾：'invalid fpTar: must not already exist'，未移開者非本次判定之目標而不取代；opt.overwrite為true而放入者為檔案、連結或特殊項目：'invalid fpTar: must be a folder or not exist')，不重試(Windows之rename可把資料夾改名蓋掉既存之檔案，遇資料夾、junction回EPERM，皆不得當成占用而重試)；移回時目標已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers，訊息'not restored: the target already exists'(移開之舊目標留在其暫存名，目標為他方之項目，error仍為commit之錯誤)。比對與重判只縮小、不能消除路徑式操作之競態(比對、重判與改名、刪除之間)</p>
 <p>已知限制：目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者回傳該錯誤，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；就位前之重判與rename之間目標才出現者，Windows回EPERM(重試時重判即以上述種類訊息失敗)，其他平台之rename可取代空資料夾；舊目標之移開(backup)至本次新取之暫存名，不重判該暫存名(名稱含行程pid、時間與隨機碼)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
 <p>Windows上，fpTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fpTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid fpTar: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpTar: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，fpSrc與fpTar之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，回傳error，其訊息為'invalid fpSrc: must be an existing folder'(code：'ENOENT')；目標回傳error，其訊息為'invalid fpTar: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立。注入之opt.path未提供sep者不作本段之處理；注入之opt.fs未提供readlinkSync者，連結之後之'..'仍先依字面消去</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsCopyFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsCopyFolderSafeCore.mjs.html">fsCopyFolderSafeCore.mjs</a>, <a href="fsCopyFolderSafeCore.mjs.html#line170">line 170</a>
+        <a href="fsCopyFolderSafeCore.mjs.html">fsCopyFolderSafeCore.mjs</a>, <a href="fsCopyFolderSafeCore.mjs.html#line177">line 177</a>
     </li></ul></dd>
     
 
@@ -68757,13 +68806,14 @@ test()
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除資料夾</p>
+<p>非Windows之系統上，路徑於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，與其他程式一致</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDeleteFolder.mjs.html">fsDeleteFolder.mjs</a>, <a href="fsDeleteFolder.mjs.html#line78">line 78</a>
+        <a href="fsDeleteFolder.mjs.html">fsDeleteFolder.mjs</a>, <a href="fsDeleteFolder.mjs.html#line80">line 80</a>
     </li></ul></dd>
     
 
@@ -69087,13 +69137,14 @@ test()
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs刪除資料夾</p>
+<p>非Windows之系統上，路徑於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，與其他程式一致</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsDeleteFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsDeleteFolderCore.mjs.html">fsDeleteFolderCore.mjs</a>, <a href="fsDeleteFolderCore.mjs.html#line28">line 28</a>
+        <a href="fsDeleteFolderCore.mjs.html">fsDeleteFolderCore.mjs</a>, <a href="fsDeleteFolderCore.mjs.html#line31">line 31</a>
     </li></ul></dd>
     
 
@@ -72989,21 +73040,22 @@ await test()
 <p>取得順序: ①快取: 位置為&lt;快取&gt;/<sha256>/<name>(內容定址, sha256為最終檔之值, 壓縮檔者為extract之值), 快取資料夾為opt.cacheDir, 否則環境變數W_BIN_CACHE時為&lt;W_BIN_CACHE&gt;/<pkg>, 否則&lt;opt.pkgRoot&gt;/bin-cache; 命中亦校驗大小與SHA-256, 本行程內已校驗且檔案識別(裝置、inode、大小、修改與變更時間)未變者不重複雜湊, 不符者刪除(識別未變才刪)後重新取得。②鏡像: opt.mirror, 否則環境變數W_BIN_MIRROR, 為本地資料夾或http(s)基底網址, 結構為&lt;鏡像&gt;/<pkg>/<sha256>/<name>; 壓縮檔者先找解出之最終檔, 再找壓縮檔(<name>為其path或url之最後一段)或各分割檔; 鏡像之檔不符清單即拒用(不留檔)並續找下一來源。③GitHub或廠商網址(離線時不連)。任何來源皆經fsDownloadFileVerify之暫存檔、校驗、原子更名寫入, 不讀到半檔。檔案組: 位置為&lt;快取&gt;/&lt;組識別&gt;/<path>, 組識別為組內各檔依path排序(字串之碼位順序)後逐行'<sha256>  <path>\n'(同sha256sum之輸出)串接之SHA-256(64碼小寫); 快取命中須組資料夾(非連結)內清單所列之每檔皆為一般檔案且大小與SHA-256符合(只校驗清單所列之檔), 任一檔不符(竄改、缺、非一般檔案)即整組重取: 依序為鏡像之組資料夾&lt;鏡像&gt;/<pkg>/&lt;組識別&gt;/<path>(逐檔; 本地鏡像無組資料夾時略過)、各直接來源檔(鏡像<sha256>/&lt;path之最後一段&gt; → GitHub或廠商網址)、壓縮檔之成員(壓縮檔或各分割: 鏡像 → GitHub或廠商網址, 只解出尚缺之成員, 成員多時分批執行tar, 逐檔校驗), 全部於本次暫存夾內備妥並逐檔校驗後才以一次更名整組原子發布; 不符之舊組於發布時才被替換(移入暫存夾後隨之刪除, 使用中而移不走為E_RENAME), 取得失敗時舊組原樣保留且不回傳; 他方已先發布且整組校驗通過者採用之。</p>
 <p>離線: opt.offline, 否則環境變數W_BIN_OFFLINE為1或true時, 只用快取與鏡像, 缺檔時reject E_OFFLINE_MISSING, 訊息列出每個缺檔之名稱與準備方法(連網機器設W_BIN_CACHE為一資料夾後呼叫ensureBins(), 再把該資料夾帶入設為W_BIN_MIRROR), 不帶路徑、網址與雜湊值(V20), 各缺檔之sha256、大小、應放之快取與鏡像完整路徑、來源網址見錯誤物件之missing, 其為<a href="bundle%E6%96%BC%E5%96%AE%E4%B8%80%E6%AA%94%E7%82%BAnull">{ name, sha256, size, cachePath, mirrorPath, url, member, archive, parts, reasons, bundle }</a>。檔案組缺任何一檔時列出全組(須整組備妥): 其項之sha256為null、size為全組總大小、cachePath與mirrorPath為組資料夾, bundle為{ id, files: [{ path, sha256, size, missing(本次未取得), cachePath, mirrorPath, url, archive(壓縮檔之索引或-1) }], archives: [{ archive, parts, assembled, members }] }。離線缺檔時不留下本次新建之空資料夾(規則帳本R-BIN-ENSURE-01規則10、20): 只有離線且有鏡像者會建資料夾而須清除(離線且無鏡像者不建任何資料夾, 亦不清除, 不會刪到他程序正在使用之夾); 該檔之<sha256>夾(或檔案組之組資料夾)只在持有該單位之鎖時清除(他程序取得同一單位必先持鎖), 快取資料夾與其上層於reject前只刪空夾, 他程序「建快取資料夾後建其內之夾」遇其被刪(ENOENT)即重建再試, 故先離線試取、缺檔再連網之寫法不會使並行之他程序失敗或不加鎖。</p>
 <p>主幹模式(mode為floating): 先取主幹清單(opt.floatingManifestUrl, 否則https://raw.githubusercontent.com/<repo>/master/<manifestPath>, 上限1MB, 時限同opt.stallMs), 同樣檢核schema且須為同一pkg與repo; 成功時其副本存於&lt;快取&gt;/manifest-last.json(紀錄, 不作為校驗依據); 失敗(含離線、無效)時, 有鏡像者先用鏡像之&lt;鏡像&gt;/<pkg>/manifest-last.json(鏡像管理者寫入之主幹清單原文, 信任錨為鏡像管理者; 同樣檢核, 上限1MB, 離線時http鏡像不追隨重導; 規格M5、F5), 無或拒用時用傳入之基準清單; 快取夾之副本只作紀錄, 不作退路(F6)。取得之檔(含解出、組合之檔)與清單不符(E_HASH_MISMATCH、E_SIZE_MISMATCH)、非離線且本次採用之清單亦為主幹模式時重取一次主幹清單再試(規格M5、F7, CDN約5分鐘不同步): raw.githubusercontent.com之CDN快取鍵不含查詢字串且不理會no-cache(2026-10-29實測), 故以https://api.github.com/repos/<repo>/commits/master(Accept: application/vnd.github.sha)解析主幹之提交, 改取該提交之清單, 其無commit之自有檔亦取自該提交; opt.floatingManifestUrl在https://raw.githubusercontent.com/<repo>/master/之下者同樣改取該提交之同一路徑, 其他分支或路徑者重取同一網址(不繞開CDN); 重取失敗時以原錯誤失敗, 重取後仍不符則以其錯誤失敗。主幹清單之信任錨為GitHub主幹(規格M5), 故opt.floatingManifestUrl只能是https://raw.githubusercontent.com/<repo>/之下(同一repo, 可改分支或路徑, 否則E_ARG), 套件之ensureBins不應轉傳使用者之值。</p>
-<p>壓縮檔: 於快取夾內本次專用之暫存夾(.work-<pid>-&lt;亂數&gt;)取得壓縮檔(或各分割檔各自校驗後依序組合並校驗assembled), 以tar解出成員(Windows為<SystemRoot>\System32\tar.exe即bsdtar, 其他系統為bsdtar或tar, zip須bsdtar[GNU tar不能解zip], tgz則bsdtar或GNU tar皆可, 格式由tar依內容辨識, 清單之type為宣告壓縮檔之類型[分割檔組合後之暫存檔名依之為assembled.zip或assembled.tgz], 參數皆為暫存夾內之相對路徑, 成員前加--, 只解出清單所列之成員[壓縮檔內其餘項目不解出; 成員路徑如build/Release/canvas.node, 不得含./段, 壓縮檔之項目若帶./前綴, bsdtar仍可比對, GNU tar比對不到而為E_EXTRACT, 故該類壓縮檔須有bsdtar], tgz因無法跳讀, 成員多而分批時每批各自自頭解壓縮), 解出之檔須為一般檔案[符號連結、資料夾、不在壓縮檔內者為E_EXTRACT]且符合extract之大小與SHA-256, 才原子移入快取; 暫存夾於結束時刪除, 刪不掉者(含下載核心刪不掉之暫存檔、主幹清單副本之暫存檔)列於結果之leftovers(不可列舉之屬性; 失敗時為錯誤物件之leftovers; 共用同一次取得者皆得到)。解壓時限同opt.totalMs, 逾時終止後等其結束至多5秒, 仍未結束則保留暫存夾並列入leftovers。解壓失敗為E_EXTRACT。</p>
+<p>壓縮檔: 於快取夾內本次專用之暫存夾(.work-<pid>-&lt;亂數&gt;)取得壓縮檔(或各分割檔各自校驗後依序組合並校驗assembled), 以tar解出成員(Windows為<SystemRoot>\System32\tar.exe即bsdtar, 其他系統為bsdtar或tar, zip須bsdtar[GNU tar不能解zip], tgz則bsdtar或GNU tar皆可, 格式由tar依內容辨識, 清單之type為宣告壓縮檔之類型[分割檔組合後之暫存檔名依之為assembled.zip或assembled.tgz], 參數皆為暫存夾內之相對路徑, 成員前加--, 只解出清單所列之成員[壓縮檔內其餘項目不解出; 成員路徑如build/Release/canvas.node, 不得含./段, 壓縮檔之項目若帶./前綴, bsdtar仍可比對, GNU tar比對不到而為E_EXTRACT, 故該類壓縮檔須有bsdtar], tgz因無法跳讀, 成員多而分批時每批各自自頭解壓縮), 解出之檔須為一般檔案[符號連結、資料夾、不在壓縮檔內者為E_EXTRACT]且符合extract之大小與SHA-256, 才原子移入快取; 暫存夾於結束時刪除, 刪不掉者(含下載核心刪不掉之暫存檔、主幹清單副本之暫存檔)列於結果之leftovers(不可列舉之屬性; 失敗時為錯誤物件之leftovers; 共用同一次取得者皆得到)。解壓時限同opt.totalMs, 逾時終止後等其結束至多5秒, 仍未結束則保留暫存夾並列入leftovers。解壓失敗為E_EXTRACT; 非Windows之系統沒有bsdtar而改用tar解zip, 或沒有gzip而以GNU tar解tgz致失敗者, 訊息另列出缺少之程式與可安裝之套件(精簡之Linux容器常沒有bsdtar, 如Debian系須安裝libarchive-tools)。</p>
 <p>清單與選項之字串一律須為原始字串(包裝物件new String與new Boolean不接受), 檢查之值即使用之值。離線時http(s)鏡像之重導不追隨(視為拒用)。</p>
 <p>併發: 同程序內同一最終檔且來源設定相同之併發呼叫共用同一次取得(其onProgress只通知最先呼叫者)。跨程序(及同程序內來源設定不同而不共用者)以快取資料夾內之鎖只取得一次(規則帳本R-BIN-ENSURE-01規則19): 同一快取資料夾內同一取得單位(單一檔之<sha256>/<name>、檔案組之組識別)於快取未命中時取得鎖, 位置為&lt;快取&gt;/.lock-&lt;鍵&gt;(鍵為'f/<sha256>/<name>'或'b/&lt;組識別&gt;'[Windows轉小寫]之SHA-256前32碼), 為資料夾, 內含owner.json記持有者{ v: 1, pid, host, at(起始時刻毫秒), limitMs(持有上限), token }, 先於暫存資料夾寫好紀錄再一次更名放入(建立為原子, 已存在時更名失敗); 持鎖期間下載(含鏡像)、組合分割檔、解壓、校驗、發布, 成功、失敗、例外皆釋放(確認仍為本次之鎖才移走後刪除); 其他程序等候(檢查間隔50毫秒起漸增至1秒), 鎖釋放後重新檢查快取, 命中即用而不再下載, 未命中(持有者失敗)則自行取得; 可接手之鎖: 持有者已不在(本機PID不存在; 持有者與本程序之主機名[環境變數COMPUTERNAME或HOSTNAME]皆可取得且不同時不查PID)、持有逾其紀錄之上限、或紀錄無法解析且逾5秒, 以排他建立之接手標記使同一個鎖只有一個程序接手, 移走後核對確為所判定之鎖才刪除; 上限(持有與等候皆同)依本單位可能之下載次數(有鏡像者每個來源另加1次, 檔案組另加鏡像之組資料夾逐檔各1次)×opt.totalMs、解壓批數×(opt.totalMs＋5秒)與寬裕(opt.totalMs與60秒之小者)推得(opt.totalMs為每次下載之整體上限, 已含opt.maxAttempts之各次嘗試與重試間隔), 等候逾上限(每換一個持有者重新起算)reject E_LOCK_TIMEOUT; 離線且無鏡像者(無來源可取)只等候他方之鎖而不建立; 快取命中不取鎖; 無法建立鎖(快取資料夾不可寫等, 或建立之更名持續遇占用逾10秒)時不加鎖照舊取得; Windows下更名或讀紀錄遇EPERM、EBUSY、EACCES(及EMFILE等讀取錯誤)視為占用而重試, 只有紀錄內容非JSON才算無法解析。鎖之相關暫存名(.lock-&lt;鍵&gt;.new-、.old-、.rel-、.del-)皆在快取資料夾內, 不在<sha256>或組資料夾內, 不會被當成快取內容; 遭強制終止之程序留下之鎖由他程序依上述接手, 本次釋放不了之鎖列於leftovers。持有某單位之鎖時(取得或接手後)清除確定無主之暫存(規則帳本R-BIN-ENSURE-01規則20): 快取資料夾內之.work-<pid>-&lt;亂數&gt;(暫存夾)、manifest-last.json.<pid>.&lt;亂數&gt;.part與該檔之<sha256>夾內本檔之&lt;檔名&gt;.<pid>.&lt;亂數&gt;.part(下載之暫存檔; 同一sha256之他檔名者不動), 其pid不是本程序、不在任何現存之鎖之持有者紀錄內(含他主機之持有者), 且為本次接手之持有者(已不在或逾其上限), 或本機已不存在之行程且修改時間逾本單位之預算(名稱不帶主機, 以時間排除他主機使用中者)才刪; 有清除時通知onTrace之lock-orphan。同一sha256而不同檔名之他單位共用<sha256>夾, 其空夾被清除時, 下載之暫存檔與移入快取遇ENOENT皆重建再試(只多一次請求)。取得預算(即上述之持有與等候上限)可以fsEnsureBinsBudget(manifest, opt)事先算得(同一算式), 供使用端設定首次取得之時限(多個程序並行取得時之最壞給其opt.concurrent為true)。跨程序仍以暫存檔與原子更名保證不讀到半檔, 更名失敗而最終檔已是期望內容視為成功。各檔依清單順序逐一取得。</p>
 <p>錯誤: reject帶code之Error: 'E_ARG'(參數)、'E_MANIFEST'(清單, 帶field; 主幹清單與此版套件不符亦屬之: opt.names有名稱不在本次採用之清單, 本次採用者為主幹清單或其鏡像副本[非基準清單], 且該些名稱皆在基準清單內者, 為step 'manifest'、field 'names', 訊息'fsEnsureBins[<pkg>]: the trunk manifest does not match this version of the package: update the package or try again later', 不帶名稱、網址與路徑; 有名稱連基準清單亦無者仍為E_ARG, 兩類並存者取E_ARG, opt.names未給者不受影響, fsEnsureBinsBudget不讀主幹清單而不變)、'E_OFFLINE_MISSING'(離線缺檔, 帶missing)、'E_EXTRACT'(解壓; 於Windows因工作資料夾之路徑過長[逾258字元]而解壓程式無法啟動或進不去解壓夾者, 訊息指出路徑過長並請改用較短之快取資料夾, 該路徑在錯誤之cwd欄位、不進訊息)、'E_RENAME'(移入快取)、'E_LOCK_TIMEOUT'(等候他程序之取得逾上限, step為'lock', 另帶holderPid為持有者之PID或null; 訊息為固定詞彙, 不帶路徑與值), 以及fsDownloadFileVerify之code('E_HTTP'、'E_NETWORK'、'E_TIMEOUT'、'E_TIMEOUT_TOTAL'、'E_SIZE_MISMATCH'、'E_HASH_MISMATCH'、'E_FS'等, 訊息前綴fsEnsureBins[<pkg>] file[<name>] from &lt;github|url&gt;); 皆帶step, 屬某檔者另帶pkg與bin(檔名; 檔案組為組名, 另帶file[組內直接來源檔之錯誤與解出成員之不符為組內路徑; 組之壓縮檔與分割檔之取得錯誤為該壓縮檔或分割檔之檔名; 解壓失敗只在該批只有一個成員時帶其組內路徑], 訊息前綴fsEnsureBins[<pkg>] bundle[&lt;組名&gt;] file[&lt;同file之值&gt;])。訊息與欄位內之網址帳密一律遮蔽(鏡像網址帶帳密者須傳入opt.fetch處理認證, 否則E_ARG)。訊息一律不帶路徑、網址與輸入值(V20): 清單之來源、欄位之值、鏡像與清單網址之值、快取與暫存之路徑、sha256與大小皆不在訊息內(清單欄位以位置如files[0].sha256標示, 實際值與期望值見錯誤物件之expected、actual欄位); Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'), cause亦為只含固定詞彙與錯誤碼之Error。安全相關之選項(opt.mirror、opt.offline、opt.fetch、opt.names、opt.floatingManifestUrl與注入之fs、crypto、Readable、pipeline、spawn、path)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(包裝布林new Boolean亦無效); 非安全選項opt.onProgress非預期時視為未給而改用預設；決定寫入目標之opt.cacheDir給了(非undefined與null)而無效(非原始字串、空字串、含NUL字元)即E_ARG(不改走W_BIN_CACHE或預設位置)。錯誤物件另有rejectText(字串, 排程第917項): '[錯誤碼] 訊息'(一行), 不含路徑、網址與sha256, 使用端可直接以之reject(如Promise.reject(err.rejectText)); E_OFFLINE_MISSING者只列缺檔之名稱與固定說明, 詳fsEnsureBinsCore。</p>
-<p>環境變數(本函數統一讀取process.env): W_BIN_CACHE(共用快取資料夾)、W_BIN_MIRROR(鏡像)、W_BIN_OFFLINE(1或true為離線); 變數名於Windows不分大小寫(注入opt.env為{ ...process.env }展開之物件亦同)、其他平台分大小寫。三者皆先去除首尾空白再判定, 去除後為空者視為未給(命令提示字元之「set W_BIN_CACHE=C:\cache &amp;&amp; …」會把&amp;&amp;前之空白納入值); 以選項給的opt.cacheDir與opt.mirror採原值, 不去除首尾空白。</p>
+<p>環境變數(本函數統一讀取process.env): W_BIN_CACHE(共用快取資料夾)、W_BIN_MIRROR(鏡像)、W_BIN_OFFLINE(1或true為離線; 注入之opt.env給布林或有限數字者取其文字再判, 故true與1亦為離線); 變數名於Windows不分大小寫(注入opt.env為{ ...process.env }展開之物件亦同)、其他平台分大小寫。三者皆先去除首尾空白再判定, 去除後為空者視為未給(命令提示字元之「set W_BIN_CACHE=C:\cache &amp;&amp; …」會把&amp;&amp;前之空白納入值); 以選項給的opt.cacheDir與opt.mirror採原值, 不去除首尾空白。</p>
 <p>使用端之設定opt.callerOpt(第1188項①, 規則帳本R-BIN-ENSURE-01規則24): 含外部執行檔之套件之ensureBins(opt)把使用者給的opt原樣交來, 即fsEnsureBins('bin/manifest.json', { pkgRoot, callerOpt: opt }), 由本函數一處完成檢核與過濾, 套件端不必自寫展開、刪鍵與無效輸入之處置, 亦不另有公開函數。①callerOpt未給(undefined、null)時與不給此選項完全相同。②為一般物件(原型為Object.prototype或null, 判定同getOptReader)時, 其自有字串鍵屬性(含不可列舉者; 不讀原型鏈上者與Symbol鍵)視同使用者直接給在opt之設定: 每個鍵只讀一次(存取器以callerOpt本身為this), 讀取時點為本函數被呼叫當下; 其中pkgRoot、floatingManifestUrl、callerOpt、path、fs、crypto、Readable、pipeline與spawn九個鍵不讀、不採用(不執行其存取器, 無效值不報錯; 套件根與主幹清單之信任錨只由套件端之opt決定; path與fs決定基準清單之讀取位置與讀取方式, 同屬信任錨; crypto、Readable、pipeline、spawn為同類之Node內建模組注入鍵; 此六者只取外層opt或Node內建)。③同一鍵於opt與callerOpt皆給者以opt為準(opt之值為undefined視為未給而取callerOpt之值; 該鍵於callerOpt之值不被讀取), env亦同, 兩處皆未給者取Node內建; 模組注入鍵(fs、path、crypto、Readable、pipeline、spawn)只取外層opt, callerOpt內者一律不讀取。④callerOpt內某鍵之值無效者, 處置同該鍵直接給在opt(安全相關之鍵E_ARG, 其餘視為未給取預設), 訊息不提及callerOpt。⑤callerOpt為非一般物件(字串、數字、布林含false、函數、陣列、Symbol、類別實例、Map等)或不可讀(已撤銷之Proxy、取鍵或取值之存取器拋錯)時, 本函數reject(fsEnsureBinsBudget為同步拋出)帶code為'E_ARG'、step為'argument'之Error, 訊息恰為'invalid opt: must be a readable object'(不帶'fsEnsureBins: '前綴與輸入值, 因使用者見到的是套件之ensureBins(opt); 無cause), 先於讀取清單、連網與建立資料夾; opt本身不可讀者維持原處置('fsEnsureBins: invalid opt: must be a readable object', 帶cause)。⑥經合併後之設定與直接給在opt者逐項相同: 同程序內併發共用同一次取得之判定(同一最終檔且來源設定相同)以合併後之設定為準, onTrace與onProgress之事件序列、結果與錯誤之欄位亦相同。</p>
 <p>破壞性變更(wsemi-run10, 規則帳本sgud/rule/rulebook_breaking_39to44.md第42項): 網址之釘選判定收緊(只收版本標籤之資產網址與40碼提交之原始檔網址); 名稱leftovers、manifest、entries、bundles拒收; 主幹模式於主幹清單取不到時先用鏡像之manifest-last.json, 取得之檔不符時另連api.github.com重取; E_OFFLINE_MISSING之missing各項另有bundle; 結果另有不可列舉之manifest、entries、bundles。</p>
 <p>Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid opt.cacheDir: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.cacheDir: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，opt.pkgRoot、opt.cacheDir與W_BIN_CACHE於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之路徑亦在其下；鏡像資料夾(opt.mirror、W_BIN_MIRROR)與清單檔本身之相對路徑則先依字面消去'..'</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs">Github</a>(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs; 跨程序鎖: test/fsEnsureBinsLock.test.mjs)</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsEnsureBins.mjs.html">fsEnsureBins.mjs</a>, <a href="fsEnsureBins.mjs.html#line138">line 138</a>
+        <a href="fsEnsureBins.mjs.html">fsEnsureBins.mjs</a>, <a href="fsEnsureBins.mjs.html#line140">line 140</a>
     </li></ul></dd>
     
 
@@ -74499,13 +74551,14 @@ console.log(fsEnsureBinsBudget(manifest, { pkgRoot: '.', mirror: '', offline: fa
 <p>錯誤: reject帶code之Error: 'E_ARG'(參數)、'E_MANIFEST'(清單, 帶field; 主幹清單與此版套件不符亦屬之: opt.names有名稱不在本次採用之清單, 本次採用者為主幹清單或其鏡像副本[非基準清單], 且該些名稱皆在基準清單內者, 為step 'manifest'、field 'names', 訊息'fsEnsureBins[<pkg>]: the trunk manifest does not match this version of the package: update the package or try again later', 不帶名稱、網址與路徑; 有名稱連基準清單亦無者仍為E_ARG, 兩類並存者取E_ARG, opt.names未給者不受影響)、'E_OFFLINE_MISSING'(離線缺檔, 帶missing)、'E_EXTRACT'(解壓; 於Windows因工作資料夾之路徑過長[逾258字元]而解壓程式無法啟動或進不去解壓夾者, 訊息指出路徑過長並請改用較短之快取資料夾, 該路徑在錯誤之cwd欄位、不進訊息)、'E_RENAME'(移入快取)、'E_LOCK_TIMEOUT'(等候他程序之取得逾上限, step為'lock', 另帶holderPid為持有者之PID或null; 訊息為固定詞彙, 不帶路徑與值), 以及fsDownloadFileVerify之code('E_HTTP'、'E_NETWORK'、'E_TIMEOUT'、'E_TIMEOUT_TOTAL'、'E_SIZE_MISMATCH'、'E_HASH_MISMATCH'、'E_FS'等, 訊息前綴fsEnsureBins[<pkg>] file[<name>] from &lt;github|url&gt;); 皆帶step, 屬某檔者另帶pkg與bin(檔名; 檔案組為組名, 另帶file[組內直接來源檔之錯誤與解出成員之不符為組內路徑; 組之壓縮檔與分割檔之取得錯誤為該壓縮檔或分割檔之檔名; 解壓失敗只在該批只有一個成員時帶其組內路徑], 訊息前綴fsEnsureBins[<pkg>] bundle[&lt;組名&gt;] file[&lt;同file之值&gt;])。訊息與欄位內之網址帳密一律遮蔽(鏡像網址帶帳密者須傳入opt.fetch處理認證, 否則E_ARG)。訊息一律不帶路徑、網址與輸入值(V20): 清單之來源、欄位之值、鏡像與清單網址之值、快取與暫存之路徑、sha256與大小皆不在訊息內(清單欄位以位置如files[0].sha256標示, 實際值與期望值見錯誤物件之expected、actual欄位); Node原生錯誤(如ENOENT、EPERM)與網路錯誤之訊息帶出路徑、網址或主機, 改為固定詞彙加錯誤碼(如'operation failed (code ENOENT)'), cause亦為只含固定詞彙與錯誤碼之Error。安全相關之選項(opt.mirror、opt.offline、opt.fetch、opt.names、opt.floatingManifestUrl與注入之fs、crypto、Readable、pipeline、spawn、path)給了而無效即E_ARG拒絕(fail-closed), 不改用預設(包裝布林new Boolean亦無效); 非安全選項opt.onProgress非預期時視為未給而改用預設；決定寫入目標之opt.cacheDir給了(非undefined與null)而無效(非原始字串、空字串、含NUL字元)即E_ARG(不改走W_BIN_CACHE或預設位置)。錯誤物件另有rejectText(字串, 排程第917項): 格式'[錯誤碼] 訊息', 不含路徑、網址與sha256, 供使用端直接以字串reject; E_OFFLINE_MISSING者只列缺檔之名稱(檔案組為組名)與固定說明('[E_OFFLINE_MISSING] &lt;名稱, …&gt;: missing from the cache and the mirror while offline; for offline preparation call ensureBins() and read err.missing[] (cachePath, mirrorPath) to get where to put it'), 其餘為'[錯誤碼] '加message(多行者換行連同其前後空白換成一個空白而成一行); 既有欄位與message不變。</p>
 <p>破壞性變更(wsemi-run10, 規則帳本sgud/rule/rulebook_breaking_39to44.md第42項): 網址之釘選判定收緊(只收版本標籤之資產網址與40碼提交之原始檔網址); 名稱leftovers、manifest、entries、bundles拒收; 主幹模式於主幹清單取不到時先用鏡像之manifest-last.json, 取得之檔不符時另連api.github.com重取; E_OFFLINE_MISSING之missing各項另有bundle; 結果另有不可列舉之manifest、entries、bundles。</p>
 <p>Windows上，opt.cacheDir之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject帶code為'E_ARG'之Error，訊息為'invalid opt.cacheDir: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid opt.cacheDir: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。未給opt.cacheDir而快取資料夾取自環境變數W_BIN_CACHE或opt.pkgRoot者同一判定，訊息指出來源：'invalid W_BIN_CACHE: must not contain …'或'invalid opt.pkgRoot: must not contain …'(不帶其值)；只判定實際採用之來源。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.cacheDir: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，opt.pkgRoot、opt.cacheDir與W_BIN_CACHE於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之路徑亦在其下；鏡像資料夾(opt.mirror、W_BIN_MIRROR)與清單檔本身之相對路徑則先依字面消去'..'</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsEnsureBins.test.mjs">Github</a>(檔案組: test/fsEnsureBinsBundle.test.mjs; 主幹模式、網址規則與採用之清單: test/fsEnsureBinsTrunk.test.mjs)</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsEnsureBinsCore.mjs.html">fsEnsureBinsCore.mjs</a>, <a href="fsEnsureBinsCore.mjs.html#line3409">line 3409</a>
+        <a href="fsEnsureBinsCore.mjs.html">fsEnsureBinsCore.mjs</a>, <a href="fsEnsureBinsCore.mjs.html#line3440">line 3440</a>
     </li></ul></dd>
     
 
@@ -75494,13 +75547,14 @@ console.log(fsEnsureBinsBudget(manifest, { pkgRoot: '.', mirror: '', offline: fa
 <p>因使用chokidar，變更至少要3秒才能監測，不適用於頻繁觸發事件之工作</p>
 <p>事件名稱即事件檔案在事件資料夾下之檔名，故須為單一安全檔名(非空字串、不超過200位元組、不含路徑分隔字元與&lt;&gt;:&quot;|?*及控制字元、不為.或..、不以.或空白結尾、不為Windows裝置名稱如CON與NUL)，含.之名稱(如'user.login')原樣送達；不分大小寫之檔案系統上大小寫不同之名稱視為同一事件檔案</p>
 <p>Windows上，opt.fd之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面同步拋出Error，訊息為'invalid opt.fd: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid opt.fd: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid opt.fd: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，opt.fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsEvem.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsEvem.mjs.html">fsEvem.mjs</a>, <a href="fsEvem.mjs.html#line136">line 136</a>
+        <a href="fsEvem.mjs.html">fsEvem.mjs</a>, <a href="fsEvem.mjs.html#line139">line 139</a>
     </li></ul></dd>
     
 
@@ -80074,13 +80128,14 @@ let h2 = fsGetFileHashCore('./a.txt', { fs, crypto, type: 'sha256', useSync: tru
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs列舉指定資料夾下的全部檔案</p>
+<p>非Windows之系統上，fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之path為其實際位置下之路徑</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFilesInFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsGetFilesInFolder.mjs.html">fsGetFilesInFolder.mjs</a>, <a href="fsGetFilesInFolder.mjs.html#line76">line 76</a>
+        <a href="fsGetFilesInFolder.mjs.html">fsGetFilesInFolder.mjs</a>, <a href="fsGetFilesInFolder.mjs.html#line78">line 78</a>
     </li></ul></dd>
     
 
@@ -81050,7 +81105,7 @@ let h2 = fsGetFileHashCore('./a.txt', { fs, crypto, type: 'sha256', useSync: tru
                 </td>
             
 
-            <td class="description last"><p>輸入欲列舉的資料夾字串</p></td>
+            <td class="description last"><p>輸入欲列舉的資料夾字串；非Windows之系統上，fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之path為其實際位置下之路徑</p></td>
         </tr>
 
     
@@ -81978,7 +82033,7 @@ let h2 = fsGetFileHashCore('./a.txt', { fs, crypto, type: 'sha256', useSync: tru
                 </td>
             
 
-            <td class="description last"><p>輸入資料夾路徑字串</p></td>
+            <td class="description last"><p>輸入資料夾路徑字串；非Windows之系統上，fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾計算</p></td>
         </tr>
 
     
@@ -82550,13 +82605,14 @@ let h2 = fsGetFileHashCore('./a.txt', { fs, crypto, type: 'sha256', useSync: tru
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs列舉指定資料夾下的全部資料夾</p>
+<p>非Windows之系統上，fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之path為其實際位置下之路徑</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetFoldersInFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsGetFoldersInFolder.mjs.html">fsGetFoldersInFolder.mjs</a>, <a href="fsGetFoldersInFolder.mjs.html#line80">line 80</a>
+        <a href="fsGetFoldersInFolder.mjs.html">fsGetFoldersInFolder.mjs</a>, <a href="fsGetFoldersInFolder.mjs.html#line82">line 82</a>
     </li></ul></dd>
     
 
@@ -92419,13 +92475,14 @@ test()
 <p>新路徑已存在時：opt.overwrite非true回傳error，其訊息為'invalid fdNew: must not already exist'(code：'EEXIST')(同fsRenameFolder)；opt.overwrite為true時整份取代既存之實體資料夾(舊目標先改名移開、原資料夾改名就位、刪除舊目標；就位失敗則移回舊目標)，目標為檔案、連結或特殊項目者回傳error，其訊息為'invalid fdNew: must be a folder or not exist'(code：'ENOTDIR')。新舊路徑相同或互相包含者回傳error，其訊息為'invalid fdNew: must not be the same as, inside, or contain fdOld'(code：'EINVAL')，先於任何寫入；惟fdNew為fdOld同一目錄項之另一寫法(如Windows之只差大小寫)者不依opt.overwrite直接改名</p>
 <p>Windows下資料夾內有檔被其他行程開著時rename會失敗(錯誤碼EPERM、EBUSY、EACCES，稱占用類)，各步皆重試至多opt.retries次，第n次重試前等待50*n毫秒(同步阻塞等待)；非占用類錯誤(含跨磁碟之EXDEV)立即停止。重試用盡即回傳error，原資料夾不刪除、目標維持原內容；commit與restore皆失敗或刪除舊目標失敗時，結果物件另帶leftovers為[{ fp, error }]。移開之舊目標於清除前比對判定種類時所記之dev與ino，已被他方換成另一項目(另一實體資料夾、連結、檔案等)或取不到識別者不刪除而記入leftovers(fail-closed；被換掉者訊息為'not removed: the folder was replaced by another entry')；移回前亦比對，已被換掉者不移回(leftovers之'not restored: the folder was replaced by another entry')。原資料夾於入口判定其為實體資料夾之前亦記其dev與ino，就位前比對，其間被換成連結、他方之資料夾或檔案者不改名(error為'not committed: the folder was replaced by another entry')；就位前與移回前另重判目標之種類，目標於其間被他方放入項目者不就位(error為目標已存在或種類不合，同入口之檢查)、不移回(leftovers之'not restored: the target already exists')，不蓋掉他方之項目。不同步拋錯，一律以結果物件回報；固定使用Node內建之fs與path(呼叫端之opt.fs、opt.path被忽略)，細節見fsRenameFolderSafeCore</p>
 <p>Windows上，fdNew之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fdNew: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid fdNew: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fdNew: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，fdOld與fdNew之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，回傳error，其訊息為'invalid fdOld: must be an existing folder'(code：'ENOENT')；目標回傳error，其訊息為'invalid fdNew: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsRenameFolderSafe.mjs.html">fsRenameFolderSafe.mjs</a>, <a href="fsRenameFolderSafe.mjs.html#line67">line 67</a>
+        <a href="fsRenameFolderSafe.mjs.html">fsRenameFolderSafe.mjs</a>, <a href="fsRenameFolderSafe.mjs.html#line69">line 69</a>
     </li></ul></dd>
     
 
@@ -92993,13 +93050,14 @@ test()
 <p>既存之舊目標於判定為實體資料夾時(移開之前)即以lstatSync({ bigint: true })記其dev與ino；cleanup前(每次嘗試)重取比對：已被他方換成另一項目(dev或ino不同，或已非實體資料夾〔被換成連結(含junction)、檔案等〕；含判定之後、移開之前目標被換掉而移開者為他方之資料夾)者不刪除而記入leftovers，訊息'not removed: the folder was replaced by another entry'；取不到識別(lstatSync拋錯、檔案系統不提供ino)者亦不刪除(fail-closed)而記入leftovers，訊息'not removed: the folder identity is unavailable'。restore亦於每次嘗試之rename前(該次attempt事件之後)重取比對：移開之舊目標已被他方換掉者不移回(他方之項目不搬到目標)而記入leftovers，訊息'not restored: the folder was replaced by another entry'(目標維持不存在，error仍為commit之錯誤)；識別取不到者移回時不比對(改名不刪除任何內容)。原資料夾於入口判定其為實體資料夾之前(緊接其前；Windows具名管道路徑不取狀態)亦以lstatSync({ bigint: true })記其dev與ino(判定之後才被換掉者於就位前比對不符，記錄之後、判定之前被換掉者由判定拒收或於就位前比對不符)，commit之每次嘗試之rename前(該次attempt事件之後)重取比對：其間被他方換成連結(含junction)或他方之資料夾、檔案者不改名而回傳error，其訊息為'not committed: the folder was replaced by another entry'(code：'E_REPLACED')(第805項①，同fsCopyFolderSafe之暫存資料夾；他方之項目留在原路徑，取代時舊目標照常移回)；識別取不到者不比對(照常改名)。commit與restore亦於每次嘗試之rename前以lstatSync重判目標之種類(commit時先於識別之比對，restore時後於之；第805項②)：新路徑於入口檢查之後(含舊目標移開之後)被他方放入項目者不就位，error同入口檢查(opt.overwrite非true或放入者為實體資料夾：'invalid fdNew: must not already exist'，未移開者非本次判定之目標而不取代；opt.overwrite為true而放入者為檔案、連結或特殊項目：'invalid fdNew: must be a folder or not exist')，不重試(Windows之rename可把資料夾改名蓋掉既存之檔案，遇資料夾、junction回EPERM，皆不得當成占用而重試)；restore時新路徑已被他方放入項目者不移回(不蓋掉他方之項目)而記入leftovers，訊息'not restored: the target already exists'。比對與重判只縮小、不能消除路徑式操作之競態(比對、重判與改名、刪除之間)</p>
 <p>已知限制：取代時目標之實際路徑之最末段與目標名稱不同者(指向同層他項之掛載點型目錄連結，或以8.3短名指定)另以其上層之列舉(readdirSync之Dirent)核對是否為連結(R-FS-REALDIR-01之單一判定，同fsIsFolder)，上層無法列舉者回傳該錯誤，一般資料夾不列舉；最末段為'.'、'..'或為根之既存目標不移開亦不取代；就位前之重判與rename之間新路徑才出現者，Windows回EPERM(重試時重判即以上述種類訊息失敗)，其他平台之rename可取代空資料夾；舊目標之移開(backup)至本次新取之暫存名，不重判該暫存名(名稱含行程pid、時間與隨機碼)；自動建立之上層資料夾於其後失敗時不移除(同fsWriteTextAtomic)</p>
 <p>Windows上，fdNew之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面回傳error為說明字串'invalid fdNew: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid fdNew: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fdNew: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，fdOld與fdNew之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，回傳error，其訊息為'invalid fdOld: must be an existing folder'(code：'ENOENT')；目標回傳error，其訊息為'invalid fdNew: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立。注入之opt.path未提供sep者不作本段之處理；注入之opt.fs未提供readlinkSync者，連結之後之'..'仍先依字面消去</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsRenameFolderSafe.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsRenameFolderSafeCore.mjs.html">fsRenameFolderSafeCore.mjs</a>, <a href="fsRenameFolderSafeCore.mjs.html#line163">line 163</a>
+        <a href="fsRenameFolderSafeCore.mjs.html">fsRenameFolderSafeCore.mjs</a>, <a href="fsRenameFolderSafeCore.mjs.html#line170">line 170</a>
     </li></ul></dd>
     
 
@@ -94182,13 +94240,14 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
 程式被強制終止而留下之暫存檔，於下一次差異同步時當成目標多出之項目移除；整份複製(目標不存在或本身為連結者)不移除目標多出之項目，故不清除
 連結之判定以lstatSync之isSymbolicLink()為準，判定回非'ENOENT'、'ENOTDIR'之錯誤即reject</p>
 <p>Windows上，fdTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fdTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid fdTar: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fdTar: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，fdSrc與fdTar之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，reject之訊息為'invalid fdSrc: must be an existing folder'(code：'ENOENT')；目標reject之訊息為'invalid fdTar: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsSyncFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsSyncFolder.mjs.html">fsSyncFolder.mjs</a>, <a href="fsSyncFolder.mjs.html#line324">line 324</a>
+        <a href="fsSyncFolder.mjs.html">fsSyncFolder.mjs</a>, <a href="fsSyncFolder.mjs.html#line326">line 326</a>
     </li></ul></dd>
     
 
@@ -94562,13 +94621,14 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
 程式被強制終止而留下之暫存檔，於下一次差異同步時當成目標多出之項目移除；整份複製(目標不存在或本身為連結者)不移除目標多出之項目，故不清除
 連結之判定以opt.fs.lstatSync之isSymbolicLink()為準，判定回非'ENOENT'、'ENOTDIR'之錯誤即reject</p>
 <p>Windows上，fdTar之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fdTar: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或&lt;&gt;:&quot;|?<em>者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\?\前綴與本機具名管道除外)，訊息為'invalid fdTar: must not contain a parent folder name with control characters or &lt;&gt;:&quot;|?</em>'。其他平台不受此限，平台語意依opt.path之sep(反斜線者為Windows)，未給或不提供sep者依執行平台。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fdTar: must not contain a lone surrogate'</p>
+<p>非Windows之系統上，fdSrc與fdTar之路徑含'..'者以作業系統實際到達之資料夾為準(連結之後之'..'為其所指處之上層)。'..'之前有一段不存在或為檔案者(如'不存在/../a')作業系統到不了，一律拒收而不建立、寫入、改名或刪除任何項目：來源同不存在者，reject之訊息為'invalid fdSrc: must be an existing folder'(code：'ENOENT')；目標reject之訊息為'invalid fdTar: must be a folder or not exist'(code：'ENOENT'或'ENOTDIR')。目標之上層尚未建立而不含此種'..'者(如'新夾/子夾')照常建立。注入之opt.fs未提供readlinkSync者，連結之後之'..'仍先依字面消去</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsSyncFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsSyncFolderCore.mjs.html">fsSyncFolderCore.mjs</a>, <a href="fsSyncFolderCore.mjs.html#line84">line 84</a>
+        <a href="fsSyncFolderCore.mjs.html">fsSyncFolderCore.mjs</a>, <a href="fsSyncFolderCore.mjs.html#line86">line 86</a>
     </li></ul></dd>
     
 
@@ -95974,13 +96034,14 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs列舉指定資料夾下的全部檔案或資料夾</p>
+<p>非Windows之系統上，fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之path為其實際位置下之路徑</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsTreeFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsTreeFolder.mjs.html">fsTreeFolder.mjs</a>, <a href="fsTreeFolder.mjs.html#line91">line 91</a>
+        <a href="fsTreeFolder.mjs.html">fsTreeFolder.mjs</a>, <a href="fsTreeFolder.mjs.html#line93">line 93</a>
     </li></ul></dd>
     
 
@@ -96424,13 +96485,14 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs列舉指定資料夾下的全部檔案或資料夾</p>
+<p>非Windows之系統上，fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之path為其實際位置下之路徑</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/fsTreeFolder.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsTreeFolderCore.mjs.html">fsTreeFolderCore.mjs</a>, <a href="fsTreeFolderCore.mjs.html#line91">line 91</a>
+        <a href="fsTreeFolderCore.mjs.html">fsTreeFolderCore.mjs</a>, <a href="fsTreeFolderCore.mjs.html#line94">line 94</a>
     </li></ul></dd>
     
 
@@ -97070,7 +97132,7 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
                 </td>
             
 
-            <td class="description last"><p>輸入欲列舉的資料夾字串</p></td>
+            <td class="description last"><p>輸入欲列舉的資料夾字串；非Windows之系統上，fd於連結之後接'..'者(如'link/../a')以作業系統實際到達之資料夾為準，回傳之path為其實際位置下之路徑</p></td>
         </tr>
 
     
@@ -98044,7 +98106,7 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs基於chokidar提供偵測檔案內容變更或出現或消失事件</p>
 <p>因使用chokidar，變更至少要3秒才能監測，不適用於頻繁觸發事件之工作</p>
 <p>監看路徑與各事件之規則(同fsWatchFolder)：
-① 監看路徑尚不存在或不是檔案者持續等候，出現後才開始監看(add)。為連結者監看其所指之檔案，事件之fp為所給之路徑；懸空或指向資料夾之連結視同不存在
+① 監看路徑尚不存在或不是檔案者持續等候，出現後才開始監看(add)。為連結者監看其所指之檔案，事件之fp為所給之路徑；懸空或指向資料夾之連結視同不存在。非Windows之系統上，監看路徑於連結之後接'..'者(如'link/../a.txt')監看作業系統實際到達之檔案，事件之fp為該檔之絕對路徑；開始監看後連結改指而到達另一檔者，派發原檔之unlink後改看該檔
 ② 監看開始時已存在之檔派發add；修改時間距當時不足2秒者可能仍在寫入，待連續2秒大小與修改時間皆不變才派發，持續寫入者於停止寫入後才派發，其間被刪除者不派發。其後之新增與變更亦於寫入穩定(約2秒)後才派發</p>
 <p>停止監看(clear)時chokidar之unwatch同步拋錯或close被reject，記錄經getDiag(opt)之出口(R-DIAG-01規則14、20)：預設以console.error只輸出固定詞彙之label'[wsemi fsWatchFile] can not unwatch'或'[wsemi fsWatchFile] can not close watcher'與安全摘要{ errType, errCode }(不輸出錯誤本體、堆疊與路徑)；
 opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只交給它而不寫console；opt於建立時取快照。
@@ -98055,7 +98117,7 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsWatchFile.mjs.html">fsWatchFile.mjs</a>, <a href="fsWatchFile.mjs.html#line115">line 115</a>
+        <a href="fsWatchFile.mjs.html">fsWatchFile.mjs</a>, <a href="fsWatchFile.mjs.html#line117">line 117</a>
     </li></ul></dd>
     
 
@@ -98587,7 +98649,7 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
     <dd class="tag-description"><ul class="dummy"><li><p>後端nodejs基於chokidar提供偵測資料夾內檔案變更或出現或消失事件</p>
 <p>因使用chokidar，變更至少要3秒才能監測，不適用於頻繁觸發事件之工作</p>
 <p>監看路徑與各事件之規則：
-① 監看路徑尚不存在或不是資料夾者持續等候，出現後才開始監看(addDir)。為連結(符號連結、junction)者監看其所指之資料夾，事件之fp以所給之路徑起算；懸空或指向檔案之連結視同不存在
+① 監看路徑尚不存在或不是資料夾者持續等候，出現後才開始監看(addDir)。為連結(符號連結、junction)者監看其所指之資料夾，事件之fp以所給之路徑起算；懸空或指向檔案之連結視同不存在。非Windows之系統上，監看路徑於連結之後接'..'者(如'link/../a')監看作業系統實際到達之資料夾，事件之fp以該資料夾之絕對路徑起算；開始監看後連結改指而到達他處者，視同②之連結改指
 ② 監看路徑本身消失(刪除、更名、連結改指他處)時派發其unlinkDir並停止監看，其內各項目不保證逐一派發unlink，收到即應視為全部移除；其後同名之資料夾出現者重新監看，其內現有之項目重新派發addDir、add。更名或整個替換發生於兩次輪詢(opt.timeInterval)之間者同樣處理；Linux上新資料夾沿用同一inode編號者無法由此得知，由chokidar自行偵測
 ③ 初次掃描(監看開始時)已存在之檔派發add；修改時間距當時不足2秒者可能仍在寫入，待連續2秒大小與修改時間皆不變才派發，持續寫入者於停止寫入後才派發。初次掃描之後新增或變更之檔亦於寫入穩定(約2秒)後才派發
 ④ 監看之資料夾或其內之子資料夾無權列舉者以error事件通報，其餘項目照常監看；子資料夾者事件另有鍵fp為該子資料夾之絕對路徑。通報後恢復權限者不會自動補掃，須重新監看。有無通報與初次掃描是否完成(opt.onTrace之ready)無關
@@ -98601,7 +98663,7 @@ opt.logDetail為true時改輸出遮罩後之細節；opt.funLog為函數時只�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="fsWatchFolder.mjs.html">fsWatchFolder.mjs</a>, <a href="fsWatchFolder.mjs.html#line171">line 171</a>
+        <a href="fsWatchFolder.mjs.html">fsWatchFolder.mjs</a>, <a href="fsWatchFolder.mjs.html#line172">line 172</a>
     </li></ul></dd>
     
 
@@ -105823,7 +105885,7 @@ console.log(genID(Infinity).length)
 <li>prefix(opt.prefix)截短至150個UTF-8位元組(依碼位自頭保留，不拆代理對，不切斷多位元組字元；不依字素，組合字元序列可能被拆開)，故檔名合計不超過一段之上限255位元組，供以目標檔名為prefix者(長檔名)使用</li>
 <li>pid為process.pid，供事後辨識殘留之暫存檔之擁有者行程</li>
 <li>亂數取自crypto.randomBytes(拒絕取樣，無模偏差)，8碼英數約47.6位元
-位置：opt.posix為false(預設)時為本機路徑，資料夾為opt.fd(未給為os.tmpdir())，回傳經path.resolve之絕對路徑(相對之opt.fd以呼叫當下之工作目錄解析)；opt.posix為true時為遠端(如FTP、SFTP伺服器)之posix路徑，以path.posix.join組合opt.fd與檔名(opt.fd必給，不解析為本機路徑，不碰本機檔案系統)
+位置：opt.posix為false(預設)時為本機路徑，資料夾為opt.fd(未給為os.tmpdir())，回傳經path.resolve之絕對路徑(相對之opt.fd以呼叫當下之工作目錄解析；非Windows之系統上opt.fd於連結之後接'..'者，以作業系統實際到達之資料夾為準)；opt.posix為true時為遠端(如FTP、SFTP伺服器)之posix路徑，以path.posix.join組合opt.fd與檔名(opt.fd必給，不解析為本機路徑，不碰本機檔案系統)
 預留：opt.reserve為true(僅本機)時以fs.openSync(路徑, 'wx')排他建立空檔後關閉，遇同名(EEXIST)換名重試，至多5次；資料夾須已存在(不自動建立)；因會建檔，opt.fd含孤立之代理碼元(各平台)，或於Windows含控制字元或&lt;&gt;:&quot;|?*之段(磁碟代號、UNC之伺服器名與分享名、\?\前綴除外)者同步拋出Error，訊息同fsWriteText而參數名為opt.fd(未預留者不查，只組路徑)；預留之檔由呼叫端用畢自行刪除。未預留者只產生路徑而不建檔，唯一性依亂數(與pid)，供交由其他程式寫出者使用
 失敗：ext給了而無效、opt.fd給了而無效(非字串、空字串、含NUL，寫入目標之鍵給了而無效即拒)、opt非一般物件(因讀寫入目標之鍵)、opt.posix為true而未給opt.fd或同時opt.reserve為true，皆同步拋出Error(訊息不帶輸入值)；預留時之檔案系統錯誤同步拋出Error，訊息為'operation failed (code 錯誤碼)'(不帶路徑)，code為該錯誤碼(如EACCES、ENOENT，5次皆同名為EEXIST)
 瀏覽器端不支援(依賴fs、path、os、crypto)</li>
@@ -107117,7 +107179,7 @@ valueToString為false時日期回傳Date，其UTC分量(getUTCFullYear、getUTCH
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="getDataFromExcelFileU8Arr.mjs.html">getDataFromExcelFileU8Arr.mjs</a>, <a href="getDataFromExcelFileU8Arr.mjs.html#line242">line 242</a>
+        <a href="getDataFromExcelFileU8Arr.mjs.html">getDataFromExcelFileU8Arr.mjs</a>, <a href="getDataFromExcelFileU8Arr.mjs.html#line243">line 243</a>
     </li></ul></dd>
     
 
@@ -107874,9 +107936,9 @@ getDetail為回傳細節之函數(惰性，只在funLog或logDetail需要時呼�
 <p>出口：funLog→funLog(label, safe, detail)(無getDetail或noDetail時為2引數)，其回傳之原生Promise經_pmMarkHandled標記已處理(不呼叫一般thenable之then)、同步拋錯吞下；
 否則logDetail且有getDetail→console[level](label, detail)；否則console<a href="label">level</a>或console[level](label, safe)；先組好引數(取細節或遮罩拋錯者改為(label, '(unprintable)'))再呼叫console恰一次，console拋錯即放棄(不再寫第二次：寫出後才拋錯者亦只輸出一次)；console(可能被換成非同步記錄器)回傳之原生Promise同funLog之回傳標記已處理(不呼叫一般thenable之then)</p>
 <p>回傳之diag另帶: diag.brief(err, opt)(getDiagBriefErr，用套件宣告之codes、types、nested；opt只讀其format，恰為'text'時回行內字串'(errType errCode)')、diag.shape(v, opt)(getDiagShape：資料值之形狀摘要，只輸出型別、長度與鍵名，永不輸出值，與秘密清單無關)、diag.mask(text)(對外文字之遮罩，用reject清單，不用路徑類樣式；非字串如Error依maskDiagErr之規則)、diag.copy(v)(maskDiagCopy，用detail清單)、diag.err(v)(maskDiagErr，用reject清單；對外reject、throw、'error'事件前必經)、
-diag.with(src)(回傳併入額外秘密來源之新diag)</p>
+diag.with(src)(回傳併入額外秘密來源之新diag；src為物件，鍵同getDiagSecrets之src：urls、username、password、paths、values、conns，如diag.with({ values: [token] })；undefined與null視為未給；其餘(直接給陣列、字串、數字、布林、函數等)，以及帶有上列以外之自有可列舉鍵而其值不是undefined、null者(如{ token: '…' }；此處之來源只為秘密而給，多出之鍵即可能為寫錯鍵名之秘密，故整個設定物件亦不可直接給，須取出所需之項)為無效，新diag之秘密清單視為取不到而fail-closed(見下段)，不拋錯)</p>
 <p>cfg之secrets讀自有或繼承(至Object.prototype止)之資料屬性；宣告類參數(codes、types、nested、patterns、safeKeys)無法讀取(已撤銷之Proxy等)者略過，不影響秘密清單</p>
-<p>fail-closed：秘密清單取不到(cfg或其原型為可偵測之Proxy、secrets為存取器〔含類別原型上之getter〕、secrets函數拋錯或回傳undefined/null/不合之值、清單為可偵測之Proxy或含存取器或可偵測之Proxy之項、來源無法讀取之getDiagSecrets結果、已撤銷之Proxy、with併入之來源無法讀取)時，
+<p>fail-closed：秘密清單取不到(cfg或其原型為可偵測之Proxy、secrets為存取器〔含類別原型上之getter〕、secrets函數拋錯或回傳undefined/null/不合之值、清單為可偵測之Proxy或含存取器或可偵測之Proxy之項、來源無法讀取之getDiagSecrets結果、已撤銷之Proxy、with併入之來源無法讀取、不是物件、帶有其他鍵或其值之型別不合)時，
 細節為'(unprintable)'、diag.mask為***、diag.copy為[Uncopyable]、diag.err為new Error('<em><strong>')(字串為</strong></em>)；secrets函數、getDetail回傳之原生Promise標記已處理</p>
 <p>已知限制: funLog與console回傳之原生Promise其constructor或species為拋錯之getter(或constructor為物件以外之值)者，經_pmMarkHandled之退路(暫設自有constructor為undefined後標記即還原)標記；仍無法標記者為自有constructor不可設定、物件不可擴充而無自有constructor、無util.types.isPromise之環境；species為使用端之建構子(如子類別)者，標記時依該建構子衍生Promise，其拒絕不在保證內；無util.types時Proxy不可偵測</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/getDiag.test.mjs">Github</a></p></li></ul></dd>
@@ -108975,17 +109037,18 @@ conns: 連線位址(ORM等之設定可為連線字串或檔案型資料庫之位
 與套件自行分類後分別給urls、paths之結果相同(取代各套件各寫一份之分類，如w-serv-orm之getUrlSecrets)</p>
 <p>每個秘密另取各種輸出形式：百分比解碼(嚴格與寬鬆)、單引號加倍、JSON跳脫、反斜線跳脫、util.inspect跳脫、URL編碼(RFC 3986嚴格、表單編碼、URLSearchParams之編碼)、空白為%20</p>
 <p>detail清單含全部來源(密碼不設長度下限、單獨帳號至少3字元、路徑)；reject清單只含憑證(網址整串、帳號:密碼各形、密碼與查詢秘密值至少4字元、畸形網址片段、權杖)，不含單獨帳號與儲存路徑</p>
-<p>兩份清單皆去重、長者在前、凍結；任何輸入皆不拋錯(不合者略過)；不執行使用端程式(來源物件之鍵讀自有或繼承〔至Object.prototype止〕之資料屬性，陣列只讀自有資料屬性)；
-來源無法讀取(來源物件、其原型、其值或陣列之項為可偵測之Proxy、鍵〔含類別原型上之getter〕或陣列項為存取器、讀取拋錯)時其餘來源照列，但detail、reject兩陣列之最末皆另含一項失敗標記字串，
+<p>可傳入整個設定物件(如含host、port等其他鍵之連線設定)，只讀所列之鍵，其餘之鍵不影響結果；所列之鍵皆未給者為沒有秘密</p>
+<p>兩份清單皆去重、長者在前、凍結；任何輸入皆不拋錯；不執行使用端程式(來源物件之鍵讀自有或繼承〔至Object.prototype止〕之資料屬性，陣列只讀自有資料屬性)；
+來源無法讀取(來源物件、其原型、其值或陣列之項為可偵測之Proxy、鍵〔含類別原型上之getter〕或陣列項為存取器、讀取拋錯)，或所列之鍵給了而其值不是字串、數字(含包裝者)、陣列、undefined、null(如{ values: { a: '…' } }、布林、函數；繼承自類別原型之同名方法亦屬之)，或src給了而不是帶上列鍵之物件(陣列、字串、數字、布林、函數、包裝物件、Date、Map、Set、Error、URLSearchParams、Headers、FormData等，如誤把秘密清單直接當成src)時其餘來源照列，但detail、reject兩陣列之最末皆另含一項失敗標記字串，
 maskDiagText、maskDiagCopy、maskDiagErr與getDiag取用(傳結果物件、其展開或複製〔structuredClone、JSON往返、[...ss.detail]〕之副本、單獨傳detail/reject陣列、或由另一份載入之wsemi取用)時fail-closed(少列即漏遮)</p>
-<p>已知限制: reject清單之短密碼(少於4字元)不遮；過短之帳號(少於3字元)單獨出現時不遮(其與密碼並列之形式仍遮)；以filter等方式自陣列移除失敗標記字串者不再fail-closed；失敗標記字串('\u0000[wsemi:diag-list-incomplete]\u0000')為保留字樣，合法清單含之者亦視為無法使用(只會多遮，依D4取fail-closed之方向)</p>
+<p>已知限制: src為物件而鍵名不是上列各鍵(如{ token: '…' })者，視為沒有該項秘密而不遮蔽，亦無訊息(getDiag之diag.with則視為無法使用)；陣列內不是字串或數字之元素(如{ values: [{ a: '…' }] })略過而不遮蔽，亦無訊息；reject清單之短密碼(少於4字元)不遮；過短之帳號(少於3字元)單獨出現時不遮(其與密碼並列之形式仍遮)；以filter等方式自陣列移除失敗標記字串者不再fail-closed；失敗標記字串('\u0000[wsemi:diag-list-incomplete]\u0000')為保留字樣，合法清單含之者亦視為無法使用(只會多遮，依D4取fail-closed之方向)</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/getDiagSecrets.test.mjs">Github</a></p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="getDiagSecrets.mjs.html">getDiagSecrets.mjs</a>, <a href="getDiagSecrets.mjs.html#line485">line 485</a>
+        <a href="getDiagSecrets.mjs.html">getDiagSecrets.mjs</a>, <a href="getDiagSecrets.mjs.html#line541">line 541</a>
     </li></ul></dd>
     
 
@@ -109117,7 +109180,7 @@ console.log(ss4.reject.includes('Zx81qLm'), ss5.reject.includes('Zx81qLm'), ss5.
                 </td>
             
 
-            <td class="description last"><p>輸入秘密來源物件，預設{}</p>
+            <td class="description last"><p>輸入秘密來源物件(鍵為下列各項；秘密清單須置於values等鍵內，不可直接給陣列或字串)，undefined與null視為未給(沒有秘密)，預設{}</p>
                 <h6>Properties</h6>
                 
 
@@ -144911,7 +144974,7 @@ console.log(mdCodeBlock(null))
 ⑥換行為\n、\r\n、單獨之\r；文件開頭之BOM不影響第一行之判定</p>
 <p>逐行判定，不解析引用與HTML，清單只用於判定③之程式碼區塊(只認一層記號，其前至多3個半形空格)：引用與清單記號同一行內之標題(如&gt; # x)不算；清單項內縮排至多3格之標題，HTML註解內與檔頭內以#加空白起首之行都算</p>
 <p>已知限制(與CommonMark判定不同)：
-①號碼不是1之清單項，其前至上一個空行為止之間有表格、引用、HTML、縮排4格以上之程式碼或二層以上之清單者，可能判錯是否為清單項；該項以程式碼區塊起首時，區塊內之#可能算成標題，其後之標題可能漏掉。於該項之前留一個空行即可避免
+①號碼不是1之清單項，其前至上一個空行為止之間有表格、引用、HTML或二層以上之清單者，可能判錯是否為清單項；該項以程式碼區塊起首時，區塊內之#可能算成標題，其後之標題可能漏掉。於該項之前留一個空行即可避免
 ②清單項內之程式碼區塊沒有結尾，而該項不是以程式碼區塊起首者，不以該項之結束為界，會與其後之圍欄配對，其間之標題會漏掉
 ③清單項內之程式碼區塊，其起始與結尾圍欄之縮排都自行首起算、以至多3格為限(起始於清單記號同一行者除外)，超過者(如號碼為二位數之項，其內容縮排4格)不視為圍欄：區塊內之#可能算成標題，其後之標題可能漏掉</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/mdGetSections.test.mjs">Github</a></p></li></ul></dd>
@@ -145492,27 +145555,27 @@ console.log(mdQuote(' \n') === '')
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>欄名與各列之值組成一個markdown表格</p>
-<p>任何值都不會多出欄、斷列，或影響表格以外之內容；此以markdown-it第14版(不論是否允許HTML、是否自動連結網址)核對成立，marked第4版、marked第18版、lute(vditor所用)亦同，惟分別有已知限制③(a)、③(b)、④所列之例外</p>
-<p>每格視為行內markdown：粗體、連結、行內程式碼照留，惟連結與圖片之網址不可以小於與大於符號包住(見已知限制⑤)；要逐字顯示者先以mdCode包住再放入</p>
+<p>任何值都不會多出欄、斷列，或影響表格以外之內容；此以markdown-it第14版(不論是否允許HTML、是否自動連結網址)核對成立，marked第4版、marked第18版、lute(vditor所用)亦同，惟marked第4版與lute分別有已知限制③、④所列之例外</p>
+<p>每格視為行內markdown：粗體、連結、行內程式碼照留；要逐字顯示者先以mdCode包住再放入</p>
 <p>各格之處理：
 ①值轉文字：字串原樣，布林為true、false，數字依原值(要幾位小數由呼叫端先處理)，null、undefined、NaN、一般物件、陣列、Date等為空格；規則同getCsvStrFromData之儲存格
 ②換行(\r\n、\r、\n、U+2028、U+2029，含其前後之空白)壓成一個半形空格，故以標籤表示之換行亦不能使用
 ③直線字元補反斜線，已跳脫者不重複補；行內程式碼內亦補，表格分欄時會還原
-④標籤起首之小於符號(其後為英文字母、斜線、驚嘆號、問號)寫成HTML實體，顯示為原文而不成為標籤；單獨以小於與大於符號包住之網址因此顯示為文字，要成為連結者用方括號與圓括號之寫法，其圓括號內之網址不可再以小於與大於符號包住(見已知限制⑤)。行內程式碼內者不動，例外見已知限制②
+④標籤起首之小於符號(其後為英文字母、斜線、驚嘆號、問號)寫成HTML實體，顯示為原文而不成為標籤；單獨以小於與大於符號包住之網址因此顯示為文字，要成為連結者用方括號與圓括號之寫法。行內程式碼內者不動，例外見已知限制②
+⑤連結或圖片之網址(圓括號內者)以小於與大於符號包住，且以上列四類字元起首者，改寫為不包住：空白寫成%20，連結之網址不變；不改寫者見已知限制⑤
 輸出之各格再放入一次，結果不變</p>
 <p>輸出之結尾沒有換行；表格前後須各留一個空行，由呼叫端加(緊接其後之文字會被當成下一列)</p>
 <p>已知限制：
 ①行內程式碼內之直線字元其前已有奇數個反斜線者，顯示時少一個反斜線；此為表格語法之限制，沒有各解析器共通之寫法
 ②同格有下列情形之一者，反引號是否為程式碼之起點隨解析器而異；為不影響表格，該格之行內程式碼內標籤起首之小於符號亦寫成HTML實體，而程式碼會照字面顯示該實體：
-(a)有「](」而其後不是單純之網址(如含反引號、單引號、方括號、未成對之圓括號)；
+(a)有「](」而其後不是單純之網址(如含反引號、單引號、方括號、未成對之圓括號)，或為以小於與大於符號包住且以上列四類字元起首者；
 (b)有未成對之反引號，且另有左方括號，或某段行內程式碼之內容含反引號；
-(c)左方括號之後，某段行內程式碼之內容含「](」；
-(d)網址(含「://」或「www.」者)與其後之反引號之間沒有空白，中間隔著文字亦算；於網址之後留一個空白即可避免。已寫成連結(方括號與圓括號之寫法)之http、https網址不在此限，惟連結緊接在另一個網址或右方括號之後，方括號內另有方括號、波浪號或連續之反引號，圓括號內有波浪號、二層之圓括號或標題內另有網址者仍算
-③marked對下列行內程式碼判讀不同，其內之HTML標籤會生效而使表格提早結束：
-(a)第4版：緊接在波浪號之後、或與成對之波浪號交錯；其前有以星號或底線起首之強調，而程式碼之內容含同一記號，且以兩個以上之反引號包住，或其前另有單獨之小於符號
-(b)第18版：其前有以星號、底線或波浪號起首之強調，而程式碼之內容含同一記號，且屬下列之一：其前之連結之標題內有未成對之左圓括號，而程式碼之內容含右圓括號；以兩個以上之反引號包住，內容含左方括號，其後緊接「][名稱]」，而文件另有該名稱之連結定義
-④lute於下列情形判讀不同，表格會多出欄或提早結束：錢號與反引號之數學寫法，其內有HTML標籤；落單之代理字元(只有半個之字元)後緊接直線字元、反引號等語法記號，該記號會被吃掉；與號(&amp;)後緊接行內程式碼，其內有HTML實體與標籤
-⑤連結或圖片之網址(圓括號內者)以小於與大於符號包住，且以英文字母、斜線、驚嘆號或問號起首者，其小於符號依上列④改寫，連結會指到錯誤之網址或成為純文字，表格不受影響；改為不包住而將空白寫成%20，或使相對路徑以點與斜線起首</p>
+(c)左方括號之後，某段行內程式碼之內容含「](」，或含「][」而該段以兩個以上之反引號包住或其內容含反引號；
+(d)網址(含「://」或「www.」者)與其後之反引號之間沒有空白，中間隔著文字亦算；於網址之後留一個空白即可避免。已寫成連結(方括號與圓括號之寫法)之http、https網址不在此限，惟連結緊接在另一個網址或右方括號之後，方括號內另有方括號、波浪號或連續之反引號，圓括號內有波浪號、二層之圓括號或標題內另有網址者仍算；
+(e)其前有星號、底線或波浪號，而程式碼之內容含同一記號，且屬下列之一：其前之連結之標題內有未成對之左圓括號，而程式碼之內容含右圓括號；該段或其前之某段程式碼以兩個以上之反引號包住，內容含左方括號，其後緊接「][」
+③marked第4版對下列行內程式碼判讀不同，其內之HTML標籤會生效而使表格提早結束：緊接在波浪號之後、或與成對之波浪號交錯；其前有以星號或底線起首之強調，而程式碼之內容含同一記號，且以兩個以上之反引號包住，或其前另有單獨之小於符號
+④lute於下列情形判讀不同，表格會多出欄或提早結束：錢號與反引號之數學寫法，其內有HTML標籤；落單之代理字元(只有半個之字元)後緊接直線字元、反引號等語法記號，該記號會被吃掉；與號(&amp;)後緊接行內程式碼，其內有HTML實體與標籤；以小於與大於符號包住之自動連結寫法，其內有反引號
+⑤連結或圖片之網址以小於與大於符號包住，且以英文字母、斜線、驚嘆號或問號起首，而屬下列之一者，其小於符號依上列④改寫，連結會指到錯誤之網址或成為純文字，表格不受影響：網址含引號、反引號、方括號、反斜線、控制字元、未成對或二層以上之圓括號；網址以javascript:、vbscript:、file:、data:起首；標題不以雙引號包住，或標題內含反引號、方括號、反斜線；連結之文字內另有方括號(含圖片)；連結緊接在另一個網址或右方括號之後。改為不包住而將空白等字元以百分號編碼即可避免</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/mdTable.test.mjs">Github</a></p></li></ul></dd>
     
 
@@ -160868,8 +160931,9 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
 ④去尾端之點與半形空格(U+0020)，故'...'為空字串
 ⑤結果為空字串者回傳def
 ⑥Windows保留裝置名(CON、PRN、AUX、NUL、CONIN$、CONOUT$、COM0~COM9、LPT0~LPT9與上標數字者，大小寫不分，含加副檔名與主檔名尾端帶空格者)前加'</em>'
-⑦opt.maxLength有給且超過時截至maxLength個碼位，保留副檔名(最後一個點起之部分；其碼位數≥maxLength時不保留而直接截)；截後再依④去尾端之點與空格(為空字串者回傳def)，截後成為保留裝置名者前加'_'再截一次，故回傳值之碼位數不超過maxLength(回傳def者除外)。以碼位為界不拆代理對，組合字元與表情序列可能被拆開</p>
-<p>不處理：C1控制字元(U+0080~U+009F)與雙向控制等Unicode格式字元照原樣；各檔案系統之長度上限多以位元組或UTF-16碼元計，未給maxLength不截斷
+⑦opt.maxLength(碼位數)、opt.maxBytes(UTF-8位元組數)有給且超過時截至兩者皆不超過，以使用者所見之一個字(grapheme)為單位而不切開組合字元、表情序列與代理字元對，保留副檔名(最後一個點起之部分；副檔名已達任一上限，或保留後連一個字都放不下者，不保留而直接截；第一個字即超過上限者為空字串)；截後再依④去尾端之點與空格(為空字串者回傳def)，截後成為保留裝置名者前加'_'再截一次，故回傳值之碼位數不超過maxLength、位元組數不超過maxBytes(回傳def者除外)</p>
+<p>不處理：C1控制字元(U+0080~U+009F)與雙向控制等Unicode格式字元照原樣；未給opt.maxLength與opt.maxBytes不截斷。Linux與macOS之多數檔案系統上限為255個UTF-8位元組(一個中文字為3個位元組)，Windows為255個UTF-16碼元，跨平台使用者給opt.maxBytes至多255即兩者皆符合(碼元數不多於位元組數)
+字之切分用Intl.Segmenter，沒有此功能之環境(較舊之瀏覽器)以碼位為單位(不切開代理字元對，組合字元與表情序列可能被切開)；切分規則依執行環境之Unicode版本，新近收錄之表情序列於不同版本可能截在不同處
 不同之輸入可能得同一結果(如'a:b'與'a_b')，不保證唯一
 永不拋錯：opt非一般物件或其鍵讀取拋錯者視為未給</p>
 <p>Unit Test: <a href="https://github.com/yuda-lyu/wsemi/blob/master/test/sanitizeFileName.test.mjs">Github</a></p></li></ul></dd>
@@ -160878,7 +160942,7 @@ idig屬選填參數，須為0~100之有效整數(iseint，use為'digits')，不�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="sanitizeFileName.mjs.html">sanitizeFileName.mjs</a>, <a href="sanitizeFileName.mjs.html#line125">line 125</a>
+        <a href="sanitizeFileName.mjs.html">sanitizeFileName.mjs</a>, <a href="sanitizeFileName.mjs.html#line159">line 159</a>
     </li></ul></dd>
     
 
@@ -160956,7 +161020,10 @@ console.log(sanitizeFileName('abcdefghij.docx', { maxLength: 8 }))
 // => abc.docx
 
 console.log(sanitizeFileName('CONSOLE.txt', { maxLength: 7 }))
-// => _CO.txt</code></pre>
+// => _CO.txt
+
+console.log(sanitizeFileName('會議紀錄.docx', { maxBytes: 12 }))
+// => 會議.docx</code></pre>
 
 
 
@@ -161165,7 +161232,50 @@ console.log(sanitizeFileName('CONSOLE.txt', { maxLength: 7 }))
                 </td>
             
 
-            <td class="description last"><p>輸入最大碼位數，須為正整數(數字字串亦可)，未給或非預期之輸入不截斷，預設null</p></td>
+            <td class="description last"><p>輸入最大碼位數，須為正整數(數字字串亦可)，未給或非預期之輸入不限，預設null</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>maxBytes</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+|
+
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>null</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>輸入最大UTF-8位元組數，須為正整數(數字字串亦可)，與opt.maxLength並用時兩者皆須滿足，未給或非預期之輸入不限，預設null</p></td>
         </tr>
 
     
@@ -178408,7 +178518,7 @@ console.log(timeTZ2offset('2019-01-01T08:00:00Z', '+0800'))
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="treeObj.mjs.html">treeObj.mjs</a>, <a href="treeObj.mjs.html#line358">line 358</a>
+        <a href="treeObj.mjs.html">treeObj.mjs</a>, <a href="treeObj.mjs.html#line359">line 359</a>
     </li></ul></dd>
     
 
@@ -183460,7 +183570,7 @@ console.log(u8arr2u16arr('abc', { returnWithStateAndMsg: true }))
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 11:31:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 18:40:45 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
