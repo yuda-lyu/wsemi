@@ -140,7 +140,7 @@ describe(`根或來源本身為連結者之用法(先以fsRealPath取真實路�
 })
 
 
-describe(`fsDownloadFile沒有整體時限亦不收時限選項`, function() {
+describe(`fsDownloadFile未給opt.totalMs者沒有時限`, function() {
 
     let server = null
     let root = ''
@@ -161,11 +161,11 @@ describe(`fsDownloadFile沒有整體時限亦不收時限選項`, function() {
         rmRoot(`${NAME}Dl`)
     })
 
-    it(`第3引數之totalMs、stallMs無作用: 回應扣住逾該毫秒數後才放行者仍下載成功`, async function() {
+    it(`stallMs不是本函數之選項: 回應扣住逾該毫秒數後才放行者仍下載成功`, async function() {
         let fp = path.join(root, 'o.bin')
         let got = new Promise((resolve) => server.once('held', resolve))
         let state = 'pending'
-        let pm = fsDownloadFile(`http://127.0.0.1:${server.address().port}/x`, fp, { totalMs: 30, stallMs: 30 })
+        let pm = fsDownloadFile(`http://127.0.0.1:${server.address().port}/x`, fp, { stallMs: 30 })
         pm.then(() => {
             state = 'resolved'
         }, () => {
@@ -180,10 +180,11 @@ describe(`fsDownloadFile沒有整體時限亦不收時限選項`, function() {
         assert.equal(fs.readFileSync(fp, 'utf8'), 'abc')
     })
 
-    it(`JSDoc寫明沒有整體時限與替代函數, 且該函數確有所稱之兩個選項與必要之sha256`, function() {
-        let l1 = lineOf('fsDownloadFile', '沒有整體時限')
+    it(`JSDoc寫明未給opt.totalMs者沒有整體時限與另一函數, 且該函數確有所稱之兩個選項與必要之sha256`, function() {
+        let l1 = lineOf('fsDownloadFile', '未給opt.totalMs者沒有整體時限')
+        assert.ok(getDoc('fsDownloadFile').includes('[opt.totalMs=null]'))
         assert.ok(l1.includes('fsDownloadFileVerify(') && l1.includes('opt.stallMs') && l1.includes('opt.totalMs') && l1.includes('sha256'), l1)
-        let l2 = lineOf('fsDownloadFileCore', '沒有整體時限')
+        let l2 = lineOf('fsDownloadFileCore', '未給opt.totalMs者沒有整體時限')
         assert.ok(l2.includes('fsDownloadFileVerifyCore(') && l2.includes('opt.stallMs') && l2.includes('opt.totalMs') && l2.includes('sha256'), l2)
         for (let k of ['[opt.stallMs=', '[opt.totalMs=', '{ sha256']) {
             assert.ok(getDoc('fsDownloadFileVerify').includes(k), k)

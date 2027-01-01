@@ -79,6 +79,7 @@
 3. 其餘訊息改 V19 格式:`invalid num: must be an integer`(原 `num is not an integer`)、`invalid fmtOutput: must be one of the output formats`(合併原 `fmtOutput is not a string` 與 `invalid fmtOutput`;**只認 `kpCv` 自有鍵**,原 `kpCv[fmtOutput]` 對 `'constructor'` 等為真).
 4. `toHsv`、`toHsva` 之第 2 引數 `opt.useRound`(布林,預設 `true`,輸出不變)為 `false` 時 `h`、`s`、`v` 不取整(`a` 仍 3 位),供須再轉回原色者使用;單一擁有者 `getUseRound`、`hsva2Obj`.無效值視為未給(K3;`opt.debug` 為 `true` 時警告).以兩者為 `fmtOutput` 時 `kpCv` 只給 `rgba`,恆為取整.其餘輸出函數不提供此鍵.
 5. `interp` 內部自算之權重經 `mixCore`(不檢測、維持原輸出):重複之漸變鍵使 `r0 === r1` 時權重為 `NaN`,維持得 `'rgba(NaN, NaN, NaN, NaN)'` 而不拋錯(不屬本批改動).
+6. **顏色字串須整串符合一種寫法**(晚於 1.9.136;破壞性變更第 273 項): 十六進位為 `#` 後接 2(灰階)、3、6、8 個十六進位數字;函數寫法為名稱(`rgb`、`hsl`、`hsv`,可帶 `a`)後接一組成對之括號,或以空白隔開而不加括號,分量以逗號或空白分隔,恰 3 或 4 個,不得有空分量;百分號只在分量結尾一個.不符者依規則 2 拋 `invalid color: must be a valid color`.單一擁有者 `strIsHex`、`strFnArgs`、`strExtract4`、`strCvFromPercent`.
 
 ### 測試
 
@@ -88,6 +89,5 @@
 
 - **P3 主次參數處置不一**:`domRipple` 之 `ele` 無效仍不動作(2026-11-02 先不動),`event` 無效拋錯;待下一輪統一 C18「元素不存在」通道時一併定.
 - **未納入本批**:`importResources`(C13,Promise 與流程)、`getFileAccept.groupBy`(E5)、`getFileHash`／`getFileBasicHash`／`getFileXxHash` 之 `console.log('inp', inp)`(E2,ws492d 待裁示第 3 項)、`domDetect`／`domDrag` 之 `console.log` 帶值(N-C,批 5)、`domIsClientXYIn`／`domIsFocused`／`domElementsFromPoint` 之 `console.log(err)`(輸出原生錯誤物件而非輸入值,維持).
-- **`color` 解析過寬**未改(`'#1g2233'` 得 r=1、`'rgb(255)'` 缺分量補 0、`strIsHex` 未錨定):屬收嚴型,下游用法未盤,待裁示.
 - 包裝物件(W-20):`isestr`／`isstr` 系之行為不在本批.
 - 真實瀏覽器語義(選擇器解析、事件派送、捲動、下載、FileReader、viewer.js、tippy、markmap 之渲染)非單元測試所能驗證;`domFind`／`domFinds`／`domElementsFromPoint`／`domRemove`／`domSetAttr`／`domCancelEvent`／`domTriggerEvent`／`domScrollTo`／`domScrollIntoView`／`domRipple`／`domFadeIn`／`domFadeOut`／`domGetFiles`／`files2data`／`bodyLog`／`domAlert`／`downloadFileFromB64`／`Blob`／`Text`／`U8Arr`,及 `domDropFiles`／`domShowInputDatatime`／`domDragBarAndScroll` 之無效輸入,已以真 Chromium 對修前修後並排實測(見 `sgud/state/state_dom與下載輸入檢測.md`);`domTooltip`／`domShowImages`／`domCompareText`／`domRenderMarkdownMind` 與上述三者之有效路徑只以假 DOM 與替身驗證.

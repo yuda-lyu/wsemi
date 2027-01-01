@@ -643,6 +643,29 @@ describe(`domIsStable`, function() {
         }
     })
 
+    it(`should report a throwing stable listener to opt.funLog instead of the console when there is no error listener`, async function() {
+        let logs = []
+        let fl = (...a) => logs.push(a)
+        let clock = useFakeClock()
+        let saved = console.error
+        console.error = (...a) => logs.push(['console', ...a])
+        try {
+            let ev = domIsStable(new FakeEle(), { mode: 'event', timeDiff: 20, timeDetect: 30, funLog: fl })
+            ev.on('stable', () => {
+                throw new Error('stable boom')
+            })
+            ev.create()
+            await flush()
+            await advanceUntil(clock, () => logs.length > 0)
+            ev.dispose()
+        }
+        finally {
+            console.error = saved
+            clock.restore()
+        }
+        assert.strict.deepStrictEqual(logs.map((a) => a.slice(0, 2)), [['[wsemi domIsStable] listener threw', { errType: 'Error' }]])
+    })
+
     it(`should use the defaults for invalid numeric options, and accept numeric strings`, async function() {
         //tolerance非有效非負數(含null、布林、Infinity)→0(靜止元素仍穩定, Infinity不再保留為任何變化皆容許); timeDiff非有效(含null與負數, ws492j依K3)→100, 0為有效(w-component-vue亦視0為有效); 數字字串照常
         //  timeDiff之落定時刻(距呼叫之ms)於假時鐘下確定: 無效、null與負數為預設100, 0為立即(第一個計時器時機, 不是預設100), '20'為20(原以真實時間之上界dt<50、dt<100)

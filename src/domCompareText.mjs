@@ -4,6 +4,7 @@ import getDiff2Html from './_getDiff2Html.mjs'
 import rmNoNewlineMark from './_rmNoNewlineMark.mjs'
 import isEle from './isEle.mjs'
 import isestr from './isestr.mjs'
+import getDiag from './getDiag.mjs'
 
 
 /**
@@ -19,6 +20,8 @@ import isestr from './isestr.mjs'
  * @param {String} strNew 輸入新文字字串，非字串則拋錯，空字串合法
  * @param {Object} [opt={}] 輸入設定物件，主要是提供給Diff2Html之設定物件(整份展開傳入，其中outputFormat若有給則覆蓋由format換算之值)，預設{}
  * @param {String} [opt.format='side'] 輸入比對展示模式字串，給予'side'為依照左右對應區塊展示差異，給予'line'為依照各行展示差異，其他值視為未給，預設'side'
+ * @param {Boolean} [opt.logDetail=false] 輸入無法寫入ele時之診斷輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，格式為(label, safe, detail)=>{}：無法寫入ele時以(label, { errType, errCode? }, detail)呼叫(同getDiag)而不寫console，未給則用console.error，預設null
  * @returns {Object} 回傳結果物件，內含屬性diff與html，分別代表2文字比對差異結果物件(unified diff字串，含「\ No newline at end of file」標記列)，以及轉出html文字(繪製前移除該標記列，不隨diff2html版本而多出該列；兩段文字只差末端換行者看不出差異，既有行為)
  * @example
  * need test in browser
@@ -121,7 +124,8 @@ function domCompareText(ele, title, strOld, strNew, opt = {}) {
         ele.innerHTML = diffHtml
     }
     catch (err) {
-        console.log(err)
+        let diag = getDiag(opt)
+        diag('[wsemi domCompareText] can not write to ele', diag.brief(err), () => err, 'error') //錯誤只在此輸出(回傳值不含), 經診斷出口(R-DIAG-01規則14、20)
     }
 
     return {

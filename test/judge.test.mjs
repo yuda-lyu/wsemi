@@ -215,6 +215,7 @@ describe(`judge`, function() {
     it(`should throw invalid x1: must be a valid number when input wrapper objects (isenum does not unwrap)`, function() {
         assert.throws(() => judge(new Number(1.5), '===', 1.5), { message: 'invalid x1: must be a valid number' }) // eslint-disable-line no-new-wrappers
         assert.throws(() => judge(new Number(1.5), '>', 1), { message: 'invalid x1: must be a valid number' }) // eslint-disable-line no-new-wrappers
+        assert.throws(() => judge(1.5, '>', new Number(1)), { message: 'invalid x2: must be a valid number' }) // eslint-disable-line no-new-wrappers
     })
 
     it(`should return '' when input NaN`, function() {

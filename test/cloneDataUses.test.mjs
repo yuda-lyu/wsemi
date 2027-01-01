@@ -9,6 +9,7 @@ import arrLookupByMaxmin from '../src/arrLookupByMaxmin.mjs'
 import arrPull from '../src/arrPull.mjs'
 import arrPullAt from '../src/arrPullAt.mjs'
 import arrReverse from '../src/arrReverse.mjs'
+import clearXSS from '../src/clearXSS.mjs'
 import composeToTree from '../src/composeToTree.mjs'
 import dtmapping from '../src/dtmapping.mjs'
 import filepathToTree from '../src/filepathToTree.mjs'
@@ -45,6 +46,7 @@ let uses = {
     arrPull: (w, v) => w.arrPull([v, 1], 1),
     arrPullAt: (w, v) => w.arrPullAt([v, 1], 1),
     arrReverse: (w, v) => w.arrReverse([v]),
+    clearXSS: (w, v) => [w.clearXSS([v])[0], w.clearXSS({ v }).v],
     composeToTree: (w, v) => w.composeToTree([{ id: 1, v }]).map((r) => r.v),
     dtmapping: (w, v) => Object.values(w.dtmapping({}, ['a', 'b'], { v })).map((r) => r.v),
     filepathToTree: (w, v) => {
@@ -121,7 +123,7 @@ describe(`functions that copy data of the caller use cloneData (R-CLONE-DATA-01)
 
     this.timeout(180000)
 
-    let wSrc = { alive, arr2dt, arrGroupByMaxmin, arrLookupByMaxmin, arrPull, arrPullAt, arrReverse, composeToTree, dtmapping, filepathToTree }
+    let wSrc = { alive, arr2dt, arrGroupByMaxmin, arrLookupByMaxmin, arrPull, arrPullAt, arrReverse, clearXSS, composeToTree, dtmapping, filepathToTree }
 
     it(`src: a Buffer in the data is copied, and what can not be copied is the same object`, async function() {
         assert.deepEqual(await run(wSrc), [])

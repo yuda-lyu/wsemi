@@ -4,6 +4,13 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import fsCreateFile from '../src/fsCreateFile.mjs'
 import fsCreateFileCore from '../src/fsCreateFileCore.mjs'
+import chkPath from '../src/chkPath.mjs'
+import fsDeleteFileSafeCore from '../src/fsDeleteFileSafeCore.mjs'
+import getErrorMessage from '../src/getErrorMessage.mjs'
+import ispm from '../src/ispm.mjs'
+import pm2resolve from '../src/pm2resolve.mjs'
+import pmRetry from '../src/pmRetry.mjs'
+import waitFun from '../src/waitFun.mjs'
 
 
 //規格: 排程第492項第1批(盤點報告〈建議之處理批次〉批6, 文件修正不改行為); dspec〈輸入參數之檢測機制〉§8 V23(JSDoc須寫明種類與處置)
@@ -343,6 +350,89 @@ describe(`JSDoc文字修正(排程第492項第1批, 不改行為)`, function() {
             let c = readSrc('domCompareText')
             assert.ok(c.indexOf('outputFormat,\n        ...opt,') >= 0 || c.indexOf('outputFormat,\r\n        ...opt,') >= 0)
             assert.ok(getDoc('domCompareText').indexOf('outputFormat若有給則覆蓋由format換算之值') >= 0)
+        })
+
+    })
+
+    describe(`說明所寫之行為`, function() {
+
+        //mkThen, 只有then之物件或函數與其then被呼叫之次數
+        let mkThen = (o) => {
+            let n = 0
+            o.then = (ok) => {
+                n++
+                ok('T')
+            }
+            return [o, () => n]
+        }
+
+        it(`getErrorMessage: an input with no information gives '' or the JSON of an empty object or array`, function() {
+            let vs = [undefined, null, '', NaN, new Error(''), { message: '' }, {}, Object.create(null), []]
+            assert.strict.deepStrictEqual(vs.map((v) => getErrorMessage(v)), ['', '', '', '', '', '', '{}', '{}', '[]'])
+            assert.ok(getDoc('getErrorMessage').indexOf(`沒有內容之一般物件與陣列回傳其JSON('{}'、'[]')而非空字串`) >= 0)
+        })
+
+        it(`waitFun: a timeoutMs not greater than timeInterval leaves the first call only`, async function() {
+            for (let [timeInterval, timeoutMs] of [[1000, 20], [20, 20], [undefined, 20]]) {
+                let n = 0
+                let r = await waitFun(() => {
+                    n++
+                    return n >= 2
+                }, { timeInterval, timeoutMs }).then(() => 'resolve', (err) => err)
+                assert.strict.deepStrictEqual([n, r], [1, 'exceeded timeoutMs'])
+            }
+            assert.ok(getDoc('waitFun').indexOf('不大於opt.timeInterval(預設1000)者') >= 0)
+        })
+
+        it(`ispm and pm2resolve: an object that only has then is not a Promise and its then is not called; a function with then is`, async function() {
+            let [a, na] = mkThen({})
+            assert.strict.deepStrictEqual([ispm(a), na()], [false, 0])
+            let r1 = await pm2resolve(() => a)()
+            assert.ok(r1.state === 'success' && r1.msg === a && na() === 0)
+            let r2 = await pm2resolve(async () => await a)()
+            assert.strict.deepStrictEqual([r2, na()], [{ state: 'success', msg: 'T' }, 1])
+            let [b, nb] = mkThen({})
+            assert.strict.deepStrictEqual([await pm2resolve(async () => b)(), nb()], [{ state: 'success', msg: 'T' }, 1])
+            let [f, nf] = mkThen(() => 1)
+            assert.strict.deepStrictEqual([ispm(f), nf()], [true, 0])
+            assert.strict.deepStrictEqual([await pm2resolve(() => f)(), nf()], [{ state: 'success', msg: 'T' }, 1])
+            assert.ok(getDoc('ispm').indexOf('兩者皆不呼叫其then') >= 0)
+            assert.ok(getDoc('pm2resolve').indexOf('不呼叫其then(即不執行)') >= 0)
+        })
+
+        it(`chkPath: an absolute path is checked with the names of the folders above, so check what the caller gave`, function() {
+            let opt = { file: true, winName: true, platform: 'win32' }
+            assert.strict.strictEqual(chkPath('out/a.txt', 'fp', opt), '')
+            assert.strict.strictEqual(chkPath('/my dir./out/a.txt', 'fp', opt), 'invalid fp: must not contain a name that is reserved on Windows or ends with a dot or space')
+            assert.ok(getDoc('chkPath').indexOf('檢測對象為使用端所給之原字串') >= 0)
+        })
+
+        it(`functions that wait synchronously before a retry: the JSDoc tells how to retry without blocking, and that works`, async function() {
+            for (let n of ['fsCopyFileSafe', 'fsCopyFolderSafe', 'fsDeleteFileSafe', 'fsDeleteFolderSafe', 'fsRenameFileSafe', 'fsRenameFolderSafe', 'fsWriteBufferAtomic', 'fsWriteTextAtomic']) {
+                for (let f of [n, `${n}Core`]) {
+                    let l = getDoc(f).split('\n').find((v) => v.indexOf('[opt.retries=3]') >= 0)
+                    assert.ok(l.indexOf('主執行緒不可阻塞者(如伺服器、視窗程式)給0，並以pmRetry重試') >= 0, f)
+                }
+            }
+            //以注入之fs: 前兩次占用, 第三次成功; retries為0者每次呼叫只試一次
+            let n = 0
+            let fsx = {
+                ...fs,
+                lstatSync: () => ({ isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false }),
+                unlinkSync: () => {
+                    n++
+                    if (n < 3) {
+                        throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+                    }
+                },
+            }
+            let ns = []
+            let r = await pmRetry(() => {
+                let v = fsDeleteFileSafeCore('./test/_tmp/jsdocFixes-none.txt', { fs: fsx, retries: 0 })
+                ns.push(n)
+                return v
+            }, { maxAttempts: 4, delayMs: 1, shouldRetry: (v) => v.status === 'rejected' || v.value.error !== undefined })
+            assert.strict.deepStrictEqual([ns, r.error, r.success !== undefined], [[1, 2, 3], undefined, true])
         })
 
     })

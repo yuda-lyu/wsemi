@@ -6,6 +6,7 @@ import chkPathMsg from './_chkPathMsg.mjs'
  * 檢查路徑參數或路徑之一段(檔名、資料夾名)，回傳說明字串
  *
  * 基本(各平台皆同)：須為非空字串且不含NUL字元(與fs系函數之路徑檢查同一判定)；不檢查存在與否
+ * 檢測對象為使用端所給之原字串：相對路徑先以本函數檢測再轉為絕對路徑，轉換後不再重驗；檢測絕對路徑會一併判定工作目錄之各上層名稱(opt.winName、opt.file、opt.nonBlank者)，使用端所給之名稱有效而仍被拒收
  * 預設收純空白字串(如'   '，經path.resolve即成為名稱為空白之資料夾)；opt.nonBlank為true時拒收(trim後為空者，含全形空白、不換行空白、U+FEFF)，訊息'invalid <name>: must be a non-blank string'；路徑之任一段為純空白者(以'/'與反斜線切分，第一段先去除磁碟代號，如'./  '、'a/ /b'、'C:  ')亦拒收，訊息'invalid <name>: must not contain a blank path segment'，空段('a//b'、起首或結尾之分隔字元、UNC之前置雙反斜線)與首尾帶空白而非全空白之段(如' a'、'a /b')放行；皆先於segment之判定
  * opt.segment為true時另須只指向上層資料夾內之一個項目：不含'/'與反斜線、不為'.'與'..'、不含控制字元(0x00~0x1F，同Windows檔名規則；DEL與C1控制字元不在此列)與<>:"|?*(冒號含磁碟機代號，如'D:')、尾端非點或空白、不為Windows保留裝置名(CON、PRN、AUX、NUL、COM0~COM9、LPT0~LPT9等，大小寫不分，含加副檔名者如'nul.txt')；判定同isFileName(v, { platform: 'win32', win32Strict: true })，固定套Windows之嚴格規則而不依執行環境，同一值於各平台之結果相同
  * opt.file為true時另須為可寫入之檔案路徑(排程第917項，與寫入類fs函數如fsWriteTextAtomic、fsCopyFileSafe之入口拒收同一判定，R-FS-PROTECTED-01)：不以'/'或反斜線結尾、最末段不為'.'或'..'、不含孤立之代理碼元(訊息同opt.wellFormed)、不為根(空根'\'與'/'、磁碟根'C:\'與'C:'、UNC之\\srv與分享根\\srv\share)、不為\\.\起首之裝置命名空間(含具名管道; \\.\<磁碟>:\…依內層路徑判定)、\\?\與\\.\之磁碟或UNC寫法不以'..'退到根之上、不為\\?\起首而其後非磁碟亦非UNC者(\\?\GLOBALROOT\…、\\?\Volume{…}\…)、不為遠端具名管道\\srv\pipe\…，且最末段(以'/'與反斜線切分；只有一段而以磁碟代號起首者如'C:a.txt'去除磁碟代號)須為單一檔名(同opt.segment之規則：非Windows保留裝置名如nul、con.txt，無控制字元與<>:"|?*，尾端非點或空白)；只依字面判定、不存取檔案系統，不檢查存在與否與權限，於segment之後判定。\\.\<磁碟>:\…之寫法(如\\.\C:\a\b.docx)因Node之fs可正常寫入而放行，但Office類程式(Word、Excel等)無法存取以此寫法表示之檔案，路徑要交給這類外部程式者，由呼叫端先去除\\.\前綴或自行拒收

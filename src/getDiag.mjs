@@ -137,7 +137,7 @@ let build = (snap, base, extra) => {
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getDiag.test.mjs Github}
  * @memberOf wsemi
- * @param {Object} [opt={}] 輸入使用端設定物件，讀其logDetail與funLog，預設{}
+ * @param {Object} [opt={}] 輸入使用端設定物件，讀其logDetail與funLog(只讀自有鍵，只在原型上者視為未給)，預設{}
  * @param {Boolean} [opt.logDetail=false] 輸入是否於console輸出遮罩後之細節，預設false
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，預設null
  * @param {Object} [cfg={}] 輸入套件宣告物件，預設{}

@@ -8,6 +8,7 @@ import fsReadText from './fsReadText.mjs'
 import getOptReader from './_getOptReaderBase.mjs'
 import execOptRead, { execOptChk } from './_execOptRead.mjs'
 import envLookup from './_envLookup.mjs'
+import parseShim, { parseExec, isNodeProg, isNodeExt } from './_execShim.mjs'
 import execSysRoot from './_execSysRoot.mjs'
 
 
@@ -226,27 +227,37 @@ function escapeWinCmd(cmd) {
 
 
 /**
- * 從.cmd shim中解析出實際入口檔案路徑(可能為JS, 亦可能為原生.exe)
- * npm全域安裝的.cmd格式固定, 末行為:
- *   ... "%_prog%"  "%dp0%\node_modules\...\entry" %*
+ * 從.cmd shim中解析出實際入口檔案路徑(可能為JS, 亦可能為原生.exe)與執行它之程式
+ * 整份符合套件管理工具寫出之形狀者(npm、yarn 1、pnpm, 全域與專案之node_modules\.bin)依其內容解析(_execShim): 直譯器不是node者kind為'other', 由cmd.exe照其內容執行
+ *
+ * 其餘批次檔沿用原判定: 內含"%dp0%\node_modules\...\entry"者以之為入口
  * 入口可能為.js / .cjs / .mjs / 無副檔名 / .exe(如opencode的bin/opencode.exe),
  * 故一律抓引號內node_modules後的相對路徑, 再以isFileStat驗證實體檔存在
  * (只匹配.js會讓無副檔名入口落入cmd.exe fallback, 破壞多行prompt)
- * 回傳後由buildSpawnArgs依副檔名決定: .exe直接spawn, 其餘交給node
  *
  * 入口不存在時不回傳null(與「不是npm shim」區分), 而回傳exists為false; 是否據以判定為「未能啟動」另看isExecLine:
- * 僅當入口出現於cmd-shim之執行行(行首或&之後, 可前置"%_prog%"與shebang參數, 以%*結尾)時為true, 自訂批次檔於IF EXIST等判斷句內引用同樣式者為false, 仍交cmd.exe退路
+ * 僅當整份符合上述形狀, 或入口出現於cmd-shim之執行行(行首或&之後, 可前置"%_prog%"與shebang參數, 以%*結尾)時為true, 自訂批次檔於IF EXIST等判斷句內引用同樣式者為false, 仍交cmd.exe退路
  *
  * @param {String} cmdPath 輸入.cmd檔案路徑字串
- * @returns {Object|null} 回傳{ entry, exists, isExecLine }, entry為入口檔案路徑字串, exists為其是否為實體檔案, isExecLine為是否位於cmd-shim之執行行; 不含shim樣式或讀取失敗回傳null
+ * @param {Object} env 輸入子進程環境變數物件
+ * @returns {Object|null} 回傳{ entry, exists, isExecLine, kind, file, args, tail, vars }, entry為入口檔案路徑字串, exists為其是否為實體檔案, isExecLine為是否位於cmd-shim之執行行, 其餘同_execShim; 不含shim樣式或讀取失敗回傳null
  */
-function parseJsEntryFromCmd(cmdPath) {
+function parseJsEntryFromCmd(cmdPath, env) {
 
     //fsReadText, 讀取失敗回傳{ error }, 故取success驗證
     let rr = fsReadText(cmdPath)
     let content = get(rr, 'success', '')
     if (!isestr(content)) {
         return null
+    }
+
+    //dir
+    let dir = path.dirname(cmdPath)
+
+    //shim, 整份為套件管理工具寫出之形狀者
+    let shim = parseShim(content, dir, env)
+    if (shim !== null) {
+        return { ...shim, exists: isFileStat(shim.entry), isExecLine: true }
     }
 
     //匹配"%dp0%\node_modules\...\entry": 捕捉到結尾引號前, 含任何副檔名或無副檔名
@@ -256,7 +267,6 @@ function parseJsEntryFromCmd(cmdPath) {
     }
 
     //jsPath
-    let dir = path.dirname(cmdPath)
     let jsPath = path.join(dir, m[1])
 
     //isFileStat, 須為實體檔案(existsSync對資料夾亦回true); 跟隨連結, 以連結安裝之入口亦可(fsIsFile以lstat判定且連結一律為假)
@@ -266,7 +276,23 @@ function parseJsEntryFromCmd(cmdPath) {
     let mExec = content.match(/(?:^|&)[ \t]*(?:"%_prog%"[^\r\n]*?[ \t])?"%dp0%\\(node_modules\\[^"\r\n]+)"[ \t]+%\*[ \t]*\r?$/im)
     let isExecLine = mExec !== null && mExec[1].toLowerCase() === m[1].toLowerCase()
 
-    return { entry: jsPath, exists, isExecLine }
+    //kind, 所設之_prog或執行該入口之行寫明之程式不是node, 或副檔名不是node所執行者, 為'other'
+    let progs = [...content.matchAll(/^[ \t@]*set[ \t]+"?_prog=([^"\r\n]+)/gim)].map((v) => v[1])
+    for (let l of content.split(/\r?\n/)) {
+        let e = parseExec(l.trim().replace(/^@\s*/, ''))
+        if (e !== null && e.prog !== null && e.prog.toLowerCase() !== '%_prog%' && e.target.toLowerCase() === `%dp0%\\${m[1]}`.toLowerCase()) {
+            progs.push(e.prog)
+        }
+    }
+    let kind = 'node'
+    if (/\.exe$/i.test(jsPath)) {
+        kind = 'exe'
+    }
+    else if (!progs.every(isNodeProg) || !isNodeExt(jsPath)) {
+        kind = 'other'
+    }
+
+    return { entry: jsPath, exists, isExecLine, kind, file: null, args: [], tail: [], vars: {} }
 }
 
 
@@ -274,9 +300,9 @@ function parseJsEntryFromCmd(cmdPath) {
  * 將command與args轉為可安全交給child_process.spawn之參數, 主要處理Windows下npm全域命令為.cmd批次檔而spawn無法直接執行之問題
  * 策略優先順序:
  *   1. .exe → 直接spawn
- *   2. .cmd → 解析JS入口, 用node直接執行(繞過cmd.exe, 支援多行參數)
+ *   2. .cmd為套件管理工具(npm、yarn 1、pnpm)所寫、以node執行其入口者 → 用node直接執行該入口(繞過cmd.exe, 支援多行參數), 檔內所給之參數與環境變數(如pnpm之NODE_PATH)照帶; 入口為.exe者直接spawn
  *   3. .cmd為npm shim(cmd-shim之執行行)而入口檔不存在 → 拋ENOENT(同不存在之批次檔)
- *   4. 其餘.cmd → 透過cmd.exe /d /s /c執行(fallback, 不支援多行參數)
+ *   4. 其餘.cmd(含以node以外之程式執行其入口者, 如python) → 透過cmd.exe /d /s /c執行(fallback, 不支援多行參數)
  * 非Windows平台原樣回傳
  * 回傳物件三個分支一律帶opt鍵(無額外設定時為{}), 呼叫端可直接展開至spawn之選項物件
  *
@@ -285,7 +311,7 @@ function parseJsEntryFromCmd(cmdPath) {
  * @param {Object} [opt={}] 輸入設定物件, 只讀自有屬性且每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)，非一般物件視為未給; 鍵之getter拋錯時以固定訊息'invalid opt: must be a readable object'拋出; 預設{}
  * @param {String} [opt.cwd=undefined] 輸入子進程工作目錄字串, 用於解析只給檔名或相對路徑之.cmd/.bat並判定其是否存在, 預設undefined代表本進程之工作目錄
  * @param {Object} [opt.env=undefined] 輸入子進程環境變數物件, 用於解析只給檔名之.cmd/.bat(取其PATH與NoDefaultCurrentDirectoryInExePath; 同名不同大小寫並存時取字典序第一個, 即子進程實收者), 預設undefined代表本進程之process.env
- * @returns {Object} 回傳spawn參數物件, 內含file(執行檔), args(參數陣列), opt(spawn額外選項物件); Windows下.cmd/.bat不存在時拋出code為'ENOENT'之錯誤(訊息同node之'spawn <路徑> ENOENT'); .cmd為npm shim(cmd-shim之執行行含"%dp0%\node_modules\...")而其入口檔不存在時亦拋出code為'ENOENT'之錯誤, 訊息為'spawn <入口檔路徑> ENOENT'
+ * @returns {Object} 回傳spawn參數物件, 內含file(執行檔), args(參數陣列), opt(spawn額外選項物件, 須置於spawn選項之最後展開: 指令檔另設環境變數者其內有env); Windows下.cmd/.bat不存在時拋出code為'ENOENT'之錯誤(訊息同node之'spawn <路徑> ENOENT'); .cmd為npm shim(cmd-shim之執行行含"%dp0%\node_modules\...")而其入口檔不存在時亦拋出code為'ENOENT'之錯誤, 訊息為'spawn <入口檔路徑> ENOENT'
  */
 function buildSpawnArgs(command, args = [], opt = {}) {
 
@@ -354,18 +380,22 @@ function buildSpawnArgs(command, args = [], opt = {}) {
             throw e
         }
 
-        let shim = parseJsEntryFromCmd(fpBatch)
-        if (shim !== null && shim.exists) {
+        let envChild = env !== undefined ? env : process.env
+        let shim = parseJsEntryFromCmd(fpBatch, envChild)
+        if (shim !== null && shim.exists && shim.kind !== 'other') {
             let entry = shim.entry
+
+            //optShim, 指令檔另設環境變數者(如pnpm之NODE_PATH)帶env, 取代呼叫端之env
+            let optShim = Object.keys(shim.vars).length > 0 ? { env: mergeEnv(envChild, shim.vars) } : {}
 
             //入口為原生.exe(如opencode的bin/opencode.exe) → 直接spawn
             //切勿丟給node, 否則node會把PE二進位當JS解析而崩潰(MZ... SyntaxError)
-            if (/\.exe$/i.test(entry)) {
-                return { file: entry, args, opt: {} }
+            if (shim.kind === 'exe') {
+                return { file: entry, args: [...shim.tail, ...args], opt: optShim }
             }
 
             //入口為JS(.js/.cjs/.mjs/無副檔名) → 用node直接執行, 繞過cmd.exe, 支援多行參數
-            return { file: process.execPath, args: [entry, ...args], opt: {} }
+            return { file: shim.file !== null ? shim.file : process.execPath, args: [...shim.args, entry, ...shim.tail, ...args], opt: optShim }
         }
 
         //npm shim已辨識而入口不存在(全域套件資料夾被刪而shim殘留、安裝中斷): 同不存在之批次檔, 不交cmd.exe退路(cmd.exe會啟動而得離開碼1且被重試, .exe入口之訊息為系統字碼頁), 拋與node同形之ENOENT, 訊息指入口路徑(批次檔本身存在)

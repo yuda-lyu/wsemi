@@ -26,7 +26,8 @@ import fsDepsOpt from './_fsDepsOpt.mjs'
 import fsPathAbs from './_fsPathAbs.mjs'
 import chkHashType from './_chkHashType.mjs'
 import isPathInside from './_isPathInside.mjs'
-import { MSG_SYNC_TAR_LINK, MSG_SYNC_SRC_LINK, MSG_COPY_TAR_LINK, MSG_COPY_SRC_LINK, MSG_COPY_SRC_FILE, isMissing, statOrNull, kindByLstat, fileId, nameKey, copyTarOf } from './_fsLink.mjs'
+import { MSG_SYNC_TAR_LINK, MSG_SYNC_SRC_LINK, MSG_COPY_TAR_LINK, MSG_COPY_SRC_LINK, MSG_COPY_SRC_FILE, isMissing, statOrNull, kindByLstat, fileId, copyTarOf } from './_fsLink.mjs'
+import { winNameKey } from './_fsParentDir.mjs'
 import { MSG_SYNC_OVERLAP, MSG_COPY_OVERLAP, isOverlap } from './_fsOverlap.mjs'
 import { realUpExist, upCode } from './_fsUpSeg.mjs'
 
@@ -242,11 +243,11 @@ async function chkSrcAgain(vsDel, vsCopy, idsSrc, listAgain) {
 
 
 //readKeepNames, 讀opt.keepNames, 回傳函數(namesSrc)=>(name)=>Boolean: namesSrc為來源第1層之名稱, 目標第1層之name在清單內而來源沒有同名者為true; 未給或空陣列者恆為false; 無效者拋錯(rd.strictArr)
-//  元素須為單一段名稱: 分隔字元依path.sep(Windows之'/'與反斜線皆是; 其他平台之反斜線為合法之檔名字元); 名稱於Windows不分大小寫比對(nameKey), 其他平台逐字元
+//  元素須為單一段名稱: 分隔字元依path.sep(Windows之'/'與反斜線皆是; 其他平台之反斜線為合法之檔名字元); 名稱於Windows不分大小寫比對(winNameKey), 其他平台逐字元
 function readKeepNames(rd, path) {
     let isWin = path.sep === '\\'
     let reSep = isWin ? /[\\/\0]/ : /[/\0]/
-    let fold = isWin ? nameKey : (s) => s
+    let fold = isWin ? winNameKey : (s) => s
     let names = rd.strictArr('keepNames', [], {
         check: (s) => typeof s === 'string' && s !== '' && s !== '.' && s !== '..' && !reSep.test(s),
         desc: `a single name without path separators, not '.' or '..'`,

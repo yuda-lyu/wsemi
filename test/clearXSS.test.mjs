@@ -1283,6 +1283,90 @@ describe(`clearXSS`, function() {
                 })
             })
 
+            //spec: R-CLONE-DATA-01規則1: 位元組值整塊複製而不與輸入共用記憶體, 種類與原型不變
+            describe(`位元組值: 複本不與輸入共用記憶體`, function() {
+                let u8Of = (v) => ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v)
+                let bytesOf = (v) => [...u8Of(v)].join()
+                let TYPES = ['Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float16Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'DataView']
+                let mkBuf = (C) => {
+                    let b = new C(16)
+                    new Uint8Array(b).set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+                    return b
+                }
+                let mks = {
+                    'ArrayBuffer': () => mkBuf(ArrayBuffer),
+                    'SharedArrayBuffer': () => mkBuf(SharedArrayBuffer),
+                    'Buffer': () => Buffer.from([1, 2, 3, 4]),
+                    'Uint8Array on SharedArrayBuffer': () => new Uint8Array(mkBuf(SharedArrayBuffer)),
+                }
+                for (let t of TYPES) {
+                    mks[t] = () => new globalThis[t](mkBuf(ArrayBuffer))
+                    mks[`${t} on a part of the buffer`] = () => new globalThis[t](mkBuf(ArrayBuffer), 8, t.startsWith('Big') || t === 'Float64Array' ? 1 : 2)
+                }
+                let puts = {
+                    'at the outermost': [(v) => v, (r) => r],
+                    'in an object': [(v) => ({ k: v }), (r) => r.k],
+                    'in an array': [(v) => [v], (r) => r[0]],
+                    'in a Map': [(v) => new Map([['k', v]]), (r) => r.get('k')],
+                    'in a Set': [(v) => new Set([v]), (r) => [...r][0]],
+                }
+                for (let [name, mk] of Object.entries(mks)) {
+                    it(`should copy the bytes of ${name}`, function() {
+                        for (let [pos, [put, get]] of Object.entries(puts)) {
+                            let v = mk()
+                            let s0 = bytesOf(v)
+                            let r = get(clearXSS(put(v)))
+                            assert.ok(r !== v, `${pos}: same object`)
+                            assert.ok(Object.getPrototypeOf(r) === Object.getPrototypeOf(v), `${pos}: another type`)
+                            assert.strict.strictEqual(bytesOf(r), s0, pos)
+                            u8Of(r)[0] = 200
+                            assert.strict.strictEqual(bytesOf(v), s0, `${pos}: shared with the input`)
+                        }
+                    })
+                }
+
+                it(`should keep the own properties of byte values other than the indexes: a string as it is, an object cleaned`, function() {
+                    for (let mk of [() => new Uint8Array([1, 2]), () => Buffer.from('ab'), () => new BigInt64Array(2), () => new ArrayBuffer(2), () => new DataView(new ArrayBuffer(2)), () => new Uint8Array(0)]) {
+                        let sym = Symbol('s')
+                        let v = Object.assign(mk(), { s: x, n: 1, o: { s: x }, [sym]: [x] })
+                        let r = clearXSS({ v, o: v.o })
+                        assert.strict.deepStrictEqual([r.v.s, r.v.n, r.v.o.s, r.v[sym][0]], [x, 1, fx, fx])
+                        assert.ok(r.v.o === r.o, 'not shared')
+                        assert.strict.deepStrictEqual(Reflect.ownKeys(r.v).filter((k) => typeof k === 'symbol' || !/^\d+$/.test(k)), ['s', 'n', 'o', sym])
+                        assert.strict.strictEqual(v.o.s, x)
+                    }
+                })
+
+                it(`should keep an own property whose name is one of the accessors of the type`, function() {
+                    let names = ['length', 'byteLength', 'byteOffset', 'buffer', 'maxByteLength', 'resizable', 'detached', Symbol.toStringTag, '__proto__']
+                    for (let mk of [() => new Uint8Array([1, 2]), () => Buffer.from('ab'), () => new DataView(new ArrayBuffer(2)), () => new ArrayBuffer(2), () => new SharedArrayBuffer(2)]) {
+                        for (let k of names) {
+                            for (let [val, exp] of [[x, x], [{ s: x }, { s: fx }]]) {
+                                let v = mk()
+                                Object.defineProperty(v, k, { configurable: true, enumerable: true, value: val, writable: true })
+                                let r = clearXSS({ v })
+                                assert.strict.deepStrictEqual(Object.getOwnPropertyDescriptor(r.v, k), { configurable: true, enumerable: true, value: exp, writable: true }, String(k))
+                                assert.ok(Object.getPrototypeOf(r.v) === Object.getPrototypeOf(v), String(k))
+                            }
+                        }
+                    }
+                })
+
+                it(`should give one copy for the same byte value, and the value itself when it can not be copied`, function() {
+                    let b = new SharedArrayBuffer(2)
+                    let r = clearXSS([b, { b }])
+                    assert.ok(r[0] === r[1].b && r[0] !== b)
+                    let ab = new ArrayBuffer(4)
+                    let dv = new DataView(ab)
+                    let u8 = new Uint8Array(ab)
+                    structuredClone(ab, { transfer: [ab] }) //分離
+                    let r2 = clearXSS({ dv, u8 })
+                    assert.ok(r2.dv === dv)
+                    assert.ok(r2.u8 !== u8 && r2.u8 instanceof Uint8Array && r2.u8.length === 0)
+                    assert.strict.deepStrictEqual(clearXSS(dv), {})
+                })
+            })
+
             describe(`建構子與原型之效果: 依複本之終態清除(同修前)`, function() {
                 it(`should clean the key a prototype setter creates while the clone is built`, function() {
                     class SetterContainer {

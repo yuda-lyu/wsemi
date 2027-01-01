@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js'
 import get from 'lodash-es/get.js'
-import isenum from './isenum.mjs'
+import chkValue from './chkValue.mjs'
 import isbol from './isbol.mjs'
 
 
@@ -90,8 +90,9 @@ const PRECISE_DIGITS = 12
 function preciseNum(v, opt = {}) {
 
     //check
-    if (!isenum(v)) {
-        throw new Error(`invalid v: must be a valid number`)
+    let c = chkValue(v, 'N2', 'v')
+    if (!c.ok) {
+        throw new Error(c.msg)
     }
 
     //數字字串去頭尾空白, 其後一律使用去空白後之值(檢測之值即為使用之值)

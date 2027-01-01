@@ -25,6 +25,7 @@ import { entryOf, wantErr, GONE_KEY, BROKEN_KEY } from './_fsSafe.mjs'
 import { fsStateErr } from './_fsErrMsg.mjs'
 import { chkRecordFolder, readRecord, writeRecord } from './_fsRecord.mjs'
 import fsPathAbs from './_fsPathAbs.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 //levelLimit: opt類參數, 有效整數且為個數(iseint, use: 'count', min: 1), 非預期(含0、負數、小數、Infinity、'0x10'、包裝物件等)視為未給、改用預設1, 不報錯
@@ -50,7 +51,8 @@ let RULE_TIME_INTERVAL = { fn: 'fsTask', name: 'opt.timeInterval', kind: 'enum',
  * @param {String} [opt.fdStorage='./_tkfs'] 輸入紀錄檔儲存資料夾路徑字串，存放紀錄各檔案雜湊之fpHash.json與任務關聯結果之fpResult.json，須為非空字串且不含NUL字元；未給(undefined、null)取預設；決定寫入目標之鍵，給了而無效即同步拋出Error，不改用預設：非原始字串(含包裝String、Buffer)或讀取拋錯為'invalid opt.fdStorage: must be a non-empty string'，空字串同，含NUL字元為'invalid opt.fdStorage: must not contain a NUL character'(不帶輸入值)；讀此鍵故opt本身給了而非一般物件(陣列、類別實例、函數、字串等)或不可讀(已撤銷之Proxy)時同步拋出Error('invalid opt: must be a readable object')；皆於fd之檢查之後、opt之其他鍵(含opt.typeHash)之前，先於建立紀錄資料夾與啟動計時器；有效字串但無法建立或使用為資料夾者(如該路徑或其上層已是檔案、無寫入權限、讀不到狀態，或紀錄檔之位置已有資料夾)同步拋出Error('fsTask: opt.fdStorage can not be created or used as a folder')，原因之錯誤碼設於code(該路徑或其上層為檔案者ENOTDIR、紀錄檔之位置為資料夾者EISDIR)，不靜默(否則紀錄寫不出而每輪重複派發同一檔)，預設'./_tkfs'
  * @param {Number} [opt.timeInterval=60000] 輸入定時器偵測時長數字，單位為毫秒ms，須為大於0至2147483647(計時器上限)之有效數字(可帶小數、數字字串，小數直接使用不四捨五入)，非預期之輸入(0、負數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給而改用預設，不報錯、不夾至上限，預設60000，為1分鐘
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.levelLimit、opt.timeInterval為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
- * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入監聽器拋錯之通報(無error監聽者時)輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，建立時取快照，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入警告與診斷之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，監聽器拋錯之通報(無error監聽者時)以(label, { errType, errCode? }, detail)呼叫(同getDiag)；給予時皆只交給它而不寫console，未給則警告用console.warn、通報用console.error，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'tick'時為定時器到期一次(含busy為上一輪掃描是否仍在進行，為true時本次到期略過)，'skip'時為本輪略過(含reason：'lock'為上一個change之pm尚未settle而本輪不掃描；'no listener'為掃描比對出有變更但change無監聽器而本輪不派發，其前仍有'scan'與'compare'事件)，'scan'時為一輪掃描開始或結束(含phase為'start'或'end'，結束時另含files為掃描到之檔案數、records為紀錄檔之筆數)，'compare'時為新舊比對結果(含add、del、diff、same為各類件數)，'emit'時為即將派發一個change事件(含kind為'add'、'del'或'diff'，fp為檔案路徑字串；本回調內移除change之全部監聽器者，其後接reason為'no listener'之'skip'而該次不派發)，'settle'時為該change之pm已settle而即將據以處理(含kind、fp、ok為任務是否成功)，'record'時為任務成功後紀錄檔fpHash.json已更新(含kind、fp)，'fail'時為一輪掃描因被監看之路徑不是資料夾或讀不到、列舉檔案或計算雜湊失敗而中止(含fun為'readFolder'，每一失敗輪一則)，或略過一個懸空連結(含fun為'readLink'；該輪照常進行)，或紀錄檔fpHash.json讀寫失敗而即將通報(含fun為'readHash'或'writeHash'；讀取失敗者本輪不比對不派發，寫入失敗者不通知record)，'clear'時為已呼叫clear；clear後不再通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，預設null
  * @returns {Object} 回傳事件物件，建立後即以timeInterval定時偵測，on可進行監聽change事件，clear為停止偵測函數(呼叫後不再派發change與偵測失敗之error事件，進行中之一輪亦然；已派發之change其msg.pm於clear之後才settle者不更新紀錄檔，再次啟動偵測時會再派發同一檔)，另提供setResult與getAndEliminateResult紀錄與取得任務關聯結果。每輪偵測只派發一個變更檔並等待其msg.pm settle後才進行下一個(嚴格順序)，任務失敗(pm被reject)不更新紀錄故下輪會重試同一檔，持續失敗之檔會阻塞其後之檔(既有設計，呼叫端須自行決定重試上限或以resolve略過)。派發前change無監聽器(ev.listenerCount('change')為0)時不派發、不上鎖、不建msg.pm、不更新紀錄檔，下一輪再判：監聽器晚於首次偵測才掛(或once、off之後重掛)者，未派發之變更於其後之輪次以當下之檔案內容派發。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發：change為回覆型，監聽器同步拋錯時中止該次派發之其後監聽器；監聽器同步拋錯或回傳之原生Promise被reject(如async監聽器)時先reject該次msg.pm(視為任務失敗、不更新紀錄檔並解鎖)再通報(監聽器已以尚未落定之Promise回覆msg.pm者reject無效，解鎖依該Promise之落定，永不落定則鎖不解，見evEmit之呼叫端須知6)；其餘事件為通知型(某監聽器出錯，其後者照呼叫)。皆不使行程崩潰、不成unhandledRejection，每個拋出值以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要，路徑參數須為非空字串且不含NUL字元，無效時同步拋出Error(訊息如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)。被監看之路徑於一輪開始時即不存在者視為沒有檔案(已記錄之檔派發del)；其本身(連同其內全部檔案)、其內之檔案或子資料夾於該輪偵測途中消失者，該輪對其不派發change，由下一輪決定(仍不存在者派發del，故刪除最多晚一輪通知)；該輪列舉所無而將派發del者，於派發前再列舉一次(不計算雜湊)，此時存在或於此次列舉途中消失者同樣留待下一輪，未記錄之檔於此次列舉時已不在者不派發add，此次列舉失敗者該輪視為失敗；兩次列舉當下皆不在者即派發del，故他程式將檔案移到被監看之資料夾之外再移回者，仍可能先派發del再派發add，兩次列舉皆與改名同時發生而皆讀不到該檔者亦同；名稱無法以字串還原之檔案(Windows為含單獨之surrogate者，其他平台為不是有效UTF-8者)不派發change，其他檔案不受影響；其不是資料夾(為檔案、連結等，代碼ENOTDIR)，或其本身、須進入之子資料夾、其內之檔案讀不到者，以error事件回報{ fun: 'readFolder', msg: 帶code之Error }，該輪略過而不派發任何change；同一代碼連續發生時不重複回報，至有一輪成功後才重新計，無error監聽者時以console.error輸出固定詞彙與安全摘要。其內之懸空連結(目標不存在者)略過，不影響其他檔案之派發，並以error事件回報一次{ fun: 'readLink', msg: 帶code為'EINVAL'之Error, fp }(fp為該連結之路徑字串，訊息不帶路徑)，其後不重複，至其消失或變為有效後又懸空者才再回報；無error監聽者時同上輸出(不帶路徑)；變為有效而指向檔案者派發add，原為有效而變為懸空者派發del；目標為已不存在之磁碟區者(Windows之掛載點型目錄連結)視同途中消失，不回報。紀錄檔之讀寫失敗一律回報不靜默(R-FS-RECORD-01，同fsTaskCp)：getResult、setResult、getAndEliminateResult遇fpResult.json讀取失敗(不存在除外，視為無紀錄)同步拋出Error('failed to read task result record')，內容不是JSON物件拋出Error('invalid task result record: must be a JSON object')，寫入失敗拋出Error('failed to write task result record')；掃描時fpHash.json讀取失敗(訊息'failed to read task record'或'invalid task record: must be a JSON object')本輪不比對不派發，任務成功後寫入失敗('failed to write task record')不更新紀錄(下輪再派發同一檔)，兩者皆以error事件回報{ fun: 'readHash'或'writeHash', msg: 上述Error }，無error監聽者時以console.error輸出固定詞彙與安全摘要；訊息皆不帶路徑與原錯誤之訊息，原錯誤為系統錯誤者其代碼設於code；紀錄檔以原子寫入更新，鍵表為無原型物件(鍵照字面取得，不經lodash get之路徑解析)
  * @example
@@ -254,6 +256,9 @@ function fsTask(fd, opt = {}) {
     //cleared, 是否已clear: 進行中之一輪不再通報、派發與寫紀錄(寫紀錄會重建已被使用端刪除之紀錄資料夾); 觀察回調可能於其內呼叫clear, 故於其後才判定
     let cleared = false
 
+    //optEmit, evEmit之設定: 監聽器拋錯之通報經opt.logDetail、opt.funLog之快照(R-DIAG-01規則14)
+    let optEmit = { tag: 'fsTask', ...pickDiagOpt(opt) }
+
     //opt之讀取皆已完成, 警告非預期之數值鍵; debug與funLog取自入口之getOptReader(其已讀一次, 不再讀opt)
     col.flush({ debug: rd.debug, funLog: rd.funLog })
 
@@ -289,7 +294,7 @@ function fsTask(fd, opt = {}) {
         readLink: '[wsemi fsTask] skipped a link whose target does not exist',
     }
 
-    //report, 掃描迴圈之失敗之通報(紀錄檔讀寫R-FS-RECORD-01, 同fsTaskCp; 被監看之資料夾R-FS-LIST-01): 有error監聽者以error事件交出{ fun, msg, ...extra }(fun為LABELS之鍵, msg為Error), 無監聽者經getDiag輸出固定詞彙與安全摘要(本函數之opt.funLog為警告輸出, 格式不同, 不轉用), 二擇一不重複; 通報本身不拋錯
+    //report, 掃描迴圈之失敗之通報(紀錄檔讀寫R-FS-RECORD-01, 同fsTaskCp; 被監看之資料夾R-FS-LIST-01): 有error監聽者以error事件交出{ fun, msg, ...extra }(fun為LABELS之鍵, msg為Error), 無監聽者經getDiag輸出固定詞彙與安全摘要(不經opt.funLog: 該出口收警告與監聽器拋錯之通報), 二擇一不重複; 通報本身不拋錯
     //  quiet為true者只通知觀察回調, 不發error事件亦不輸出; extra為error事件另帶之欄位
     let report = (fun, err, quiet = false, extra = {}) => {
         if (trace) {
@@ -300,7 +305,7 @@ function fsTask(fd, opt = {}) {
         }
         try {
             if (ev.listenerCount('error') > 0) {
-                evEmit(ev, 'error', [{ fun, msg: err, ...extra }], { tag: 'fsTask' })
+                evEmit(ev, 'error', [{ fun, msg: err, ...extra }], optEmit)
                 return
             }
             let diag = getDiag({})
@@ -575,7 +580,7 @@ function fsTask(fd, opt = {}) {
             //emit, 於setInterval輪詢之回呼內派發且帶pm
             //  監聽器同步拋錯時須先reject該pm再通報, 否則lock不釋放而使後續change永不派發
             evEmit(ev, 'change', [{ type, fp, fn, hash, pm }], {
-                tag: 'fsTask',
+                ...optEmit,
                 funSettle: (err) => {
                     pm.reject(err)
                 },

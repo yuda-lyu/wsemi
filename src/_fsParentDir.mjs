@@ -1,5 +1,6 @@
 import get from 'lodash-es/get.js'
 import getPathParent from './getPathParent.mjs'
+import foldFileName from './foldFileName.mjs'
 import { isSep, rootOfWin32, rootWin32 } from './_winNameRule.mjs' //根之判定於_winNameRule(不匯入其他模組者), 本檔再匯出rootWin32
 
 
@@ -147,9 +148,16 @@ function getRule(opt) {
 }
 
 
-//fsPathKey, 路徑字串之比較鍵: Windows語意(同fsParentDir之平台判定)者不分大小寫而轉大寫(同NTFS之比對; 轉小寫會依詞尾變出不同字母), 其餘原樣; 只供取不到檔案識別時之字面比對
+//winNameKey, 名稱或路徑於Windows之比較鍵, 供「兩個名稱是否為同一目錄項」之判定(誤判為同一項即刪去須保留者, 或把指向他處之連結當成原處): foldFileName與toUpperCase之結果皆相同才算
+//  磁碟上為同一項者兩者必皆相同(foldFileName之限制①); 只用foldFileName者把'k'與'K'(U+212A)、'å'與'Å'(U+212B)等算成同一項, 只用toUpperCase者把'ß'與'SS'、'ı'與'i'等算成同一項, 磁碟上皆為兩項
+function winNameKey(s) {
+    return `${foldFileName(s)}\0${s.toUpperCase()}`
+}
+
+
+//fsPathKey, 路徑字串之比較鍵: Windows語意(同fsParentDir之平台判定)者不分大小寫(winNameKey), 其餘原樣; 只供取不到檔案識別時之字面比對
 function fsPathKey(fp, opt = {}) {
-    return getRule(opt).win32 ? fp.toUpperCase() : fp
+    return getRule(opt).win32 ? winNameKey(fp) : fp
 }
 
 
@@ -170,5 +178,5 @@ function fsLastName(fp, opt = {}) {
 }
 
 
-export { getRule, dirnamePosix, dirnameWin32, rootWin32, fsPathKey, fsLastName }
+export { getRule, dirnamePosix, dirnameWin32, rootWin32, winNameKey, fsPathKey, fsLastName }
 export default fsParentDir

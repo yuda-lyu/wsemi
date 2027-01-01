@@ -71,7 +71,33 @@ function to_array(sheets, valueToString) {
 }
 
 
-//nameEmptyHeads, 空表頭(null)之欄位依序命名為'__EMPTY'、'__EMPTY_1'、'__EMPTY_2'...(同SheetJS之sheet_to_json); 命名不得與表頭列內任一真實表頭相同(含位於其右側者, 真實表頭不被改名), 相同者序號續增直到不重複
+//nameRepeatHeads, 重複之表頭由左至右依序命名為'memo'、'memo_1'、'memo_2'...(同SheetJS之sheet_to_json), 各欄之值皆保留; 首次出現者不改名, 命名不得與表頭列內任一真實表頭或先前之命名相同(含位於其右側者), 相同者序號續增直到不重複; 空表頭(null)不處理
+//  nexts, 各名稱下一個可用之序號, 使大量同名欄不逐次自1重試
+function nameRepeatHeads(heads) {
+    let used = new Set(heads)
+    let nexts = new Map()
+    return map(heads, (h) => {
+        if (h === null) {
+            return h
+        }
+        if (!nexts.has(h)) {
+            nexts.set(h, 1)
+            return h
+        }
+        let n = nexts.get(h)
+        let k = ''
+        do {
+            k = `${h}_${n}`
+            n++
+        } while (used.has(k))
+        nexts.set(h, n)
+        used.add(k)
+        return k
+    })
+}
+
+
+//nameEmptyHeads, 空表頭(null)之欄位依序命名為'__EMPTY'、'__EMPTY_1'、'__EMPTY_2'...(同SheetJS之sheet_to_json); 命名不得與表頭列內任一真實表頭相同(含位於其右側者, 真實表頭不因此改名), 相同者序號續增直到不重複
 function nameEmptyHeads(heads) {
     let used = new Set()
     each(heads, (h) => {
@@ -101,7 +127,7 @@ function to_ltdt(sheets, valueToString, keepEmptyHeader) {
 
         let rows = sheet.rows
 
-        //heads, 首列為表頭, 空表頭(null或'')之欄位預設跳過(keepEmptyHeader為true時改為依序命名而保留, 見nameEmptyHeads); 重複表頭後者覆蓋前者
+        //heads, 首列為表頭, 空表頭(null或'')之欄位預設跳過(keepEmptyHeader為true時改為依序命名而保留, 見nameEmptyHeads); 重複表頭依序命名而各欄皆保留(見nameRepeatHeads)
         //表頭一律轉字串, 轉換後為''者(例如無效日期)亦為空表頭
         let heads = map(get(rows, 0, []), (v) => {
             if (v === null) {
@@ -113,6 +139,7 @@ function to_ltdt(sheets, valueToString, keepEmptyHeader) {
             }
             return k
         })
+        heads = nameRepeatHeads(heads)
         if (keepEmptyHeader) {
             heads = nameEmptyHeads(heads)
         }
@@ -197,7 +224,7 @@ function to_csv(sheets, valueToString) {
  * 若數據格式fmt為csv格式，數據分欄符號為逗號，分行符號為[\r\n]，內容開頭無BOM，方便使用者解析
  *
  * 本函數為async function
- * fmt='ltdt'時以首列為表頭轉物件陣列：空cell為略鍵、空字串cell保留鍵且值為''、全空列跳過、空表頭之欄位預設跳過(整欄之值不出現於結果，如合併儲存格之表頭其被合併之欄；opt.keepEmptyHeader為true時改為依序命名保留)、重複表頭後者覆蓋前者
+ * fmt='ltdt'時以首列為表頭轉物件陣列：空cell為略鍵、空字串cell保留鍵且值為''、全空列跳過、空表頭之欄位預設跳過(整欄之值不出現於結果，如合併儲存格之表頭其被合併之欄；opt.keepEmptyHeader為true時改為依序命名保留)、重複之表頭由左至右依序命名為'memo'、'memo_1'、'memo_2'…而各欄之值皆保留(首次出現者不改名，命名與表頭列內任一真實表頭或先前之命名相同時序號續增至不重複，如表頭列為memo、memo、memo_1者得memo、memo_2、memo_1)
  * fmt='array'與'csv'時保留全部列(含全空列)，空cell一律轉''
  * valueToString為true時一律提取原值轉字串：數值依原值轉字串(非顯示格式)、布林為'true'或'false'、錯誤格為其文字(如'#N/A')
  * 日期儲存格(數值且為日期或時間格式)之原值為Date，轉字串一律為'YYYY-MM-DDTHH:mm:ss.SSS'(不加時區、至毫秒)，即Excel儲存格之年月日時分秒，與執行環境之時區無關；
@@ -211,7 +238,7 @@ function to_csv(sheets, valueToString) {
  * @param {Object} [opt={}] 輸入設定物件，預設為{}
  * @param {String} [opt.fmt='ltdt'] 輸入數據格式，可有'ltdt','csv','array'，其他值(含null、非字串、不在可選集合之字串)視為未給而改用預設，不報錯，預設為'ltdt'
  * @param {Boolean} [opt.valueToString=true] 輸入數據是否強制轉字串布林值，須為布林，非布林(含null、1、'y'、包裝物件)視為未給而改用預設，不報錯，預設為true
- * @param {Boolean} [opt.keepEmptyHeader=false] 輸入fmt='ltdt'時是否保留表頭為空白(空cell或轉字串後為''，含資料列較表頭列寬而超出表頭列之欄位)之欄位布林值，須為布林，非布林(含null、1、'y'、'true'、包裝物件)視為未給而改用預設，不報錯，預設為false(維持空表頭之欄位整欄跳過)。為true時空表頭之欄位依由左至右之順序命名為'__EMPTY'、'__EMPTY_1'、'__EMPTY_2'…(同SheetJS之sheet_to_json)，命名與表頭列內任一真實表頭相同(含位於其右側者)時序號續增至不重複，真實表頭不被改名；命名後之欄位其空cell仍為略鍵。fmt為'array'或'csv'時本參數不影響結果(該二者本就保留全部欄位)；不處理重複表頭(仍後者覆蓋前者)
+ * @param {Boolean} [opt.keepEmptyHeader=false] 輸入fmt='ltdt'時是否保留表頭為空白(空cell或轉字串後為''，含資料列較表頭列寬而超出表頭列之欄位)之欄位布林值，須為布林，非布林(含null、1、'y'、'true'、包裝物件)視為未給而改用預設，不報錯，預設為false(維持空表頭之欄位整欄跳過)。為true時空表頭之欄位依由左至右之順序命名為'__EMPTY'、'__EMPTY_1'、'__EMPTY_2'…(同SheetJS之sheet_to_json)，命名與表頭列內任一真實表頭相同(含位於其右側者)時序號續增至不重複，真實表頭不因此改名(其重複者先依上述重複表頭之命名，如[空,'__EMPTY',空,'__EMPTY']得'__EMPTY_2'、'__EMPTY'、'__EMPTY_3'、'__EMPTY_1')；命名後之欄位其空cell仍為略鍵。fmt為'array'或'csv'時本參數不影響結果(該二者本就保留全部欄位)
  * @returns {Promise} 回傳Promise，resolve回傳數據陣列，u8a無法讀取或解析失敗時resolve回傳{ error }物件
  * @example
  *

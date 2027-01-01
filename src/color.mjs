@@ -9,12 +9,11 @@ import toUpper from 'lodash-es/toUpper.js'
 import isestr from './isestr.mjs'
 import iseobj from './iseobj.mjs'
 import isenum from './isenum.mjs'
+import chkValue from './chkValue.mjs'
 import isarr from './isarr.mjs'
 import iseint from './iseint.mjs'
 import strleft from './strleft.mjs'
 import strdelleft from './strdelleft.mjs'
-import replace from './replace.mjs'
-import sep from './sep.mjs'
 import cdbl from './cdbl.mjs'
 import cstr from './cstr.mjs'
 import haskey from './haskey.mjs'
@@ -180,27 +179,7 @@ function strIsHex(cc) {
     if (strleft(cc, 1) !== '#') {
         return false
     }
-    let re1 = /[0-9A-Fa-f]{2}/g
-    let b1 = re1.test(cc)
-    if (b1) {
-        return true
-    }
-    let re2 = /[0-9A-Fa-f]{3}/g
-    let b2 = re2.test(cc)
-    if (b2) {
-        return true
-    }
-    let re3 = /[0-9A-Fa-f]{6}/g
-    let b3 = re3.test(cc)
-    if (b3) {
-        return true
-    }
-    let re4 = /[0-9A-Fa-f]{8}/g
-    let b4 = re4.test(cc)
-    if (b4) {
-        return true
-    }
-    return false
+    return /^#(?:[0-9a-f]{2}|[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(cc) //整串皆須為十六進位數字, 碼數為2(灰階)、3、6、8
 }
 
 
@@ -246,8 +225,8 @@ function strCvFrom0360AndPercent(cc) {
 
 
 function strCvFromPercent(cc, defValue = 1) {
-    if (cc.indexOf('%') >= 0) {
-        cc = replace(cc, '%', '')
+    if (cc.endsWith('%')) {
+        cc = cc.slice(0, -1)
         if (!isenum(cc)) {
             throw new Error('invalid color: must have numeric component values')
         }
@@ -288,6 +267,9 @@ function strExtract4(arr, tar = 'rgba') {
     if (!isarr(arr)) {
         throw new Error('invalid colors array')
     }
+    if (arr.length !== 3 && arr.length !== 4) {
+        throw new Error('invalid color: must have 3 or 4 components') //缺分量不補0, 多出之分量不忽略
+    }
     let v0 = get(arr, 0, 0)
     let v1 = get(arr, 1, 0)
     let v2 = get(arr, 2, 0)
@@ -306,6 +288,16 @@ function strExtract4(arr, tar = 'rgba') {
         [t2]: v2,
         [t3]: v3,
     }
+}
+
+
+//strFnArgs, 取函數寫法之各分量: 名稱(可帶a)後接一組成對之括號, 或以空白隔開而不加括號; 分量以逗號或空白分隔, 空分量(連續或尾端之逗號)與其後之文字皆留在分量內而於轉數字時無效
+function strFnArgs(cc) {
+    let m = /^[a-z]{3}a?(?:\s*\(([^()]*)\)|\s([^()]*))$/.exec(cc)
+    if (m === null) {
+        throw new Error('invalid color: must be written as rgb(1, 2, 3) or rgb 1 2 3')
+    }
+    return (m[1] !== undefined ? m[1] : m[2]).trim().split(/\s*,\s*|\s+/)
 }
 
 
@@ -371,11 +363,7 @@ function strParseRgba(cc) {
     //string: rgba 255 200 30 0.1
     //string: rgba 50%, 12%, 8%, 0.1
     //string: rgba 50% 12% 8% 0.1
-    cc = replace(cc, 'rgba', '') //要先取代, 否則先取待rgb會剩下a而出錯
-    cc = replace(cc, 'rgb', '')
-    cc = cc.replace(/[()]/g, '')
-    cc = replace(cc, ',', ' ')
-    let s = sep(cc, ' ')
+    let s = strFnArgs(cc)
     return strParseRgbaCore(s)
 }
 
@@ -413,11 +401,7 @@ function strParseHsla(cc) {
     //string: hsla 320 100% 50% 0.1
     //string: hsla 320, 1, 0.5, 0.1
     //string: hsla 320 1 0.5 0.1
-    cc = replace(cc, 'hsla', '')
-    cc = replace(cc, 'hsl', '')
-    cc = cc.replace(/[()]/g, '')
-    cc = replace(cc, ',', ' ')
-    let s = sep(cc, ' ')
+    let s = strFnArgs(cc)
     return strParseHslaCore(s)
 }
 
@@ -459,11 +443,7 @@ function strParseHsva(cc) {
     //string: hsva 320 100% 50% 0.1
     //string: hsva 320, 1, 0.5, 0.1
     //string: hsva 320 1 0.5 0.1
-    cc = replace(cc, 'hsva', '')
-    cc = replace(cc, 'hsv', '')
-    cc = cc.replace(/[()]/g, '')
-    cc = replace(cc, ',', ' ')
-    let s = sep(cc, ' ')
+    let s = strFnArgs(cc)
     return strParseHsvaCore(s)
 }
 
@@ -884,12 +864,13 @@ function fmtColor(rgba, fmtOutput) {
 }
 
 
-//toRatio, 必須參數amount、w1、w2須為有效數字(isenum)且介於0至1(含端點), 判定通過後以cdbl轉為數字再使用(K4: 原數字字串'0.5'以+=串接、undefined/'abc'/NaN得'rgb(NaN, NaN, NaN)'、null被當0), 無效拋錯(V19, 不帶值)
+//toRatio, 必須參數amount、w1、w2須為有效數字且介於0至1(含端點; chkValue之N2), 判定通過後取其轉換值使用(K4: 原數字字串'0.5'以+=串接、undefined/'abc'/NaN得'rgb(NaN, NaN, NaN)'、null被當0), 無效拋錯(V19, 不帶值)
 function toRatio(v, name) {
-    if (!isenum(v, { use: 'ratio' })) {
-        throw new Error(`invalid ${name}: must be a number from 0 to 1`)
+    let c = chkValue(v, 'N2', name, { use: 'ratio' })
+    if (!c.ok) {
+        throw new Error(c.msg)
     }
-    return cdbl(v)
+    return c.v
 }
 
 
@@ -954,13 +935,14 @@ function modComplement(rgba, fmtOutput = 'toRgbString') {
 }
 
 
-//toCount, 個數num須為有效整數(iseint, 數字字串亦可; 非整數與非數字throw, V19不帶值), 判定通過後取Number轉換值使用
+//toCount, 個數num須為有效整數(chkValue之N2, 數字字串亦可; 非整數與非數字throw, V19不帶值), 判定通過後取Number轉換值使用
 //  個數範圍為1至4294967295(iseint, use: 'count', min: 1), 超出範圍(0、負數、超過上限, 修前超過上限者迴圈無上限而耗盡記憶體)視為未給而改用預設1, 回傳只含輸入色一色之陣列(K3超出範圍亦同; W-13, 使用者2026-11-16)
 function toCount(num) {
-    if (!iseint(num)) {
-        throw new Error('invalid num: must be an integer')
+    let c = chkValue(num, 'N2', 'num', { int: true })
+    if (!c.ok) {
+        throw new Error(c.msg)
     }
-    num = Number(num)
+    num = c.v
     if (!iseint(num, { use: 'count', min: 1 })) {
         num = 1
     }
@@ -1378,7 +1360,7 @@ let kpCv = {
  * 顏色轉換
  *
  * 輸入無效一律同步拋Error，訊息為固定字串、不含輸入值(V19、V20)，且不另以console輸出(同一失敗只以拋錯告知；可用try/catch判斷是否為有效顏色而無多餘輸出)；例外為interp之gradient非有效物件或為空物件：不拋錯，以console.log輸出固定訊息'invalid gradient: must be a non-empty object'並回傳灰階函數：
- * 1. 顏色參數(c、c1、c2)非字串亦非一般物件為'invalid color: must be a string or an object'，字串或物件無法解析為顏色為'invalid color: must be a valid color'；
+ * 1. 顏色參數(c、c1、c2)非字串亦非一般物件為'invalid color: must be a string or an object'，字串或物件無法解析為顏色為'invalid color: must be a valid color'(十六進位字串須為'#'後接2、3、6或8個十六進位數字，2碼者為灰階，如'#cd'同'#cdcdcd'；rgb、hsl、hsv系之字串須有3個分量，可另加alpha)；
  * 2. 調整量amount(modSaturate、modLighten、modBrighten、modHue)與權重w1、w2(mix)為必須參數，須為有效數字(有限數字或十進位數字字串，去頭尾空白後取值；NaN、Infinity、'0x10'、null、undefined、布林、包裝物件皆非有效數字)且介於0至1(含端點)，判定通過後以cdbl轉為數字再使用(數字字串'0.5'與0.5結果相同，原以字串串接而得'rgb(NaN, NaN, NaN)')，否則為'invalid amount: must be a number from 0 to 1'、'invalid w1: must be a number from 0 to 1'、'invalid w2: must be a number from 0 to 1'；
  * 3. 個數num(spreadHue、spreadMonochromatic)須為有效整數(數字字串亦可)，否則為'invalid num: must be an integer'；個數範圍為1至4294967295(use: 'count'且不小於1)，超出範圍(0、負數、超過4294967295)視為未給而改用預設1，回傳只含輸入色一色之陣列(經fmtOutput轉出，不再回傳未轉出之rgba物件；修前超過上限者迴圈無上限而耗盡記憶體)；
  * 4. 輸出格式fmtOutput須為輸出格式名稱之一(只認自有鍵，'constructor'等原型鏈成員名無效)，否則為'invalid fmtOutput: must be one of the output formats'；可用者為toRgb、toRgba、toHsl、toHsla、toHsv、toHsva，其加String(如toRgbString)、加P(如toRgbP)、加PString(如toRgbPString)者，及toHexString、toHex8String，共26種，預設'toRgbString'；

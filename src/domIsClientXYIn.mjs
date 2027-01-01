@@ -1,6 +1,7 @@
 import isenum from './isenum.mjs'
 import cdbl from './cdbl.mjs'
 import isEle from './isEle.mjs'
+import getDiag from './getDiag.mjs'
 
 
 /**
@@ -53,7 +54,8 @@ function domIsClientXYIn(clientX, clientY, ele) {
         rt = ele.getBoundingClientRect()
     }
     catch (err) {
-        console.log('invalid ele: must have a working getBoundingClientRect', err)
+        let diag = getDiag()
+        diag('[wsemi domIsClientXYIn] invalid ele: must have a working getBoundingClientRect', diag.brief(err)) //只出固定詞彙與安全摘要(R-DIAG-01規則14)
         return false
     }
 
@@ -63,7 +65,8 @@ function domIsClientXYIn(clientX, clientY, ele) {
         r = clientX >= rt.left && clientX <= rt.right && clientY >= rt.top && clientY <= rt.bottom
     }
     catch (err) {
-        console.log('catch when calculating page information of element', err)
+        let diag = getDiag()
+        diag('[wsemi domIsClientXYIn] can not read the position of ele', diag.brief(err)) //同上
     }
 
     return r

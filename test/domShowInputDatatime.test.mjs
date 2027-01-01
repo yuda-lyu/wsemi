@@ -250,6 +250,42 @@ describe(`domShowInputDatatime 觀察回調(R-TRACE-01)`, function() {
         }
     })
 
+    it(`should report a failure to read the value of the input to opt.funLog, or a safe summary to the console without it`, async function() {
+        let logs = []
+        let fl = (...a) => logs.push(a)
+        let saved = [console.error, console.log]
+        console.error = (...a) => logs.push(['error', ...a])
+        console.log = (...a) => logs.push(['log', ...a])
+        try {
+            for (let opt of [{ funLog: fl }, {}]) {
+                let clock = useFakeClock()
+                try {
+                    let { pm } = start('2000-01-01T00:00:00', opt)
+                    await clock.advance(1)
+                    inpOf().dispatchEvent({
+                        type: 'change',
+                        target: {
+                            get value() {
+                                throw new TypeError('SECRET-9f3a')
+                            },
+                        },
+                    })
+                    await Promise.race([pm.catch(() => {}), flush()])
+                }
+                finally {
+                    clock.restore()
+                }
+            }
+        }
+        finally {
+            console.error = saved[0]
+            console.log = saved[1]
+        }
+        let one = ['[wsemi domShowInputDatatime] can not read the value of the input', { errType: 'TypeError' }]
+        assert.strict.deepStrictEqual([logs[0].slice(0, 2), logs[1], logs.length], [one, ['error', ...one], 2])
+        assert.strict.deepStrictEqual(logs[0][2].message, 'SECRET-9f3a') //原錯誤只交funLog(第3引數)
+    })
+
     it(`should settle by change with the date string as is for the date type`, async function() {
         let clock = useFakeClock()
         try {

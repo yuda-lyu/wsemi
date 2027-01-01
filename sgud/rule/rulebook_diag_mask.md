@@ -55,6 +55,9 @@
      - 已知限制: 經一般物件回到祖先錯誤之循環,該處為 `'[Circular]'`(只經錯誤與陣列之循環則指向副本);`maskDiagCopy` 未套用本條,堆疊將盡時仍可能部分為 `'[Uncopyable]'`(只用於診斷輸出).
      - 測試: `test/maskDiagErrRoom.test.mjs`.
   34. **`pickDiagOpt` 只讀一般物件之自有鍵(2026-12-29,wb1930;規則 18 之修訂;破壞性變更第 225 項)**: 與其他 opt 之讀法一致(dspec V4);改前連繼承鍵與類別實例之 `opt` 亦取用,受污染之 `Object.prototype` 會使細節外流至他人之 `funLog`;以本函數取兩鍵之內部站點(`fsDiagCtx`、`_evEmitCore`、`_diagIfAsked` 與 `fs*` 包裝)同步改變.測試: `test/pickDiagOpt.test.mjs`、`test/fsDiagOut.test.mjs` 之 C1.
+     - (晚於 1.9.136;破壞性變更第 275 項)`getDiag(opt)` 亦同: `readOpt`(`src/_diagKit.mjs`)只讀自有鍵.與 `pickDiagOpt` 之差別: 後者只收一般物件,類別實例之自有鍵於 `getDiag` 有效、於 `pickDiagOpt` 視為未給.
+     - 監聽器拋錯之通報,原不交給使用端之 `opt.funLog` 者改經 `pickDiagOpt(opt)` 之快照: `alive`、`cache`、`cacheSt`、`queue`、`fsTask`、`domDetect`、`domDrag`、`domDragPointer`、`domDropFiles`、`domIsStable`、`domIsVisible`.沒有 `opt` 之 `fsBuildReadStreamText` 照舊寫 console.測試: `test/optFunLog.test.mjs`.
+     - 直接以 `console` 印捕獲之錯誤者改經 `getDiag`: `domCompareText`、`domIsClientXYIn`、`domIsFocused`、`domShowImages`、`domShowInputDatatime`(規則 20〈印捕獲之錯誤本體〉之後議站點).
   35. **網址查詢之簽章(2026-12-31,wl2094,晚於 1.9.134;破壞性變更第 262 項)**: 未列於秘密清單時,`sig`、`signature`、`X-Amz-Signature`、`X-Goog-Signature`(不分大小寫)只在前一字元為 `?` 或 `&` 而後接 `=` 時遮其值(`src/_diagKit.mjs` 之 `RE_SIGN_QUERY`,於 `addPairsCore` 末).這些字不列入 `credKind`: 一般文字與原始碼常有 `signature: …`、`sig=…`,以鍵名判定會多遮.
      - 值至引號、空白、`&`、`;`、`}`、`]`、`#`、`<`、`>` 為止;值尾之反斜線、右括號與句讀(`,`、`.`、`:`、`!`)不屬值,原樣留下(簽章不以這些字元結尾;錯誤訊息常以括號包住網址);串流遮罩器之切點不落在參數名與值之間.`opt.credPatterns` 為 `false` 者不作用.
      - 常見預簽網址之參數逐一判定(名稱取自各服務之公開文件):

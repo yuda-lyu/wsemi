@@ -222,9 +222,25 @@ describe(`domIsClientXYIn`, function() {
         ele.getBoundingClientRect = function() {
             throw new Error('rect boom')
         }
-        let { r } = capture(() => domIsClientXYIn(50, 40, ele))
+        let { r, logs } = capture(() => domIsClientXYIn(50, 40, ele))
         assert.strict.deepStrictEqual(r, false)
+        assert.strict.deepStrictEqual(logs, [['[wsemi domIsClientXYIn] invalid ele: must have a working getBoundingClientRect', { errType: 'Error' }]]) //只出固定詞彙與安全摘要, 不印錯誤本身
         assert.strict.deepStrictEqual(typeof r, 'boolean')
+    })
+
+    //spec: 取得之外框其屬性讀取即拋錯時亦回false, 並輸出固定詞彙與安全摘要
+    it(`should return exactly false when a property of the rect throws`, function() {
+        let ele = mkBox()
+        ele.getBoundingClientRect = function() {
+            return {
+                get left() {
+                    throw new TypeError('rect boom')
+                },
+            }
+        }
+        let { r, logs } = capture(() => domIsClientXYIn(50, 40, ele))
+        assert.strict.deepStrictEqual(r, false)
+        assert.strict.deepStrictEqual(logs, [['[wsemi domIsClientXYIn] can not read the position of ele', { errType: 'TypeError' }]])
     })
 
     //spec: 有效輸入之路徑不呼叫console.log

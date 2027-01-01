@@ -3,6 +3,8 @@
  *
  * 以內部標籤(Object.prototype.toString之結果為[object Promise])判定，另收標籤為[object Function]且具then方法者，非內部槽判定：偽造Symbol.toStringTag為'Promise'之一般物件可通過(回傳true)，自設他種標籤之真Promise為false(下游依現行語意者眾，本函數維持標籤判型)
  *
+ * 只有then方法之物件(thenable，如資料庫之查詢建構器)為false，帶then方法之函數為true；兩者皆不呼叫其then。await與Promise.resolve則對兩者都會呼叫then，故是否須等待不可只依本函數
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/ispm.test.mjs Github}
  * @memberOf wsemi
  * @param {*} v 輸入任意資料

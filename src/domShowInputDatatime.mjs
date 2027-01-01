@@ -8,6 +8,7 @@ import isEle from './isEle.mjs'
 import domRemove from './domRemove.mjs'
 import domFind from './domFind.mjs'
 import getTrace from './getTrace.mjs'
+import getDiag from './getDiag.mjs'
 
 
 /**
@@ -20,6 +21,8 @@ import getTrace from './getTrace.mjs'
  * @param {Element} [opt.eleRef=null] 輸入觸發點擊Element元素，須已接於DOM下，若不給或非元素則使用document.activeElement取得，預設為null；兩者皆非可用之元素(非元素或未接於DOM下)時不建立輸入框、不變動DOM，回傳被reject之Promise
  * @param {String} [opt.type='datetime-local'] 輸入時間類型字串，可選為'datetime-local'與'date'，其餘值視為未給，預設為'datetime-local'
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'mount'時為已將時間輸入框放入頁面而排定1ms後延遲彈出(含inpType為生效後之輸入框類型'datetime-local'或'date'、withValue為輸入框是否帶有time之預設值)，'picker'時為延遲(1ms)後已綁定change監聽而即將彈出日曆視窗，'focusout'時為觸發元素收到focusout(取消選取之偵測)而排定50ms後觸發(含ms固定為50)，'change'時為收到輸入框之change事件(含value為此次取得之值字串，取值失敗時沿用先前之值，初始為空字串)，'skip'時為觸發時已有先前之觸發而略過(含by為'change'或'focusout'代表略過者之來源)，'settle'時為首次觸發而即將結束(含by為'change'或'focusout'代表觸發來源、changed為是否取得變更時間、value為將resolve之新時間字串，未變更時為null且Promise不會resolve)；事件皆於對應動作之前通知；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響時間選取，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入無法讀取輸入框之值時之診斷輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，格式為(label, safe, detail)=>{}：無法讀取輸入框之值時以(label, { errType, errCode? }, detail)呼叫(同getDiag)而不寫console，未給則用console.error，預設null
  * @returns {Promise} 回傳Promise，resolve回傳選擇新時間(使用者取消選取時不會resolve)；opt.eleRef與document.activeElement皆非可用之元素時，先於任何DOM變動以固定字串'invalid opt.eleRef: must be an element, or document.activeElement must be an element'(不含輸入值)reject，其餘情形無reject
  * @example
  * need test in browser
@@ -193,7 +196,8 @@ function domShowInputDatatime(time, opt = {}) {
             // console.log('timeChange', timeChange)
         }
         catch (err) {
-            console.log(err)
+            let diag = getDiag(opt)
+            diag('[wsemi domShowInputDatatime] can not read the value of the input', diag.brief(err), () => err, 'error') //錯誤只在此輸出, 經診斷出口(R-DIAG-01規則14、20)
         }
 
         //trace

@@ -11,6 +11,7 @@ import waitFun from './waitFun.mjs'
 import isfun from './isfun.mjs'
 import getOptReader from './_getOptReaderBase.mjs'
 import optVal from './_optVal.mjs'
+import getDiag from './getDiag.mjs'
 
 
 //disTouchMoveToHide: opt類參數, 有效整數且為個數(iseint, use: 'count', 0~4294967295), 非預期(含負數、小數、Infinity、超出個數範圍、'0x10'、包裝物件等)視為未給、改用預設4, 不報錯
@@ -98,7 +99,8 @@ function genView(onImageError, view, isClosed) {
  * @param {Integer} [opt.disTouchMoveToHide=4] 輸入手機touch觸發移動距離視為可隱藏整數，單位px，須為0至4294967295之有效整數(可為數字字串)，非預期之輸入(負數、小數、Infinity、'0x10'、包裝物件等)視為未給而改用預設，不報錯(給Infinity不代表永不因移動而隱藏)，預設4
  * @param {Function} [opt.onImageError=null] 輸入圖片無法載入時之通知函數，格式為(msg)=>{}，msg為{ index, originalImage, image }：index為圖片於群組內之順位(自0起)，originalImage為頁面上之圖片元素，image為檢視器內之圖片元素；每次檢視一張而失敗者通知一次，切換至他張或關閉後才失敗者不通知。其內拋錯不攔截，非函數者視為未給，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.disTouchMoveToHide為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一行程只警告一次，預設false
- * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入無法監聽觸控事件時之診斷輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入警告與診斷之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，無法監聽觸控事件時以(label, { errType, errCode? }, detail)呼叫(同getDiag)；給予時皆只交給它而不寫console，未給則警告用console.warn、診斷用console.error，預設null
  * @returns {Promise} 回傳Promise，resolve回傳close訊息，reject回傳固定錯誤訊息字串(不含輸入值)
  * @example
  * need test in browser
@@ -304,7 +306,8 @@ async function domShowImages(eleImg, eleGroup = null, opt = {}) {
         }
         core()
             .catch((err) => {
-                console.log(err)
+                let diag = getDiag(cOpt)
+                diag('[wsemi domShowImages] can not listen to touch events', diag.brief(err), () => err, 'error') //錯誤只在此輸出, 經診斷出口(R-DIAG-01規則14、20)
             })
 
     }

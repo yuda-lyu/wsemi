@@ -3,6 +3,7 @@ import os from 'os'
 import path from 'path'
 import { fileId } from './_fsLink.mjs'
 import fsDeleteFolderSafe from './fsDeleteFolderSafe.mjs'
+import { nowMonoMs } from './_nowMono.mjs'
 
 
 //本檔為內部使用, 不由index匯出: 子程序專用之暫存資料夾(execProcess之opt.useTmpFolder, R-EXEC-TMPFOLDER-01)
@@ -94,13 +95,13 @@ function tryRemove({ fd, id }) {
 
 //removeTmpFolder, 刪除整夾並於失敗時有上限地重試, 回傳Promise, resolve為{ ok, code, n }(n為嘗試次數), 不reject
 async function removeTmpFolder(tmp) {
-    let t = Date.now()
+    let t = nowMonoMs()
     let n = 0
     while (true) {
         let { ok, code, again } = tryRemove(tmp)
         n++
         let ms = WAITS[n - 1]
-        if (!again || ms === undefined || Date.now() - t + ms > LIMIT_MS) {
+        if (!again || ms === undefined || nowMonoMs() - t + ms > LIMIT_MS) {
             return { ok, code, n }
         }
         await new Promise((resolve) => {

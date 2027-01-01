@@ -1,5 +1,6 @@
 import cloneDeepWith from 'lodash-es/cloneDeepWith.js'
 import isestr from './isestr.mjs'
+import cloneData, { isBuf } from './cloneData.mjs'
 import fxss from './_filterXSS.mjs'
 
 
@@ -49,10 +50,16 @@ function newObj(v) {
 }
 
 
+//defKey, 以defineProperty設為自有資料屬性
+function defKey(o, k, val) {
+    Object.defineProperty(o, k, { configurable: true, enumerable: true, value: val, writable: true })
+}
+
+
 //setKey, __proto__鍵以defineProperty設為自有資料屬性(一般賦值會改原型)
 function setKey(o, k, val) {
     if (k === '__proto__') {
-        Object.defineProperty(o, k, { configurable: true, enumerable: true, value: val, writable: true })
+        defKey(o, k, val)
     }
     else {
         o[k] = val
@@ -110,7 +117,7 @@ function brandOf(v, tag) {
  *
  * 4. arguments物件與以Symbol.toStringTag偽稱Array或Arguments之物件，視為物件並依自有可列舉鍵走訪，轉為一般物件
  *
- * 5. Date、RegExp、型別陣列、Buffer、ArrayBuffer、包裝Number等回傳複本，其自有字串屬性不清除(物件值屬性依上述走訪)；函數、Error、WeakMap、Promise、URL等不可複製者，巢狀時回傳同一參照而不清除其內字串，位於最外層時函數複製為一般物件(清除其可列舉屬性)、Error等回傳{}；其餘經lodash cloneDeep複製後仍帶自訂Symbol.toStringTag之物件亦不清除其內字串
+ * 5. Date、RegExp、位元組值(Buffer、型別陣列、DataView、ArrayBuffer、SharedArrayBuffer)、包裝Number等回傳複本，其自有字串屬性不清除(物件值屬性依上述走訪)；位元組值之複本同cloneData，不與輸入共用記憶體，指向緩衝區一部分者只複製該部分；函數、Error、WeakMap、Promise、URL等不可複製者，巢狀時回傳同一參照而不清除其內字串，位於最外層時函數複製為一般物件(清除其可列舉屬性)、Error等回傳{}；其餘經lodash cloneDeep複製後仍帶自訂Symbol.toStringTag之物件亦不清除其內字串
  *
  * 6. 經lodash cloneDeep複製之物件(上述第4、5點以外之非一般物件，如類別實例、null原型物件、陣列子類別、自訂標籤者)沿用其複製行為(含原型上之setter)，再依複本之終態逐鍵清除；除此之外輸入不被修改
  *
@@ -179,7 +186,34 @@ function clearXSS(inp) {
         return { r, rec }
     }
 
-    //slow, 其餘物件(類別實例、null原型、陣列子類別、跨realm物件、Date、RegExp、型別陣列、自訂標籤者等)沿用lodash cloneDeep之行為
+    //bytes, 位元組值: 以cloneData整塊複製(R-CLONE-DATA-01: lodash於打包後之CommonJS對Buffer得共用記憶體之值, 對BigInt64Array、Float16Array、SharedArrayBuffer等回同一參照), 再補上另掛之自有屬性(索引以外), 其物件值由主迴圈走訪
+    function bytes(v, isRoot) {
+        let r = cloneData(v)
+        if (r === v) {
+            return isRoot ? {} : v //緩衝區已分離之DataView無從複製
+        }
+        memo.set(v, r)
+        let ks = ownKeysEnum(v)
+        let i = ks.length
+        while (i > 0 && !hasOwn.call(r, ks[i - 1])) { //索引必在最前, 自尾端往前至第一個索引為止
+            i--
+        }
+        let es = []
+        for (let k of ks.slice(i)) {
+            let val = v[k]
+            let b = val !== null && (typeof val === 'object' || typeof val === 'function')
+            defKey(r, k, b ? undefined : val) //鍵可能與原型上唯讀之存取器同名(byteLength等), 賦值即拋錯
+            if (b) {
+                es.push([k, val])
+            }
+        }
+        if (es.length > 0) {
+            stack.push({ t: 6, s: null, d: r, ks: null, es, i: 0, n: es.length })
+        }
+        return r
+    }
+
+    //slow, 其餘物件(類別實例、null原型、陣列子類別、跨realm物件、Date、RegExp、自訂標籤者等)沿用lodash cloneDeep之行為
     //  複製後成為一般物件或陣列者, 依複本之終態逐鍵清除(同修前先複製後走訪, 含原型setter產生之鍵與陣列建構子新增之索引); 其餘為複本, 其物件值屬性改由主迴圈走訪
     function slow(v, isRoot) {
         let { r, rec } = skipClone(v)
@@ -272,6 +306,9 @@ function clearXSS(inp) {
             stack.push({ t: 2, s: v, d, ks, es: null, i: 0, n: ks.length })
             return d
         }
+        if (ArrayBuffer.isView(v) || isBuf(v)) {
+            return bytes(v, isRoot)
+        }
         return slow(v, isRoot)
     }
 
@@ -310,7 +347,7 @@ function clearXSS(inp) {
         }
         else {
             let k = f.ks[i]
-            Object.defineProperty(f.d, k, { configurable: true, enumerable: true, value: conv(f.s[k]), writable: true })
+            defKey(f.d, k, conv(f.s[k]))
         }
     }
 

@@ -2430,6 +2430,55 @@ describe(`color 輸入檢測(ws492e)`, function() {
 
 
 //spec: R-COLOR-ARG-01第4點, toHsv與toHsva之opt.useRound
+describe(`color 字串之解析範圍`, function() {
+
+    //spec(JSDoc): 十六進位字串須為'#'後接2、3、6或8個十六進位數字; rgb、hsl、hsv系之字串須有3個分量, 可另加alpha; 其餘為'invalid color: must be a valid color'
+    let OK = [
+        ['#cd', 'rgb(205, 205, 205)'],
+        ['#CD', 'rgb(205, 205, 205)'],
+        ['#abc', 'rgb(170, 187, 204)'],
+        ['#a1b2c3', 'rgb(161, 178, 195)'],
+        ['#a1b2c380', 'rgb(161, 178, 195)'],
+        [' #a1b2c3 ', 'rgb(161, 178, 195)'],
+        ['rgb(1,2,3)', 'rgb(1, 2, 3)'],
+        ['rgb(1 2 3)', 'rgb(1, 2, 3)'],
+        ['rgba(1,2,3,0.5)', 'rgb(1, 2, 3)'],
+        ['rgb(1,2,3,0.5)', 'rgb(1, 2, 3)'],
+        ['hsl(120,50%,50%)', 'rgb(64, 191, 64)'],
+        ['rgb ( 1 , 2 , 3 )', 'rgb(1, 2, 3)'],
+        ['rgb( 1 2 3 )', 'rgb(1, 2, 3)'],
+        ['rgb(1, 2 3)', 'rgb(1, 2, 3)'],
+        ['rgb 1 2 3', 'rgb(1, 2, 3)'],
+        ['rgb 1,2,3', 'rgb(1, 2, 3)'],
+        ['RGB(1,2,3)', 'rgb(1, 2, 3)'],
+        ['rgba 1 2 3 0.5', 'rgb(1, 2, 3)'],
+        ['rgb(50%,0,0)', 'rgb(128, 0, 0)'],
+        ['hsv(120,50%,50%)', 'rgb(64, 128, 64)'],
+    ]
+    for (let [c, exp] of OK) {
+        it(`should read '${c}' as ${exp}`, function() {
+            assert.strict.deepStrictEqual(oc.toRgbString(c), exp)
+        })
+    }
+    let BAD = [
+        '#', '#1', '#1g', '#1g2233', '#g12233', '#12223g', '#1234', '#12345', '#1234567', '#123456789', '#12 345', 'x#123456', '#123456;', '##123456',
+        'rgb()', 'rgb(255)', 'rgb(1,2)', 'rgb(1,2,3,0.5,6)', 'rgba()', 'rgba(1,2)', 'hsl()', 'hsl(120)', 'hsl(120,50%)', 'hsv(120)', 'hsv(120,50%)',
+        'rgb(2rgb55,0,0)', 'rgb(rgb 1,2,3)', 'rgb(2(5)5,0,0)', 'rgb((255,0,0', 'rgb((255,0,0))', 'rgb(255,0,0', 'rgb 255,0,0)', 'rgb255,0,0', 'rgb(1,2,3)4', 'rgb(1,2,3);', //名稱只在開頭, 括號只有成對之一組且其後沒有文字
+        'rgb(255,,0,0)', 'rgb(,255,0,0)', 'rgb(255,0,0,)', 'rgb(1,2,,)', 'hsl(120,,50%)', 'hsv(120,50%,)', //空分量
+        'rgb(50%%,0,0)', 'rgb(%50,0,0)', 'rgb(5%0,0,0)', 'rgb(%,0,0)', 'hsl(120,%50,50%)', 'hsv(120,50%%,50%)', //百分號只在結尾一個
+    ]
+    for (let c of BAD) {
+        it(`should throw the invalid color message for '${c}'`, function() {
+            assert.throws(() => oc.toRgbString(c), (err) => {
+                assert.strict.deepStrictEqual(err.message, 'invalid color: must be a valid color')
+                return true
+            })
+        })
+    }
+
+})
+
+
 describe(`color useRound`, function() {
 
     //collect, 執行並收集console.warn

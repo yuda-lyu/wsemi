@@ -6,6 +6,7 @@ import delay from './delay.mjs'
 import optVal from './_optVal.mjs'
 import detector from './_detector.mjs'
 import getTrace from './getTrace.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 //tolerance: opt類參數, 有效數字且不小於0(isenum, use: 'nonnegative', 可帶小數), 非預期(含負數、Infinity、'0x10'、包裝物件等)視為未給、改用預設0, 不報錯; 欲「容許較大位移」者由呼叫端給足夠大之有限數
@@ -27,7 +28,7 @@ let RULE_TIME_DETECT = { fn: 'domIsStable', name: 'opt.timeDetect', kind: 'enum'
  *
  * 元素無效或無getBoundingClientRect時：promise模式回傳被拒絕之Promise(原因為'invalid ele: must be an element'或'invalid ele: must have a getBoundingClientRect function')；event模式仍回傳可使用create、on、dispose之物件但永不觸發，其error為原因，可偵測時error為null
  *
- * event模式之create於microtask啟動第一輪(晚於本次同步流程，故create後才插入之元素亦從插入後量起)，重複呼叫無效，dispose後呼叫亦無效；stable之監聽器拋錯時有error監聽者則發出error事件，否則console.error，不中斷偵測
+ * event模式之create於microtask啟動第一輪(晚於本次同步流程，故create後才插入之元素亦從插入後量起)，重複呼叫無效，dispose後呼叫亦無效；stable之監聽器拋錯時有error監聽者則發出error事件，否則經opt.funLog或console.error通報，不中斷偵測
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/domIsStable.test.mjs Github}
  * @memberOf wsemi
@@ -38,7 +39,8 @@ let RULE_TIME_DETECT = { fn: 'domIsStable', name: 'opt.timeDetect', kind: 'enum'
  * @param {Number} [opt.timeDiff=100] 輸入位置前後比對之時間差數字，單位ms，須為0至2147483647(計時器上限)之有效數字(可為數字字串)，0為立即比對，非預期之輸入(負數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給而改用預設，不報錯、不夾至上限，預設100
  * @param {Number} [opt.timeDetect=50] 輸入event模式輪詢偵測間隔數字，單位ms，須為大於0至2147483647(計時器上限)之有效數字(可為數字字串)，非預期之輸入(0、負數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給而改用預設，不報錯、不夾至上限，預設50
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.tolerance、opt.timeDiff、opt.timeDetect為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
- * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入監聽器拋錯之通報(無error監聽者時)輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，建立時取快照，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入警告與診斷之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，監聽器拋錯之通報(無error監聽者時)以(label, { errType, errCode? }, detail)呼叫(同getDiag)；給予時皆只交給它而不寫console，未給則警告用console.warn、通報用console.error，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；每輪以seq(自1起之輪序號，promise模式恆為1)對應：'round'(含seq)為一輪開始(取第一次位置前)，'rect'(含seq、at、x、y、w、h)為第at次(1至3)位置取樣之結果，'anims'(含seq、at、n)為第at次(1至2)取得進行中且會結束之動畫數n，'judge'(含seq、stable、moved)為該輪判定結果(stable為是否穩定，moved為三次位置是否超出tolerance)，'fail'(含seq)為量測拋錯而該輪失敗(promise模式隨後reject)；event模式另有'skip'(含seq、reason)為輪詢時前一輪(seq)未完而略過(reason恆為'busy')，'emit'(含seq、stable)為穩定狀態改變而即將emit('stable')，'done'(含seq)為該輪(含emit之派發)已結束而可啟動下一輪，'dispose'(含seq，為已啟動之最後一輪序號)為釋放，釋放後不再通知(進行中之一輪亦然)；promise模式於judge或fail之後才resolve或reject；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，預設null
  * @returns {Promise|Object} 回傳物件，給予'promise'時回傳Promise(resolve回傳當前是否穩定布林值，reject回傳錯誤訊息)，給予'event'時回傳EventEmitter，可使用create、on、dispose函數與error屬性，dispose回傳true
  * @example
@@ -89,6 +91,9 @@ function domIsStable(ele, opt = {}) {
 
     //trace, 觀察回調(opt.onTrace), 未給時為null
     let trace = getTrace(opt)
+
+    //optEmit, evEmit之設定: 監聽器拋錯之通報經opt.logDetail、opt.funLog之快照(R-DIAG-01規則14)
+    let optEmit = { tag: 'domIsStable', ...pickDiagOpt(opt) }
 
     col.flush(opt)
 
@@ -256,7 +261,7 @@ function domIsStable(ele, opt = {}) {
         }
         timer = setInterval(round, timeDetect)
         round()
-    }, { tag: 'domIsStable' })
+    }, optEmit)
 }
 
 

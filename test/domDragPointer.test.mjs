@@ -572,6 +572,25 @@ describe(`domDragPointer`, function() {
         assert.strict.deepStrictEqual(t.seq, ['press:130', 'free', 'press:140'])
     })
 
+    it(`should report a throwing take over free listener to opt.funLog instead of the console`, function() {
+        let logs = []
+        let fl = (...a) => logs.push(a)
+        let t = mk({ funLog: fl })
+        let ce = console.error
+        console.error = (...a) => logs.push(['console', ...a])
+        t.dp.on('free', () => {
+            throw new Error('token=SECRET-9f3a')
+        })
+        try {
+            t.ele.dispatch('pointerdown', md(130))
+            t.ele.dispatch('pointerdown', md(140))
+        }
+        finally {
+            console.error = ce
+        }
+        assert.strict.deepStrictEqual(logs.map((a) => a.slice(0, 2)), [['[wsemi domDragPointer] listener threw', { errType: 'Error' }]])
+    })
+
     it(`should stay silent when clear is called inside a listener`, function() {
         for (let name of ['press', 'drag', 'free']) {
             let t = mk({})

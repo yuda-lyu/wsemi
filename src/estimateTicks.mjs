@@ -5,7 +5,7 @@ import first from 'lodash-es/first.js'
 import last from 'lodash-es/last.js'
 import sortBy from 'lodash-es/sortBy.js'
 import filter from 'lodash-es/filter.js'
-import isenum from './isenum.mjs'
+import chkValue from './chkValue.mjs'
 import isint from './isint.mjs'
 import round from './round.mjs'
 import ceil from './ceil.mjs'
@@ -378,16 +378,18 @@ let estimateTicksInRange = (rmin, rmax, nMax) => {
 function estimateTicks(rmin, rmax, opt = {}) {
 
     //check rmin
-    if (!isenum(rmin)) {
-        throw new Error(`invalid rmin: must be a valid number`)
+    let c = chkValue(rmin, 'N2', 'rmin')
+    if (!c.ok) {
+        throw new Error(c.msg)
     }
-    rmin = Number(rmin) //檢測之值即為使用之值(去頭尾空白後Number)
+    rmin = c.v //檢測之值即為使用之值(去頭尾空白後Number)
 
     //check rmax
-    if (!isenum(rmax)) {
-        throw new Error(`invalid rmax: must be a valid number`)
+    c = chkValue(rmax, 'N2', 'rmax')
+    if (!c.ok) {
+        throw new Error(c.msg)
     }
-    rmax = Number(rmax)
+    rmax = c.v
 
     //inRange, 刻度全部落在範圍內; 於此先行處理, 其餘維持原估計方式
     let rd = getOptReader('wsemi estimateTicks', opt)

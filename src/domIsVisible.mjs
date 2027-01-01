@@ -2,6 +2,7 @@ import isfun from './isfun.mjs'
 import isEle from './isEle.mjs'
 import genPm from './genPm.mjs'
 import detector from './_detector.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 function ckIOb() {
@@ -74,13 +75,15 @@ function getVisible(entries) {
  *
  * 元素無效或瀏覽器不支援IntersectionObserver時：promise模式回傳被拒絕之Promise(原因為'invalid ele: must be an element'或環境缺失之'invalid IntersectionObserver')；event模式仍回傳可使用create、on、dispose之物件但永不觸發，其error為原因，可偵測時error為null
  *
- * event模式之create於microtask啟動觀察(晚於本次同步流程，故create後才插入之元素、create後才掛之監聽皆可)，重複呼叫無效，dispose後呼叫亦無效；觀察器建立失敗時不拋錯，error為所拋之值；visible之監聽器拋錯時有error監聽者則發出error事件，否則console.error，不中斷偵測
+ * event模式之create於microtask啟動觀察(晚於本次同步流程，故create後才插入之元素、create後才掛之監聽皆可)，重複呼叫無效，dispose後呼叫亦無效；觀察器建立失敗時不拋錯，error為所拋之值；visible之監聽器拋錯時有error監聽者則發出error事件，否則經opt.funLog或console.error通報，不中斷偵測
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/domIsVisible.test.mjs Github}
  * @memberOf wsemi
  * @param {Element} ele 輸入Element元素
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.mode='promise'] 輸入模式字串，可使用'promise'與'event'，給予'promise'代表一次性偵測並回傳Promise，給予'event'代表持續性偵測並回傳EventEmitter，預設'promise'
+ * @param {Boolean} [opt.logDetail=false] 輸入監聽器拋錯之通報(無error監聽者時)輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，建立時取快照，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，格式為(label, safe, detail)=>{}：監聽器拋錯之通報(無error監聽者時)以(label, { errType, errCode? }, detail)呼叫(同getDiag)而不寫console，未給則用console.error，預設null
  * @returns {Promise|Object} 回傳物件，給予'promise'時回傳Promise，resolve回傳顯示與否布林值，reject回傳錯誤訊息，給予'event'時回傳物件，可使用create、on、dispose函數與error屬性，create代表開啟偵測，on代表監聽'visible'事件可得元素顯隱變化，dispose代表中止偵測並回傳true
  * @example
  * need test in browser
@@ -168,7 +171,7 @@ function domIsVisible(ele, opt = {}) {
             ob.disconnect()
         })
         ob.observe(ele)
-    }, { tag: 'domIsVisible' })
+    }, { tag: 'domIsVisible', ...pickDiagOpt(opt) })
 }
 
 

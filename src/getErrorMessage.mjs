@@ -427,7 +427,7 @@ function core(err, o) {
  * @param {Integer|String} [opt.lengthMessageMax=0] 輸入回傳字串之最大長度，以UTF-16碼元計，超過者截斷並以'...'標記，該標記計入本上限內，切點落在代理對(如表情符號)中間時該對整個不取，opt類參數(有效整數，個數0~4294967295，數字字串亦可)，非預期之輸入視為未給而改用預設，預設0代表不限制長度
  * @param {Boolean} [opt.debug=false] 輸入是否於上列三個數值之opt為非預期之輸入而改用預設時輸出警告布林值，非布林視為false，警告為固定詞彙(不含傳入之值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告出口函數，以(msg, { fn, reason, key })呼叫，未給則用console.warn，預設null
- * @returns {String} 回傳錯誤訊息字串。無法提取時回傳空字串。序列化時循環參照處以'[Circular]'表示、BigInt轉為字串，此二標記不做跳脫，應用資料內若恰有相同字串將無法分辨；函數與類別(含message、cause、errors之項為函數者)回傳其非空字串之message，否則為'[Function]'，不輸出原始碼；陣列只取其JSON，無法序列化者為'[object Array]'(不以toString取文字，其元素之函數會成為原始碼)
+ * @returns {String} 回傳錯誤訊息字串。沒有資訊之輸入有兩種結果: undefined、null、空字串、NaN、message為空字串而無其他來源之Error回傳空字串''，沒有內容之一般物件與陣列回傳其JSON('{}'、'[]')而非空字串，故判斷有無訊息者不可只看是否為空字串。序列化時循環參照處以'[Circular]'表示、BigInt轉為字串，此二標記不做跳脫，應用資料內若恰有相同字串將無法分辨；函數與類別(含message、cause、errors之項為函數者)回傳其非空字串之message，否則為'[Function]'，不輸出原始碼；陣列只取其JSON，無法序列化者為'[object Array]'(不以toString取文字，其元素之函數會成為原始碼)
  * @example
  *
  * try {

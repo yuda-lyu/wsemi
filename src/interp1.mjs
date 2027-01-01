@@ -5,6 +5,7 @@ import map from 'lodash-es/map.js'
 import reverse from 'lodash-es/reverse.js'
 import toPath from 'lodash-es/toPath.js'
 import isenum from './isenum.mjs'
+import chkValue from './chkValue.mjs'
 import cdbl from './cdbl.mjs'
 import isarr from './isarr.mjs'
 import isestr from './isestr.mjs'
@@ -64,7 +65,7 @@ function toArrayX(ps, opt = {}) {
         keyX = 'x'
     }
 
-    //rs, 與ps逐位對齊(長度恆等於ps長度), 無效元素(isenum判定)於原位記錄err(不帶值), 不丟棄
+    //rs, 與ps逐位對齊(長度恆等於ps長度), 無效元素(chkValue之N2)於原位記錄err(不帶值), 不丟棄
     let rs = []
     each(ps, (v, k) => {
         let x = null
@@ -77,14 +78,15 @@ function toArrayX(ps, opt = {}) {
         else {
             x = ownField(v, keyX)
         }
-        if (isenum(x)) {
+        let c = chkValue(x, 'N2', `px[${k}]`)
+        if (c.ok) {
             rs.push({
-                x: Number(x), //檢測之值即使用之值
+                x: c.v, //檢測之值即使用之值
             })
         }
         else {
             rs.push({
-                err: `invalid px[${k}]: must be a valid number`,
+                err: c.msg,
             })
         }
     })

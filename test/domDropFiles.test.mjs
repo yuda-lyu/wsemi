@@ -376,6 +376,35 @@ describe(`domDropFiles 觀察回調(R-TRACE-01)`, function() {
         assert.strict.deepStrictEqual(printed.map((a) => a[0]), ['[wsemi domDropFiles] listener threw'])
     })
 
+    it(`should report a throwing dropOut listener and a throwing error listener to opt.funLog instead of the console`, async function() {
+        let logs = []
+        let fl = (...a) => logs.push(a)
+        let clock = useFakeClock()
+        let saved = console.error
+        console.error = (...a) => logs.push(['console', ...a])
+        try {
+            let ele = env.document.createElement('div')
+            let ev = domDropFiles(ele, { funLog: fl })
+            ev.on('dropOut', () => {
+                throw new Error('consumer boom')
+            })
+            ele.dispatchEvent(mkDragEvent('dragenter'))
+            ele.dispatchEvent(mkDragEvent('dragleave'))
+            await clock.advance(100)
+            ev.on('error', () => {
+                throw new Error('error listener boom')
+            })
+            ele.dispatchEvent(mkDragEvent('drop', dtBad()))
+            await flush()
+            await flush()
+        }
+        finally {
+            console.error = saved
+            clock.restore()
+        }
+        assert.strict.deepStrictEqual(logs.map((a) => a.slice(0, 2)), new Array(2).fill(['[wsemi domDropFiles] listener threw', { errType: 'Error' }]))
+    })
+
     //getFiles之監聽器拋錯轉為error事件為文件化之契約(JSDoc與onTrace之error說明), 鏈尾有.catch承接, 刻意不套evEmit(見帳本R-EVEM-RAW-01)
     it(`should keep reporting a throwing getFiles listener as the plain error (documented contract, caught by the .catch of the chain) [R-EVEM-RAW-01]`, async function() {
         let a = mk({ boom: true })

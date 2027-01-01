@@ -615,6 +615,20 @@ describe(`fsSyncFolder opt.keepNames(R-FS-SYNC-ATOMIC-01規則5)`, function() {
             return m.has(p.join(TAR, 'Data', 'x'))
         }
         assert.deepEqual([await go(wn, 'C:\\r\\s', 'C:\\r\\t', ['dATA']), await go(px, '/r/s', '/r/t', ['dATA']), await go(px, '/r/s', '/r/t', ['Data'])], [true, false, true])
+        //清單之名稱與目標之名稱只是整串轉大寫相同、磁碟上為兩個目錄項者: 不在清單內
+        let goName = async (name, keep) => {
+            let m = makeMemFs(wn, { files: { 'C:\\r\\s\\a': 'a', [`C:\\r\\t\\${name}\\x`]: 'x' } })
+            await settle(fsSyncFolderCore('C:\\r\\s', 'C:\\r\\t', { fs: m.fs, path: wn, crypto, keepNames: [keep] }))
+            return m.has(`C:\\r\\t\\${name}\\x`)
+        }
+        assert.deepEqual([await goName('\u00df', 'SS'), await goName('\u0131', 'I'), await goName('\u00c4', '\u00e4')], [false, false, true])
+
+        //來源另有名稱只在不分大小寫時相近、磁碟上為另一項者('k'與U+212A、'ß'與'SS'): 清單所列之項目不因此刪除
+        for (let [src, keep] of [['k', '\u212a'], ['\u00e5', '\u212b'], ['SS', '\u00df'], ['\u00df', '\u1e9e']]) {
+            let m = makeMemFs(wn, { files: { [`C:\\r\\s\\${src}\\a`]: 'a', [`C:\\r\\t\\${keep}\\x`]: 'x' } })
+            await fsSyncFolderCore('C:\\r\\s', 'C:\\r\\t', { fs: m.fs, path: wn, crypto, keepNames: [keep] })
+            assert.deepEqual([src, m.has(`C:\\r\\t\\${keep}\\x`), m.has(`C:\\r\\t\\${src}\\a`)], [src, true, true])
+        }
         //來源有只差大小寫之同名者: Windows為同名而照常同步, 其他平台為不同名而保留
         assert.deepEqual([await go(wn, 'C:\\r\\s', 'C:\\r\\t', ['Data'], 'DATA'), await go(px, '/r/s', '/r/t', ['Data'], 'DATA')], [false, true])
     })

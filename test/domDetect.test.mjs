@@ -1215,6 +1215,35 @@ describe(`domDetect`, function() {
         assert.strict.deepStrictEqual(printed.map((a) => a[0]), ['[wsemi domDetect] listener threw'])
     })
 
+    it(`should report a throwing listener of the deferred path and of hide to opt.funLog instead of the console`, async function() {
+        let env = mkEnv()
+        let el = new Ele(300, 40)
+        let logs = []
+        let fl = (...a) => logs.push(a)
+        let r = env.dd(() => el, { funLog: fl, emitHide: true })
+        let saved = console.error
+        console.error = (...a) => logs.push(['console', ...a])
+        try {
+            let got = new Promise((resolve) => r.d.on('resizeWithWindow', resolve))
+            r.d.on('resizeWithWindow', () => {
+                throw new Error('consumer boom')
+            })
+            env.fireRO(el)
+            await got
+            let hid = new Promise((resolve) => r.d.on('hide', resolve))
+            r.d.on('hide', () => {
+                throw new Error('consumer boom')
+            })
+            hide(el)
+            env.fireRO(el)
+            await hid
+        }
+        finally {
+            console.error = saved
+        }
+        assert.strict.deepStrictEqual(logs.map((a) => a.slice(0, 2)), new Array(2).fill(['[wsemi domDetect] listener threw', { errType: 'Error' }]))
+    })
+
     it(`should update the waiting state even when a sync listener throws`, function() {
         //G9 sync時監聽器之拋錯會外拋至ResizeObserver回呼, 等待狀態仍須更新
         let env = mkEnv()

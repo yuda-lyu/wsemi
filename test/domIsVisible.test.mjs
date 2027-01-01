@@ -145,6 +145,32 @@ describe(`domIsVisible`, function() {
         ev.dispose()
     })
 
+    it(`should report a throwing visible listener to opt.funLog, or to the console without it`, async function() {
+        let logs = []
+        let fl = (...a) => logs.push(a)
+        let saved = console.error
+        console.error = (...a) => logs.push(['console', ...a])
+        try {
+            for (let opt of [{ funLog: fl }, {}]) {
+                let env = mkEnv()
+                let el = new Ele()
+                let ev = domIsVisible(el, { mode: 'event', ...opt })
+                ev.on('visible', () => {
+                    throw new Error('consumer boom')
+                })
+                ev.create()
+                await Promise.resolve()
+                env.fire(el, [true])
+                ev.dispose()
+            }
+        }
+        finally {
+            console.error = saved
+        }
+        let one = ['[wsemi domIsVisible] listener threw', { errType: 'Error' }]
+        assert.strict.deepStrictEqual([logs[0].slice(0, 2), logs[1], logs.length], [one, ['console', ...one], 2])
+    })
+
     it(`should keep the error instead of throwing when the observer fails to start`, async function() {
         //建構子或observe拋錯: create不拋錯, error為所拋之錯誤, 已建立之觀察器釋放, 永不發出
         mkEnv({ throwCtor: true })

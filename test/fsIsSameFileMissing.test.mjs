@@ -141,6 +141,21 @@ describe(`fsIsSameFile opt.missingByPath (R-FS-SAMEFILE-01)`, function() {
             assert.deepEqual(both('C:\\a\\new\\x.txt', 'D:\\b\\new\\y.txt', f, path.win32), [false, false])
         })
 
+        //規格: 名稱之比較經winNameKey; 磁碟上可並存為兩檔之名稱, 不因整串大寫相同或foldFileName相同而視為同一檔
+        it(`win32: two names that only share the same upper case text, and are two files on the disk, are not the same`, function() {
+            let f = mkFs({ 'C:\\': [1, 1], 'C:\\a': [1, 5], 'D:\\': [2, 1], 'D:\\b': [1, 5] })
+            for (let [x, y] of [['Stra\u00dfe', 'STRASSE'], ['\u0131', 'I'], ['\u017f', 'S'], ['\u00b5', '\u03bc'], ['\ufb01', 'FI']]) {
+                assert.equal(x.toUpperCase(), y.toUpperCase()) //前提: 整串轉大寫相同
+                assert.deepEqual([both(`C:\\a\\${x}`, `D:\\b\\${y}`, f, path.win32), both(`C:\\a\\${x}\\n`, `D:\\b\\${y}\\n`, f, path.win32)], [[false, false], [false, false]], x)
+            }
+            for (let [x, y] of [['k', '\u212a'], ['\u00e5', '\u212b'], ['\u00df', '\u1e9e']]) {
+                assert.deepEqual(both(`C:\\a\\${x}`, `D:\\b\\${y}`, f, path.win32), [false, false], x)
+            }
+            for (let [x, y] of [['\u00c4', '\u00e4'], ['\u03a3', '\u03c3'], ['\u1fb3', '\u1fbc'], ['\u0416', '\u0436']]) {
+                assert.deepEqual(both(`C:\\a\\${x}`, `D:\\b\\${y}`, f, path.win32), [true, true], x)
+            }
+        })
+
         it(`it can not be decided when a parent has no ino, its state can not be read, or not even the root exists`, function() {
             assert.deepEqual(both('/a/x', '/b/x', mkFs({ '/': [1, 1], '/a': [1, 0], '/b': [1, 0] })), [false, true])
             assert.deepEqual(both('/a/x', '/b/x', mkFs({ '/': [1, 1], '/a': mkErr('EACCES'), '/b': [1, 5] })), [false, true])

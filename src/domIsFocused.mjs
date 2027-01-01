@@ -1,4 +1,5 @@
 import isEle from './isEle.mjs'
+import getDiag from './getDiag.mjs'
 
 
 /**
@@ -32,7 +33,8 @@ function domIsFocused(ele) {
         r = (document.activeElement === ele)
     }
     catch (err) {
-        console.log(err)
+        let diag = getDiag()
+        diag('[wsemi domIsFocused] can not read document.activeElement', diag.brief(err)) //只出固定詞彙與安全摘要(R-DIAG-01規則14)
     }
 
     return r

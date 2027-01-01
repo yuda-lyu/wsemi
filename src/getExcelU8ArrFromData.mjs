@@ -20,7 +20,7 @@ import writeXlsxSafe from './_writeXlsxSafe.mjs'
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.columnFormats非預期時輸出警告布林值，須為true才生效，警告交給opt.funLog，未給者用console.warn，預設false
  * @param {Boolean} [opt.logDetail=false] 輸入轉換失敗時是否輸出遮罩後之細節布林值，須為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入診斷輸出函數，格式為(label, safe, detail)=>{}，給予時轉換失敗之診斷交給它，同getDiag，預設null
- * @returns {Promise} 回傳Promise，resolve回傳Excel檔案的Uint8Array數據，輸入無效或轉換失敗時resolve回傳{ error }物件；寫檔器拒絕(如分頁名含Excel禁用字元、超過31字元)時error為固定字串'can not convert data to Excel'(不含分頁名稱，V20；原回傳寫檔器之Error，其訊息帶出分頁名稱)，診斷細節經opt之出口(預設靜默)
+ * @returns {Promise} 回傳Promise，resolve回傳Excel檔案的Uint8Array數據，輸入無效或轉換失敗時resolve回傳{ error }物件；列數(含表頭)超過1048576(Excel一個分頁之上限)時error為'invalid data: must have at most 1048576 rows per sheet including the header row'；寫檔器拒絕(如分頁名含Excel禁用字元、超過31字元)時error為固定字串'can not convert data to Excel'(不含分頁名稱，V20；原回傳寫檔器之Error，其訊息帶出分頁名稱)，診斷細節經opt之出口(預設靜默)
  * @example
  * //need test in nodejs
  *

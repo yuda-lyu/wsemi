@@ -1,6 +1,7 @@
 import floor from 'lodash-es/floor.js'
 import reverse from 'lodash-es/reverse.js'
 import iseint from './iseint.mjs'
+import chkValue from './chkValue.mjs'
 import isbol from './isbol.mjs'
 
 
@@ -42,8 +43,9 @@ import isbol from './isbol.mjs'
 function sepInt(v, n, breverse = true) {
 
     //check, v與n為必須參數, 判定有效整數後取轉換值使用(檢測之值即使用之值), 無效throw(訊息不帶值)
-    if (!iseint(v)) {
-        throw new Error('invalid v: must be an integer')
+    let c = chkValue(v, 'N2', 'v', { int: true })
+    if (!c.ok) {
+        throw new Error(c.msg)
     }
     if (!iseint(n, { use: 'count', min: 1 })) {
         throw new Error('invalid n: must be a positive integer')
@@ -51,7 +53,7 @@ function sepInt(v, n, breverse = true) {
     if (!isbol(breverse)) { //非布林改用預設
         breverse = true
     }
-    v = Number(v)
+    v = c.v
     n = Number(n)
 
     let q = floor(v / n)

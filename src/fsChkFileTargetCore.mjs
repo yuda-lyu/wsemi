@@ -371,7 +371,7 @@ function chkDirect(fp, nm, { fs, path, nameMax, chkReadOnly }) {
         }
 
         //check, 既存之檔為唯讀
-        if (chkReadOnly && isReadOnly(fp, fs)) {
+        if (chkReadOnly && isReadOnly(q, fs)) {
             return `invalid ${nm}: must not be read-only`
         }
 

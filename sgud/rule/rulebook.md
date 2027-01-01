@@ -40,6 +40,7 @@
 | 外部執行檔取得(續): 檔案組、主幹模式之清單來源與重取、網址之釘選判定、回傳採用之清單項、leftovers、tgz 成員,及其盤點、已知限制⑭～㉔與測試 | `sgud/rule/rulebook_binbundle.md` | R-BIN-ENSURE-01(規則 12～18) | 15.8 |
 | 外部執行檔取得(續): 跨行程只下載一次之鎖、離線缺檔之清除、`fsEnsureBinsBudget` 與 `opt.concurrent`,及其測試 | `sgud/rule/rulebook_binlock.md` | R-BIN-ENSURE-01(規則 19～22) | 17.1 |
 | 執行外部程序與編碼(含 `execProcessKillPid` 於 Windows 不開視窗) | `sgud/rule/rulebook_exec.md` | R-EXEC-FAIL-01、R-CODEC-ERR-01、R-EXEC-WINHIDE-01 | 約 27〔2026-12-30 續拆:本檔現留 R-EXEC-FAIL-01(規則、盤點指令、站點、已知限制)、R-EXEC-WINHIDE-01;其餘見下列各列〕 |
+| 套件管理工具產生之指令檔(`.cmd`)之解析(2027-01-01) | `sgud/rule/rulebook_execshim.md` | R-EXEC-FAIL-01 規則 6b | 約 3 |
 | 執行外部程序之失敗回報(續): 測試與變更紀錄(含破壞性變更) | `sgud/rule/rulebook_exec_log.md` | R-EXEC-FAIL-01(測試、變更紀錄) | 10.2 |
 | codec 之錯誤值轉換與失敗回報: 只轉真 Error、catch 不外拋 | `sgud/rule/rulebook_codec.md` | R-CODEC-ERR-01 | 9.8 |
 | 外部程序函數之三項(排程第 1186、1176、1161 項,ws1215a,2026-12-15,中段輪未發布): Windows 內建程式以 `<SystemRoot>\System32\…` 絕對路徑啟動(`taskkill`、COMSPEC 退路之 `cmd.exe`;`SystemRoot` 有效性收嚴;裸名啟動站點全集與處置)、`execCli` 失敗結果之 `failReason`／`errorCode` 與 `opt.failOnTruncated`、外部程序 13 函數之 opt 只讀自有屬性(V4) | `sgud/rule/rulebook_execopt.md` | R-EXEC-ABSPATH-01、R-EXEC-REASON-01、R-EXEC-OWNOPT-01 | 約 19 |
@@ -51,7 +52,7 @@
 | 物件迭代與鍵表 | `sgud/rule/rulebook_obj.md` | R-KEYMAP-01、R-OBJ-ITER-01 | 24.1 |
 | 事件派發: `evem` 只回裸 eventemitter3、計時器／串流／監視器回呼內之派發經 `evEmit`／`evEmitDelay`(使用者原則 2026-09-13;2026-11-22 自自動記憶提取) | `sgud/rule/rulebook_evem.md` | R-EVEM-RAW-01(2026-11-27 wsr2: 規則 2 明文涵蓋 Promise 鏈與 microtask 回呼、21 站逐站處置已落實;2026-12-09: `evEmit` 逐一呼叫監聽器、`opt.funError`、回覆型須給 `funSettle`、行為表 14 列;同日 ft1209: 回覆型二邊界、`fsTask` 無 `change` 監聽器不上鎖) | 約 14 |
 | 資料與型別判定、字串編碼、環境判斷(2026-11-27 wsr1 依類型拆檔,原約 35.6KB: R-EXCEL-READ-01 移至 `rulebook_excel.md`、R-FILETYPE-01 移至 `rulebook_filetype.md`) | `sgud/rule/rulebook_data.md` | R-UTF8-01、R-B64-CALC-01、R-JSON-INT-01(2026-12-30)、R-PKT-KIND-01(封包之二進位種類,2026-12-29)、R-STR-BYTES-01、R-ENV-01、R-WRAPPER-01(ws492i 起: 判斷函數只收原始值、轉型函數照舊拆包)、R-NUM-INPUT-01(數值輸入支援字串型數字、isnum 照字面、排序非數字放最末;使用者 2026-09-27)、R-JUDGE-SOURCE-01(布林與函數之判斷單一出處 isbol／isfun;使用者 2026-09-22;後二者 2026-11-22 自自動記憶提取;2026-11-27 wsr1 補 AST 守門測試) | 約 16 |
-| 讀取 Excel 之值(提取原值轉字串、`keepEmptyHeader`)、寫出 Excel 之欄格式(`columnFormats`) | `sgud/rule/rulebook_excel.md` | R-EXCEL-READ-01、R-EXCEL-FORMAT-01 | 約 7 |
+| 讀取 Excel 之值(提取原值轉字串、重複表頭之命名、`keepEmptyHeader`)、寫出 Excel 之列數上限與欄格式(`columnFormats`) | `sgud/rule/rulebook_excel.md` | R-EXCEL-READ-01、R-EXCEL-ROWS-01、R-EXCEL-FORMAT-01 | 約 7 |
 | `getFileType` 副檔名對照表 | `sgud/rule/rulebook_filetype.md` | R-FILETYPE-01 | 約 14 |
 | w-orm 系列條件(find)之形狀檢核 | `sgud/rule/rulebook_orm-find.md` | R-FIND-01 | 38.5 |
 | w-orm 系列字串良構 | `sgud/rule/rulebook_orm-str.md` | R-ORMSTR-01 | 36.9 |

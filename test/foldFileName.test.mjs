@@ -57,9 +57,18 @@ describe(`foldFileName`, function() {
         }
     })
 
-    it(`NTFS視為同一檔者, 鍵相同: 'ᾳ'與'ᾼ'(整串轉大寫則不同)`, function() {
+    it(`JSDoc所列整串轉換之問題: 轉小寫依'Σ'之位置而異; 轉大寫使磁碟上之兩檔得到相同之鍵`, function() {
+        assert.notEqual('ΑΣ'.toLowerCase(), 'ασ') //同一檔而不同鍵
+        assert.equal(foldFileName('ΑΣ'), foldFileName('ασ'))
+        for (let [a, b] of [['ß', 'SS'], ['\u00b5', '\u03bc'], ['ı', 'i'], ['ſ', 's']]) {
+            assert.equal(a.toUpperCase(), b.toUpperCase())
+            assert.notEqual(foldFileName(a), foldFileName(b))
+        }
+    })
+
+    it(`NTFS視為同一檔者, 鍵相同: 'ᾳ'與'ᾼ'(逐字元轉大寫而不採用長度改變者則不同)`, function() {
         assert.equal(foldFileName('ᾳ'), foldFileName('ᾼ'))
-        assert.notEqual('ᾳ'.toUpperCase(), 'ᾼ')
+        assert.deepEqual(['ᾳ'.toUpperCase().length, 'ᾼ'.toUpperCase().length, 'ᾳ'.toUpperCase() === 'ᾼ'.toUpperCase()], [2, 2, true])
         assert.equal(foldFileName('Ä.txt'), foldFileName('ä.txt'))
         assert.equal(foldFileName('Ж'), foldFileName('ж'))
     })

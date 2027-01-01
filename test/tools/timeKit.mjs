@@ -73,31 +73,60 @@ function traceRec(opt = {}) {
 
 
 /**
+ * 使performance.now回傳目前(已被假時鐘取代之)Date.now之值, 供經過時間取自單調時鐘(src/_nowMono.mjs)之被測函數於假時鐘下使用
+ *  取用當下之Date.now函數: 其後再改寫Date.now(模擬系統校時)不影響performance.now
+ *
+ * @returns {Function} 回傳還原函數
+ */
+function monoFollowDate() {
+    let now = Date.now
+    Object.defineProperty(performance, 'now', { value: () => now(), configurable: true, writable: true })
+    return () => {
+        delete performance.now //還原為原型上之原函數
+    }
+}
+
+
+/**
  * 啟用假時鐘(Node內建node:test之mock.timers, 取代setTimeout、setInterval與Date), 時間只由advance推進
  *  advance逐1ms推進, 每1ms之後以真實setImmediate讓出一次, 使該ms內各回呼所產生之microtask於下一ms前執行; 同一ms內之多個回呼之間不讓出(與真實不同), 故規格涉及「同一ms內各回呼之間microtask先執行」者不可用假時鐘
  *  啟用後以setTimeout為基礎之sleep不會自行結束, 測試內一律改用advance; 須於finally呼叫restore
- *  performance.now、setImmediate、process.nextTick不受影響; 以performance.now計時之被測函數不適用
+ *  performance.now隨假時鐘前進(見monoFollowDate), setImmediate、process.nextTick不受影響
+ *  shiftWall(ms)只移動Date.now(模擬系統校時, 負值為往回撥), 計時器與performance.now不受影響
  *
  * @param {Number} [now=0] 輸入起始時間毫秒數
- * @returns {Object} 回傳{ advance(ms), restore() }, advance回傳Promise
+ * @returns {Object} 回傳{ advance(ms), shiftWall(ms), restore() }, advance回傳Promise
  */
 function useFakeClock(now = 0) {
     let si = setImmediate
     mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now })
+    let restoreMono = monoFollowDate()
+    let fakeNow = Date.now
     let advance = async (ms) => {
         for (let i = 0; i < ms; i++) {
             mock.timers.tick(1)
             await new Promise((resolve) => si(resolve))
         }
     }
-    let restore = () => {
+    let shiftWall = (ms) => {
+        Date.now = () => fakeNow() + ms
+    }
+    let restored = false
+    let restore = () => { //可重複呼叫: 第二次起Date已是真實者, 再寫入即把假時鐘留給其後之測試
+        if (restored) {
+            return
+        }
+        restored = true
+        Date.now = fakeNow
+        restoreMono()
         mock.timers.reset()
     }
-    return { advance, restore }
+    return { advance, shiftWall, restore }
 }
 
 
 export {
     traceRec,
+    monoFollowDate,
     useFakeClock
 }

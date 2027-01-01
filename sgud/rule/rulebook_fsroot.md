@@ -24,5 +24,7 @@
 - **規則**:
   1. 逐碼位轉小寫;轉後長度改變者(如 `İ`)保留原字元.非字串回空字串.只處理文字,不查磁碟,不做 Unicode 正規化,不檢查是否為合法檔名.
   2. **方向**: 鍵相同而磁碟為兩檔者允許(使用端多擋一次),鍵不同而磁碟為同一檔者不允許(會覆蓋).以 Windows 11 之 NTFS 逐一建檔比對 3,048 個有大小寫之字元: 後者 0 對,前者 522 對(2026-12-31).
+  3. **誤判為同一項即有害者不得只用本函數**(晚於 1.9.136): 「是否為同一目錄項」之判定,誤判為同一項即刪去清單所列須保留之項目(`fsSyncFolder` 之 `keepNames`),或把指向同層他項之連結當成原處而刪到他項.此類站點用內部之 `winNameKey`(`src/_fsParentDir.mjs`): 本函數與整串 `toUpperCase()` 之結果**皆相同**才算.磁碟上為同一項者兩者必皆相同;只用前者會把 `k` 與 U+212A 算成一項,只用後者會把 `ß` 與 `SS`、`ı` 與 `i` 算成一項.
+     站點: `_fsLink`(連結是否指向原處)、`fsIsSameFileCore`(取不到檔案識別時之字面比對)、`fsSyncFolderCore`(`keepNames`)、`fsPathKey`(`fsMergeFiles` 之切片重複).測試: `fsParentDir`、`fsIsSameFileMissing`、`fsRealDirSibling`、`fsSyncFolderAtomic` 各 `.test.mjs`.
 - **測試**: `test/foldFileName.test.mjs`.
 - **變更紀錄**: 2026-12-31 ws2063 新增兩條(公開函數 `fsIsRoot`、`foldFileName`;只新增,非破壞).

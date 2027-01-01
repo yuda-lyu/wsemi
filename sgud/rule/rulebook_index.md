@@ -78,6 +78,7 @@
 - `R-TZ-WALL-01` → `rulebook_elem_b3.md`: R-TZ-WALL-01 帶時區之時刻依其時區之固定偏移逐欄驗證(`istimeTZ`、`istimemsTZ`;`_tz.isWallTime`),不經本機時間往返比對
 - `R-TZ-OFFSET-01` → `rulebook_time.md`: R-TZ-OFFSET-01 帶時區之時間字串只收有效之 UTC 偏移('Z' 或 '±HH:mm',HH 00～23、mm 00～59;第 864 項)
 - `R-TZ-ZONE-01` → `rulebook_time.md`: R-TZ-ZONE-01 時刻與時區之換算單一擁有者 `_tz`(Intl 或本機牆鐘之差取偏移、年 0000～9999、含秒之偏移: 不含偏移之輸出取真實牆鐘、ISO 字串取整分偏移;`time2msTZ` 同 Temporal 之 disambiguation)
+- `R-TIME-MONO-01` → `rulebook_time.md`: R-TIME-MONO-01 經過時間一律以單調時鐘相減(`_nowMono`;2027-01-01)
 - `R-TIME-CALC-01` → `rulebook_time.md`: R-TIME-CALC-01 星期、曆日差、時間差、時分秒加減與固定偏移換算不經本機時間
 - `R-TIME-NODAYJS-01` → `rulebook_time.md`: R-TIME-NODAYJS-01 判斷函數與 now2str 系不需 dayjs;`timemsTZ2past`／`expire` 於 t 驗證後自呼叫 `assertDayjs`
 - `R-DAY-CALC-01` → `rulebook_elem_b3.md`: R-DAY-CALC-01 日曆日之加減與月末日(`addDay`、`addYear`〔2/29 落在非閏年取 2/28〕、`getMonthLastDay`)經 `_tz.utcDay` 以 UTC 日曆運算,不經本機時間、不經 dayjs(dayjs 之時區與年 0～99 對映缺陷),年 0000～9999、無效回 `''`;`getTimeBetween` 起訖相同回 `[tstart]`(頭尾皆含)
@@ -182,6 +183,8 @@
 - `R-EXEC-CODEPAGE-01` → `rulebook_execabort.md`: R-EXEC-CODEPAGE-01 主控台字碼頁與 ANSI 字碼頁分開取得,`TextDecoder` 不支援者以內建對照表解碼(2026-12-30)
 - `R-EXEC-EXIT-01` → `rulebook_execabort.md`: R-EXEC-EXIT-01 強制落定後,子程序真正結束時以 `opt.onTrace` 通知一次 `exit`(2026-12-31)
 - `R-EXEC-TMPFOLDER-01` → `rulebook_execabort.md`: R-EXEC-TMPFOLDER-01 `execProcess` 之 `opt.useTmpFolder`: 子程序用專屬之暫存資料夾,結束後整夾刪除(2026-12-31)
+- `R-EXEC-FAIL-01` 規則 6b → `rulebook_execshim.md`: 套件管理工具產生之 `.cmd`(npm、yarn 1、pnpm;全域與 `.bin`)直接執行其程式,不經 cmd.exe(2027-01-01)
+- `R-EXCEL-ROWS-01` → `rulebook_excel.md`: R-EXCEL-ROWS-01 寫出 Excel 前檢查列數上限 1,048,576(2027-01-01)
 - `R-EXEC-FAIL-01` 規則 18 → `rulebook_exec.md`: Windows 工作目錄過長者指明是工作目錄(2026-12-30)
 - `R-QUEUE-YIELD-01` → `rulebook_queue.md`: R-QUEUE-YIELD-01 佇列於作業間讓出執行權而不用計時器;成本不隨積壓平方成長(2026-12-30)
 - `R-FS-ROOT-01` → `rulebook_fsroot.md`: R-FS-ROOT-01 路徑是否為磁碟或網路分享之根: 單一判定 `fsIsRoot(fp)`(2026-12-31)

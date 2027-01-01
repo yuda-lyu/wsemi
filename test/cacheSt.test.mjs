@@ -315,6 +315,63 @@ describe(`cacheSt`, function() {
         return { on, tr, lines }
     }
 
+    it(`should emit an event with the state and the message for each operation`, async function() {
+        this.timeout(10000)
+        let cs = cacheSt({ timeDetect: 600000 }) //測試期間不偵測
+        let evs = []
+        for (let n of ['set', 'get', 'check', 'checkWithSet', 'setWithFree', 'del', 'waitExist', 'waitNotExist', 'detect']) {
+            cs.on(n, (m) => evs.push([n, m.state, m.msg]))
+        }
+        let take = () => evs.splice(0)
+        try {
+            await cs.set('a', 1)
+            await cs.get('a')
+            await cs.check('a')
+            await cs.check('b')
+            assert.strict.deepStrictEqual(take(), [['set', 'success', 'set: a'], ['get', 'success', 'get: a'], ['check', 'success', 'check: a = true'], ['check', 'success', 'check: b = false']])
+            assert.strict.deepStrictEqual([cs.checkWithSet('a'), cs.checkWithSet('b')], [false, true])
+            assert.strict.deepStrictEqual(take(), [['checkWithSet', 'error', 'checkWithSet: key in use: a'], ['checkWithSet', 'success', 'checkWithSet: b']])
+            assert.strict.strictEqual(await cs.setWithFree(['c'], async () => 5), 5)
+            assert.strict.deepStrictEqual(take(), [['setWithFree', 'start', undefined], ['checkWithSet', 'success', 'checkWithSet: c'], ['setWithFree', 'success', 'setWithFree: c']])
+            assert.strict.strictEqual(await cs.setWithFree(['c', 'b'], async () => 5).catch((err) => err), 'setWithFree: key in use: b')
+            assert.strict.deepStrictEqual(take(), [['setWithFree', 'start', undefined], ['checkWithSet', 'success', 'checkWithSet: c'], ['checkWithSet', 'error', 'checkWithSet: key in use: b'], ['setWithFree', 'error', 'setWithFree: key in use: b']])
+            assert.strict.strictEqual((await cs.setWithFree(['c'], async () => {
+                throw new Error('x')
+            }).catch((err) => err)).message, 'x')
+            assert.strict.deepStrictEqual(take(), [['setWithFree', 'start', undefined], ['checkWithSet', 'success', 'checkWithSet: c'], ['setWithFree', 'error', 'setWithFree: fn threw: x']])
+            await cs.waitExist('a')
+            await cs.waitNotExist('c')
+            assert.strict.deepStrictEqual(take(), [['waitExist', 'start', undefined], ['waitExist', 'success', 'waitExist resolved: a'], ['waitNotExist', 'start', undefined], ['waitNotExist', 'success', 'waitNotExist resolved: c']])
+            let optWait = { attemptNum: 2, timeInterval: 10 }
+            assert.strict.strictEqual(await cs.waitExist('c', optWait).catch((err) => err), 'waitExist timeout (20ms): c')
+            assert.strict.strictEqual(await cs.waitNotExist('a', optWait).catch((err) => err), 'waitNotExist timeout (20ms): a')
+            assert.strict.deepStrictEqual(take(), [['waitExist', 'start', undefined], ['waitExist', 'error', 'waitExist timeout (20ms): c'], ['waitNotExist', 'start', undefined], ['waitNotExist', 'error', 'waitNotExist timeout (20ms): a']])
+            await cs.del('a')
+            assert.strict.deepStrictEqual(take(), [['del', 'success', 'del: a']])
+        }
+        finally {
+            cs.clear()
+        }
+    })
+
+    it(`should expire a key taken by checkWithSet, and emit the start and the finish of each detection`, async function() {
+        this.timeout(10000)
+        let cs = null
+        let states = []
+        try {
+            let key = await new Promise((resolve) => {
+                cs = cacheSt({ timeExpire: 20, timeDetect: 10, onTrace: (e) => e.type === 'expire' && resolve(e.key) })
+                cs.on('detect', (e) => states.push(e.state))
+                cs.checkWithSet('k')
+            })
+            assert.strict.deepStrictEqual([key, await cs.check('k')], ['k', false])
+            assert.strict.deepStrictEqual(states.slice(-2), ['start', 'finish'])
+        }
+        finally {
+            cs.clear()
+        }
+    })
+
     it(`should notify each expired key and each detection cycle through onTrace`, async function() {
         //JSDoc「key寫入超過此時間後將被內部偵測週期自動刪除」「timeDetect…TTL偵測週期」: timeExpire=100、timeDetect=50, a於0ms寫入、b於70ms寫入; 偵測於50、100、150、...ms; 超過(嚴格大於)100ms才刪除, a於150ms(age150, 100ms時age為100不刪)、b於200ms(age130)刪除; clear後不再偵測
         let clock = useFakeClock()

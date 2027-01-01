@@ -3,6 +3,7 @@ import pm2resolve from './pm2resolve.mjs'
 import getTrace from './getTrace.mjs'
 import getDiag from './getDiag.mjs'
 import optVal from './_optVal.mjs'
+import { nowMonoMs } from './_nowMono.mjs'
 
 
 //ms: opt類參數(位置參數, 預設300), 有效整數且為正數(iseint, min: 1), 非預期(含Infinity)改用預設300; ms只與時間差比較(不交給計時器, 偵測週期固定20ms), 故不設計時器上限(use: 'timer')
@@ -188,7 +189,7 @@ function pmDebounce(ms = 300, opt = {}) {
                 }
 
                 //tNow
-                let tNow = Date.now()
+                let tNow = nowMonoMs() //單調時鐘, 系統時鐘往回撥時不延後執行
                 // console.log('ii', getIt())
 
                 //tDiff
@@ -253,7 +254,7 @@ function pmDebounce(ms = 300, opt = {}) {
             // console.log('call run ii', Date.now() - _tNow, 'ms', input)
 
             //tLast, 每次調用皆更新為最後一次調用之時間, 任務執行中進來之調用亦計入
-            tLast = Date.now()
+            tLast = nowMonoMs()
 
             //push
             q.push({

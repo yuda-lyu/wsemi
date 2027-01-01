@@ -11,7 +11,8 @@ import maskDiagErr from './maskDiagErr.mjs'
 import maskDiagHttpUrl from './maskDiagHttpUrl.mjs'
 import { maskUrlCred } from './_diagKit.mjs'
 import { fsErrCode, fsErrCause, fsErrSan } from './_fsErrMsg.mjs'
-import { isProtectedFilePath } from './_fsLink.mjs'
+import { isProtectedFilePath, fileId } from './_fsLink.mjs'
+import { modeToKeep, setFdMode, applyMode } from './_fsKeepMode.mjs'
 import chkFsWinName from './_chkFsWinName.mjs'
 import { tmpNameOf } from './_tmpName.mjs'
 import { watchClose, waitClose, destroyStream } from './_fsStreamDone.mjs'
@@ -40,6 +41,9 @@ let codesBusy = ['EPERM', 'EBUSY', 'EACCES']
 
 //所需之fs方法, 於入口取出並綁定, 之後不再讀取opt.fs之屬性(檢查之值即使用之值)
 let fnsFs = ['mkdirSync', 'realpathSync', 'openSync', 'closeSync', 'createWriteStream', 'createReadStream', 'renameSync', 'unlinkSync', 'statSync']
+
+//選配之fs成員, 供沿用既有檔之權限位元(R-FS-ATOMIC-05); 缺漏或讀取拋錯者不設定權限, 照常下載
+let fnsFsMode = ['fstatSync', 'fchmodSync']
 
 
 function mkErr(code, msg, extra = {}) {
@@ -456,8 +460,19 @@ async function matchFile(ctx, fp, exp, ms) {
 }
 
 
+//idOfFd, 本次所開之暫存檔之識別鍵(供就位前依路徑改權限時確認仍為本次建立者), 取不到為null
+function idOfFd(ctx, fd) {
+    try {
+        return fileId(ctx.fs.fstatSync(fd, { bigint: true }))
+    }
+    catch (err) {
+        return null
+    }
+}
+
+
 //fetchToTemp, 串流下載至暫存檔並同時計算SHA-256與大小, 再重讀暫存檔核對, 相符才回傳, 不符拋錯(暫存檔由呼叫端清除)
-//tmp為{ fp, owned }: 暫存檔由本次以排他方式建立成功後owned為true(之後須由本次清除); 建立失敗(含同名檔已存在)者不屬於本次, 不得刪除
+//tmp為{ fp, owned, mode, id }: mode為沿用之權限位元(無者null), id為暫存檔之識別鍵; 暫存檔由本次以排他方式建立成功後owned為true(之後須由本次清除); 建立失敗(含同名檔已存在)者不屬於本次, 不得刪除
 async function fetchToTemp(ctx, exp, tmp) {
     let step = 'request'
     let req = openReq(ctx, step)
@@ -505,7 +520,8 @@ async function fetchToTemp(ctx, exp, tmp) {
         step = 'download'
         let fd = null
         try {
-            fd = ctx.fs.openSync(tmp.fp, 'wx')
+            tmp.mode = modeToKeep(ctx.fpAbs, { fs: ctx.fs, path: { sep: ctx.win32 ? '\\' : '/' }, followLink: true }) //取代既有檔時沿用其權限位元(R-FS-ATOMIC-05); 讀不到狀態者失敗, 不以預設之較寬權限就位
+            fd = tmp.mode === null ? ctx.fs.openSync(tmp.fp, 'wx') : ctx.fs.openSync(tmp.fp, 'wx', tmp.mode | 0o400) //另帶擁有者之讀取位元, 供重讀核對, 就位前才去除
         }
         catch (err) {
             dropBody(res)
@@ -513,6 +529,10 @@ async function fetchToTemp(ctx, exp, tmp) {
             throw mkErr('E_FS', msg, { step, cause: causeOf(err, ctx.mk) })
         }
         tmp.owned = true
+        if (tmp.mode !== null) {
+            setFdMode(fd, tmp.mode | 0o400, ctx.fs) //補回建立時被umask拿掉之位元
+            tmp.id = idOfFd(ctx, fd)
+        }
         if (ctx.trace) {
             ctx.trace('temp', { n: ctx.n, act: 'create', ok: true })
         }
@@ -735,11 +755,16 @@ async function attemptOnce(ctx, attempt) {
     let tmp = {
         fp: tmpNameOf(ctx.fpAbs, `.${ctx.pid}.${rnd}.part`, ctx.win32),
         owned: false,
+        mode: null,
+        id: null,
     }
     let errMain = null
     let actual = null
     try {
         actual = await fetchToTemp(ctx, exp, tmp)
+        if (tmp.mode !== null && (tmp.mode & 0o400) === 0) {
+            applyMode(tmp.fp, tmp.mode, tmp.id, ctx.fs, tmp.mode | 0o400) //原檔沒有擁有者讀取位元者, 重讀核對完才去除
+        }
         if (await renameFinal(ctx, tmp.fp, exp)) {
             tmp.owned = false //暫存檔已成為正式檔, 舊名稱不再屬於本次, 不得再依名稱刪除
         }
@@ -945,6 +970,25 @@ async function run(ctx) {
 }
 
 
+//takeFsMode, 取出選配之fs成員(fnsFsMode與constants)置入o.fs, 缺漏或讀取拋錯者略過
+function takeFsMode(o) {
+    for (let k of fnsFsMode) {
+        try {
+            let f = get(o.fsRaw, k)
+            if (isfun(f)) {
+                o.refs.push(f)
+                o.fs[k] = f.bind(o.fsRaw)
+            }
+        }
+        catch (err) {}
+    }
+    try {
+        o.fs.constants = get(o.fsRaw, 'constants')
+    }
+    catch (err) {}
+}
+
+
 //buildCtx, 檢核參數並建立執行脈絡, 不通過者拋E_ARG; 呼叫端傳入之模組與函數於此取出並綁定, 之後不再讀取opt
 function buildCtx(urlIn, fpOut, expected, opt) {
     let mk = { urls: typeof urlIn === 'string' ? [urlIn] : [], ss: null } //外來文字之遮罩(見hide)
@@ -1029,6 +1073,7 @@ function buildCtx(urlIn, fpOut, expected, opt) {
             o.refs.push(f)
             o.fs[k] = f.bind(o.fsRaw)
         }
+        takeFsMode(o)
 
         //crypto
         o.cryptoRaw = get(opt, 'crypto')
@@ -1214,6 +1259,8 @@ function joinJob(job, ctx) {
  * 可重試之錯誤: 連線錯誤(E_NETWORK)、HTTP 5xx、408、429(E_HTTP)、停滯(E_TIMEOUT)、雜湊或大小不符(E_HASH_MISMATCH、E_SIZE_MISMATCH, opt.retryOnMismatch為false時不重試); 不可重試: 其他HTTP狀態、參數錯誤(E_ARG, 使用全域fetch時網址須為可解析之http或https)、磁碟錯誤(E_FS)、更名失敗(E_RENAME)、整體時間用盡(E_TIMEOUT_TOTAL)。第n次重試前等待retryDelayMs*n毫秒, 等待會超過整體時間上限時即停止。整體時間上限以單調時計(performance.now)計算, 約束取期望值、網路、寫入暫存檔與重讀核對階段(各等待點皆以此為上限, 不依賴fetch或串流是否響應中止); 驗證通過後之更名與清理不計入: 其退避另加至多約3秒, 更名失敗時比對fpOut內容之讀取每次至多stallMs。
  *
  * 更名失敗(EPERM、EBUSY、EACCES, Windows下常為防毒掃描占用)時最多共嘗試5次; 更名失敗但fpOut已是期望內容(他方已完成)視為成功。
+ *
+ * 取代既有檔時保留其權限位元(R-FS-ATOMIC-05, 只於非Windows; setuid、setgid、sticky不沿用): fpOut為連結者以所指之檔為準; fpOut不存在、為懸空連結, 或傳入之fs取不到mode者依系統預設。權限於暫存檔建立時即帶上, 不先寬後窄(原檔沒有擁有者讀取位元者, 暫存檔先帶該位元供重讀核對, 更名前才去除); 檔案系統不支援設定權限者照常下載; 讀不到fpOut之狀態者為E_FS而不下載。擁有者與其他屬性不沿用。opt.useSkipIfMatch為true而未下載者不變更權限。
  *
  * 同程序內對同一fpOut(以其絕對路徑判定, Windows不分大小寫)、同一網址、同一期望值(物件比對sha256與size, 函數比對是否同一函數)、同一opt.fs、opt.crypto、opt.Readable、opt.pipeline與opt.fetch、同樣之maxAttempts、retryOnMismatch與useSkipIfMatch之併發呼叫共用同一次下載, 共用者收到同一個結果物件或錯誤物件(其中fp為最先呼叫者所給之字串), 等待以各自之totalMs為上限(逾時者E_TIMEOUT_TOTAL, step為'share', 共用之下載續行且其後仍可能更新fpOut); 其餘選項(stallMs、retryDelayMs、onRetry)依最先呼叫者。不符上述條件者各自下載, 同一fpOut之期望值不同時以最後完成更名者為最終內容。opt.useShare為false時各自下載。
  *

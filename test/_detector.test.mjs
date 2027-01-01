@@ -121,6 +121,23 @@ describe(`_detector`, function() {
         assert.strict.deepStrictEqual(log, ['a', 'late'])
     })
 
+    //規格(JSDoc opt.tag): 未給時標記為'detector'
+    it(`should use 'detector' as the tag when opt.tag is not given`, async function() {
+        let emitRef = null
+        let logs = []
+        let ev = detector.detectorEvent((emit) => {
+            emitRef = emit
+        }, { funLog: (...a) => logs.push(a) })
+        ev.on('x', () => {
+            throw new TypeError('SECRET-9f3a')
+        })
+        ev.create()
+        await tick()
+        emitRef('x', 1)
+        assert.strict.deepStrictEqual(logs.length, 1)
+        assert.strict.deepStrictEqual(logs[0][0].includes('detector'), true)
+    })
+
     it(`should report a throwing listener by console.error or the error event, and keep emitting`, async function() {
         //監聽器拋錯經evEmit: 無error監聽者時console.error(帶tag), 有則發出error事件; 其後之emit照常
         let emitRef = null

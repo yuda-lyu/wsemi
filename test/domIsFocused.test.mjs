@@ -79,7 +79,7 @@ describe(`domIsFocused`, function() {
             console.log = log
         }
         assert.strict.deepStrictEqual(r, false)
-        assert.strict.deepStrictEqual(logs.length, 1)
+        assert.strict.deepStrictEqual(logs, [['[wsemi domIsFocused] can not read document.activeElement', { errType: 'ReferenceError' }]]) //只出固定詞彙與安全摘要, 不印錯誤本身
     })
 
 })

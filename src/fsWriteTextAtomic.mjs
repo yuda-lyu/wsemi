@@ -21,7 +21,7 @@ import fsWriteAtomic, { KIND_TEXT } from './_fsWriteAtomic.mjs'
  * @param {String} fp 輸入檔案路徑非空字串，必須給定；上層資料夾不存在時自動建立(opt.createParent為false者不建立)
  * @param {String} c 輸入檔案內容utf-8字串，必須給定(空字串為有效內容)
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件，只讀其自有屬性，非一般物件或不可讀時各鍵取預設，預設{}
- * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3
+ * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3；重試前之等待為同步阻塞(預設之3次合計約0.3秒)，主執行緒不可阻塞者(如伺服器、視窗程式)給0，並以pmRetry重試(以其shouldRetry判定回傳之error)
  * @param {Boolean} [opt.createParent=true] 輸入上層資料夾不存在時是否自動建立布林值，只有原始布林false才不建立：上層須為既存之資料夾(或指向資料夾之連結)，否則回傳error，其訊息為'invalid fp: must be in an existing folder'(code：上層不存在為'ENOENT'，更上層之某一段為檔案者亦同；上層為檔案或特殊項目者為'ENOTDIR')，不建立任何項目；非預期之輸入視為未給(取預設true)，預設true(自動建立)
  * @param {Boolean} [opt.followLink=false] 輸入fp為連結時是否寫入其所指之檔布林值，只有原始布林true才生效，預設false(連結一律回傳error)；生效時連結本身保留，暫存檔建於所指之檔之資料夾並就地取代該檔，success仍為所給之fp：①所指尚不存在(懸空)者於其所指之位置建立(同一般寫入；上層資料夾之建立依opt.createParent)；②連結循環、解析途中無權限者回傳error，其訊息為'invalid fp: must be a file or not exist'(code：'EINVAL')；③所指為資料夾者同訊息(code：'EISDIR')；連結於呼叫之初解析一次，其間改指他處者不跟著改
  * @param {String} [opt.name='fp'] 輸入訊息內之參數名稱，供使用端以自己之參數名回報(如給'fpOut'者訊息為'invalid fpOut: must be a file path')，只換fp之名稱而不影響判定；淨化同chkPath(控制字元、零寬與方向控制字元換成?，至多64字元)，非非空字串者視為未給，預設'fp'

@@ -16,7 +16,7 @@ import pmConvertResolve from './pmConvertResolve.mjs'
  * - 錯誤應交由呼叫端處置者：直接await，不攔截
  * - 必須當場同步取得結果者：以try、catch呼叫(本函數一律回傳Promise)
  * - 失敗之值來自外部而須原樣轉交或分辨者：以.then(成功, 失敗)自行分支；形如{ reason: 'cancelled' }之值會成為state為'cancelled'、msg為空字串，原值不保留
- * - 回傳值為只有then之物件(如資料庫之查詢建構器)而要等其結果者：本函數以該物件本身為成功之值而不執行，須包一層async函數，pm2resolve(async (...a) => await fun(...a))(參數)
+ * - 回傳值為只有then之物件(如資料庫之查詢建構器)而要等其結果者：本函數以該物件本身為成功之值，不呼叫其then(即不執行)，須包一層async函數，pm2resolve(async (...a) => await fun(...a))(參數)，其then即被呼叫一次而以其結果為值；fun本為async函數者亦同，不必另包；帶then方法之函數則視為Promise而呼叫其then
  * - 逾時後須通知對方中止，或須分辨逾時與失敗者：兩者皆為'error'，須自行處理
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/pm2resolve.test.mjs Github}

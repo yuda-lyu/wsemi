@@ -4,7 +4,7 @@ import isfun from './isfun.mjs'
 import isThenable from './isThenable.mjs'
 import isestr from './isestr.mjs'
 import execSysRoot from './_execSysRoot.mjs'
-import iseint from './iseint.mjs'
+import chkValue from './chkValue.mjs'
 import execSpawnError from './_execSpawnError.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
 import execThrownMsg from './_execThrownMsg.mjs'
@@ -12,6 +12,7 @@ import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
 import getOptReader from './_getOptReaderBase.mjs'
 import genPm from './genPm.mjs'
+import genErr from './genErr.mjs'
 import execOptRead, { execOptChk } from './_execOptRead.mjs'
 
 
@@ -39,8 +40,8 @@ let PS_END = 'WSEMI-PORTPIDS-END'
 let PS_ERR = 'WSEMI-PORTPIDS-ERR'
 let PS_VIA = 'WSEMI-PORTPIDS-VIA'
 
-//MSG_PORT, 埠號不合法之訊息
-let MSG_PORT = 'invalid port: must be an integer from 1 to 65535'
+//DECL_PORT, 埠號之宣告(chkValue之N2)
+let DECL_PORT = { int: true, use: 'port' }
 
 
 //splitHostPort, 以最後一個冒號切出位址與埠(IPv6位址含冒號與zone id亦適用), 埠須為數字或*, 否則回null
@@ -340,9 +341,7 @@ function buildCmd(src, port, sysRoot) {
 
 //mkErr, 預設執行函數之逾時與輸出過大, 與spawnSync之error同形(code為ETIMEDOUT、ENOBUFS)
 function mkErr(prog, code) {
-    let e = new Error(`spawn ${prog} ${code}`)
-    e.code = code
-    return e
+    return genErr(code, `spawn ${prog} ${code}`)
 }
 
 
@@ -561,14 +560,11 @@ function readCore(rd, port, execDef) {
         return { err: 'invalid opt: must be a readable object' } //固定訊息, 不含呼叫端getter所拋出之文字(V20)
     }
 
-    //port, 必須參數(無預設): 須為有效整數且為埠號(iseint, use: 'port', 1~65535, 數字字串亦可, 去頭尾空白後取值); 非預期(含包裝物件、小數、0、超出範圍、Infinity、'0x50'、非數字、不可讀之值)為null, 由呼叫端依原通道回報(非同步模式reject、同步模式拋Error)
-    //  iseint對被檢測值永不拋錯、不呼叫其任何方法、不解包包裝物件, 判定與取值(Number(port))為同一值
-    let n = null
-    if (iseint(port, { use: 'port' })) {
-        n = Number(port)
-    }
+    //port, 必須參數(無預設): 須為有效整數且為埠號(chkValue, 1~65535, 數字字串亦可, 去頭尾空白後取值); 非預期(含包裝物件、小數、0、超出範圍、Infinity、'0x50'、非數字、不可讀之值)為null, 由呼叫端依原通道回報(非同步模式reject、同步模式拋Error)
+    //  chkValue對被檢測值永不拋錯、不呼叫其任何方法、不解包包裝物件, 判定與取值為同一值
+    let c = chkValue(port, 'N2', 'port', DECL_PORT)
 
-    return { err: null, port: n, cfg }
+    return { err: null, port: c.ok ? c.v : null, msgPort: c.msg, cfg }
 }
 
 
@@ -840,7 +836,7 @@ function query(port, opt) {
 
     //check port
     if (inp.port === null) {
-        let r = { ok: false, src: null, pids: null, msg: MSG_PORT }
+        let r = { ok: false, src: null, pids: null, msg: inp.msgPort }
         traceSettle(trace, r, 'port')
         return fail(r.msg)
     }
@@ -895,7 +891,6 @@ function query(port, opt) {
 let kit = {
     TIMEOUT_DEF,
     MAX_BUFFER,
-    MSG_PORT,
     parseNetstat,
     buildPsScript,
     parsePs,

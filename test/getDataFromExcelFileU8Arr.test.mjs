@@ -375,6 +375,53 @@ describe(`getDataFromExcelFileU8Arr`, function() {
 
     //opt.keepEmptyHeader: fmt='ltdt'時是否保留表頭為空白(空cell或轉字串後為'')之欄位; 預設false維持整欄跳過(新增此選項前之行為), true時依序命名為__EMPTY、__EMPTY_1…(同SheetJS之sheet_to_json), 命名與真實表頭相同者序號續增, 真實表頭不被改名
     //測試用xlsx一律合成: 以test/tools/buildXlsx.mjs(合併儲存格用opt.merges, 如Excel存檔只有左上角儲存格有值)或wsemi之寫Excel函數產生, 不用任何專案之真實資料
+    describe(`duplicate headers (fmt='ltdt')`, function() {
+
+        //規則5(sgud R-EXCEL-READ-01): 重複之表頭由左至右命名為'memo'、'memo_1'…, 各欄之值皆保留; 首次出現者不改名; 命名與任一真實表頭(含其右側者)或先前之命名相同時序號續增
+        //heads為表頭列, 資料列各欄之值為'v0'、'v1'…(逐欄相異, 對錯欄即不符)
+        let run = async (heads, opt) => {
+            let u = buildXlsx([heads.map((h) => (h === null ? null : typeof h === 'string' ? { s: h } : h)), heads.map((h, i) => ({ s: `v${i}` }))])
+            let r = await getDataFromExcelFileU8Arr(u, opt)
+            return Object.entries(r[0].data[0])
+        }
+        let CASES = [
+            [['memo', 'memo'], ['memo', 'memo_1']],
+            [['memo', 'id', 'memo', 'memo'], ['memo', 'id', 'memo_1', 'memo_2']],
+            [['memo', 'memo', 'memo_1'], ['memo', 'memo_2', 'memo_1']],
+            [['memo_1', 'memo', 'memo'], ['memo_1', 'memo', 'memo_2']],
+            [['memo', 'memo', 'memo', 'memo_2', 'memo_1'], ['memo', 'memo_3', 'memo_4', 'memo_2', 'memo_1']],
+            [['a', 'a', 'a_1', 'a_1'], ['a', 'a_2', 'a_1', 'a_1_1']],
+            [['a', 'a', 'a_1_1', 'a_1', 'a_1'], ['a', 'a_2', 'a_1_1', 'a_1', 'a_1_2']],
+            [['a', 'A', 'a '], ['a', 'A', 'a ']],
+            [['constructor', 'constructor', 'toString'], ['constructor', 'constructor_1', 'toString']],
+            [[{ n: 5 }, { s: '5' }, { n: 5 }], ['5', '5_1', '5_2']],
+            [[{ b: true }, { s: 'true' }], ['true', 'true_1']],
+        ]
+        for (let [heads, names] of CASES) {
+            it(`should name ${JSON.stringify(heads)} as ${JSON.stringify(names)} and keep every value`, async function() {
+                let sort = (ps) => ps.slice().sort((a, b) => (a[0] < b[0] ? -1 : 1)) //整數樣之鍵其列舉次序由語言決定, 故排序後比
+                let exp = names.map((k, i) => [k, `v${i}`])
+                for (let opt of [undefined, { valueToString: false }, { keepEmptyHeader: true }]) {
+                    assert.strict.deepStrictEqual(sort(await run(heads, opt)), sort(exp))
+                }
+            })
+        }
+
+        it(`should leave the header row as is when fmt is 'array' or 'csv'`, async function() {
+            let u = buildXlsx([[{ s: 'a' }, { s: 'a' }], [{ s: '1' }, { s: '2' }]])
+            assert.strict.deepStrictEqual((await getDataFromExcelFileU8Arr(u, { fmt: 'array' }))[0].data, [['a', 'a'], ['1', '2']])
+            assert.strict.deepStrictEqual((await getDataFromExcelFileU8Arr(u, { fmt: 'csv' }))[0].data.split('\r\n')[0], '"a","a"')
+        })
+
+        it(`should name 3000 columns with the same header in order`, async function() {
+            let n = 3000
+            let ps = await run(new Array(n).fill('a'))
+            assert.strict.deepStrictEqual(ps.length, n)
+            assert.strict.deepStrictEqual([ps[0], ps[1], ps[n - 1]], [['a', 'v0'], ['a_1', 'v1'], [`a_${n - 1}`, `v${n - 1}`]])
+        })
+
+    })
+
     describe(`opt.keepEmptyHeader (blank header columns, fmt='ltdt')`, function() {
 
         //跨欄表頭之表: 表頭'span'合併3欄(B1:D1, 內容為數值、文字、數值), 被合併之後2欄其表頭cell為空白; 欄數(5)與資料列數(3)取不相等, 各欄(含各列)之值逐筆相異
@@ -624,13 +671,21 @@ describe(`getDataFromExcelFileU8Arr`, function() {
             assert.strict.deepStrictEqual(optBad, { keepEmptyHeader: 'true' })
         })
 
-        it(`should leave duplicate headers as is (the later column overwrites the earlier one) even when keepEmptyHeader is true`, async function() {
-            //範疇: 本參數只處理空白表頭, 不處理重複表頭(JSDoc與帳本R-EXCEL-READ-01規則5:重複表頭後者覆蓋前者); 日後若另案處理重複表頭須連同本案改寫
+        it(`should name duplicate headers and blank headers independently when keepEmptyHeader is true`, async function() {
+            //規則5、6: 重複表頭恆依序命名, 空白表頭只於keepEmptyHeader為true時命名; 兩者之命名互不相撞
             let u = buildXlsx([[{ s: 'a' }, { s: 'a' }, null], [{ s: '1' }, { s: '2' }, { s: '3' }]])
             let r0 = await get(u, { fmt: 'ltdt' })
-            assert.strict.deepStrictEqual(r0[0].data, [{ 'a': '2' }])
+            assert.strict.deepStrictEqual(r0[0].data, [{ 'a': '1', 'a_1': '2' }])
             let r = await get(u, { fmt: 'ltdt', keepEmptyHeader: true })
-            assert.strict.deepStrictEqual(r[0].data, [{ 'a': '2', '__EMPTY': '3' }])
+            assert.strict.deepStrictEqual(r[0].data, [{ 'a': '1', 'a_1': '2', '__EMPTY': '3' }])
+            //真實表頭'__EMPTY'重複: 第2個命名為'__EMPTY_1', 空白表頭續取'__EMPTY_2'
+            let u2 = buildXlsx([[{ s: '__EMPTY' }, { s: '__EMPTY' }, null], [{ s: '1' }, { s: '2' }, { s: '3' }]])
+            let r2 = await get(u2, { fmt: 'ltdt', keepEmptyHeader: true })
+            assert.strict.deepStrictEqual(r2[0].data, [{ '__EMPTY': '1', '__EMPTY_1': '2', '__EMPTY_2': '3' }])
+            //說明所寫之次序: 先命名重複表頭, 再命名空白表頭; 各欄之值以欄位次序核對
+            let u3 = buildXlsx([[null, { s: '__EMPTY' }, null, { s: '__EMPTY' }], [{ s: '1' }, { s: '2' }, { s: '3' }, { s: '4' }]])
+            let r3 = await get(u3, { fmt: 'ltdt', keepEmptyHeader: true })
+            assert.strict.deepStrictEqual(r3[0].data, [{ '__EMPTY_2': '1', '__EMPTY': '2', '__EMPTY_3': '3', '__EMPTY_1': '4' }])
         })
 
         it(`should not affect fmt='array' and fmt='csv'`, async function() {

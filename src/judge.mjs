@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js'
 import get from 'lodash-es/get.js'
-import isenum from './isenum.mjs'
+import chkValue from './chkValue.mjs'
 import isbol from './isbol.mjs'
 import preciseNum from './preciseNum.mjs'
 
@@ -120,11 +120,13 @@ function neq(x1, x2) {
 function judge(x1, op, x2, opt = {}) {
 
     //check
-    if (!isenum(x1)) {
-        throw new Error(`invalid x1: must be a valid number`)
+    let c = chkValue(x1, 'N2', 'x1')
+    if (!c.ok) {
+        throw new Error(c.msg)
     }
-    if (!isenum(x2)) {
-        throw new Error(`invalid x2: must be a valid number`)
+    c = chkValue(x2, 'N2', 'x2')
+    if (!c.ok) {
+        throw new Error(c.msg)
     }
 
     //數字字串去頭尾空白(Decimal不接受前後空白), 其後一律使用去空白後之值(檢測之值即為使用之值); 不轉Number以保留精準判識

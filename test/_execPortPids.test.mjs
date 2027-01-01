@@ -438,6 +438,7 @@ describe(`_execPortPids`, function() {
                 let { r, x } = await runSpy(name, node, ['-e', 'process.stdout.write("x".repeat(200000)); setTimeout(() => {}, 30000)'], oo)
                 checkOpt(name, x, oo)
                 assert.strict.deepStrictEqual(r.error && r.error.code, 'ENOBUFS')
+                assert.strict.deepStrictEqual(/^spawn(?:Sync)? .+ ENOBUFS$/s.test(r.error.message), true) //兩版之訊息皆含代碼
                 let c = kit.classify('netstat', r, 80, 15000)
                 assert.strict.deepStrictEqual([c.ok, c.reason], [false, 'error'])
                 await untilTrue(() => !isAlive(x.pid), { guard: 10000, what: `writer ${x.pid} dead` })

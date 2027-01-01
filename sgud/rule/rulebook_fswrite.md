@@ -34,13 +34,13 @@
 
 ## R-FS-ATOMIC-05 原子寫入取代既有一般檔時沿用其權限位元(非 Windows)
 
-- 單一擁有者: `src/_fsWriteAtomic.mjs` 之 `modeToKeep`、`applyMode`(晚於 1.9.135).
+- 單一擁有者: `src/_fsKeepMode.mjs` 之 `modeToKeep`、`applyMode`、`setFdMode`(晚於 1.9.136 自 `_fsWriteAtomic.mjs` 抽出,與下載就位共用).
 - 規則:
   1. 非 Windows 語意(依 `path.sep`,未給 `path` 者依執行平台)且目標為一般檔、`lstatSync` 給得出 `mode` 者,沿用 `mode & 0o777`;setuid、setgid、sticky 不沿用.目標不存在、不是一般檔、注入之 fs 不給 `mode` 者維持預設;讀不到狀態者拋原錯誤(不得改以預設之較寬權限寫入).Windows 維持原行為.
   2. 暫存檔於建立時即帶 `mode`(`writeFileSync(tmp, data, { flag: 'wx', mode })`),只會較窄不先寬後窄;被 umask 拿掉之位元經描述子補回(`O_NOFOLLOW` 開啟、只改識別相同且 `nlink` 為 1 者).開啟失敗、不支援、注入之 fs 缺方法者照常寫入(權限維持建立時者).
   3. `followLink` 者以連結所指之實際檔為準.擁有者不同而新檔屬呼叫者:照常寫入並沿用位元(擁有者本身不改).
-- 站點全集(盤點指令: Grep `src/` 之 `renameSync\(`): 原子寫入家族(`fsWriteTextAtomic(Core)`、`fsWriteBufferAtomic(Core)`,經 `_fsRecord` 之紀錄檔寫入亦隨之)已套;`fsWriteText(Core)`、`fsWriteJson` 為就地寫入,本即保留;`fsCopyFile*`、`fsRenameFile*`、`fsSyncFolderCore` 以來源檔之屬性就位,不套;`fsDownloadFileCore`、`fsDownloadFileVerifyCore` 之下載就位與 `fsEnsureBinsCore` 之快取就位不套(下載產物,不屬取代既有檔之寫入函數).
-- 測試: `test/fsWriteAtomicMode.test.mjs`(非 Windows 之各權限值、umask、擁有者不同、連結與懸空、注入 fs 之缺相依;Windows 分支以注入之 `path.sep` 驗不呼叫).
+- 站點全集(盤點指令: Grep `src/` 之 `renameSync\(`): 原子寫入家族(`fsWriteTextAtomic(Core)`、`fsWriteBufferAtomic(Core)`,經 `_fsRecord` 之紀錄檔寫入亦隨之)已套;`fsWriteText(Core)`、`fsWriteJson` 為就地寫入,本即保留;`fsCopyFile*`、`fsRenameFile*`、`fsSyncFolderCore` 以來源檔之屬性就位,不套;`fsDownloadFileCore`、`fsDownloadFileVerifyCore` 之下載就位已套(晚於 1.9.136;破壞性變更第 277 項: `fpOut` 為連結者以所指之檔為準;原檔沒有擁有者讀取位元者,`fsDownloadFileVerify` 之暫存檔先帶該位元供重讀核對,更名前去除);`fsEnsureBinsCore` 之快取就位不套(快取內之檔由本套件自己建立).
+- 測試: `test/fsWriteAtomicMode.test.mjs`(非 Windows 之各權限值、umask、擁有者不同、連結與懸空、注入 fs 之缺相依;Windows 分支以注入之 `path.sep` 驗不呼叫)、`test/fsDownloadFileMode.test.mjs`(兩個下載函數).
 - 變更紀錄: 晚於 1.9.135 新增(破壞性變更見 `rulebook_breaking_211on.md`).
 
 ## R-FS-APPEND-LINE-01 逐列累加之文字檔以 `fsAppendLine(fp, text, opt)` 附寫:檔尾缺換行者先補換行,與各列為同一次寫入

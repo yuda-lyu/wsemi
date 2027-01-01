@@ -12,6 +12,7 @@ import domGetBoudRectRefSelf from './domGetBoudRectRefSelf.mjs'
 import domDragPreview from './domDragPreview.mjs'
 import optVal from './_optVal.mjs'
 import getTrace from './getTrace.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 
 
 //previewOpacity, previewDisabledOpacity, previewBorderWidth: opt類參數, 有效數字(isenum, 不限範圍), 非預期(含Infinity、'0x10'、包裝物件、非數字等)視為未給、改用預設0.4、0.2與1, 不報錯
@@ -118,7 +119,7 @@ function deliver(g, ele, mode, build, safe = false) {
     }
     let emit = (name, payload) => {
         if (safe) {
-            evEmit(inst.ev, name, [payload], { tag: 'domDrag' })
+            evEmit(inst.ev, name, [payload], inst.optEmit)
         }
         else {
             inst.ev.emit(name, payload)
@@ -643,7 +644,8 @@ function onPress(inst, e, touch) {
  * @param {String} [opt.previewBackground='white'] 輸入預覽元素背景顏色字串，預設'white'
  * @param {Number} [opt.previewBorderWidth=1] 輸入預覽元素邊框寬度數字，須為有效數字(可為數字字串)，非預期之輸入視為未給而改用預設，不報錯，預設1
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeDragStartDelay、opt.previewOpacity、opt.previewDisabledOpacity、opt.previewBorderWidth為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
- * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入監聽器拋錯之通報(無error監聽者時)輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，建立時取快照，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入警告與診斷之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，監聽器拋錯之通報(無error監聽者時)以(label, { errType, errCode? }, detail)呼叫(同getDiag)；給予時皆只交給它而不寫console，未給則警告用console.warn、通報用console.error，預設null
  * @param {String} [opt.previewBorderColor='#f26'] 輸入預覽元素邊框顏色字串，預設'#f26'
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；一次拖曳之事件皆由起手元素之回調通知(落點元素之回調不通知)；type為'start'時為起手(含ind為起點順序指標、touch為布林代表觸控起手；先於start事件之派發通知)，'timer'時為延遲建立預覽之計時器(含phase與ms；phase為'set'代表已排定、'fire'代表到點且確認仍屬本次拖曳而將建立預覽、'cancel'代表拖曳於到點前結束而取消；ms為timeDragStartDelay解析後之毫秒數)，'preview'時為domDrag對預覽之建立或移除(含phase；phase為'create'代表已建立預覽、'remove'代表已移除預覽)，'end'時為拖曳已結束(含ind為起點順序指標、reason；reason為'drop'代表放開於項目上、'release'代表放開於項目外、'buttons'代表移動時主鍵已放開、'touchcancel'代表起手手指被取消、'blur'代表視窗失焦、'inactive'代表群組被停用、'source-gone'代表來源元素解除且未重建、'takeover'代表新的按下接手前一次未收尾之拖曳、'teardown'代表群組刪除時尚有拖曳；通知當下計時器、會話監聽與預覽皆已清除，且先於leave與drop之派發)，'unbind'時為本實例已解除(含drag為布林，代表解除當下是否有以本元素為來源之進行中拖曳；其後該拖曳之事件仍通知至結束，但不再起手新的拖曳，重複呼叫不通知)；內部建立之預覽(domDragPreview)不轉傳回調；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響拖曳，預設null
  * @returns {Object} 回傳物件，可使用on、unbind、clear與setIsActive函數，on可監聽change、start、move、enter、leave、drop事件，unbind與clear相同，為釋放監聽，setIsActive為設定群組是否可拖曳(群組層級，停用時取消進行中之拖曳，解除後呼叫無作用)；事件於放開、取消等DOM事件路徑直接派發(監聽器拋錯外拋至瀏覽器之事件回呼，拖曳狀態已先清除)，於拖曳來源解除後延後一個microtask結束拖曳之路徑經evEmit派發(監聽器拋錯不成為unhandled rejection，有error監聽者時以error事件{ fun: 'listener', name, msg, args }通報，否則經getDiag輸出)
@@ -732,11 +734,14 @@ function domDrag(ele, opt = {}) {
     //trace, 觀察回調(opt.onTrace), 未給時為null; 內部建立之domDragPreview不轉傳, 各自只通知自己之事件
     let trace = getTrace(opt)
 
+    //optEmit, evEmit之設定: 監聽器拋錯之通報經opt.logDetail、opt.funLog之快照(R-DIAG-01規則14)
+    let optEmit = { tag: 'domDrag', ...pickDiagOpt(opt) }
+
     col.flush(opt)
 
     //ev, inst
     let ev = evem()
-    let inst = { eid, ele, ev, o, g, alive: true, trace }
+    let inst = { eid, ele, ev, o, g, alive: true, trace, optEmit }
 
     //setAttribute, 群組屬性值未變者不重寫(每次寫入皆產生MutationRecord, 宿主每次重繪皆重建時避免加倍)
     if (attr(ele, o.attGroup) !== gid) {

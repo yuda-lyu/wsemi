@@ -323,6 +323,22 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
             mod = await import('../src/_fsParentDir.mjs')
         })
 
+        it(`fsPathKey: Windows語意者不分大小寫而不誤併磁碟上之兩檔, 其餘原樣`, function() {
+            let key = (fp, p) => mod.fsPathKey(fp, { path: p })
+            assert.strictEqual(key('C:\\Temp\\報告.DOCX', path.win32), key('c:\\temp\\報告.docx', path.win32))
+            assert.notStrictEqual(key('C:\\\u00df', path.win32), key('C:\\SS', path.win32))
+            assert.notStrictEqual(key('C:\\\u0131', path.win32), key('C:\\i', path.win32))
+            //foldFileName相同而磁碟為兩檔者亦不誤併
+            for (let [a, b] of [['k', '\u212a'], ['K', '\u212a'], ['\u00e5', '\u212b'], ['\u03c9', '\u2126'], ['\u00df', '\u1e9e'], ['\u03b8', '\u03f4']]) {
+                assert.notStrictEqual(key(`C:\\${a}`, path.win32), key(`C:\\${b}`, path.win32), a)
+            }
+            //磁碟為同一檔者皆相同
+            for (let [a, b] of [['\u00e4', '\u00c4'], ['\u03c3', '\u03a3'], ['\u1fb3', '\u1fbc'], ['\u0436', '\u0416'], ['\u00ff', '\u0178']]) {
+                assert.strictEqual(key(`C:\\${a}`, path.win32), key(`C:\\${b}`, path.win32), a)
+            }
+            assert.strictEqual(key('/Temp/A', path.posix), '/Temp/A')
+        })
+
         //gen, 固定種子之隨機路徑
         let gen = (frags, n, seed) => {
             let rnd = (k) => {

@@ -707,6 +707,39 @@ describe(`fsEnsureBins cross-process lock`, function() {
         }
     })
 
+    it(`should end the wait at the same limit when the system clock is moved back while waiting (R-TIME-MONO-01)`, async function() {
+        this.timeout(60000)
+        resetRoutes()
+        let root = fx('timeout-clock')
+        let L = lockDirOf(path.join(root, 'bin-cache'), `f/${sha(tool)}/tool.exe`)
+        putLock(L, { pid: process.pid, at: Date.now(), limitMs: 3600000, token: 'crafted-clock' })
+        let now = Date.now
+        let tr = traceRec()
+        let onTrace = (e) => {
+            if (e.type === 'lock-wait' && e.phase === 'start') {
+                Date.now = () => now() - 1800000
+            }
+            tr.on(e)
+        }
+        let pm = null
+        let t = null
+        let r = null
+        try {
+            pm = catchErr(ens(mf([fTool()]), { pkgRoot: root, totalMs: 300, onTrace }))
+            r = await Promise.race([pm, new Promise((resolve) => {
+                t = setTimeout(resolve, 20000, { code: 'still waiting' }) //以系統時鐘計者此時仍在等候
+            })])
+        }
+        finally {
+            clearTimeout(t)
+            Date.now = now
+            fsDeleteFolder(L) //仍在等候者得以結束
+            await pm
+        }
+        assert.strict.equal(r && r.code, 'E_LOCK_TIMEOUT')
+        assert.strict.deepStrictEqual(tr.events.filter((v) => v.type === 'lock-wait').map((v) => v.phase), ['start', 'timeout'])
+    })
+
     it(`should keep treating a recorded pid beyond the pid range as an alive holder, so the lock expires only by its limit (排程第907項: 存活判定改用isPidAlive後結果不變)`, async function() {
         resetRoutes()
         let root = fx('bigpid')

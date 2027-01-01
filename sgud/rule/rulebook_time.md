@@ -2,6 +2,20 @@
 
 本檔 2026-12-04(ws864,排程第 864 項〔第 849、852 項〕)新建;`rulebook_elem_b3.md` 已約 25KB,時間類之新規則另開此檔.索引見 `rulebook.md`;既有之 R-TZ-WALL-01、R-DAY-CALC-01 仍在 `rulebook_elem_b3.md`.
 
+## R-TIME-MONO-01 經過時間一律以單調時鐘相減
+
+- **依據**: 系統時鐘可被校時或由使用者改動;以 `Date.now()` 相減判斷逾時或間隔者,時鐘往回撥即延後(甚至不觸發),往前撥即提早.
+- **單一擁有者**: `src/_nowMono.mjs` 之 `nowMono`(可帶小數)、`nowMonoMs`(整數毫秒,粒度同 `Date.now`).只可相減,不是時刻.
+- **規則**:
+  1. 判斷逾時、間隔、期限者用單調時鐘;對外回報之時刻、寫入檔案供他程序比對者、與檔案之修改時間比對者用系統時鐘.
+  2. 以單調時鐘取得之值不寫入檔案,不交給另一個行程或執行緒(起點各自不同).
+- **站點全集**(盤點指令: `git grep -n -e "Date.now()" -e "nowMono" -- src`): `alive`、`cache`、`cacheSt`、`debounce`、`pmDebounce`、`domAlert`、`_execTmpFolder`、`fsEnsureBinsCore`(等鎖之期限、進度間隔)已套.
+  刻意維持系統時鐘: `fsEnsureBinsCore` 之鎖內時刻與修改時間之比對(4 處)、`_watchHold`(與修改時間比對)、`_nowLocal`、`genClockTZ`、各暫存檔名.
+  未套: `execCli`、`execCliJsonRpc`、`execCliSession` 之 `durationMs`(只供顯示,不據以判斷).
+- **測試**: `test/nowMono.test.mjs`(時鐘往回、往前各撥 1 小時之各函數,與全部 `Date.now()` 站點之清單);假時鐘經 `test/tools/timeKit.mjs` 之 `useFakeClock`,`Date` 與單調時鐘可分別撥動.
+- **已知限制**: 單調時鐘於電腦休眠期間是否前進依平台而定(未實測);不前進者,休眠之時間不計入.
+- **變更紀錄**: 晚於 1.9.136 新增(破壞性變更第 270 項).
+
 ## R-TZ-OFFSET-01 帶時區之時間字串只收有效之 UTC 偏移('Z' 或 '±HH:mm',HH 00～23、mm 00～59)
 
 - **出處**: 排程第 864 項缺陷 1(使用端回報 `'+99:99'`、`'+24:00'`、`'|08:00'` 判為真;Gitea 編號見主控之第 846 項彙整).取代 R-TZ-WALL-01〈十四-6〉之「checkTZ 寬鬆收錄」.

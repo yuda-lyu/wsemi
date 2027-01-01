@@ -174,6 +174,21 @@ describe('fsChkFileTarget with paths of mixed segments (R-FS-TARGET-01)', functi
         ['/r/lnk/../y', F, 'EISDIR', `a folder next to the target of a link before '..'`],
         ['/r/none/../lnk/../y', F, 'EISDIR', `'missing/..' followed by a link and '..'`],
     ]
+    //規格: R-FS-TARGET-01規則7、10: 唯讀之判定與種類之判定看同一處(寫入時'missing/..'之missing先被建立, 其後為既存之唯讀檔)
+    it(`posix: opt.chkReadOnly finds a read-only file after 'missing/..'`, function() {
+        let fs0 = mem()
+        let chk = (p, mode) => chkCore(p, 'fp', {
+            path: path.posix,
+            chkReadOnly: true,
+            fs: { ...fs0, statSync: (...a) => Object.assign(fs0.statSync(...a), { mode }) },
+        })
+        let RO = 'invalid fp: must not be read-only'
+        for (let p of ['/r/f', '/r/none/../f', '/r/none/n2/../../f', '/r//none/.././f']) {
+            assert.deepEqual([p, chk(p, 0o100444), chk(p, 0o100644)], [p, RO, ''])
+        }
+        assert.equal(chk('/r/none/../n', 0o100444), '') //不存在者不是唯讀
+    })
+
     for (let [p, msg, code, label] of rows) {
         it(`posix: ${label} (${p})`, function() {
             let o = { fs: mem(), path: path.posix }

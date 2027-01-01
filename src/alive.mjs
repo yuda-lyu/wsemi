@@ -6,7 +6,9 @@ import evEmit from './evEmit.mjs'
 import isestr from './isestr.mjs'
 import haskey from './haskey.mjs'
 import getTrace from './getTrace.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 import optVal from './_optVal.mjs'
+import { nowMonoMs } from './_nowMono.mjs'
 
 
 //timeAlive: opt類參數, 有效整數且為正數(iseint, min: 1), 非預期(含Infinity)改用預設10000; timeAlive只與時間差比較(不交給計時器), 故不設計時器上限(use: 'timer')
@@ -36,7 +38,8 @@ function copyData(data) {
  * @param {Integer} [opt.timeAlive=10000] 輸入判斷單元是否斷線之延時正整數(1至9007199254740991，數字字串亦可)，單位為毫秒ms，預設為10000；非預期(0、負數、小數、Infinity、超過安全整數、'0x10'等)視為未給而改用預設10000，不報錯(Infinity不代表永不斷線)；timeAlive只與時間差比較、不交給原生計時器，故不設2147483647之計時器上限
  * @param {Integer} [opt.timeDetect=50] 輸入偵測佇列間隔時間正整數(1至2147483647，數字字串亦可)，單位為毫秒ms，預設為50；非預期(0、負數、小數、Infinity、超過2147483647、'0x10'等)視為未給而改用預設50，不報錯、不夾至上限
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeAlive或opt.timeDetect為非預期之輸入時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數同一行程只警告一次，預設false
- * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入監聽器拋錯之通報(無error監聽者時)輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，建立時取快照，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入警告與診斷之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，監聽器拋錯之通報(無error監聽者時)以(label, { errType, errCode? }, detail)呼叫(同getDiag)；給予時皆只交給它而不寫console，未給則警告用console.warn、通報用console.error，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'enter'或'leave'時為即將發出該message事件(含key、now同事件內容)，'tick'時為每次偵測佇列(含size為偵測前之單元數)，'stop'時為佇列已空而停止偵測；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，clear後不再呼叫；於'enter'之回調內呼叫clear者，clear已回傳該單元，故該則enter之message事件不再發出；於'leave'之回調內呼叫clear者，該單元已移出佇列而不在clear之回傳內，故該則leave之message事件照發(now為0)，其後才停止，預設null
  * @returns {Object} 回傳事件物件，可呼叫函數on、trigger、get、clear。trigger給予單元的唯一key字串與攜帶數據data物件，on為監聽事件，需自行監聽message事件取得單元進出事件。get事件可取得alive內視為存活的單元清單(含剛trigger而尚未發出enter者)。clear為釋放：立即清除偵測計時器、取消尚未發出之enter、清空佇列，本身不發事件，其後不再發出任何事件、trigger無效、get回傳[]，可重複呼叫(釋放為終態，需重新偵測者另建alive；唯一例外為於opt.onTrace之'leave'回調內呼叫者，見該項)；clear回傳已發出enter且尚未leave之單元陣列[{ key, data }]，供使用端補發離線通知，再次呼叫回傳[]；監聽器於派發中呼叫clear亦安全，同一輪尚未處理之單元不再派發。leave事件、get與clear所給之data為複製品，data無法複製(如其getter拋錯)之單元則為null，不拋錯，其他單元不受影響；data為函數、Error、Promise等不可複製之型別者為原參照。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發(通知型)：監聽器同步拋錯不使行程崩潰，其後之監聽器照呼叫；監聽器回傳之原生Promise被reject(如async監聽器)亦由本模組攔截，不成unhandledRejection。每個拋出值改以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要
  * @example
@@ -155,6 +158,9 @@ function alive(opt = {}) {
     //trace, 觀察回調(opt.onTrace), 未給時為null
     let trace = getTrace(opt)
 
+    //optEmit, evEmit之設定: 監聽器拋錯之通報經opt.logDetail、opt.funLog之快照(R-DIAG-01規則14)
+    let optEmit = { tag: 'alive', ...pickDiagOpt(opt) }
+
     col.flush(opt)
 
     function detect() {
@@ -175,7 +181,7 @@ function alive(opt = {}) {
             each(q, (v, key) => {
 
                 //t
-                let t = Date.now() - v.time
+                let t = nowMonoMs() - v.time //單調時鐘, 系統時鐘往回撥時不延後離線之判定
 
                 //check, 超過指定延時則視為離開
                 if (t > timeAlive) {
@@ -197,7 +203,7 @@ function alive(opt = {}) {
                     if (trace) {
                         trace('leave', { key, now: n })
                     }
-                    evEmit(ev, 'message', [{ eventName: 'leave', key, data, now: n }], { tag: 'alive' })
+                    evEmit(ev, 'message', [{ eventName: 'leave', key, data, now: n }], optEmit)
 
                     //監聽器於派發中呼叫clear時須立即停止本輪, 不再處理或派發
                     //  each走的是本輪開始時之鍵清單, 而clear已清空佇列, 續走會讀到不存在之單元而拋錯
@@ -262,7 +268,7 @@ function alive(opt = {}) {
                     return
                 }
 
-                evEmit(ev, 'message', [{ eventName: 'enter', key, data, now: n }], { tag: 'alive' })
+                evEmit(ev, 'message', [{ eventName: 'enter', key, data, now: n }], optEmit)
 
             }, 1)
             tEnters.add(te)
@@ -272,7 +278,7 @@ function alive(opt = {}) {
         }
 
         //update
-        q[key] = { data, time: Date.now() }
+        q[key] = { data, time: nowMonoMs() }
 
         //detect
         detect()

@@ -2,7 +2,7 @@ import path from 'path'
 import fs from 'fs'
 import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
-import fsDownloadFileCore from './fsDownloadFileCore.mjs'
+import { downloadFile } from './fsDownloadFileCore.mjs'
 
 
 /**
@@ -12,7 +12,9 @@ import fsDownloadFileCore from './fsDownloadFileCore.mjs'
  *
  * fpOut為資料夾或指向資料夾之連結時，於建立上層資料夾與送出請求之前即失敗，code為'EISDIR'；為特殊項目(裝置等)者為'EINVAL'。讀不到fpOut之狀態(如無權限、開啟之檔案過多)者不當成不存在，亦於送出請求之前失敗，code為該系統錯誤碼(R-FS-STATE-01)，不寫入、不改名、不刪除任何檔。須建立上層資料夾而上層路徑中有一段是檔案者code為'ENOTDIR'
  *
- * 沒有整體時限亦不收時限選項(只有urlIn與fpOut兩個引數)：伺服器不回應或持續緩慢傳送時，只受執行環境之fetch自身逾時限制，可能等待很久。需要時限者改用fsDownloadFileVerify(opt.stallMs為連續沒收到資料之上限，opt.totalMs為整體上限；該函數須給期望之sha256)
+ * 未給opt.totalMs者沒有整體時限：伺服器不回應或持續緩慢傳送時，只受執行環境之fetch自身逾時限制，可能等待很久。給了者自送出請求起算，涵蓋等待回應、傳輸與寫入暫存檔，逾時即中止請求並以code為'E_TIMEOUT_TOTAL'之Error reject，既有之fpOut不變；傳輸完成後之核對大小與改名不計入。另需連續沒收到資料之上限、重試或雜湊核對者改用fsDownloadFileVerify(opt.stallMs為連續沒收到資料之上限，opt.totalMs為整體上限；該函數須給期望之sha256)
+ *
+ * 取代既有檔時保留其權限位元(R-FS-ATOMIC-05，只於非Windows；setuid、setgid、sticky不沿用)：fpOut為連結者以所指之檔為準；fpOut不存在或為懸空連結者依系統預設。檔案系統不支援設定權限者照常下載。擁有者與其他屬性不沿用
  *
  * Windows上，fpOut之路徑不得含以點或半形空白結尾之名稱，亦不得有不帶副檔名之保留裝置名(NUL、CON、PRN、AUX、COM1等)：其他程式無法開啟或刪除此類項目，故只依字面reject說明字串'invalid fpOut: must not contain a name that is reserved on Windows or ends with a dot or space'，不建立亦不寫入任何項目；con.txt等帶副檔名者可用。任一段含控制字元或<>:"|?*者亦依字面拒收(磁碟代號、UNC之伺服器名與分享名、\\?\前綴與本機具名管道除外)，檔名之訊息為'invalid fpOut: must be a file path'，上層資料夾名之訊息為'invalid fpOut: must not contain a parent folder name with control characters or <>:"|?*'。其他平台不受此限。各平台皆拒收含孤立代理碼元之路徑(系統會以取代字元存檔，不同之路徑可落在同一檔)，訊息為'invalid fpOut: must not contain a lone surrogate'
  *
@@ -22,7 +24,11 @@ import fsDownloadFileCore from './fsDownloadFileCore.mjs'
  * @memberOf wsemi
  * @param {String} urlIn 輸入下載網址字串
  * @param {String} fpOut 輸入儲存檔案路徑字串
- * @returns {Promise} 回傳Promise，resolve回傳下載後檔案路徑，引數無效時reject字串，其餘reject帶code之Error(R-FS-STATEERR-01)：錯誤本身帶系統錯誤碼者code為該碼(如磁碟已滿為'ENOSPC')，非2xx回應與沒有回應本體之2xx回應(如204、205；不寫入空檔，既有之fpOut不變)為'E_HTTP'，收到之大小與content-length不符為'E_SIZE_MISMATCH'，其餘連線或傳輸失敗為'E_NETWORK'(如'TypeError: fetch failed (code ECONNREFUSED)'，原因之錯誤碼只在訊息內；含只帶'ERR_'起首等非系統錯誤碼者)
+ * @param {Object} [opt={}] 輸入設定物件，預設{}；須為一般物件，只讀其自有屬性，讀取拋錯者視為未給
+ * @param {Number} [opt.totalMs=null] 輸入整體時限毫秒數，有效數字且大於0至2147483647(計時器上限)(可帶小數、數字字串)，非預期之輸入(0、負數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給，不報錯，預設null代表沒有整體時限
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.totalMs為非預期之輸入而視為未給時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，每個行程只警告一次，預設false
+ * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @returns {Promise} 回傳Promise，resolve回傳下載後檔案路徑，引數無效時reject字串，其餘reject帶code之Error(R-FS-STATEERR-01)：錯誤本身帶系統錯誤碼者code為該碼(如磁碟已滿為'ENOSPC')，非2xx回應與沒有回應本體之2xx回應(如204、205；不寫入空檔，既有之fpOut不變)為'E_HTTP'，收到之大小與content-length不符為'E_SIZE_MISMATCH'，opt.totalMs用盡為'E_TIMEOUT_TOTAL'，其餘連線或傳輸失敗為'E_NETWORK'(如'TypeError: fetch failed (code ECONNREFUSED)'，原因之錯誤碼只在訊息內；含只帶'ERR_'起首等非系統錯誤碼者)
  * @example
  * //need test in nodejs
  *
@@ -68,8 +74,8 @@ import fsDownloadFileCore from './fsDownloadFileCore.mjs'
  * // ]
  *
  */
-async function fsDownloadFile(urlIn, fpOut) {
-    return fsDownloadFileCore(urlIn, fpOut, { path, fs, Readable, pipeline })
+async function fsDownloadFile(urlIn, fpOut, opt = {}) {
+    return downloadFile(urlIn, fpOut, opt, { path, fs, Readable, pipeline }) //固定使用內建模組, 不讀opt之同名鍵
 }
 
 

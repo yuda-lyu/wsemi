@@ -52,6 +52,32 @@ describe(`domCompareText`, function() {
         assert.throws(() => domCompareText(ele, 't', 'a', null), { message: 'invalid strNew: must be a string' })
     })
 
+    //spec(JSDoc opt.funLog、opt.logDetail): 無法寫入ele者經診斷出口, 只出固定詞彙與安全摘要, 不印錯誤本身
+    it(`should report a write failure of ele to opt.funLog, or a safe summary to the console without it`, function() {
+        let logs = []
+        let fl = (...a) => logs.push(a)
+        let saved = [console.error, console.log]
+        console.error = (...a) => logs.push(['error', ...a])
+        console.log = (...a) => logs.push(['log', ...a])
+        Object.defineProperty(ele, 'innerHTML', {
+            get: () => '',
+            set: () => {
+                throw new TypeError('SECRET-9f3a')
+            }
+        })
+        try {
+            assert.strict.deepStrictEqual(typeof domCompareText(ele, 't', 'a', 'b', { funLog: fl }).diff, 'string')
+            domCompareText(ele, 't', 'a', 'b')
+        }
+        finally {
+            console.error = saved[0]
+            console.log = saved[1]
+        }
+        let one = ['[wsemi domCompareText] can not write to ele', { errType: 'TypeError' }]
+        assert.strict.deepStrictEqual([logs[0].slice(0, 2), logs[1], logs.length], [one, ['error', ...one], 2])
+        assert.strict.deepStrictEqual(logs[0][2].message, 'SECRET-9f3a') //原錯誤只交funLog(第3引數)
+    })
+
     //spec(V20): 訊息不回顯輸入值
     it(`should not echo the input values in the error message`, function() {
         assert.throws(() => domCompareText('SECRET-ele-9f3a', 't', 'a', 'b'), (err) => !err.message.includes('SECRET'))

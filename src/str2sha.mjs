@@ -8,7 +8,7 @@ import enchex from 'crypto-js/enc-hex.js'
 import get from 'lodash-es/get.js'
 import isbol from './isbol.mjs'
 import isestr from './isestr.mjs'
-import iseint from './iseint.mjs'
+import chkValue from './chkValue.mjs'
 import haskey from './haskey.mjs'
 import pickOpt from './_pickOpt.mjs'
 import diagIfAsked from './_diagIfAsked.mjs'
@@ -114,16 +114,17 @@ function str2sha(str, n, base64 = false, opt = {}) {
         return retError('invalid str: must be a non-empty string')
     }
 
-    //check n, 必須參數, 須為有效正整數(iseint, 預設use: 'safe', min: 1), 有效則取轉換值(檢測之值即使用之值)
+    //check n, 必須參數, 須為有效正整數(chkValue之N2, int: true, min: 1), 有效則取轉換值(檢測之值即使用之值)
     //此檢核須置於haskey之前: haskey內部為key in obj而含原型鏈, 'toString'等鍵會誤判為存在
     //n無效屬呼叫端之程式錯誤, 預設模式維持拋錯之既有契約; 僅returnWithStateAndMsg時改以error狀態回報, 以與該模式「不拋錯」之語意一致
-    if (!iseint(n, { min: 1 })) {
+    let cn = chkValue(n, 'N2', 'n', { int: true, min: 1 })
+    if (!cn.ok) {
         if (returnWithStateAndMsg) {
-            return retError('invalid n: must be a positive integer')
+            return retError(cn.msg)
         }
-        throw new Error('invalid n: must be a positive integer')
+        throw new Error(cn.msg)
     }
-    n = Number(n)
+    n = cn.v
 
     //check n, 須為kpSha內可用之n
     if (!haskey(kpSha, n)) {

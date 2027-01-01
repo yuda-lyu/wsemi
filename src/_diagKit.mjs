@@ -270,13 +270,13 @@ let isObjLike = (v) => {
 }
 
 
-//readOpt, 讀設定之一個鍵(含繼承; 各鍵自try: 非物件、讀取拋錯〔拋錯之getter、已撤銷之Proxy〕或不存在為undefined), 供_diagEmitCore用
+//readOpt, 讀設定之一個自有鍵(同pickDiagOpt與其他opt之讀法; 只在原型上者視為未給, 否則Object.prototype被改寫時細節會交給他人之funLog; 各鍵自try: 非物件、讀取拋錯〔拋錯之getter、已撤銷之Proxy〕或不存在為undefined), 供_diagEmitCore用
 let readOpt = (o, k) => {
     try {
         if (!isObjLike(o)) {
             return undefined
         }
-        return o[k]
+        return hasOwn(o, k) ? o[k] : undefined
     }
     catch (err) {
         return undefined

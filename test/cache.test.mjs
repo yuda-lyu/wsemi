@@ -4,7 +4,7 @@ import { spawnSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import cache from '../src/cache.mjs'
 import { runPmSettle } from './tools/pmSettleRun.mjs'
-import { traceRec, useFakeClock } from './tools/timeKit.mjs'
+import { traceRec, useFakeClock, monoFollowDate } from './tools/timeKit.mjs'
 
 
 describe(`cache`, function() {
@@ -1452,6 +1452,7 @@ describe(`cache removeWhenExpired與timeSweep(過期key之自動移除)`, functi
         let now = 1000
         let od = Date.now
         Date.now = () => now
+        let restoreMono = monoFollowDate()
         try {
             let n = 0
             let onTrace = (e) => {
@@ -1467,6 +1468,7 @@ describe(`cache removeWhenExpired與timeSweep(過期key之自動移除)`, functi
             assert.strict.deepStrictEqual([v1, v2, n], [1, 1, 1])
         }
         finally {
+            restoreMono()
             Date.now = od
         }
     })

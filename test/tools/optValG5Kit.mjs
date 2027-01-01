@@ -23,7 +23,7 @@ import execProcess from '../../src/execProcess.mjs'
 import kitPortPids from '../../src/_execPortPids.mjs'
 import fsWatchFolder from '../../src/fsWatchFolder.mjs'
 import domRipple from '../../src/domRipple.mjs'
-import { traceRec } from './timeKit.mjs'
+import { traceRec, monoFollowDate } from './timeKit.mjs'
 import { fakeTimer, stubTimers, withFakeChokidarSync } from './optValG2fsexecKit.mjs'
 
 
@@ -100,12 +100,14 @@ async function withFakeNow(f) {
     let cur = T0
     let od = Date.now
     Date.now = () => cur
+    let restoreMono = monoFollowDate()
     try {
         return await f((t) => {
             cur = t
         })
     }
     finally {
+        restoreMono()
         Date.now = od
     }
 }

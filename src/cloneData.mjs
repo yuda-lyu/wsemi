@@ -229,4 +229,5 @@ function cloneData(data, opt) {
 }
 
 
+export { isBuf }
 export default cloneData

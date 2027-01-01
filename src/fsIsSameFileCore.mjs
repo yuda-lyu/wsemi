@@ -3,7 +3,8 @@ import chkFsDeps from './_chkFsDeps.mjs'
 import fsDepsOpt from './_fsDepsOpt.mjs'
 import getOptReader from './_getOptReaderBase.mjs'
 import readNewKey from './_optNewKey.mjs'
-import { rePipe, sameFileOf, sameOfStats, statFollowOrNull, statOrNull, nameKey } from './_fsLink.mjs'
+import { rePipe, sameFileOf, sameOfStats, statFollowOrNull, statOrNull } from './_fsLink.mjs'
+import { winNameKey } from './_fsParentDir.mjs'
 
 
 /**
@@ -129,7 +130,7 @@ function sameMissing(ra, rb, followLink, { fs, path }) {
     if (r !== 'same') {
         return r
     }
-    let key = path.sep === '\\' ? nameKey : (s) => s
+    let key = path.sep === '\\' ? winNameKey : (s) => s
     if (a.names.length === b.names.length && a.names.every((s, i) => key(s) === key(b.names[i]))) {
         return 'same'
     }

@@ -6,7 +6,8 @@ import chkFsWinName from './_chkFsWinName.mjs'
 import isu8arr from './isu8arr.mjs'
 import readNewKey from './_optNewKey.mjs'
 import { fsStateErr } from './_fsErrMsg.mjs'
-import { isProtectedFilePath, statOrNull, statFollowOrNull, fileId } from './_fsLink.mjs'
+import { modeToKeep, applyMode } from './_fsKeepMode.mjs'
+import { isProtectedFilePath, statOrNull, statFollowOrNull } from './_fsLink.mjs'
 import { codeOf, tmpPathOf, readCoreOpt, wantErr, targetKind, followTarget, FOLLOW_FS, FOLLOW_PATH, commitTmp, finish, newState, ownedId, resultErrorOf } from './_fsSafe.mjs'
 
 
@@ -95,45 +96,6 @@ function setMtime(tmp, ms, fs) {
     if (s === null || !(Math.abs(s.mtimeMs - ms) <= MTIME_TOL)) {
         throw fsStateErr('invalid opt.mtime: must be a time that the file system can store', 'EINVAL')
     }
-}
-
-
-//modeToKeep, 取代既有一般檔時沿用之權限位元(0o000~0o777; setuid、setgid、sticky不沿用), 供暫存檔以之建立(R-FS-ATOMIC-05): 只於非Windows語意(Windows之mode只反映唯讀屬性, 維持現行; 依path.sep判定, 未給path者依執行平台);
-//  目標不存在、不是一般檔或狀態未給mode(注入之fs)者為null(新檔維持預設); 讀不到狀態者拋原錯誤(R-FS-STATE-01): 不得因讀不到而改以預設之較寬權限寫入
-function modeToKeep(tar, { fs, path }) {
-    let sep = path ? path.sep : undefined
-    if (typeof sep === 'string' ? sep === '\\' : typeof process !== 'undefined' && process.platform === 'win32') {
-        return null
-    }
-    let s = statOrNull(tar, { fs })
-    if (s === null || !s.isFile() || typeof s.mode !== 'number') {
-        return null
-    }
-    return s.mode & 0o777
-}
-
-
-//applyMode, 建立暫存檔時被umask拿掉之權限位元補回, 使之恰為mode(R-FS-ATOMIC-05): 建立即帶mode(只會較窄, 不先寬後窄), 此處只在少了位元時經描述子設定;
-//  以O_NOFOLLOW開啟且只改本次建立者(描述子之識別同id, 且只有一個名稱), 暫存名被換成連結或他檔之硬連結者不改到他檔; 狀態以描述子取得, 不另對暫存名取狀態;
-//  設不了(檔案系統不支援、開啟失敗、注入之fs未提供constants、openSync、fstatSync、fchmodSync、closeSync)照常寫入, 權限維持建立時者; 沿用之權限不含擁有者讀寫位元而被umask拿掉位元者(非root開啟不了)亦同
-function applyMode(tmp, mode, id, fs) {
-    if (id === null || typeof fs.closeSync !== 'function') { //無識別者認不出是否本次建立者; 不能關閉者不開啟
-        return
-    }
-    try {
-        let c = fs.constants
-        let fd = fs.openSync(tmp, c.O_NOFOLLOW | ((mode & 0o400) !== 0 ? c.O_RDONLY : c.O_WRONLY))
-        try {
-            let t = fs.fstatSync(fd, { bigint: true })
-            if (fileId(t) === id && Number(t.nlink) === 1 && (Number(t.mode) & 0o777) !== mode) {
-                fs.fchmodSync(fd, mode)
-            }
-        }
-        finally {
-            fs.closeSync(fd)
-        }
-    }
-    catch (err) {} //不支援(ENOTSUP、EPERM、ENOSYS等)、開啟失敗(如mode無擁有者讀寫位元)或缺相依: 權限只會較窄, 照常寫入
 }
 
 

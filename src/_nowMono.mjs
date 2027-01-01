@@ -6,4 +6,9 @@
 let nowMono = () => (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now()
 
 
+//nowMonoMs, 單調時鐘之整數毫秒(捨去小數, 粒度同Date.now): 供經過時間原以Date.now相減且以整數毫秒判定或通知者; 只可相減, 不是時刻
+let nowMonoMs = () => Math.floor(nowMono())
+
+
+export { nowMonoMs }
 export default nowMono

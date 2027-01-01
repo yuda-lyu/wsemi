@@ -2,6 +2,7 @@
 import assert from 'assert'
 import { mock } from 'node:test'
 import { mkBrowserFake, clearBrowserFake, track, flush } from './tools/browserFakeKit.mjs'
+import { monoFollowDate } from './tools/timeKit.mjs'
 
 
 //規格: 主控dspec〈輸入參數之檢測機制〉§11 Q1-g〈domAlert〔使用者2026-11-12定:「domAlert D1~D7依你建議」〕〉
@@ -57,6 +58,7 @@ function findCancel(panel) {
 describe(`domAlert`, function() {
 
     let env = null
+    let restoreMono = null
     let act = null //存活之setInterval
     let si = null
     let ci = null
@@ -64,6 +66,7 @@ describe(`domAlert`, function() {
     beforeEach(function() {
         env = mkBrowserFake()
         mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 0 })
+        restoreMono = monoFollowDate()
         si = globalThis.setInterval
         ci = globalThis.clearInterval
         act = new Set()
@@ -81,6 +84,7 @@ describe(`domAlert`, function() {
     afterEach(function() {
         globalThis.setInterval = si
         globalThis.clearInterval = ci
+        restoreMono()
         mock.timers.reset()
         clearBrowserFake()
         env = null
@@ -98,6 +102,23 @@ describe(`domAlert`, function() {
         await flush()
         assert.strict.deepStrictEqual([n0, v1, st.v, env.body.children.length, act.size], [1, 'pending', 'resolved', 0, 0])
     })
+
+    //規格: R-TIME-MONO-01, 顯示多久以單調時鐘計, 系統時鐘被調整時照常於opt.time關閉
+    for (let shift of [-3600000, 3600000]) {
+        it(`should close after opt.time when the system clock is moved ${shift < 0 ? 'back' : 'forward'} by an hour while the panel is shown`, async function() {
+            let domAlert = await load()
+            let st = track(domAlert('msg', { time: 1000 }))
+            mock.timers.tick(500)
+            let now = Date.now
+            Date.now = () => now() + shift //假時鐘之Date, 於afterEach隨mock.timers.reset還原
+            mock.timers.tick(450)
+            await flush()
+            let v1 = st.v
+            mock.timers.tick(150)
+            await flush()
+            assert.strict.deepStrictEqual([v1, st.v, env.body.children.length, act.size], ['pending', 'resolved', 0, 0])
+        })
+    }
 
     //D1 msg非非空字串: 不顯示、回已完成之Promise(修前: 回undefined)
     it(`should not show and return a resolved Promise when msg is not a non-empty string [D1]`, async function() {
@@ -537,15 +558,18 @@ describe(`domAlert`, function() {
 describe(`domAlert 關閉按鈕之鍵盤到達與顯示條件(D8)`, function() {
 
     let env = null
+    let restoreMono = null
     let domAlert = null
 
     beforeEach(async function() {
         domAlert = await load()
         env = mkBrowserFake()
         mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 0 })
+        restoreMono = monoFollowDate()
     })
 
     afterEach(function() {
+        restoreMono()
         mock.timers.reset()
         clearBrowserFake()
         env = null
@@ -690,13 +714,16 @@ describe(`domAlert 關閉按鈕之鍵盤到達與顯示條件(D8)`, function() {
 describe(`domAlert 樣式字串opt與type(W-14)`, function() {
 
     let env = null
+    let restoreMono = null
 
     beforeEach(function() {
         env = mkBrowserFake()
         mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 0 })
+        restoreMono = monoFollowDate()
     })
 
     afterEach(function() {
+        restoreMono()
         mock.timers.reset()
         clearBrowserFake()
         env = null

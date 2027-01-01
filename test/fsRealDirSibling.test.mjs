@@ -17,6 +17,7 @@ import fsCopyFolderSafe from '../src/fsCopyFolderSafe.mjs'
 import fsCopyFolderSafeCore from '../src/fsCopyFolderSafeCore.mjs'
 import fsRenameFolderSafe from '../src/fsRenameFolderSafe.mjs'
 import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
+import { isListedLink } from '../src/_fsLink.mjs'
 import makeMemFs from './tools/memPathFs.mjs'
 import { makeLink, makeMountLink, snapshot, removeSandbox } from './tools/linkSandbox.mjs'
 import { errShape, stateShape } from './tools/fsErrExpect.mjs'
@@ -349,8 +350,16 @@ describe(`fs 指向同一上層資料夾內他項之掛載點型目錄連結、U
             assert.strict.strictEqual(n.wft, 1) //最末段不同: 列舉一次, 列舉中找不到而依實際路徑之判定
         })
 
-        //規格同上: 連結與其指向之同層他項名稱只差尾端點或空白者仍為連結; 列舉中依字面之名稱(不分大小寫)找目錄項, 不以去尾端字元後同名之他項判定
-        let dotCases = [['t', 't.'], ['t', 't '], ['t.', 't'], ['t ', 't'], ['t', 'T.']]
+        it(`isListedLink: a name that is not in the listing is not a link, whatever the other entries are; without an exact name the first one that differs only in case counts`, function() {
+            let ls = (...es) => ({ readdirSync: () => es.map(([name, link]) => ({ name, isSymbolicLink: () => link })) })
+            assert.strict.strictEqual(isListedLink('C:\\w\\p', 'LONGFO~1', { fs: ls(['a', true], ['longfoldername', false]) }), false)
+            assert.strict.strictEqual(isListedLink('C:\\w\\p', 'AB', { fs: ls(['x', true], ['ab', false], ['aB', true]) }), false)
+            assert.strict.strictEqual(isListedLink('C:\\w\\p', 'AB', { fs: ls(['x', false], ['ab', true], ['aB', false]) }), true)
+        })
+
+        //規格同上: 連結與其指向之同層他項名稱只差尾端點或空白者仍為連結(比較鍵為winNameKey); 列舉中依字面之名稱(不分大小寫)找目錄項, 不以去尾端字元後同名之他項判定
+        //  整串轉大寫或foldFileName相同而磁碟上為兩個目錄項者(ı與I、ß與SS、k與U+212A)同此
+        let dotCases = [['t', 't.'], ['t', 't '], ['t.', 't'], ['t ', 't'], ['t', 'T.'], ['\u0131', 'I'], ['\u00df', 'SS'], ['k', '\u212a'], ['\u00e5', '\u212b']]
         for (let [ln, tg] of dotCases) {
             it(`a mount ${JSON.stringify(ln)} pointing to the sibling ${JSON.stringify(tg)} is a link; fsCleanFolderCore rejects it and the sibling keeps its content`, function() {
                 let m = makeMemFs(p, { files: { [`C:\\w\\q\\${tg}\\keep.txt`]: 'K' }, mounts: { [`C:\\w\\q\\${ln}`]: `C:\\w\\q\\${tg}` } })

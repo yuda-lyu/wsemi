@@ -34,6 +34,7 @@
   9. (2026-12-30)字面之檢查隨 `chkPath`(R-CHKPATH-01 規則 7)另拒收 Windows 上層各段含控制字元或 `<>:"|?*` 者;平台依注入之 `path`.
   10. (2026-12-31,ws2063,晚於 1.9.133;使用端回報)**Linux、macOS 上含 `..` 或重複分隔字元之路徑,判定須與實際寫入一致**: 寫入函數會先建立上層,故 `不存在/../a.txt` 之結果同 `a.txt`,而作業系統對未建立者回 `ENOENT`.單一實作為 `src/fsChkFileTargetCore.mjs` 之 `plainPath`: 有此類寫法者(`reOdd`)才處理;`..` 之前一段不存在者兩者相消,存在者先以作業系統之解讀(連結之目標)為準;起首之分隔字元照留,回傳之 `path` 仍為所給之寫法.兩種模式(`opt.atomic` 給與不給)皆經之.
      - 對拍: 固定種子之隨機樹(資料夾、檔案、連結、懸空連結、`..`、重複分隔字元)於 Linux 逐一先檢測再實寫,`opt.atomic: true` 者成敗與錯誤碼 0 處不同;未給者只有「最末段為懸空連結」一類不同(檢測拒收,依規則 1 之表).
+     - `opt.chkReadOnly`(規則 7)亦以整理後之路徑查詢(晚於 1.9.136): 原以所給字串查詢,`不存在/../唯讀檔` 取不到狀態而判為可寫入,實際寫入為 `EACCES`.
 - **平台事實**: Windows 上指向檔案之 junction(目錄連結)跟進不到(stat 得 ENOENT),歸入「懸空連結」之列(拒收),經由它寫入(`writeFileSync`、`openSync('w')`)亦回 ENOENT(2026-12-16 實測);POSIX 上跟進為檔案而可.Windows 連結循環之 stat 為 ELOOP,其下之路徑為 ENOENT(其 junction 本身由上層之 lstat 看出).
 - **盤點指令**: Grep `chkTargetWith` 於 `src/`: 6 列(公開版之匯入與呼叫、Core 之呼叫、宣告之註解、宣告、匯出).新增「可否寫出輸出檔」之判定者改呼叫本函數,不另寫.
 - **站點**: `src/fsChkFileTarget.mjs`(公開版)、`src/fsChkFileTargetCore.mjs`(Core 與單一實作);`src/index.mjs` 匯出二者.本套件內其他寫入函數之自有檢查(`_fsSafe` 等)不改用本函數: 其檢查與寫入為同一流程,且回傳形狀與訊息各有既有契約.

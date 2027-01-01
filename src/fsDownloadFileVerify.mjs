@@ -20,6 +20,8 @@ import fsDownloadFileVerifyCore from './fsDownloadFileVerifyCore.mjs'
  *
  * 更名失敗(EPERM、EBUSY、EACCES, Windows下常為防毒掃描占用)時最多共嘗試5次; 更名失敗但fpOut已是期望內容(他方已完成)視為成功。
  *
+ * 取代既有檔時保留其權限位元(R-FS-ATOMIC-05, 只於非Windows; setuid、setgid、sticky不沿用): fpOut為連結者以所指之檔為準; fpOut不存在、為懸空連結, 或傳入之fs取不到mode者依系統預設。權限於暫存檔建立時即帶上, 不先寬後窄(原檔沒有擁有者讀取位元者, 暫存檔先帶該位元供重讀核對, 更名前才去除); 檔案系統不支援設定權限者照常下載; 讀不到fpOut之狀態者為E_FS而不下載。擁有者與其他屬性不沿用。opt.useSkipIfMatch為true而未下載者不變更權限。
+ *
  * 同程序內對同一fpOut(以其絕對路徑判定, Windows不分大小寫)、同一網址、同一期望值(物件比對sha256與size, 函數比對是否同一函數)、同一所傳入之模組(opt.fs等)與opt.fetch、同樣之maxAttempts、retryOnMismatch與useSkipIfMatch之併發呼叫共用同一次下載, 共用者收到同一個結果物件或錯誤物件(其中fp為最先呼叫者所給之字串), 等待以各自之totalMs為上限(逾時者E_TIMEOUT_TOTAL, step為'share', 共用之下載續行且其後仍可能更新fpOut); 其餘選項(stallMs、retryDelayMs、onRetry)依最先呼叫者。不符上述條件者各自下載, 同一fpOut之期望值不同時以最後完成更名者為最終內容。opt.useShare為false時各自下載。
  *
  * 網址與請求: 未給opt.fetch而使用全域fetch時, 網址須為可解析之http或https且不得帶帳密(user:password@, E_ARG), 需要認證時請傳入自訂之opt.fetch; 錯誤物件之url只含來源(協定、主機與埠)與路徑，不含帳密、查詢參數與#片段(同maskDiagHttpUrl給keepPath: 無法解析之網址為'(invalid-url)', http、https以外者只有協定如'ftp:'); 傳入之函數與模組所拋值之文字(及其所附之cause)、回應之狀態文字, 其內之網址帳密與網址(含轉址後者)之查詢參數值以***取代, 主機與路徑照留, 不含應遮者為原值; opt.onRetry收到之error同此。傳入之opt.fetch須回傳本體(body)為WHATWG ReadableStream之Response(如undici之fetch), 回傳Node之Readable本體者不支援(E_ARG, step為download, 不重試); opt.fetch給了卻不是函數者為E_ARG(只有undefined或null才使用全域fetch)。傳入之函數(期望值函數、fetch、onRetry)皆不帶接收者呼叫(this為undefined)。共用之下載以最先呼叫者之totalMs計時, totalMs較長之後到者亦收到該次下載因其totalMs用盡之失敗。本體寫完後等待暫存檔寫入串流關閉至多5秒(同時輪詢串流之closed屬性), 失敗清理時不重複等待; 該等待不受totalMs約束。本函數只複製opt自身可列舉之屬性(不含原型鏈上者)。

@@ -10,6 +10,7 @@ import replace from './replace.mjs'
 import optVal from './_optVal.mjs'
 import domFadeIn from './domFadeIn.mjs'
 import domFadeOut from './domFadeOut.mjs'
+import { nowMonoMs } from './_nowMono.mjs'
 
 
 //kpIcon
@@ -218,7 +219,7 @@ function addItem({ id, position, time, pm, ele }) {
             right: null,
         },
         timeShow: time,
-        timeStart: Date.now(),
+        timeStart: nowMonoMs(), //單調時鐘, 系統時鐘往回撥時不延後關閉
         pm,
     }
 
@@ -238,7 +239,7 @@ function addItem({ id, position, time, pm, ele }) {
         each(q, (v) => {
 
             //t
-            let t = Date.now() - v.timeStart
+            let t = nowMonoMs() - v.timeStart
 
             //check, 超過指定延時則視為離開
             if (t > v.timeShow) {

@@ -4,6 +4,7 @@ import isnbr from './isnbr.mjs'
 import isfun from './isfun.mjs'
 import evem from './evem.mjs'
 import evEmit from './evEmit.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 import domCancelEvent from './domCancelEvent.mjs'
 import getOptReader from './_getOptReaderBase.mjs'
 import isGenObj from './_isGenObj.mjs'
@@ -36,6 +37,8 @@ import { pmOnRejected } from './_pmMarkHandled.mjs'
  * @param {Boolean|Function} [opt.cancelTouchMove=true] 輸入是否於觸控或觸控筆上鎖時取消eleTouchMove之touchmove事件布林值或函數，函數時帶入事件並回傳布林值，為false時不掛touchmove監聽，拋錯或回傳generator物件時依預設值true取消(避免瀏覽器接手捲動而中斷拖曳)，錯誤以微任務原樣重拋(仍為未捕捉例外)，async函數之拒絕亦同，預設true
  * @param {HTMLElement|Array} [opt.eleTouchMove=ele] 輸入掛touchmove監聽之元素或元素陣列，預設為ele；把手位於大面板內時可指定把手，使非被動監聽不掛於整個面板而拖慢其內容之觸控捲動，預設ele
  * @param {Boolean} [opt.useEscToCancel=false] 輸入是否於拖曳中按Esc時取消本次拖曳布林值，恰為true才生效，行為見上，預設false
+ * @param {Boolean} [opt.logDetail=false] 輸入監聽器拋錯之通報(無error監聽者時)輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，建立時取快照，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，格式為(label, safe, detail)=>{}：監聽器拋錯之通報(無error監聽者時)以(label, { errType, errCode? }, detail)呼叫(同getDiag)而不寫console，未給則用console.error，預設null
  * @returns {Object} 回傳物件，可使用on與clear函數，on可監聽press、drag、free事件，clear為釋放監聽。press與drag帶{clientX,clientY,pointerType,event}，free帶{pointerType,reason,event}，pointerType為'mouse'、'touch'或'pen'，reason為'up'(放開)、'cancel'(被系統取消，或opt.useEscToCancel為true時按Esc取消，後者event.type為'keydown')、'buttonsLost'(接觸位元消失之自癒)、'takeover'(被新按下接手)之一，event為觸發之原始事件
  * @example
  * need test in browser
@@ -84,6 +87,9 @@ function domDragPointer(ele, opt = {}) {
 
     //useEscToCancel
     let useEscToCancel = getOptReader('wsemi domDragPointer', opt, { keys: ['useEscToCancel'] })('useEscToCancel', false, isbol, 'a boolean', 'false')
+
+    //optEmit, evEmit之設定: 監聽器拋錯之通報經opt.logDetail、opt.funLog之快照(R-DIAG-01規則14)
+    let optEmit = { tag: 'domDragPointer', ...pickDiagOpt(opt) }
 
     //ev
     let ev = evem()
@@ -212,7 +218,7 @@ function domDragPointer(ele, opt = {}) {
         lock(getType(e), getId(e))
         if (taken) {
             //以evEmit派發: 其後尚須發press, free之監聽器拋錯不得中止本次接手(拋錯交error事件或診斷出口)
-            evEmit(ev, 'free', [{ pointerType: prevType, reason: 'takeover', event: e }], { tag: 'domDragPointer' })
+            evEmit(ev, 'free', [{ pointerType: prevType, reason: 'takeover', event: e }], optEmit)
 
             //check, free之監聽器內呼叫clear時已解鎖, 不得再發press
             if (!isLocked()) {

@@ -18,6 +18,11 @@
   9. **快路徑(效能,行為不變;2026-12-19 ws1369b)**: 容器可確知非 Proxy(`_chkKind.isKnownNonProxy`,需 `util.types.isProxy`;瀏覽器無此法,恆走原路徑)者,`length` 取資料屬性(不列 `Object.keys`);逐元素以 `hasOwn`、`__lookupGetter__`(載入時取得;取不到者整個不啟用)確認為自有且非存取器、值為原始 `number` 才直接取值,遇第一個不合者起**該次呼叫改走原路徑**(以屬性描述讀取,規則 7).只改取值方式,判定仍經 `kindJudge`.測試:`test/chkValues.test.mjs`(快路徑與原路徑以透明 Proxy 對照、繼承之資料屬性與存取器、Proxy 走原路徑、快路徑確實啟用〔`getOwnPropertyDescriptor`、`Object.keys` 呼叫 0 次〕).
   10. **打包消除(2026-12-19 ws1369b)**: `_chkKind.judgeCore` 為 if 鏈(非 `switch`)、內部 `kindJudge(v, kind, d, st)` 傳字面種類,Rollup(4.69.1,字面參數最佳化)於全打包只用單一字面種類時刪除他種類之分支;模組層之呼叫加 `/*#__PURE__*/`(`TYPES`、`BOX_VALUE_OF`、`trim`、`_slotKind`、`_pmMarkHandled`).full wsemi UMD 因有多種種類使用者,保留全部.
 
+### 套件內之使用站點(晚於 1.9.136;盤點指令: `git grep -n "chkValue(" -- src`)
+
+- 已套: `estimateTicks`、`interp1`、`judge`、`preciseNum`、`color`(`toRatio`、`toCount`)、`sepInt`(`v`)、`str2sha`、`_execPortPids`.訊息與行為同改寫前(38,376 格對拍 0 差).
+- 刻意不套(訊息、範圍描述或判定次序與本函數不同,改用即改變輸出): `rep`、`repObj`、`strTruncate`、`sepInt` 之 `n`、`matat`、`pmTimeout`、`pseudoRandom`、`interp1` 之 `px`、`fsDownloadFileVerifyCore` 與 `fsEnsureBinsCore` 之大小、`cvOrmFind`、`lowerFind`、`rang`、`_readMaxNodes`、`_getOptReaderBase`.
+
 ### 種類表(kind → 判定、轉換、訊息;對照 dspec §3)
 
 | kind | 判定(有效者) | 轉換(v) | 種類描述(訊息) | 對照 §3 |

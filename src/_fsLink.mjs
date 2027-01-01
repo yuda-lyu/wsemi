@@ -1,6 +1,6 @@
 import get from 'lodash-es/get.js'
 import chkFsDeps from './_chkFsDeps.mjs'
-import { dirnameWin32 } from './_fsParentDir.mjs'
+import { dirnameWin32, winNameKey } from './_fsParentDir.mjs'
 import { reLocalPipe } from './_winNameRule.mjs'
 import { isProtectedPath, isProtectedFilePath } from './_fsProtected.mjs'
 import { fsErrCode, fsErrAs, fsStateErr } from './_fsErrMsg.mjs'
@@ -78,12 +78,6 @@ function trimTailSep(s) {
 }
 
 
-//nameKey, Windows目錄項名稱之比較鍵: 只轉大寫(不分大小寫, 同_fsParentDir之fsPathKey); 尾端點與空白照字面保留: Node之fs照字面處理('t'與't.'為兩個目錄項), 去除即把指向同層't.'之連結't'判為同名而漏判
-function nameKey(s) {
-    return s.toUpperCase()
-}
-
-
 //baseWin32, Windows路徑去尾端分隔字元後之最末段
 function baseWin32(s) {
     let t = trimTailSep(s)
@@ -95,13 +89,13 @@ function baseWin32(s) {
 }
 
 
-//isListedLink, 目錄項於其上層之列舉中是否為連結(Dirent之isSymbolicLink: libuv對全部重解析點皆是, 含lstat回報為資料夾之掛載點型目錄連結); 先取完全同名之目錄項, 無者以nameKey比對, 列舉中找不到(如以8.3短名指定)者為false; fs未提供readdirSync者不核對回false; 列舉拋錯照拋(由呼叫端視為無法證明位於原處)
+//isListedLink, 目錄項於其上層之列舉中是否為連結(Dirent之isSymbolicLink: libuv對全部重解析點皆是, 含lstat回報為資料夾之掛載點型目錄連結); 先取完全同名之目錄項, 無者以winNameKey比對, 列舉中找不到(如以8.3短名指定)者為false; fs未提供readdirSync者不核對回false; 列舉拋錯照拋(由呼叫端視為無法證明位於原處)
 function isListedLink(fd, name, { fs }) {
     let rd = get(fs, 'readdirSync')
     if (typeof rd !== 'function') {
         return false
     }
-    let k = nameKey(name)
+    let k = winNameKey(name)
     let hit = null
     for (let ent of rd.call(fs, fd, { withFileTypes: true })) {
         if (ent && typeof ent.name === 'string') {
@@ -109,7 +103,7 @@ function isListedLink(fd, name, { fs }) {
                 hit = ent
                 break
             }
-            if (hit === null && nameKey(ent.name) === k) {
+            if (hit === null && winNameKey(ent.name) === k) {
                 hit = ent //無完全同名者(如Windows以另一大小寫指定)才取不分大小寫之第一項
             }
         }
@@ -121,7 +115,7 @@ function isListedLink(fd, name, { fs }) {
 //isRedirectDir, lstat判為資料夾之項目是否實際位於他處(第二道, R-FS-REALDIR-01): 其實際位置之上層不等於其上層之實際位置者為true, 上層相同而實際路徑之最末段與名稱不同者另以上層之列舉核對(其Dirent為連結者為true)
 //  Windows之掛載點型目錄連結(junction指向磁碟區GUID路徑者)lstat回報為資料夾而非連結, 只有realpathSync.native解出其指向; 指向同一上層資料夾內他項者實際上層相同, 只有最末段不同(規則3)
 //  只於實際路徑為Windows形式(磁碟代號或UNC起首)時核對, 以Windows之dirname語意比較(兩側去尾端分隔字元): 此類連結只在Windows出現; posix之實際路徑(以'/'起首, 含於Windows上以posix語意注入之fs)不核對, lstat為資料夾者即實體資料夾
-//  最末段之比較: 只不分大小寫(尾端點與空白照字面); 相同者(一般資料夾, 含大小寫不同之寫法)不列舉, 不同者(同層他項之連結, 或以8.3短名指定者)才列舉上層一次
+//  最末段之比較(winNameKey): 只不分大小寫; 尾端點與空白照字面保留: Node之fs照字面處理('t'與't.'為兩個目錄項), 去除即把指向同層't.'之連結't'判為同名而漏判; 相同者(一般資料夾, 含大小寫不同之寫法)不列舉, 不同者(同層他項之連結, 或以8.3短名指定者)才列舉上層一次
 //  名稱(去尾端分隔字元後之最末段)為空、'.'、'..'(根或無法定位之目錄項)者不核對回false; fs未提供realpathSync者無從核對回false(未提供readdirSync者不做列舉之核對); 實際路徑取不到(realpathSync拋錯或回傳非字串)或列舉拋錯者無法證明位於原處, 回true
 //  延伸前綴之根(\\?\C:\、\\?\UNC\伺服器\分享)其上層無從解析(原生realpathSync對其上層拋ENOENT或EISDIR): 同取不到, 回true(fsIsFolder為false, fsGetEntryKind為{ error }; 與HEAD相同之既有限制, 外審B 5、16)
 //  st為選配之狀態物件(第1081項⑧之三態: 位於原處、位於他處、判不出): 核對出錯而回true者設st.failed為true、st.err為該錯誤(原值), 位於他處(上層不同)而回true者不設; 刪除資料夾之走訪(rmTree、fsCleanFolderCore)不給st, 照舊把判不出視為位於他處(fail-closed); 種類之判定一律經dirKind給st, 判不出時拋出原因而不歸為連結(R-FS-STATE-01)
@@ -162,7 +156,7 @@ function isRedirectDir(fp, { fs }, st = null) {
         if (trimTailSep(dirnameWin32(real)) !== trimTailSep(realParent)) {
             return true
         }
-        if (nameKey(baseWin32(real)) === nameKey(name)) {
+        if (winNameKey(baseWin32(real)) === winNameKey(name)) {
             return false
         }
         return isListedLink(fdParent, name, { fs })
@@ -582,7 +576,6 @@ export {
     sameOfStats,
     sameFileOf,
     isSameFileFollow,
-    nameKey,
     chkCopyTree,
     copyTarOf,
     detachHardLink,

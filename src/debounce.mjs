@@ -3,6 +3,7 @@ import pm2resolve from './pm2resolve.mjs'
 import getTrace from './getTrace.mjs'
 import getDiag from './getDiag.mjs'
 import optVal from './_optVal.mjs'
+import { nowMonoMs } from './_nowMono.mjs'
 
 
 //ms: opt類參數(位置參數, 預設300), 有效整數且為正數(iseint, min: 1), 非預期(含Infinity)改用預設300; ms只與時間差比較(不交給計時器, 偵測週期固定10ms), 故不設計時器上限(use: 'timer')
@@ -142,7 +143,7 @@ function debounce(ms = 300, opt = {}) {
         let last = null //最後一筆待執行之任務{ func, input }, 無則為null; 較早者不會執行, 故只計數而不保留(其引數可能為大物件)
         let n = 0 //佇列長度: 上次執行或cancel之後排入之筆數
         let t = null //timer
-        let tLast = Date.now() //先初始化, 之後由每次run覆蓋
+        let tLast = nowMonoMs() //單調時鐘(系統時鐘往回撥時不延後執行); 先初始化, 之後由每次run覆蓋
 
         //ms, 有效則取Number(ms), 非預期(含Infinity)改用預設
         //數值類opt判定時只收集, 業務鍵全部讀完後才至多讀一次opt.debug(V11, 排程第437項①)
@@ -174,7 +175,7 @@ function debounce(ms = 300, opt = {}) {
                 }
 
                 //tDiff
-                let tDiff = Date.now() - tLast
+                let tDiff = nowMonoMs() - tLast
 
                 //check
                 if (tDiff > ms) { //超過指定延時則呼叫指定func
@@ -218,7 +219,7 @@ function debounce(ms = 300, opt = {}) {
             }
 
             //save
-            tLast = Date.now()
+            tLast = nowMonoMs()
             last = { func, input }
             n++
             if (trace) {

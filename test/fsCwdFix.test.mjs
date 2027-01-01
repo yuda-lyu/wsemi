@@ -5,7 +5,9 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import fsPathAbs, { platformPath, rawPathOf, canPathAbs, absOf } from '../src/_fsPathAbs.mjs'
+import { rePipe } from '../src/_fsLink.mjs'
 import mergeInject from '../src/_mergeInject.mjs'
+import fsGetAbsPath from '../src/fsGetAbsPath.mjs'
 import fsGetFileHash from '../src/fsGetFileHash.mjs'
 import fsGetFileBasicHash from '../src/fsGetFileBasicHash.mjs'
 import fsGetFileXxHash from '../src/fsGetFileXxHash.mjs'
@@ -163,6 +165,13 @@ describe(`fsPathAbs`, function() {
             ['C:a', 'C:\\w\\a'],
             ['\\a', 'C:\\a'],
             ['/a/', 'C:\\a\\'],
+            //兩個分隔字元起首而沒有分享名者不是完整路徑, 依目前磁碟(同Node之fs實際所用)
+            ['//a', 'C:\\a'],
+            ['\\\\a', 'C:\\a'],
+            ['//a/', 'C:\\a\\'],
+            ['\\\\a\\\\', 'C:\\a\\'],
+            ['//', 'C:\\'],
+            ['///a/b', 'C:\\a\\b'],
         ]
         for (let [i, o] of ts) {
             assert.equal(fsPathAbs(i, win), o, i)
@@ -170,9 +179,62 @@ describe(`fsPathAbs`, function() {
     })
 
     it(`Windows: a full path is returned as given`, function() {
-        for (let v of ['C:\\a', 'c:/a/../b/', 'C:/', '\\\\s\\d\\f', '//s/d/f', '\\\\?\\C:\\a.', '\\\\.\\pipe\\x']) {
+        for (let v of ['C:\\a', 'c:/a/../b/', 'C:/', '\\\\s\\d\\f', '//s/d/f', '\\\\?\\C:\\a.', '\\\\.\\pipe\\x', '//./pipe/x', '//s/d', '\\\\s\\\\d']) {
             assert.equal(fsPathAbs(v, win), v)
         }
+    })
+
+    it(`the same paths as fsGetAbsPath on Windows, for every mix of separators and names`, function() {
+        if (!isWin) { //fsGetAbsPath只依執行平台
+            this.skip()
+        }
+        let parts = ['/', '\\', 'a', '.', '?', 'C:', 'pipe']
+        let n = 0
+        for (let i = 0; i < parts.length ** 5; i++) {
+            let s = ''
+            for (let k = i, j = 0; j < 5; j++, k = Math.floor(k / parts.length)) {
+                s += parts[k % parts.length]
+            }
+            n++
+            assert.equal(fsPathAbs(s, path), fsGetAbsPath(s), s)
+        }
+        assert.equal(n, 16807)
+    })
+
+    it(`posix: the named pipes of Windows written with a leading backslash are returned as given, like _fsLink tells them`, function() {
+        let vs = [
+            '\\\\.\\pipe\\x',
+            '\\\\?\\pipe\\x',
+            '\\\\.\\PIPE\\x\\y',
+            '\\/./pipe/x',
+            '\\\\srv\\pipe\\x',
+            '\\\\?\\UNC\\srv\\pipe\\x',
+            '\\\\.\\unc\\srv\\\\pipe\\x',
+        ]
+        for (let v of vs) {
+            assert.deepEqual([fsPathAbs(v, pos), rePipe.test(v)], [v, true])
+        }
+        let ns = ['\\\\.\\pipe', '\\\\.\\pipex\\a', '\\.\\pipe\\x', '\\\\.\\C:\\a', '\\\\srv\\share\\x', '\\\\?\\UNC\\?\\pipe\\x', '\\\\?\\UNC\\.\\pipe\\x', 'a\\pipe\\x', 'pipe\\x']
+        for (let v of ns) {
+            assert.deepEqual([fsPathAbs(v, pos), rePipe.test(v)], [`/w/${v}`, false])
+        }
+    })
+
+    it(`posix: a name with a leading backslash is a pipe exactly when _fsLink says so`, function() {
+        let parts = ['\\', '/', 'pipe', 'UNC', '.', '?', 's']
+        let n = 0
+        for (let i = 0; i < parts.length ** 6; i++) {
+            let s = '\\'
+            for (let k = i, j = 0; j < 6; j++, k = Math.floor(k / parts.length)) {
+                s += parts[k % parts.length]
+            }
+            let b = rePipe.test(s)
+            n += b ? 1 : 0
+            if ((fsPathAbs(s, pos) === s) !== b) {
+                assert.fail(s)
+            }
+        }
+        assert.ok(n > 100, String(n))
     })
 
     it(`posix: '..' and a trailing '/' or '/.' are not removed, a backslash is part of a name`, function() {

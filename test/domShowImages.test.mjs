@@ -63,6 +63,39 @@ describe(`domShowImages`, function() {
         return r
     }
 
+    //spec(JSDoc opt.funLog、opt.logDetail): 無法監聽觸控事件者經診斷出口, 只出固定詞彙與安全摘要, 不印錯誤本身
+    it(`should report a failure to listen to touch events to opt.funLog, or a safe summary to the console without it`, async function() {
+        let logs = []
+        let fl = (...a) => logs.push(a)
+        let saved = [console.error, console.log]
+        console.error = (...a) => logs.push(['error', ...a])
+        console.log = (...a) => logs.push(['log', ...a])
+        let bad = new El()
+        bad.addEventListener = () => {
+            throw new TypeError('SECRET-9f3a')
+        }
+        stub().viewerEle = bad
+        try {
+            for (let opt of [{ funLog: fl }, {}]) {
+                let n = logs.length
+                domShowImages(new El(), null, opt)
+                let v = stub().viewers[stub().viewers.length - 1]
+                if (logs.length === n && v.opts.shown) {
+                    for (let i = 0; i < 200 && logs.length === n; i++) { //等待viewer元素之輪詢(waitFun)
+                        await new Promise((resolve) => setTimeout(resolve, 10))
+                    }
+                }
+            }
+        }
+        finally {
+            console.error = saved[0]
+            console.log = saved[1]
+        }
+        let one = ['[wsemi domShowImages] can not listen to touch events', { errType: 'TypeError' }]
+        assert.strict.deepStrictEqual([logs[0].slice(0, 2), logs[1], logs.length], [one, ['error', ...one], 2])
+        assert.strict.deepStrictEqual(logs[0][2].message, 'SECRET-9f3a') //原錯誤只交funLog(第3引數)
+    })
+
     //spec: eleImg非元素reject固定字串(V19), 不建立viewer
     for (let [label, v] of [['undefined', undefined], ['null', null], [`'img'`, 'img'], ['5', 5], ['{}', {}], ['[]', []], ['{ nodeType: 1 }', { nodeType: 1 }]]) {
         it(`should reject with invalid eleImg when eleImg is ${label}, creating no viewer`, async function() {

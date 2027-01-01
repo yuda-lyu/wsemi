@@ -7,6 +7,7 @@ import isfun from './isfun.mjs'
 import domIsRendered from './domIsRendered.mjs'
 import optVal from './_optVal.mjs'
 import getTrace from './getTrace.mjs'
+import pickDiagOpt from './pickDiagOpt.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
 
 
@@ -195,6 +196,9 @@ function createCore(ev, opt, onReobserve, col) {
     //trace, 觀察回調(opt.onTrace), 未給時為null
     let trace = getTrace(opt)
 
+    //optEmit, evEmit之設定: 監聽器拋錯之通報經opt.logDetail、opt.funLog之快照(R-DIAG-01規則14)
+    let optEmit = { tag: 'domDetect', ...pickDiagOpt(opt) }
+
     //cleared, sd, sb, pLast, timers, seqCheck, seqPost
     let cleared = false
     let sd = sizeZero() //最新量測
@@ -351,7 +355,7 @@ function createCore(ev, opt, onReobserve, col) {
             if (trace) {
                 trace('hide', { deferred: true })
             }
-            evEmit(ev, 'hide', [msg], { tag: 'domDetect' })
+            evEmit(ev, 'hide', [msg], optEmit)
         }, 1)
         timers.add(timerHide)
     }
@@ -427,7 +431,7 @@ function createCore(ev, opt, onReobserve, col) {
         //  同步發出(於ResizeObserver回呼內, sync選項)維持直接派發: 監聽器拋錯外拋至瀏覽器之回呼(等待狀態於其前已更新, 見測試)
         let emit = (name, payload) => {
             if (deferred) {
-                evEmit(ev, name, [payload], { tag: 'domDetect' })
+                evEmit(ev, name, [payload], optEmit)
             }
             else {
                 ev.emit(name, payload)
@@ -870,7 +874,8 @@ function domDetectByObserver(f, opt = {}) {
  * @param {Integer} [opt.throttle=0] 輸入節流時間整數，單位毫秒，首次立即發出，其後每throttle毫秒至多發出一次並以最後一次之量測發出(其sold為最後一次判定變化前之量測，可能未曾發出)，clear時取消待發出者，僅作用於元素尺寸之事件(resize與from為'dom'之resizeWithWindow)，視窗事件不節流，須為1至2147483647(計時器上限)之有效整數(可為數字字串)，非預期之輸入(0、負數、小數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給而改用預設0，不報錯、不夾至上限，預設0表示不節流
  * @param {Boolean} [opt.emitHide=false] 輸入元素由顯示變為未顯示時是否另發出hide事件布林值(見上)，須恰為true才生效，預設false
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeInterval、opt.tolerancePixel、opt.toleranceBounce、opt.throttle為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
- * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
+ * @param {Boolean} [opt.logDetail=false] 輸入監聽器拋錯之通報(無error監聽者時)輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，建立時取快照，預設false(只輸出固定詞彙與安全摘要)
+ * @param {Function} [opt.funLog=null] 輸入警告與診斷之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，監聽器拋錯之通報(無error監聽者時)以(label, { errType, errCode? }, detail)呼叫(同getDiag)；給予時皆只交給它而不寫console，未給則警告用console.warn、通報用console.error，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於偵測器內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'check'時為每次量測與比較(含source為量測來源：'poll'輪詢、'observer'ResizeObserver回報、'inline'行內元素之定期量測、'refresh'；found為是否取得元素；width、height為比較用尺寸，取不到元素時為0；changed為是否判定為變化而交付發出；seq為判定為變化之序號，否則null)，'emit'時為即將發出resize事件(含seq、width、height，deferred為是否延後發出)，'skip'時為判定為變化而不發出(含seq，reason為'stale'已處理較新之量測、'zero'尺寸為0、'hidden'延後發出前元素已不被繪製、'base'延後發出前與getBase之尺寸已一致)，'inline'時為行內元素之定期量測開始或停止(含on)，'hide'時為即將發出hide事件(含deferred，僅opt.emitHide為true時)；節流期間併入後續發出之判定無emit或skip事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，clear後不再呼叫，預設null
  * @returns {Object} 回傳物件，可使用on、refresh與clear函數，on可監聽resize與resizeWithWindow事件(opt.emitHide為true時另有hide)，refresh為立即重新量測並比較(延後發出，給throttle時併入節流而至多延後throttle毫秒)，供比較基準因尺寸以外之原因改變時使用，clear為釋放監聽，可於任何時點呼叫(含元素尚未取得)，並取消已排定之事件；延後發出(預設，於計時器內)之事件經evEmit派發，監聽器之同步拋錯不成為uncaught exception、不使其後之事件不發(有error監聽者時以error事件{ fun: 'listener', name, msg, args }通報，否則經getDiag輸出固定標籤與安全摘要)；opt.sync為true時於ResizeObserver回呼內直接派發，監聽器拋錯仍外拋至瀏覽器之回呼
  * @example

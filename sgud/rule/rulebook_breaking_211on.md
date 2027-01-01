@@ -319,3 +319,64 @@
    - **現在**: 只採用 `W_BIN_CACHE`、`W_BIN_MIRROR`、`W_BIN_OFFLINE`;系統資料夾與主機名取自 `process.env`.
    - **不變**: 本套件自己之 `opt.env`.
    - **使用端要做什麼**: 不必改;要指定系統資料夾者由自己之 `opt.env` 給.
+
+270.(wl2135a;R-TIME-MONO-01)經過時間之計算,舊 → 新(第 270～280 項之舊為 1.9.136):
+   - **以前**: `alive`、`cache`、`cacheSt`、`debounce`、`pmDebounce`、`domAlert` 之自動關閉,與 `fsEnsureBins`、`execProcess` 等待期限之判斷以系統時鐘相減;時鐘往回撥者延後或不觸發,往前撥者提早.
+   - **現在**: 以單調時鐘相減,不受系統時鐘改動影響.
+   - **不變**: 對外回報之時刻;時鐘未改動時之結果.
+   - **使用端要做什麼**: 測試只替換 `Date` 者,另須替換 `performance.now`.
+
+271.(wl2135a;R-EXCEL-READ-01 規則 5)`getDataFromExcelFileU8Arr` 於 `fmt: 'ltdt'` 之重複表頭,舊 → 新:
+   - **以前**: 同名之鍵只留最後一欄之值,其餘各欄遺失而沒有提示.
+   - **現在**: 由左至右命名為 `memo`、`memo_1`、`memo_2`…,各欄皆保留;`memo` 為第一欄之值.與真實表頭同名者序號往後取(`memo, memo, memo_1` 得 `memo`、`memo_2`、`memo_1`).
+   - **不變**: 沒有重複表頭之檔案;`fmt` 為 `'array'`、`'csv'`.
+   - **使用端要做什麼**: 要最後一欄之值者改讀最後一個編號之鍵;不收同名欄者於讀入後檢查鍵名.
+
+272.(wl2135a;R-EXCEL-ROWS-01)`getExcelU8ArrFromData`、`getExcelU8ArrFromWorkbook`、`downloadExcelFileFromData` 之列數上限,舊 → 新:
+   - **以前**: 一個分頁超過 1,048,576 列(含表頭)者照樣寫出,Excel 無法完整開啟.
+   - **現在**: 不寫檔,回 `{ error: 'invalid data: must have at most 1048576 rows per sheet including the header row' }`(`getExcelU8ArrFromWorkbook` 之名稱為 `wb.sheets`).
+   - **使用端要做什麼**: 分成多個分頁.
+
+273.(wl2135a;R-COLOR-ARG-01 規則 6)`color` 對顏色字串之解析,舊 → 新:
+   - **以前**: 十六進位只看是否含有兩個以上之十六進位數字(`'#1g2233'`、`'#12345'` 皆可用);函數寫法缺少之分量補 0、多出者忽略,括號與名稱可出現在任何位置(`'rgb(255)'`、`'rgb(2(5)5,0,0)'`).
+   - **現在**: 皆拋 `invalid color: must be a valid color`.十六進位須為 `#` 後接 2、3、6 或 8 個十六進位數字;函數寫法須有 3 或 4 個分量.
+   - **不變**: `'#cd'`、`'#abc'`、`'#aabbcc'`、`'#aabbccdd'`、`'rgb(1, 2, 3)'`、`'rgb 1 2 3'`、`'rgba(1 2 3 0.5)'` 等寫法與名稱顏色之結果.
+   - **使用端要做什麼**: 輸入框逐字傳入未完成之字串者,以 try/catch 處理.
+
+274.(wl2135a;R-EXEC-FAIL-01 規則 6b)`execCli`、`execCliSession`、`execCliJsonRpc`、`execCliCore.buildSpawnArgs` 對套件管理工具所產生之 `.cmd`,舊 → 新:
+   - **以前**: 只有 npm 7 以上之全域安裝者直接以 node 執行,且不看指令檔寫明之直譯器(入口為 python 之指令檔亦以 node 執行)、不帶指令檔所給之參數;專案之 `node_modules\.bin`、npm 6 以下、yarn 1 與 pnpm 者經 cmd.exe,多行參數自第二行起遺失.
+   - **現在**: 上列各種皆直接執行其程式,多行參數完整;只有以 node 執行之入口才用 node,其他直譯器交 cmd.exe;指令檔所給之參數與環境變數(pnpm 之 `NODE_PATH`)照帶;入口不存在者為 `ENOENT`.
+   - **不變**: 自寫之批次檔;未給環境變數而呼叫 `buildSpawnArgs` 者之回傳形狀(指令檔設有環境變數者 `opt.env` 為完整之環境變數).
+   - **使用端要做什麼**: 不必改.
+
+275.(wl2135a;R-DIAG-01 規則 14、20、34)監聽器拋錯與瀏覽器函數之診斷輸出,舊 → 新:
+   - **以前**: `alive`、`cache`、`cacheSt`、`queue`、`fsTask`、`domDetect`、`domDrag`、`domDragPointer`、`domDropFiles`、`domIsStable`、`domIsVisible` 之監聽器拋錯一律寫 console,不交給 `opt.funLog`;`domCompareText`、`domIsClientXYIn`、`domIsFocused`、`domShowImages`、`domShowInputDatatime` 直接印出錯誤物件;`getDiag(opt)` 亦採用 `opt` 原型上之 `logDetail`、`funLog`.
+   - **現在**: 前者交給 `opt.funLog`(未給則 console);後者只印固定詞彙與錯誤種類;`getDiag` 只讀 `opt` 之自有鍵.
+   - **使用端要做什麼**: 以 `Object.create(設定)` 傳入 `opt` 者改給一般物件.
+
+276.(wl2135a;R-FS-CWD-01 規則 2)檔案函數對具名管道寫法與沒有分享名之路徑,舊 → 新:
+   - **以前**: Linux、macOS 上 `\\.\pipe\x` 被接成工作目錄下之檔案路徑(雜湊函數回 `ENOENT`,非同步之 `fsCopyFolder` 建立同名資料夾);Windows 上 `//a` 於非同步函數內被視為完整路徑.
+   - **現在**: 前者各平台皆依管道寫法處理(雜湊函數為 `EINVAL`);後者於呼叫當下接到目前磁碟,與同步函數相同.
+   - **使用端要做什麼**: 不必改.
+
+277.(wl2135a;R-FS-ATOMIC-05)`fsDownloadFile`、`fsDownloadFileVerify`(含 `Core`)於 Linux、macOS 取代既有檔案時之權限位元,舊 → 新:
+   - **以前**: 新檔為預設模式(`0666` 扣除 umask).
+   - **現在**: 沿用被取代檔案之權限位元;setuid、setgid、sticky 不沿用;`fpOut` 為連結者取所指之檔.
+   - **不變**: 新建之檔;Windows;`useSkipIfMatch` 而未下載者.
+   - **使用端要做什麼**: 下載執行檔取代沒有執行權限之舊檔者,自行 `chmod` 或先刪除舊檔.
+
+278.(wl2135a;R-CLONE-DATA-01)`clearXSS` 對位元組值,舊 → 新:
+   - **以前**: 打包後於 CommonJS 執行時,`Buffer` 之複本與輸入共用記憶體;`BigInt64Array`、`BigUint64Array`、`Float16Array`、`SharedArrayBuffer` 交回原物件;緩衝區已分離之 `DataView` 拋錯.
+   - **現在**: 一律為獨立之複本,只含所指之部分(`byteOffset` 為 0);無法複製者交回原物件,在最外層者為 `{}`.
+   - **使用端要做什麼**: 不必改.
+
+279.(wl2135a;R-NAME-FOLD-01 規則 3)Windows 上名稱是否為同一項之判定,舊 → 新:
+   - **以前**: 整串轉大寫後比較,`ß` 與 `SS`、`ı` 與 `i`、`ﬁ` 與 `FI` 等磁碟上之兩項算成同一項: `fsSyncFolder` 之 `keepNames`、`fsMergeFiles` 之切片重複、`fsIsSameFile` 取不到檔案識別時之比對、指向同層他項之連結.
+   - **現在**: 磁碟上為兩項者不再算成同一項.
+   - **不變**: 磁碟上為同一項者.
+   - **使用端要做什麼**: 不必改.
+
+280.(wl2135a;R-FS-TARGET-01 規則 10)`fsChkFileTarget` 之 `opt.chkReadOnly` 於 Linux、macOS 對 `不存在/../唯讀檔`,舊 → 新:
+   - **以前**: `''`(可寫入),實際寫入為 `EACCES`.
+   - **現在**: `must not be read-only`.
+   - **使用端要做什麼**: 不必改.

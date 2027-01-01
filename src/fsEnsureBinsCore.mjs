@@ -17,6 +17,7 @@ import envLookup from './_envLookup.mjs'
 import isPidAlive from './isPidAlive.mjs'
 import { CWD_MAX, isWinCwdLong } from './_winCwdLong.mjs'
 import { PID_MAX } from './_execKillKit.mjs'
+import { nowMonoMs } from './_nowMono.mjs'
 
 
 //manifestMs, extractMs: 取自opt.stallMs與opt.totalMs, opt類參數, 有效數字且為大於0之計時毫秒(isenum, use: 'timer', gt: 0, 可帶小數), 非預期(含0、負數、Infinity、超過計時器上限、'0x10'、包裝物件等)視為未給、改用預設30000與600000, 不報錯、不夾至上限
@@ -2176,10 +2177,10 @@ async function lockUnit(ctx, e, hold) {
     let token = `${ctx.pid}-${rnd()}`
     let waited = false
     let holder = null
-    let until = Date.now() + budget
+    let until = nowMonoMs() + budget //等候期限只於本程序內相減, 用單調時鐘; 鎖內記載之時刻與檔案修改時間供跨程序比對, 用系統時鐘
     let delay = LOCK_POLL_MIN
     let nGone = 0
-    let goneAt = 0
+    let goneAt = null
     let rd = null
     let skip = (why) => {
         if (ctx.trace) {
@@ -2203,18 +2204,18 @@ async function lockUnit(ctx, e, hold) {
                 return { L: null, token: '', waited, gone }
             }
             //更名遇占用而鎖已不存在(他程序剛釋放, 或Windows下防毒等短暫占用剛建立之資料夾): 稍後重試, 以時間而非次數為限(twsm2複審D2), 持續逾LOCK_GONE_MS才不加鎖
-            if (goneAt === 0) {
-                goneAt = Date.now()
+            if (goneAt === null) {
+                goneAt = nowMonoMs()
             }
             nGone++
-            if (Date.now() - goneAt > LOCK_GONE_MS) {
+            if (nowMonoMs() - goneAt > LOCK_GONE_MS) {
                 return skip('busy')
             }
             await sleep(Math.min(10 * nGone, 200))
             continue
         }
         nGone = 0
-        goneAt = 0
+        goneAt = null
         if (rd.state === 'held') {
             let why = staleOf(ctx, rd, Date.now())
             if (why !== null && await takeover(ctx, e, L, rd, why)) {
@@ -2225,7 +2226,7 @@ async function lockUnit(ctx, e, hold) {
             }
             if (rd.id !== holder) {
                 holder = rd.id
-                until = Date.now() + budget
+                until = nowMonoMs() + budget
             }
         }
         if (!waited) {
@@ -2235,7 +2236,7 @@ async function lockUnit(ctx, e, hold) {
                 ctx.trace('lock-wait', { name: e.name, phase: 'start', hit: null })
             }
         }
-        if (Date.now() > until) {
+        if (nowMonoMs() > until) {
             if (ctx.trace) {
                 ctx.trace('lock-wait', { name: e.name, phase: 'timeout', hit: null })
             }
