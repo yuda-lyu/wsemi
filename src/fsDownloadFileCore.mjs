@@ -1,5 +1,6 @@
 // import fs from 'fs'
 import genPm from './genPm.mjs'
+import pm2resolve from './pm2resolve.mjs'
 import isestr from './isestr.mjs'
 import fsParentDir from './_fsParentDir.mjs'
 import { createFolderRaw } from './fsCreateFolderCore.mjs'
@@ -178,11 +179,8 @@ async function fsDownloadFileCore(urlIn, fpOut, opt = {}) {
 
         //check, 狀態碼非2xx, 或沒有回應本體(204、205; 沒有內容可寫, 不以空檔取代既有之fpOut)
         if (!res.ok || res.body === null) {
-            //取消body以釋放連線, 失敗(含沒有本體者)不影響結果
-            try {
-                await res.body.cancel()
-            }
-            catch (err) {}
+            //取消body以釋放連線: 不等其完成(取消可遲遲不落定, 不得因此延後回報), 失敗(含沒有本體者)不影響結果
+            pm2resolve(() => res.body.cancel())()
             fail(`status[${res.status}] ${res.statusText}`, 'E_HTTP')
             return pm
         }

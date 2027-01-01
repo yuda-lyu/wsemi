@@ -18,6 +18,7 @@ let INTENDED = [
     '_diagKit.mjs\t\\$&', //escRe: 正規式元字元跳脫(取代值\$&, 於字面文字前加反斜線)
     '_execShellQuote.mjs\t$&$&', //quoteWin: /\\+$/ 之比對文字$&(尾端反斜線加倍)
     'cfinancial.mjs\t$1,$2', //千分位: /(\d+)(\d{3})/ 之捕獲群$1,$2
+    'chkFsResult.mjs\t$1', //說明字串之判定: /(^|\s)and\/or…/ 之捕獲群$1(保留其前之空白)
     'execCliCore.mjs\t$1$1\\"', //escapeWinArg: /(\\*)"/g 之捕獲群$1(反斜線加倍)
     'execCliCore.mjs\t$1$1', //escapeWinArg: /(\\*)$/ 之捕獲群$1(尾端反斜線加倍)
     'execCliCore.mjs\t^$&', //escapeWinArg: cmd.exe metacharacters前加^

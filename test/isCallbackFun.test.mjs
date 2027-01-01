@@ -4,8 +4,7 @@ import isCallbackFun from '../src/isCallbackFun.mjs'
 import { revoked, allTrapsThrow, hostileValues } from './tools/hostileValues.mjs'
 
 
-//isCallbackFun(排程第1025項): 可呼叫之函數且非async generator函數; 不呼叫受檢值、永不拋錯; 讀取內部標籤即拋錯之函數(不可讀者)為false
-//  語意同使用端套件之同名函數(可讀性檢查＋isfun＋排除[object AsyncGeneratorFunction])
+//isCallbackFun: 可呼叫之函數且非generator函數(含async generator函數); 不呼叫受檢值、永不拋錯; 讀取內部標籤即拋錯之函數(不可讀者)為false
 
 
 let fnUnreadable = function() {}
@@ -42,8 +41,20 @@ let table = [
     ['一般函數', function() {}, true],
     ['箭頭函數', () => {}, true],
     ['async函數', async() => {}, true],
-    ['generator函數(不排除)', function*() {}, true],
+    ['generator函數', function*() {}, false],
+    ['物件之*方法', ({ *m() {} }).m, false],
+    ['類別之*方法', (new (class A {
+        *m() {}
+    })()).m, false],
     ['async generator函數', async function*() {}, false],
+    ['bound之generator函數', function*() {
+        yield this
+    }.bind(null), false],
+    ['Proxy包generator函數', new Proxy(function*() {}, {}), false],
+    ['已撤銷之generator函數Proxy', revoked(function*() {}), false],
+    ['偽造GeneratorFunction標籤之函數(以標籤判定, 已知)', withTag(function() {}, 'GeneratorFunction'), false],
+    ['偽造標籤[object Function]之generator函數(以標籤判定, 已知)', withTag(function*() {}, 'Function'), true],
+    ['他realm(vm)之generator函數', vmGet('(function*() {})'), false],
     ['class', class A {}, true],
     ['bound函數', function() {
         return this

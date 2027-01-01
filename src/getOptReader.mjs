@@ -53,7 +53,7 @@ function addStrictPath(rd, { nm, names, nameOf, strictRead }) {
 /**
  * 取得opt之讀取函數: opt須為一般物件、只讀其自有屬性且每鍵只取一次、讀取拋錯與非預期之輸入視為未給而改用預設(寬鬆)，或以rd.strict遇無效即拋錯(嚴格，K3例外之鍵)、opt.debug為true時另輸出警告(輸入參數之檢測機制K3、V4、V5、V11、K9)
  *
- * 供套件於入口讀其opt：getOptReader(例外為ropt.removed所列之鍵給了或讀取拋錯，見規則20；ropt.rejectUnknown為true而opt含未宣告之鍵、opt非一般物件，或rejectUnknown與其known為程式誤用，見規則22；ropt.nested為程式誤用，見規則27；皆於建立時同步拋錯)與其回傳之rd.read、rd.status、rd.int、rd.num、rd.warn永不拋錯；rd、rd.enum與rd.arr對「輸入之鍵」永不拋錯(無效取預設)，但呼叫端之程式誤用於呼叫當下同步拋錯(check非函數見規則4，list非非空陣列見規則15，spec見規則25)；rd.strict、rd.strictInt、rd.strictNum、rd.strictEnum、rd.strictPath、rd.strictArr、rd.strictBol、rd.strictFun與rd.strictObj於「輸入之鍵」無效時拋錯(K3例外之鍵：安全相關、影響下單數量、決定資料口徑、寫入目標、刪除時機或可重現性)，rd.strictRaw只於讀不到時拋錯而不檢測種類(規則29)；rd.assertOpt於opt本身給了而非一般物件時拋錯(規則23)；rd.rest除omit為程式誤用者外不拋錯(規則24)，rd.pick除keys為程式誤用者外不拋錯(規則33)。
+ * 供套件於入口讀其opt：getOptReader(例外為ropt.removed所列之鍵給了或讀取拋錯，見規則20；ropt.rejectUnknown為true而opt含未宣告之鍵、opt非一般物件，或rejectUnknown與其known為程式誤用，見規則22；ropt.nested為程式誤用，見規則27；皆於建立時同步拋錯)與其回傳之rd.read、rd.status、rd.bol、rd.int、rd.num、rd.warn永不拋錯；rd、rd.enum與rd.arr對「輸入之鍵」永不拋錯(無效取預設)，但呼叫端之程式誤用於呼叫當下同步拋錯(check非函數見規則4，list非非空陣列見規則15，spec見規則25)；rd.strict、rd.strictInt、rd.strictNum、rd.strictEnum、rd.strictPath、rd.strictArr、rd.strictBol、rd.strictFun與rd.strictObj於「輸入之鍵」無效時拋錯(K3例外之鍵：安全相關、影響下單數量、決定資料口徑、寫入目標、刪除時機或可重現性)，rd.strictRaw只於讀不到時拋錯而不檢測種類(規則29)；rd.assertOpt於opt本身給了而非一般物件時拋錯(規則23)；rd.rest除omit為程式誤用者外不拋錯(規則24)，rd.pick除keys為程式誤用者外不拋錯(規則33)。
  *
  * 讀取器留存讀過之值(規則2)，故於每次呼叫之入口各建一個，不存於模組或實例而跨次計算共用：opt其後被改寫者，共用之讀取器仍給舊值，並使所讀之物件無法釋放。
  * 規則:
@@ -92,6 +92,7 @@ function addStrictPath(rd, { nm, names, nameOf, strictRead }) {
  * 31. rd.enum與rd.strictEnum之說明文字只於須輸出警告或拋錯時才組成：逐筆資料皆讀一次之處可直接使用，仍以固定之list常數傳入(每次呼叫複製一份，規則15)
  * 32. ropt.names(各鍵於訊息中之完整名稱，預設無)：{ <鍵>: '<完整名稱>' }(程式常數)；所列之鍵其訊息中之'<name>.<key>'整個改為該名稱，不加鍵名，含各種嚴格讀取、警告、removed與rest、pick所帶存取器之訊息。用於沒有所屬物件之單一值(命令列引數、陣列之元素、函數之參數)：把該值包成{ v }即可用全部之嚴格讀取，如getOptReader(tag, { v: argv[2] }, { names: { v: '--port' } }).strictInt('v', 8080, { use: 'port' }, 'a port number')，無效即拋'invalid --port: must be a port number'；值為undefined、null者仍為未給而取def，不可為空者另以rd.status('v')判定。讀法與個數上限同removed；非非空字串者視為未給；控制字元與零寬字元換成?，至多200字元；不同名稱之同tag、同鍵之警告各自成立，funLog收到之key仍為鍵名
  * 33. rd.pick(keys)依鍵表取快照：回傳新建之一般物件，含opt之自有屬性中列於keys(鍵名字串陣列)者，不論可否列舉，次序同keys；值取自與其他讀取共用之快照(每鍵只讀原opt一次)，為原參照而不複製，於新物件皆為可列舉；opt沒有之鍵不帶，值為undefined、null者照帶，debug與funLog亦須列入keys才帶；讀取拋錯之鍵帶為會拋錯之自有可列舉存取器(同規則24)。與rd.rest之差異：rest以列舉取鍵，不可列舉之鍵與「鍵之列舉即拋錯」之opt取不到；要把整份設定交給一個以上之函數、或於await之後才用到者，以pick列出全部之鍵。opt非一般物件、未給、不可讀者回{}，須拒絕給錯者先呼叫rd.assertOpt()；keys之非字串元素略過，非陣列(含未給、已撤銷之Proxy)為程式誤用，於呼叫當下同步拋Error('invalid keys: must be an array')
+ * 34. rd.bol(key, def)寬鬆之布林讀取(rd.strictBol之寬鬆版)：等同rd(key, def, isbol, 'a boolean', String(def))；布林只收true與false(不收'true'等字串)，有效者原樣回傳；未給(undefined、null)取def而不警告；給了而非布林，以及讀取拋錯，取def並於debug時警告(規則7，結尾為', using default <String(def)>'，即實際採用之值)；opt為'invalid'或'unreadable'時一般之鍵視為未給而取def(同rd)
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/getOptReader.test.mjs Github}
  * @memberOf wsemi

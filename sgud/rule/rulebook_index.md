@@ -154,7 +154,7 @@
 - `R-THENABLE-01` → `rulebook_judge_kind.md`: R-THENABLE-01 「`await` 會等待之值」之單一判定 `isThenable(v)`;與 `ispm`(標籤判定)之分別(2026-12-29)
 - `R-CHKPATH-01` → `rulebook_judge_kind.md`: R-CHKPATH-01 路徑參數與路徑之一段之單一判定 `chkPath(v, name, { segment })`(2026-11-30 a774;`nonBlank` 拒收純空白之段,2026-12-24;`winName` 與寫檔函數同一份名稱判定,2026-12-27;上層各段之字元與 `wellFormed`,2026-12-30)
 - `R-OPT-READER-01` → `rulebook_optreader.md`: R-OPT-READER-01 公開之 opt 讀取函數 `getOptReader(tag, opt, { keys })`(2026-11-30 a774 擴充: 一般物件、自有屬性、每鍵一次之快照、`rd.strict`／`rd.int`／`rd.status`／`rd.opt`;2026-12-02 ws805 增 `rd.strictInt`;2026-12-09 ft1209b 增 `rd.strictNum`;2026-12-13 第 1081 項增 `rd.enum`／`rd.strictEnum`／`rd.strictPath`、`check` 非函數同步拋錯、警告尾巴 `using the default`;2026-12-22 ws1443 增規則 20 `ropt.removed`〔已移除或改名之鍵給了即於建立時同步拋 `invalid <name>.<key>: removed, use <說明>`〕;2026-12-24 增規則 21～24 `ropt.prefix`／`ropt.rejectUnknown`／`rd.assertOpt`／`rd.rest`;讀取拋錯視為未給、給了就檢測、非預期取預設、`opt.debug` 警告同鍵每行程一次、`funLog` 出口;收錄評估與使用端對照;wsr2)
-- `R-OPT-READER-01(規則 18～33)` → `rulebook_optreader_ext.md`: 公開之 opt 讀取函數 `getOptReader`(續): 路徑鍵 `rd.strictPath`、訊息之名稱與前綴、已移除之鍵、拒收未宣告之鍵、`rd.assertOpt`、`rd.rest`、`rd.pick`、陣列鍵、巢狀設定、告知之去重範圍、`rd.strictRaw`、`rd.strictBol` 等
+- `R-OPT-READER-01(規則 18～34)` → `rulebook_optreader_ext.md`: 公開之 opt 讀取函數 `getOptReader`(續): 路徑鍵 `rd.strictPath`、訊息之名稱與前綴、已移除之鍵、拒收未宣告之鍵、`rd.assertOpt`、`rd.rest`、`rd.pick`、陣列鍵、巢狀設定、告知之去重範圍、`rd.strictRaw`、`rd.strictBol`、`rd.bol` 等
 - `R-OPT-READER-BASE-01` → `rulebook_optreader.md`: R-OPT-READER-BASE-01 wsemi 內部一律匯入 `_getOptReaderBase.mjs`,路徑之判定只隨公開之 `getOptReader` 進入打包(2026-12-30)
 - `R-JUDGE-NATIVE-01` → `rulebook_judge_nothrow.md`: R-JUDGE-NATIVE-01 判型改語言原生或內部槽(`isnull`/`isundefined`/`isbigint`/`isab`/`isu8arr`/`isu16arr`;`isarr`/`isobj`/`isblob`/`isfile` 停於該函數待裁示;ws492k)
 - `R-EXEC-FAIL-01` 規則 16 → `rulebook_exec.md`: exec 家族輸入不可讀(opt、args 元素、opt.env、requests)之 V19 固定訊息與入口快照(`_execSnap`)、command 含 NUL 入口擋下、`buildSpawnArgs` 非字串拋固定 TypeError(ws492k)
@@ -188,3 +188,5 @@
 - `R-NAME-FOLD-01` → `rulebook_fsroot.md`: R-NAME-FOLD-01 不分大小寫之檔名比對鍵 `foldFileName(name)`(2026-12-31)
 - `R-DOM-DETECT-HIDE-01` → `rulebook_browser.md`: R-DOM-DETECT-HIDE-01 `domDetect` 之 `opt.emitHide`: 由顯示變為未顯示時發出獨立之 `hide` 事件(2026-12-31)
 - `R-FRONT-SYNTAX-01` → `rulebook_queue.md`: R-FRONT-SYNTAX-01 `src` 不使用使瀏覽器下限升高之語法(2026-12-30)
+- `R-FS-ABSPATH-01` → `rulebook_fscwd.md`: R-FS-ABSPATH-01 對外函數 `fsGetAbsPath(fp, opt)`: 路徑於呼叫當下轉為絕對路徑(2027-01-01)
+- `R-FS-ATOMIC-05` → `rulebook_fswrite.md`: R-FS-ATOMIC-05 原子寫入取代既有一般檔時沿用其權限位元(非 Windows;2027-01-01)

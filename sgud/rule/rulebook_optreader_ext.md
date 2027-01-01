@@ -53,3 +53,4 @@
        - 與 `segment: true` 同給為程式誤用,不論該鍵有無給皆拋 `invalid spec.abs: must not be used with spec.segment`;執行環境沒有 Node.js 之 path 模組者(瀏覽器)拋 `invalid spec.abs: must be used where the path module of Node.js is available`.工作目錄已被刪除而無法轉換者拋 `invalid <name>.<key>: must be an absolute path when the working folder can not be read`,不交出相對路徑.
        - 已知限制: Linux、macOS 之「連結/..」依字面消去(同 `path.resolve`);須以作業系統到達之位置為準者原樣取值,交給 wsemi 之函數.
        - 測試: `test/getOptReaderAbsPath.test.mjs`.
+  34. **`rd.bol(key, def)`(2027-01-01,晚於 1.9.135)**: `rd.strictBol` 之寬鬆版,恰等於 `rd(key, def, isbol, 'a boolean', String(def))`: 只收 `true`、`false`;未給取 `def` 不警告;其他值與讀取拋錯取 `def`,`debug` 時警告 `…: must be a boolean, using default <String(def)>`.`names`、`nested`、`warned`、`prefix` 同 `rd`.測試: `test/getOptReaderBol.test.mjs`(與 `rd(…)` 逐格對拍).

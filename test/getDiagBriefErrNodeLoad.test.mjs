@@ -2,6 +2,7 @@ import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
 import { createRequire } from 'module'
+import { spawnSync } from 'child_process'
 import { pathToFileURL } from 'url'
 import getDiagBriefErr from '../src/getDiagBriefErr.mjs'
 import { CODES } from '../src/_diagCodes.mjs'
@@ -10,7 +11,7 @@ import { CODES } from '../src/_diagCodes.mjs'
 //getDiagBriefErr之CODES.NODE集合收錄「模組載入失敗」類代碼(ws1215c第8項c; 規則見sgud/rule/rulebook_diag.md R-DIAG-01與rulebook_breaking_111on.md)
 //原則(同第663項): 只列以本機Node實證者; 每個代碼各以一次真實之載入失敗取得(夾具於test/_tmp/diagNodeLoad, 不連網), 斷言:
 //  ①真實觸發所得之err.code即該代碼(證觸發為真, 非手寫之Error) ②該代碼在CODES.NODE ③getDiagBriefErr之errCode為該代碼, 且摘要不含訊息(訊息帶本機路徑)
-//ERR_REQUIRE_ESM不列(主控裁示): 預設旗標之Node(require(esm)可用)不產生; 名單以固定案守住, 不依執行環境之載入模式(mocha自身須require(esm), 停用該旗標時整套無法啟動, 故頂層await之夾具恆回ERR_REQUIRE_ASYNC_MODULE)
+//只於特定旗標或特定匯入形態產生者(ERR_REQUIRE_ESM、ERR_DLOPEN_DISABLED、ERR_REQUIRE_CYCLE_MODULE)以子行程觸發(2027-01-01主控裁定補列)
 
 
 let ROOT = path.resolve('test/_tmp/diagNodeLoad')
@@ -101,9 +102,46 @@ describe(`getDiagBriefErr node module load codes`, function() {
         assert.strict.deepStrictEqual(want.filter((c) => !CODES.NODE.includes(c)), [])
     })
 
-    it(`should not list ERR_REQUIRE_ESM (the decided list; Node 22.22 and later with the default flags do not produce it)`, function() {
-        //主控裁示(ws1215d任務書C段裁示④): 不列ERR_REQUIRE_ESM(預設旗標之Node可require(esm), 只在--no-experimental-require-module時才產生); 名單為固定裁定, 不隨執行環境之載入模式而變(ws1215d外審F10)
-        assert.strict.deepStrictEqual(CODES.NODE.includes('ERR_REQUIRE_ESM'), false)
+    it(`should list ERR_UNKNOWN_BUILTIN_MODULE (real trigger: require and import of a node: module that does not exist)`, async function() {
+        for (let run of [() => req('node:no_such_builtin'), () => import('node:no_such_builtin')]) {
+            let err = await catchErr(run)
+            assert.strict.deepStrictEqual(err && err.code, 'ERR_UNKNOWN_BUILTIN_MODULE')
+            assert.strict.deepStrictEqual(getDiagBriefErr(err).errCode, 'ERR_UNKNOWN_BUILTIN_MODULE')
+        }
+    })
+
+    //child, 以子行程(可帶旗標)執行code, 回其拋出錯誤之code
+    let child = (flags, code) => {
+        let r = spawnSync(process.execPath, [...flags, '--input-type=commonjs', '-e', code], { cwd: ROOT, encoding: 'utf8', windowsHide: true })
+        return r.stdout.trim()
+    }
+
+    let CHILD_CASES = [
+        ['ERR_REQUIRE_ESM', 'require of an ES module with require(esm) turned off', ['--no-experimental-require-module'], `try { require('./esm.mjs') } catch (e) { console.log(e.code) }`],
+        ['ERR_DLOPEN_DISABLED', 'process.dlopen with --no-addons', ['--no-addons'], `try { process.dlopen({ exports: {} }, require('path').resolve('bad.node')) } catch (e) { console.log(e.code) }`],
+        ['ERR_REQUIRE_CYCLE_MODULE', 'an ES module imported by a CommonJS module that requires it back', [], `import('./cycle.mjs').catch((e) => console.log(e.code))`],
+    ]
+
+    for (let [code, how, flags, src] of CHILD_CASES) {
+        it(`should list ${code} (real trigger in a child process: ${how})`, function() {
+            w('cycle.mjs', 'import \'./cycle.cjs\'')
+            w('cycle.cjs', 'require(\'./cycle.mjs\')')
+            let got = child(flags, src)
+            assert.strict.deepStrictEqual(got, code) //①真實觸發
+            assert.strict.deepStrictEqual(getDiagBriefErr(Object.assign(new Error('x'), { code: got })).errCode, code) //②③
+        })
+    }
+
+    it(`should list ERR_FS_EISDIR (real trigger: rmSync of a folder without recursive)`, async function() {
+        let err = await catchErr(() => fs.rmSync(ROOT))
+        assert.strict.deepStrictEqual(err && err.code, 'ERR_FS_EISDIR')
+        assert.strict.deepStrictEqual(getDiagBriefErr(err).errCode, 'ERR_FS_EISDIR')
+    })
+
+    it(`should list the codes of errors that ordinary calls cannot produce, and the three system codes`, function() {
+        let f = (c) => getDiagBriefErr(Object.assign(new Error('x'), { code: c })).errCode
+        let want = ['ERR_INTERNAL_ASSERTION', 'ERR_WORKER_INIT_FAILED', 'ESTALE', 'ENETRESET', 'EDQUOT']
+        assert.strict.deepStrictEqual(want.map(f), want)
     })
 
     it(`should load a plain ES module fixture by require (the premise of the list: require(esm) is on, as mocha itself needs it)`, async function() {

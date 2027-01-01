@@ -24,7 +24,7 @@
   | `getDiagSecrets.mjs:108,149,180`、`_diagKit.mjs:718`(第二個 `replace`) | 函式(逐比對處理) | 已字面 | 不改 |
   | 其餘 `lit` 54 站點 | 字串字面常數(不含 `$`) | 已字面 | 不改 |
 
-  **刻意之 `$` 樣式(`dollar-lit` 7 站點,正規式取代,不改)**:
+  **刻意之 `$` 樣式(`dollar-lit` 9 站點,正規式取代,不改)**:
 
   | 站點 | 取代值 | 依據 |
   |---|---|---|
@@ -36,10 +36,11 @@
   | `replacePlus.mjs:67` | `'\\$&'` | `not` 字元類別內逸出 `\ ] [ ^ -` |
   | `_diagKit.mjs:718` | `'\\$&'` | `escRe`: 正規式元字元跳脫 |
   | `_execShellQuote.mjs`(2026-12-29 增) | `'$&$&'` | `/\\+$/` 之比對文字,加引號時尾端反斜線加倍(R-EXEC-QUOTE-01) |
+  | `chkFsResult.mjs`(2027-01-01 增) | `'$1'` | `/(^\|\s)and\/or…/` 之捕獲群,去掉獨立之 `and/or` 而保留其前之空白(判定說明字串本文是否帶路徑) |
 
   `lit` 54 站點之檔案分布(站點數): `_diagCases` 1、`_diagKit` 3(`:797,1016,1192`)、`_filterXSS` 1、`b642u8arr` 2、`color` 3、`detectXSS` 1、`domCompareText` 1、`execCliCore` 1(`:103`)、`execCliFailDetail` 1、`filepathToTree` 2、`fsEnsureBinsCore` 3、`fsSrlog` 2、`fsSyncFolderCore` 2、`getClearPathName` 2、`getDiagSecrets` 13、`getDiagShape` 1、`lowerFind` 1、`lowerFindEq` 1、`strCompare` 2、`strDiff` 4、`strDiffToHtml` 7;逐站取代值見 `scanReplaceSites` 輸出.
 - **未改而判定為正確者(依據)**: 正規式取代且取代值為字面常數(`''`、`'?'`、`'/'`、`'\n'`、`' '` 等)者,常數不含 `$`,無展開問題;`strDiffToHtml.mjs:164,167,170` 之 HTML 片段含 `#`、`:` 但無 `$`.`fsSrlog.mjs:213`、`fsSyncFolderCore.mjs:100` 之 `replace(fdSys|fpRep, '')` 其變數在 pattern 位置(字面搜尋,不展開),取代值為 `''`.
-- **測試**: `test/replace.test.mjs`(17 → 28 案,新增 11 案: JSDoc 例、`$&`／`$'`／`` $` ``／`$$`／`$<x>`／`$1` 各 1 案、20 種 `$` 樣式迴圈、`t` 為字面〔含 `$` 與正規式元字元〕、`String` 物件 `r`、與 `split/join` 為 oracle 之 400 組種子亂數差分);`test/replaceObj.test.mjs`(既有 143 案之 `$` 值案,守 `replaceObj` 逸出移除後對外不變,未修改該檔);`test/replaceLiteralSites.test.mjs`(7 案: 掃描器 3 案〔分類、optional／computed／鏈式／註解字串不計、行號〕、`src/` 站點 4 案〔掃描範圍非空、無 `dynamic`、`dollar-lit` 恰為上表 7 站點、`replaceObj` 不預先逸出〕);工具 `test/tools/replaceSiteScan.mjs`(剖析器同 `bigintLiteralScan.mjs`: `@babel/parser` + estree).
+- **測試**: `test/replace.test.mjs`(17 → 28 案,新增 11 案: JSDoc 例、`$&`／`$'`／`` $` ``／`$$`／`$<x>`／`$1` 各 1 案、20 種 `$` 樣式迴圈、`t` 為字面〔含 `$` 與正規式元字元〕、`String` 物件 `r`、與 `split/join` 為 oracle 之 400 組種子亂數差分);`test/replaceObj.test.mjs`(既有 143 案之 `$` 值案,守 `replaceObj` 逸出移除後對外不變,未修改該檔);`test/replaceLiteralSites.test.mjs`(7 案: 掃描器 3 案〔分類、optional／computed／鏈式／註解字串不計、行號〕、`src/` 站點 4 案〔掃描範圍非空、無 `dynamic`、`dollar-lit` 恰為上表 9 站點、`replaceObj` 不預先逸出〕);工具 `test/tools/replaceSiteScan.mjs`(剖析器同 `bigintLiteralScan.mjs`: `@babel/parser` + estree).
 - **不採**: 以 `String.raw`／正規式 `escape` 對 `r` 預先逸出(函式回傳最簡且不改變輸出);對 `replace` 另加「展開模式」選項(專案原則 14: 不做舊版相容,下游盤點無依賴展開者).
 - **取代紀錄**: ws286b 處置結果(`rulebook_judge_sites_r2c.md` 〈第 221 項 §11 第 6 項 ws286b 處置結果〉規則 2 與表列「`replaceObj` 先將 value 之 `$` 逸出為 `$$` 再交 `replace`」「`replace` 之 `$` 特殊樣式未改」)為當時事實,自 2026-11-12(ws427)起 `replace` 已字面、`replaceObj` 不再逸出;破壞性變更紀錄第 64 項見 `sgud/rule/rulebook_breaking_57on.md`.
 - **變更紀錄**: 2026-11-12(ws427 wsrep)新增本規則並改 `replace`、`replaceObj` 兩站點.

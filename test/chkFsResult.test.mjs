@@ -210,6 +210,63 @@ describe(`chkFsResult`, function() {
             }
         })
 
+        it(`should not carry a text whose body holds a path or an address`, function() {
+            for (let body of [
+                'C:\\Users\\a\\key.pem', 'C:/Users/a/key.pem', '\\\\server\\share', '//server/share', '/etc/passwd', 'a folder /srv/data', '(/home/u)', './a', '../a/b', '~/x', 'secret/key', 'a/b/c.txt', 'x\\y',
+                'https://user:pw@host/x', 'file:///x', '目錄/檔案.txt', `must be under "/var/lib"`, `must be '/opt/app'`, 'got=/tmp/x', 'at:/tmp/x',
+            ]) {
+                let err = thrownBy(() => chkFsResult({ error: `invalid fp: ${body}` }, 'failed'))
+                assert.strict.strictEqual(err.message, 'failed')
+                assert.strict.strictEqual(own(err, 'reason'), false, body)
+            }
+        })
+
+        it(`should keep the fixed texts that only look a little like paths`, function() {
+            for (let s of [
+                'invalid opt.expected: must be an object with sha256 (64 hex characters) and/or size (a non-negative integer)',
+                'invalid opt.names: must only have keys a, b (/ separators)',
+                'invalid opt.unit: must be a number from 1 to 5, e.g. 2.5',
+            ]) {
+                let err = thrownBy(() => chkFsResult({ error: s }, 'failed'))
+                assert.strict.strictEqual(err.reason, s)
+            }
+        })
+
+        it(`should mask credentials in the body and keep the name part as it is`, function() {
+            let err = thrownBy(() => chkFsResult({ error: 'invalid cookie: x; authorization: Basic zzA1x' }, 'failed'))
+            assert.strict.strictEqual(err.reason, 'invalid cookie: x; authorization: ***')
+            err = thrownBy(() => chkFsResult({ error: 'invalid opt.token: must be a string' }, 'failed'))
+            assert.strict.strictEqual(err.reason, 'invalid opt.token: must be a string')
+        })
+
+        it(`should only look at the front of a very long text`, function() {
+            let err = thrownBy(() => chkFsResult({ error: `invalid fp: ${'x'.repeat(2000)}/etc/passwd` }, 'failed'))
+            assert.strict.strictEqual(err.reason, `invalid fp: ${'x'.repeat(288)}`)
+            let s = `invalid fp: ${'y'.repeat(100)}${'a:'.repeat(200000)}`
+            let t0 = process.hrtime.bigint()
+            thrownBy(() => chkFsResult({ error: s }, 'failed'))
+            assert.strict.ok(Number(process.hrtime.bigint() - t0) / 1e6 < 2000)
+        })
+
+        it(`should judge a path only within the first 1024 characters`, function() {
+            //'/x'之'x'為第1024字元者仍認得為路徑; 其後者不看(reason只取前300字元)
+            let s = (n) => `invalid fp: ${'y'.repeat(n)} /x`
+            let err = thrownBy(() => chkFsResult({ error: s(1009) }, 'failed'))
+            assert.strict.strictEqual(own(err, 'reason'), false)
+            err = thrownBy(() => chkFsResult({ error: s(1010) }, 'failed'))
+            assert.strict.strictEqual(err.reason, `invalid fp: ${'y'.repeat(288)}`)
+        })
+
+        it(`should only treat a stand-alone 'and/or' as not being a path`, function() {
+            let err = thrownBy(() => chkFsResult({ error: 'invalid opt.a: must be a text and/or a number' }, 'failed'))
+            assert.strict.strictEqual(err.reason, 'invalid opt.a: must be a text and/or a number')
+            err = thrownBy(() => chkFsResult({ error: 'invalid fp: see a/and/or' }, 'failed'))
+            assert.strict.strictEqual(own(err, 'reason'), false)
+            let s = 'invalid opt.op: must be one of + - * / and/or %' //除號後之'and/or'移除時須留其前之空白, 否則除號會與其後文字相接
+            err = thrownBy(() => chkFsResult({ error: s }, 'failed'))
+            assert.strict.strictEqual(err.reason, s)
+        })
+
         it(`should clean control characters and cut the text to 300 characters`, function() {
             let zw = String.fromCharCode(0x200b)
             let err = thrownBy(() => chkFsResult({ error: `invalid fp: a\nb${zw}c` }, 'failed'))

@@ -1,6 +1,6 @@
 # 規則帳本: 破壞性變更(第 211 項起)
 
-本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(第 211～225 項: 2026-12-29,wb1930,晚於 1.9.129;第 226～232 項: 2026-12-30,wc1966,晚於 1.9.130;第 233～238 項: 2026-12-30,ws1973,晚於 1.9.131;第 239～255 項: 2026-12-31,ws1708,晚於 1.9.132;第 256～260 項: 2026-12-31,ws2063,晚於 1.9.133).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
+本檔為 `rulebook_breaking.md` 之分冊,收第 211 項起(第 211～225 項: 2026-12-29,wb1930,晚於 1.9.129;第 226～232 項: 2026-12-30,wc1966,晚於 1.9.130;第 233～238 項: 2026-12-30,ws1973,晚於 1.9.131;第 239～255 項: 2026-12-31,ws1708,晚於 1.9.132;第 256～260 項: 2026-12-31,ws2063,晚於 1.9.133;第 261～264 項: 2026-12-31,wl2094,晚於 1.9.134;第 265～269 項: 2027-01-01,wl2103,晚於 1.9.135).各項與 README〈Next release〉之 breaking 條目逐條相對;規則見括號內之規則號.
 
 211.(wb1930;R-BIN-ENSURE-01 規則 26 與〈環境變數與鏡像網址之取用〉)`fsEnsureBins`、`fsEnsureBinsBudget` 之環境變數、鏡像與快取夾,舊 → 新(舊為 1.9.129):
    - **以前**: `missing` 之 `mirrorPath` 以所給之鏡像字串組成,與實際請求之網址可能不同;`opt.cacheDir` 只有空白者於 Linux、macOS 建立以空白為名之夾;`opt.mirror` 先去除首尾空白.
@@ -289,3 +289,33 @@
    - **現在**: 以作業系統實際到達之位置為準,同 `opt.pkgRoot`、`opt.cacheDir`.
    - **不變**: Windows;沒有連結後接 `..` 者;`opt.path` 沒有 `sep` 者.
    - **使用端要做什麼**: 要字面消去者先以 `path.resolve` 處理.
+
+265.(wl2103;R-FS-ATOMIC-05)`fsWriteTextAtomic`、`fsWriteBufferAtomic`(含 `Core` 與 `fsTask`、`fsTaskCp` 之紀錄檔)於 Linux、macOS 取代既有檔案時之權限位元,舊 → 新(第 265～269 項之舊為 1.9.135):
+   - **以前**: 新檔為預設模式(`0666` 扣除 umask),原為 `0600` 者變 `0644`.
+   - **現在**: 沿用被取代檔案之權限位元,不受 umask 影響;setuid、setgid、sticky 不沿用;`followLink` 者取連結所指之檔.
+   - **不變**: 新建之檔;Windows.
+   - **使用端要做什麼**: 不必改;要預設模式者先刪除該檔.
+
+266.(wl2103)`isCallbackFun`(與以它檢查回呼選項之函數)對同步產生器函數(`function*`),舊 → 新:
+   - **以前**: `true`.
+   - **現在**: `false`,同非同步產生器函數:呼叫只回傳迭代器,本體不執行.
+   - **不變**: 一般、箭頭、async、class、bound 函數與其 Proxy.
+   - **使用端要做什麼**: 改給一般或 `async` 函數;測試把 `function*` 列為可用回呼者移除該值.
+
+267.(wl2103;R-FS-RESULT-THROW-01)`chkFsResult` 拋出之 Error 之 `reason`,舊 → 新:
+   - **以前**: `invalid <名>: ` 之後之文字原樣.
+   - **現在**: 依 `maskDiagText` 遮罩;文字含路徑或網址(`\`、`://`、作路徑用之 `/`)者沒有 `reason`.
+   - **不變**: `message`、`code`.
+   - **使用端要做什麼**: 不必改.
+
+268.(wl2103;R-DIAG-01)`getDiagBriefErr`、`getDiag`、`chkFsResult` 保留之代碼增 `ESTALE`、`ENETRESET`、`EDQUOT`、`ERR_REQUIRE_ESM`、`ERR_DLOPEN_DISABLED`、`ERR_FS_EISDIR`、`ERR_UNKNOWN_BUILTIN_MODULE`、`ERR_REQUIRE_CYCLE_MODULE`、`ERR_INTERNAL_ASSERTION`、`ERR_WORKER_INIT_FAILED`,舊 → 新:
+   - **以前**: 不在清單者不帶代碼;`fsDownloadFile` 對 `ESTALE`、`ENETRESET`、`EDQUOT` 給 `E_NETWORK`.
+   - **現在**: 摘要帶該代碼;`getErrorMessage` 給 `useCodeMsg: true` 時為 `operation failed (code X)`;`fsDownloadFile` 給該代碼.
+   - **不變**: 其他代碼.
+   - **使用端要做什麼**: 比對整段摘要之測試更新.
+
+269.(wl2103;R-BIN-ENSURE-01 規則 24⑬)`fsEnsureBins`、`fsEnsureBinsBudget` 之 `opt.callerOpt.env`,舊 → 新:
+   - **以前**: 其中之 `SystemRoot`、`windir` 決定執行哪一個 `tar.exe`,主機名亦取自它.
+   - **現在**: 只採用 `W_BIN_CACHE`、`W_BIN_MIRROR`、`W_BIN_OFFLINE`;系統資料夾與主機名取自 `process.env`.
+   - **不變**: 本套件自己之 `opt.env`.
+   - **使用端要做什麼**: 不必改;要指定系統資料夾者由自己之 `opt.env` 給.

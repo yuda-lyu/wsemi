@@ -1,9 +1,14 @@
 import getDiagBriefErr from './getDiagBriefErr.mjs'
+import maskDiagText from './maskDiagText.mjs'
 import safeText from './_safeText.mjs'
 
 
 //REASON_MAX, reason至多取之字元數(wsemi輸入檢測之說明字串皆短於此)
 let REASON_MAX = 300
+
+
+//SCAN_MAX, 判定與遮罩時看原字串之字元數
+let SCAN_MAX = 1024
 
 
 /**
@@ -13,7 +18,7 @@ let REASON_MAX = 300
  *
  * 原錯誤帶leftovers且為字串陣列(未能清除而留下之項目之路徑)者，拋出之Error亦帶leftovers，為其副本(空陣列照帶)；路徑只在該屬性，不寫進訊息，寫紀錄時勿整個輸出。其他形狀(如元素為{ fp, error }物件)與結果物件本身之leftovers不帶出，須由呼叫端自結果物件讀取
  *
- * 原錯誤為wsemi輸入檢測之說明字串('invalid <名稱>: …'，固定詞彙，不含輸入值)者，拋出之Error另帶reason，為該字串(控制字元、零寬與方向控制字元換成?，至多300字元)，供判讀是哪一個參數無效；訊息仍只為msg。不是該形式之字串、Error物件與其他值不帶reason(內容來源不明，可能含路徑)
+ * 原錯誤為wsemi輸入檢測之說明字串('invalid <名稱>: …'，固定詞彙，不含輸入值)者，拋出之Error另帶reason，為該字串(本文經maskDiagText之內建遮罩，控制字元、零寬與方向控制字元換成?，至多300字元)，供判讀是哪一個參數無效；訊息仍只為msg。不是該形式之字串、本文帶路徑或網址樣式(反斜線、'://'、斜線兩側為名稱字元、詞首之'/x'；'and/or'不算)者、Error物件與其他值不帶reason(內容來源不明，可能含路徑)
  *
  * 結果物件不是物件(含null、undefined)或讀取其error即拋錯(已撤銷之Proxy等)者，無法證明成功，同樣拋出new Error(msg)(無code)；error為假值者視為成功，回傳其success(未提供者為undefined)
  *
@@ -91,16 +96,32 @@ function chkFsResult(r, msg) {
         if (left !== null) {
             err.leftovers = left
         }
-        if (typeof error === 'string' && RE_REASON.test(error)) {
-            err.reason = safeText(error, REASON_MAX, '')
+        let reason = typeof error === 'string' ? reasonOf(error) : null
+        if (reason !== null) {
+            err.reason = reason
         }
     }
     throw err
 }
 
 
-//RE_REASON, wsemi輸入檢測之說明字串(dspec V19): 'invalid <名稱>: '起首, 名稱為識別字、點路徑與索引(如fp、opt.fs、files[0].path)
-let RE_REASON = /^invalid [A-Za-z_$][\w$.[\]-]*: \S/
+//RE_REASON, wsemi輸入檢測之說明字串(dspec V19): 'invalid <名稱>: '起首, 名稱為識別字、點路徑與索引(如fp、opt.fs、files[0].path); 第1群為起首, 第2群為本文
+let RE_REASON = /^(invalid [A-Za-z_$][\w$.[\]-]*: )(\S[\s\S]*)$/
+
+
+//RE_PATHLIKE, 本文帶路徑或網址之樣式: 反斜線, '://', 斜線兩側皆為名稱字元(相對路徑、'./x'、'C:/x'、'//主機'), 以及詞首之'/x'(絕對路徑)
+let RE_PATHLIKE = /\\|:\/\/|[^\s'"`(),;=<>|[\]{}]\/[^\s'"`(),;=<>|[\]{}]|(?:^|[\s'"`(),;=<>|[\]{}:])\/[^\s/]/
+
+
+//reasonOf, 由原錯誤之說明字串取reason, 不採用者回null: 非V19形式者; 本文帶路徑樣式者(fail-closed, wsemi自身之說明字串不含路徑, 'and/or'除外); 本文經內建遮罩(R-DIAG-01)
+//僅看前SCAN_MAX字元(reason取至多REASON_MAX字元, 其後之內容不會交出), 使超長字串之成本有界
+function reasonOf(s) {
+    let m = RE_REASON.exec(s.slice(0, SCAN_MAX))
+    if (m === null || RE_PATHLIKE.test(m[2].replace(/(^|\s)and\/or(?=$|[\s,.;:)])/g, '$1'))) { //只有獨立之'and/or'不算路徑('a/and/or'仍算)
+        return null
+    }
+    return safeText(m[1] + maskDiagText(m[2]), REASON_MAX, '')
+}
 
 
 //leftoversOf, 原錯誤之leftovers(未能清除而留下之項目之路徑)之副本; 不是字串陣列或讀取拋錯者為null

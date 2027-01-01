@@ -62,6 +62,7 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
                 fsEnsureBins: '路徑為清單內之相對路徑與opt.cache等, 另由清單檢核(E_MANIFEST, R-BIN-ENSURE-01)',
                 fsEnsureBinsCore: '同fsEnsureBins',
                 fsEnsureBinsBudget: '同fsEnsureBins(清單與選項之檢核與fsEnsureBins共用同一組函數, 清單檔路徑無效為E_ARG; twsm3)',
+                fsGetAbsPath: '純路徑字串轉換, 不存取檔案系統之項目, 沒有失敗通道: 非字串、空字串、只有空白者原樣回傳, 含NUL者照轉而由其後之檔案操作回報, 逐值另由fsGetAbsPath.test.mjs驗(R-FS-ABSPATH-01)',
                 fsGetEntryKind: '無效路徑(非字串、空字串、含NUL)為使用者2026-12-12裁示之單一固定字面{ error: \'invalid fp: must be a non-empty string without NUL\' }(判定仍為_chkFsPath, 與expMsg之分句訊息不同), 逐值另由fsGetEntryKind.test.mjs驗(第1081項⑧, R-FS-ENTRYKIND-01)',
                 fsGetEntryKindCore: '同fsGetEntryKind',
                 fsChkFileTarget: '本身即檢查函數(回字串): 字面不合回chkPath(fp, name, { nonBlank: true, file: true })之訊息(含純空白與非合法檔名, 較_chkFsPath嚴), 逐值另由fsChkFileTarget.test.mjs驗(R-FS-TARGET-01)',

@@ -9,6 +9,15 @@
 - 1.9.119～1.9.130 之歷輪紀錄 16 段已移至 `sgud/state/state_rounds_20261230.md`(2026-12-30;只搬移、未改寫;各段之「已知限制」「刻意不做」仍有效,以函數名或代號 Grep 該檔).
 - 較早之歷輪紀錄 54 段已移至 `sgud/state/state_rounds_20261221.md`(只搬移、未改寫;需要某輪之細節時以代號或日期 Grep 該檔,不必整份讀入).
 
+### wl2103(2027-01-01;接 1.9.135,晚於 1.9.135 之版本起生效):
+
+- **已做**: 原子寫入於非 Windows 沿用被取代一般檔之權限位元(R-FS-ATOMIC-05);`rd.bol`(R-OPT-READER-01 規則 34);`fsGetEntryKind` 之 `opt.useSelfPath`(R-FS-ENTRYKIND-01 規則 9);`fsDownloadFileCore` 非 2xx 不等本體取消;`isCallbackFun` 對同步產生器函數回 `false`;`chkFsResult` 之 `reason` 不帶路徑樣式之內容;`getDiagBriefErr` 增 10 個代碼;`callerOpt.env` 不決定解壓程式(R-BIN-ENSURE-01 規則 24⑬);新公開函數 `fsGetAbsPath`(R-FS-ABSPATH-01).
+- **破壞性變更**: 第 265～269 項(`rulebook_breaking_211on.md`).
+- **測試檔**: 新增 `fsWriteAtomicMode`、`fsDownloadFileCancel`、`fsEnsureBinsCallerEnv`、`getOptReaderBol`、`fsGetEntryKindSelfPath`、`fsGetAbsPath` 各 `.test.mjs`.
+- **已知缺口**: 原子寫入不沿用擁有者與群組;`fsDownloadFile`、`fsDownloadFileVerify` 就位取代不沿用權限位元(#481);`htmlEncode` 仍帶入 `he` 完整具名表(主控裁定維持: `useNamedReferences` 須用到整份具名表);`fsGetFileBasicHash` 於 Linux 把 `\\.\pipe\` 寫法接成檔案路徑而回 `ENOENT`(1.9.135 起,`fsRejectState` 於 Linux 紅 1,#485);內部之 `_fsPathAbs` 仍把沒有分享名之 `\\a` 當完整路徑(`fsGetAbsPath` 不然);macOS 未實跑.
+- **待下游配合**: 把 `function*` 當可用回呼之下游測試(#483);自寫絕對路徑函數可改用 `fsGetAbsPath`(#478);`chkFolderLink` 可改用 `useSelfPath`(#480).
+- **最近一次驗證**: 2027-01-01(版本 1.9.135,晚於該版之工作樹): Windows 全套 43,260 passing、146 pending(多出之 111 為本輪 Linux 專屬案)、0 failing;Linux 容器跑受影響之 73 檔 4,012 passing、51 pending、1 failing(#485,改前即紅),umask 077 之 10 檔 413 passing;eslint 只有原有之 `src/index.mjs` 檔尾換行 1 條;變異檢查之存活者全部補案或判為等價;9 個下游套件以工作樹之 `src` 試跑,紅者只有把 `function*` 當可用回呼之 6 案(#483).
+
 ### wl2094(2026-12-31;接 1.9.134,晚於 1.9.134 之版本起生效):
 
 - **已做**(網址內之權杖): `fsDownloadFileVerify` 之 `err.url` 只含來源與路徑,訊息與 `cause` 各層遮蔽查詢值與帳密而主機、路徑可辨認(R-DL-VERIFY-01 規則 5);診斷遮罩遮網址查詢內之簽章(R-DIAG-01 規則 35);`getDiagSecrets` 之 `opt.keepHttpHost`(規則 36).

@@ -32,6 +32,17 @@
 - 已知限制: ①同 R-FS-ATOMIC-01 之已知限制;②只收 Uint8Array,不收 `DataView` 與其他 TypedArray(呼叫端以 `new Uint8Array(v.buffer, v.byteOffset, v.byteLength)` 轉入);③底層為 SharedArrayBuffer 者於寫入期間被他執行緒改寫時,寫出之位元組為混合(同 `fs.writeFileSync`).
 - 變更紀錄: 2026-12-01(774b)新增(使用端草案 83 案修正後採入,另補審計報告 §1 第 14 列之案).
 
+## R-FS-ATOMIC-05 原子寫入取代既有一般檔時沿用其權限位元(非 Windows)
+
+- 單一擁有者: `src/_fsWriteAtomic.mjs` 之 `modeToKeep`、`applyMode`(晚於 1.9.135).
+- 規則:
+  1. 非 Windows 語意(依 `path.sep`,未給 `path` 者依執行平台)且目標為一般檔、`lstatSync` 給得出 `mode` 者,沿用 `mode & 0o777`;setuid、setgid、sticky 不沿用.目標不存在、不是一般檔、注入之 fs 不給 `mode` 者維持預設;讀不到狀態者拋原錯誤(不得改以預設之較寬權限寫入).Windows 維持原行為.
+  2. 暫存檔於建立時即帶 `mode`(`writeFileSync(tmp, data, { flag: 'wx', mode })`),只會較窄不先寬後窄;被 umask 拿掉之位元經描述子補回(`O_NOFOLLOW` 開啟、只改識別相同且 `nlink` 為 1 者).開啟失敗、不支援、注入之 fs 缺方法者照常寫入(權限維持建立時者).
+  3. `followLink` 者以連結所指之實際檔為準.擁有者不同而新檔屬呼叫者:照常寫入並沿用位元(擁有者本身不改).
+- 站點全集(盤點指令: Grep `src/` 之 `renameSync\(`): 原子寫入家族(`fsWriteTextAtomic(Core)`、`fsWriteBufferAtomic(Core)`,經 `_fsRecord` 之紀錄檔寫入亦隨之)已套;`fsWriteText(Core)`、`fsWriteJson` 為就地寫入,本即保留;`fsCopyFile*`、`fsRenameFile*`、`fsSyncFolderCore` 以來源檔之屬性就位,不套;`fsDownloadFileCore`、`fsDownloadFileVerifyCore` 之下載就位與 `fsEnsureBinsCore` 之快取就位不套(下載產物,不屬取代既有檔之寫入函數).
+- 測試: `test/fsWriteAtomicMode.test.mjs`(非 Windows 之各權限值、umask、擁有者不同、連結與懸空、注入 fs 之缺相依;Windows 分支以注入之 `path.sep` 驗不呼叫).
+- 變更紀錄: 晚於 1.9.135 新增(破壞性變更見 `rulebook_breaking_211on.md`).
+
 ## R-FS-APPEND-LINE-01 逐列累加之文字檔以 `fsAppendLine(fp, text, opt)` 附寫:檔尾缺換行者先補換行,與各列為同一次寫入
 
 - **單一擁有者**: `src/fsAppendLineCore.mjs`(注入 `opt.fs`,選配 `opt.path`);`src/fsAppendLine.mjs` 為薄殼(固定內建 `fs`、`path`,`opt` 只取 `logDetail`、`funLog`).收錄依據 R-SCOPE-01 ①(多個使用端各自寫「看檔尾有無換行再附寫」)、②(延伸 `fsWriteText`).

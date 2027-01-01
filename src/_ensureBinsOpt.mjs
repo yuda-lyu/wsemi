@@ -32,6 +32,21 @@ let SKIP = new Set(['pkgRoot', 'floatingManifestUrl', 'callerOpt', 'path', 'fs',
 let _marked = new WeakSet()
 
 
+//env取自callerOpt(使用者給套件之設定)之合併物件, 以身分判定(R-BIN-ENSURE-01規則24⑬)
+let _callerEnv = new WeakSet()
+
+
+/**
+ * 判定合併物件之env是否取自callerOpt, 內部共用不對外(fsEnsureBinsCore於buildCtx使用): 是者系統資料夾與主機名一律取自行程環境, callerOpt.env只採W_BIN_*
+ *
+ * @param {*} opt 輸入任意值
+ * @returns {Boolean} 回傳是否取自callerOpt
+ */
+function isCallerEnv(opt) {
+    return _callerEnv.has(opt)
+}
+
+
 /**
  * 判定是否為本模組所建之標記錯誤(callerOpt非一般物件或不可讀之通知), 內部共用不對外(fsEnsureBinsCore於buildCtx之catch使用)
  *
@@ -69,6 +84,7 @@ function markFail(o) {
  * 5. callerOpt非一般物件(字串、數字、布林含false、函數、陣列〔含原型被改為null之真陣列與陣列之Proxy〕、類別實例、Map等)或不可讀(已撤銷之Proxy、取鍵或取值拋錯): 回傳之物件於讀取fs時拋出標記錯誤(isCallerOptErr), 由Core回報E_ARG(step為'argument', 訊息恰為'invalid opt: must be a readable object', 無前綴、無cause、不含輸入值)
  * 6. callerOpt內某鍵之值無效: 與直接給在opt者同處置(由Core檢核), 訊息不提callerOpt
  * 7. 外層opt本身不可讀(展開即拋錯): 照舊拋出, 由呼叫端之try處理(同mergeInject)
+ * 8. env取自callerOpt者(外層未給env): 合併物件仍以之為env, 另標記(isCallerEnv), Core只採其中之W_BIN_*, 系統資料夾(解壓所用tar.exe之所在)與主機名一律取自行程環境(規則帳本R-BIN-ENSURE-01規則24⑬)
  *
  * 與逐鍵代理之差異: 本函數於入口一次讀完callerOpt之全部自有屬性(合併後之設定於同程序併發共用之判定為確定值), 不隨取用時機而讀
  *
@@ -124,12 +140,20 @@ function ensureBinsOpt(defaults, opt) {
     }
 
     //併入(以defineProperty建立自有資料屬性, 同展開之行為: 鍵為'__proto__'時不改合併物件之原型)
+    let callerEnv = false
     for (let [k, v] of add) {
         defProp(outer, k, { value: v, enumerable: true, writable: true, configurable: true })
+        if (k === 'env') {
+            callerEnv = true
+        }
     }
-    return mergeInject(defaults, outer)
+    let merged = mergeInject(defaults, outer)
+    if (callerEnv) {
+        _callerEnv.add(merged)
+    }
+    return merged
 }
 
 
-export { isCallerOptErr }
+export { isCallerOptErr, isCallerEnv }
 export default ensureBinsOpt

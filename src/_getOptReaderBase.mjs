@@ -688,8 +688,14 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
     //strict, 嚴格讀取(K3例外之鍵)
     rd.strict = (key, def, check, desc) => strictRead(key, def, check, () => desc)
 
+    //isBolV, rd.bol與rd.strictBol之判定(同isbol; 不匯入以免加大本模組之匯入閉包)
+    let isBolV = (x) => typeof x === 'boolean'
+
+    //bol, 寬鬆版之布林讀取(規則34, 對稱rd.strictBol): 無效取def, 其餘同rd(經之); 預設值描述為String(def)
+    rd.bol = (key, def) => rd(key, def, isBolV, 'a boolean', String(def))
+
     //strictBol、strictFun、strictObj, 嚴格讀取布林、函數、一般物件(規則30): 判定與描述之單一出處, 其餘同rd.strict(經之)
-    rd.strictBol = (key, def) => rd.strict(key, def, (x) => typeof x === 'boolean', 'a boolean')
+    rd.strictBol = (key, def) => rd.strict(key, def, isBolV, 'a boolean')
     rd.strictFun = (key, def) => rd.strict(key, def, (x) => typeof x === 'function', 'a function')
     rd.strictObj = (key, def) => rd.strict(key, def, (x) => plainKind(x) === 'plain', 'a readable object')
 

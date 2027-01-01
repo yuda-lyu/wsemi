@@ -237,7 +237,7 @@ describe(`getDiagBriefErr undici codes of real fetch failures`, function() {
         }
         assert.ok(src.length > 100000, 'the built-in sources of the running Node should be readable (process.binding natives)')
         let dynamic = ['ERR_SSL_WRONG_VERSION_NUMBER'] //OpenSSL之原因碼, 於握手時動態產生為ERR_SSL_+原因
-        let native = ['ERR_DLOPEN_FAILED'] //C++層(原生模組載入)產生, 不在內建之JS原始碼(ws1215c第8項c); 證據為真實載入失敗之觸發, 見getDiagBriefErrNodeLoad.test.mjs(以process.dlopen與require各觸發並比對err.code)
+        let native = ['ERR_DLOPEN_FAILED', 'ERR_DLOPEN_DISABLED'] //C++層(原生模組載入)產生, 不在內建之JS原始碼(ws1215c第8項c); 證據為真實載入失敗之觸發, 見getDiagBriefErrNodeLoad.test.mjs(以process.dlopen與require各觸發並比對err.code)
         let composed = (c) => /^UND_ERR_SOCKS5_REPLY_[1-8]$/.test(c) && src.includes('UND_ERR_SOCKS5_REPLY_') //原始碼以前綴加代理之回覆碼組成, 以前綴為證
         let missing = CODES.NODE.filter((c) => !dynamic.includes(c) && !native.includes(c) && !src.includes(c) && !composed(c))
         assert.strict.deepStrictEqual(missing, [], `codes without evidence in the running Node: ${missing.join(' ')}`)

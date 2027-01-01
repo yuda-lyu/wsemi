@@ -22,7 +22,7 @@
   | 改前即合 | 7 | `fsDownloadFileVerify`、`fsEnsureBins` 各含 `Core`;`execJsCode`、`execCliJsonFile`(`cwd` 於入口轉絕對,`script`、`outputPath` 以該夾為基準);`execCliJsonRpc`(`cwd` 原樣交 `execCliSession`) |
   | 同步執行,不受影響 | 65 | `fsAppendLine`、`fsChkFileTarget`、`fsCleanFolder`、`fsCopyFileSafe`、`fsCopyFolderSafe`、`fsCreateFile`、`fsCreateFolder`、`fsDeleteFile`、`fsDeleteFileSafe`、`fsDeleteFolder`、`fsDeleteFolderSafe`、`fsExists`、`fsGetEntryKind`、`fsGetFilesInFolder`、`fsGetFoldersInFolder`、`fsIsFile`、`fsIsFolder`、`fsIsPathOverlap`、`fsIsSameFile`、`fsRealPath`、`fsRenameFile`、`fsRenameFileSafe`、`fsRenameFolder`、`fsRenameFolderSafe`、`fsTreeFolder`、`fsWriteBufferAtomic`、`fsWriteJson`、`fsWriteText`、`fsWriteTextAtomic` 各含 `Core`(58);`fsReadText`、`fsReadJson`、`fsIsRoot`、`genTmpFilePath`、`isPathInside`、`fsEnsureBinsBudget`、`execCliCore` |
 
-- **不列入**: 只處理路徑字串而不讀寫者(`getFileName`、`getPathParent`、`filepathToTree`、`treeToFilepath` 等);`genFspObj`(虛擬檔案系統);瀏覽器之下載名稱與資源網址.
+- **不列入**: 只處理路徑字串而不讀寫者(`fsGetAbsPath`、`getFileName`、`getPathParent`、`filepathToTree`、`treeToFilepath` 等);`genFspObj`(虛擬檔案系統);瀏覽器之下載名稱與資源網址.
 - **盤點**: `git grep -n --untracked -e "fsPathAbs(" -- src`;新增收路徑之函數,依其有無等待歸入上表.
 - **測試**: `test/fsCwdFix.test.mjs`(每個案例於子行程內以三種方式執行: 相對路徑而不切換、相對路徑且呼叫後立即切換至放有同名項目之另一資料夾、絕對路徑且切換;斷言結果取自原資料夾,另一資料夾逐位不變;呼叫前先占滿執行緒池)、`test/tools/fsCwdFixRunner.mjs`.切換工作目錄只在子行程內為之.
 - **已知限制**:
@@ -30,3 +30,16 @@
   2. Linux、macOS 之絕對路徑受系統之路徑總長上限與上層資料夾之搜尋權限限制;相對路徑原可避開者,轉換後可能失敗.
   3. 診斷輸出(`opt.logDetail`、`opt.funLog` 之細節)內原生錯誤之路徑為絕對路徑.
   4. 工作目錄已被刪除(Linux、macOS)而無法轉換者照原字串執行,由其後之檔案操作回報.
+  5. Linux、macOS 之工作目錄被改名後,Node 主執行緒快取之 `process.cwd()` 仍回舊名,`fsPathAbs` 經 `path.resolve` 接出舊位置之路徑(對外之 `fsGetAbsPath` 另取 `realpathSync.native('.')`,不受影響,見 R-FS-ABSPATH-01).
+
+## R-FS-ABSPATH-01 對外函數 `fsGetAbsPath(fp, opt)`: 路徑於呼叫當下轉為絕對路徑(2027-01-01)
+
+- **依據**: 使用者 2027-01-01 裁示收錄;各使用端自寫之同用途函數以此取代.指向之項目與作業系統於呼叫當下解析原字串者相同.
+- **規則**:
+  1. 非字串、空字串、只有空白者原樣回傳(同一值),不拋錯;呼叫端自行檢測,無效輸入不得變成工作目錄.
+  2. Windows: 完整路徑(磁碟代號加分隔字元,或兩個分隔字元後接兩段名稱: `\\主機\分享`、`\\?\…`、`\\.\…`)原樣(不改分隔字元、不消去 `..`);其餘以 `path.resolve` 解析,尾端分隔字元保留.沒有分享名之 `\\a` 不是完整路徑(Node 之 fs 接到目前磁碟,原樣交回者換磁碟後指向他處);內部之 `fsPathAbs`(R-FS-CWD-01)仍以兩個分隔字元起首即原樣,兩者於此一形狀不同.
+  3. Linux、macOS: 絕對路徑原樣;相對路徑接於工作目錄之後、不正規化(`..` 由系統依實際位置解析),工作目錄為 `/` 時不產生 `//`.工作目錄取 `realpathSync.native('.')`,不用快取之 `process.cwd()`(改名、刪除後仍回舊值);取不到者原樣回傳.
+  4. `opt.cwd`: 基準資料夾,須為絕對路徑(Windows 須完整路徑)且不含 NUL,無效者視為未給(`debug` 時警告).
+  5. 瀏覽器等沒有 path 模組者原樣回傳;任何拋錯原樣回傳.
+- **不涵蓋**: 不檢查項目是否存在、不讀寫;內部各函數仍用 `fsPathAbs`(R-FS-CWD-01),不改.
+- **測試**: `test/fsGetAbsPath.test.mjs`(Windows 與 Linux 各有案例;改名與刪除工作目錄以子行程驗).

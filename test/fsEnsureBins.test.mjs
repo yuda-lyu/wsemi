@@ -1472,6 +1472,30 @@ describe(`fsEnsureBins with a local server`, function() {
         assert.strict.equal(r2['tool.exe'], r['tool.exe'])
     })
 
+    it(`should give every onProgress event the package name, and still start a lazy query object it returns, ignoring its failure`, async function() {
+        let root = fx('progresspkg')
+        let evs = []
+        let started = 0
+        //查詢建構器之形狀: 呼叫then才啟動
+        let query = () => ({
+            then: (a, b) => {
+                started++
+                return Promise.reject(new Error('query failed')).then(a, b)
+            },
+        })
+        await ens(mf([fTool()]), {
+            pkgRoot: root,
+            onProgress: (v) => {
+                evs.push(v)
+                return query()
+            },
+        })
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        assert.strict.ok(evs.length > 0)
+        assert.strict.deepStrictEqual(evs.filter((v) => v.pkg !== mf([fTool()]).pkg), [])
+        assert.strict.equal(started, evs.length)
+    })
+
     it(`should read W_BIN_CACHE, W_BIN_MIRROR and W_BIN_OFFLINE from process.env (E1, O4)`, async function() {
         let keys = ['W_BIN_CACHE', 'W_BIN_MIRROR', 'W_BIN_OFFLINE']
         let saved = keys.map((k) => process.env[k])

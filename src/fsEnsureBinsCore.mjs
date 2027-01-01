@@ -1,8 +1,9 @@
 // import fs from 'fs'
 import get from 'lodash-es/get.js'
 import { fsOptOrNone } from './_fsDepsOpt.mjs'
-import { isCallerOptErr } from './_ensureBinsOpt.mjs'
+import { isCallerOptErr, isCallerEnv } from './_ensureBinsOpt.mjs'
 import isfun from './isfun.mjs'
+import pm2resolve from './pm2resolve.mjs'
 import getTrace from './getTrace.mjs'
 import optVal from './_optVal.mjs'
 import { isBinName, isBinRel, binUrlProblem } from './_binRules.mjs'
@@ -206,13 +207,7 @@ function emit(ctx, ev) {
     if (fn === null) {
         return
     }
-    try {
-        let r = fn({ pkg: ctx.pkg, ...ev })
-        if (r && isfun(r.catch)) {
-            r.catch(() => {})
-        }
-    }
-    catch (err) {}
+    pm2resolve(async (v) => await fn(v))({ pkg: ctx.pkg, ...ev }) //包一層async: 回傳查詢建構器(呼叫then才啟動)者照舊啟動
 }
 
 
@@ -753,8 +748,14 @@ function buildCtx(opt, col) {
         o.envCache = envStr('W_BIN_CACHE')
         o.envMirror = envStr('W_BIN_MIRROR')
         o.envOffline = envFlag('W_BIN_OFFLINE')
-        o.envSystemRoot = envStr('SystemRoot') || envStr('SYSTEMROOT') || envStr('windir')
-        o.envHost = envStr('COMPUTERNAME') || envStr('HOSTNAME') //跨程序鎖之持有者主機名(取不到為'': 視為同一主機), 快取夾為網路共用時他主機之PID不可查
+        //系統資料夾與主機名: env取自callerOpt者(使用者給套件之設定)只採W_BIN_*, 此二者一律取自行程環境(R-BIN-ENSURE-01規則24⑬): 系統資料夾決定解壓時執行哪一支tar.exe, 不由使用者設定決定
+        let sysStr = envStr
+        if (isCallerEnv(opt)) {
+            let penv = get(globalThis, 'process.env')
+            sysStr = (k) => toEnvStr(get(penv, k)) //行程環境於Windows不分大小寫
+        }
+        o.envSystemRoot = sysStr('SystemRoot') || sysStr('SYSTEMROOT') || sysStr('windir')
+        o.envHost = sysStr('COMPUTERNAME') || sysStr('HOSTNAME') //跨程序鎖之持有者主機名(取不到為'': 視為同一主機), 快取夾為網路共用時他主機之PID不可查
 
         //選項, 給了就須為正確型別(undefined與null為未給)
         let given = (v) => {
@@ -2930,7 +2931,9 @@ function ensureEntry(ctx, e) {
     //共用條件: 影響來源與結果之值皆相同(清單項、套件、快取與鏡像位置、離線、下載與時限選項、解壓程式), 且所傳入之模組、fetch與其方法為同一物件
     let sig = null
     try {
-        sig = JSON.stringify([e, ctx.pkg, ctx.cacheRoot, ctx.mirrorKind, ctx.mirrorBase, ctx.offline, ctx.dl, ctx.extractMs, ctx.tarProgs])
+        //解壓程式之路徑於Windows不分大小寫比對(行程環境之SystemRoot與預設值'C:\\Windows'只差大小寫, 為同一支)
+        let tarProgs = ctx.win32 ? ctx.tarProgs.map((p) => String(p).toLowerCase()) : ctx.tarProgs
+        sig = JSON.stringify([e, ctx.pkg, ctx.cacheRoot, ctx.mirrorKind, ctx.mirrorBase, ctx.offline, ctx.dl, ctx.extractMs, tarProgs])
     }
     catch (err) {
         //下載選項含無法序列化之值(如BigInt): 不共用
@@ -3007,13 +3010,7 @@ async function readCapped(res, cap, hold) {
 
 //cancelBody, 取消回應本體(或其reader)以釋放連線; 不等待其落定, 失敗不影響結果; why為通知觀察回調用之原因
 function cancelBody(ctx, why, res, reader) {
-    try {
-        let p = reader ? reader.cancel() : res.body.cancel()
-        if (p && isfun(p.catch)) {
-            p.catch(() => {})
-        }
-    }
-    catch (err) {}
+    pm2resolve(async () => await (reader ? reader.cancel() : res.body.cancel()))()
     if (ctx.trace) {
         ctx.trace('cancel', { why })
     }
@@ -3435,7 +3432,7 @@ function setRejectText(e) {
  * @param {Function} opt.Readable 輸入stream之Readable, 須有toWeb、fromWeb、from
  * @param {Function} opt.pipeline 輸入stream/promises之pipeline
  * @param {Function} opt.spawn 輸入child_process之spawn(解壓用)
- * @param {Object} [opt.env={}] 輸入環境變數物件(讀W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE、SystemRoot; 變數名於Windows不分大小寫、其他平台分大小寫, 查找規則同getEnvValue, 故{ ...process.env }展開之物件於Windows以他種大小寫設定者亦讀得到; W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE皆去除首尾空白, 去除後為空者視為未給); 安全相關opt(其中之離線與鏡像設定決定是否連網與下載來源), 給了(非undefined)須為物件, null、數字、字串等無效值E_ARG(不當作未給而遮掉離線設定); 對外函數fsEnsureBins之undefined取process.env
+ * @param {Object} [opt.env={}] 輸入環境變數物件(讀W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE、SystemRoot; 變數名於Windows不分大小寫、其他平台分大小寫, 查找規則同getEnvValue, 故{ ...process.env }展開之物件於Windows以他種大小寫設定者亦讀得到; W_BIN_CACHE、W_BIN_MIRROR、W_BIN_OFFLINE皆去除首尾空白, 去除後為空者視為未給); 安全相關opt(其中之離線與鏡像設定決定是否連網與下載來源), 給了(非undefined)須為物件, null、數字、字串等無效值E_ARG(不當作未給而遮掉離線設定); 對外函數fsEnsureBins之undefined取process.env; 經fsEnsureBins之callerOpt.env給入者只採W_BIN_*, SystemRoot與主機名取自process.env(R-BIN-ENSURE-01規則24⑬)
  * @returns {Promise} 回傳Promise, resolve回傳物件{ [name]: 絕對路徑 }(檔案組為其組資料夾), 另有不可列舉之屬性: leftovers(刪不掉之暫存夾[{ name, fp, error }])、manifest(本次採用之清單, 凍結: { source('base'、'remote'、'mirror-last'、'baseline'), url(主幹清單或鏡像之manifest-last.json之位置, 否則null), refetched(是否重取主幹清單), pkg, mode, repo, commit, manifestPath, version, note })、entries(所取各項之清單項{ [name]: 依清單之形式, sha256為小寫 }, 凍結, 供呼叫端知所用版本)、bundles(各檔案組{ [name]: { dir, id, files: { [組內路徑]: 絕對路徑 } } }, 凍結), reject回傳帶code之Error
  * @example
  * //need test in nodejs
