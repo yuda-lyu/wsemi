@@ -14,13 +14,13 @@
   6. 只轉給下層者不自行轉換,由下層於同一輪事件內處理(V8).同步執行至結束之函數不必轉換.
   7. 前後端皆可用之函數不得靜態匯入 Node 內建模組: 執行平台之 path 模組經 `platformPath()`(`process.getBuiltinModule`)取得.
   8. 外部程序之 `opt.cwd` 亦為路徑: 重試、啟動失敗之判定與逐行解讀皆在其後,於呼叫當時轉換.
-- **站點全集**(收實體檔案或資料夾路徑之公開函數共 109 個;表由盤點腳本以 `src/index.mjs` 之匯出與 JSDoc 之 `@param` 列出後逐一判定):
+- **站點全集**(收實體檔案或資料夾路徑之公開函數共 112 個,2027-01-03 增 3 個;表由盤點腳本以 `src/index.mjs` 之匯出與 JSDoc 之 `@param` 列出後逐一判定):
 
   | 判定 | 個數 | 函數 |
   |---|---|---|
   | 已套,本輪改 | 37 | `fsMergeFiles`、`fsDownloadFile`、`fsCopyFile`(非同步)、`fsCopyFolder`(非同步)、`fsSyncFolder`、`fsGetFileHash`(非同步)、`fsGetFileBasicHash`、`fsGetFileXxHash`、`fsGetFilesWithHashInFolder`、`fsTreeFolderWithHash`、`fsGetFolderBasicHash` 各含 `Core`(22);`fsReadTextCore`、`fsReadJsonCore`(非同步);`fsBuildReadStreamText`、`fsBuildWriteStreamText`、`fsGetBinManifestEntry`、`fsTask`、`fsTaskCp`、`fsEvem`、`fsWatchFile`、`fsWatchFolder`、`fsSrlog`;`execCli`、`execCliSession`、`execProcess`(`opt.cwd`);`downloadExcelFileFromData`(後端寫檔) |
-  | 改前即合 | 7 | `fsDownloadFileVerify`、`fsEnsureBins` 各含 `Core`;`execJsCode`、`execCliJsonFile`(`cwd` 於入口轉絕對,`script`、`outputPath` 以該夾為基準);`execCliJsonRpc`(`cwd` 原樣交 `execCliSession`) |
-  | 同步執行,不受影響 | 65 | `fsAppendLine`、`fsChkFileTarget`、`fsCleanFolder`、`fsCopyFileSafe`、`fsCopyFolderSafe`、`fsCreateFile`、`fsCreateFolder`、`fsDeleteFile`、`fsDeleteFileSafe`、`fsDeleteFolder`、`fsDeleteFolderSafe`、`fsExists`、`fsGetEntryKind`、`fsGetFilesInFolder`、`fsGetFoldersInFolder`、`fsIsFile`、`fsIsFolder`、`fsIsPathOverlap`、`fsIsSameFile`、`fsRealPath`、`fsRenameFile`、`fsRenameFileSafe`、`fsRenameFolder`、`fsRenameFolderSafe`、`fsTreeFolder`、`fsWriteBufferAtomic`、`fsWriteJson`、`fsWriteText`、`fsWriteTextAtomic` 各含 `Core`(58);`fsReadText`、`fsReadJson`、`fsIsRoot`、`genTmpFilePath`、`isPathInside`、`fsEnsureBinsBudget`、`execCliCore` |
+  | 改前即合,或新增時即合 | 9 | `fsAcquireLock`、`fsDeleteByRule`(2027-01-03;於呼叫當時即轉換並持續使用轉換後者);`fsDownloadFileVerify`、`fsEnsureBins` 各含 `Core`;`execJsCode`、`execCliJsonFile`(`cwd` 於入口轉絕對,`script`、`outputPath` 以該夾為基準);`execCliJsonRpc`(`cwd` 原樣交 `execCliSession`) |
+  | 同步執行,不受影響 | 66 | `fsFindPkgRoot`(2027-01-03);`fsAppendLine`、`fsChkFileTarget`、`fsCleanFolder`、`fsCopyFileSafe`、`fsCopyFolderSafe`、`fsCreateFile`、`fsCreateFolder`、`fsDeleteFile`、`fsDeleteFileSafe`、`fsDeleteFolder`、`fsDeleteFolderSafe`、`fsExists`、`fsGetEntryKind`、`fsGetFilesInFolder`、`fsGetFoldersInFolder`、`fsIsFile`、`fsIsFolder`、`fsIsPathOverlap`、`fsIsSameFile`、`fsRealPath`、`fsRenameFile`、`fsRenameFileSafe`、`fsRenameFolder`、`fsRenameFolderSafe`、`fsTreeFolder`、`fsWriteBufferAtomic`、`fsWriteJson`、`fsWriteText`、`fsWriteTextAtomic` 各含 `Core`(58);`fsReadText`、`fsReadJson`、`fsIsRoot`、`genTmpFilePath`、`isPathInside`、`fsEnsureBinsBudget`、`execCliCore` |
 
 - **不列入**: 只處理路徑字串而不讀寫者(`fsGetAbsPath`、`getFileName`、`getPathParent`、`filepathToTree`、`treeToFilepath` 等);`genFspObj`(虛擬檔案系統);瀏覽器之下載名稱與資源網址.
 - **盤點**: `git grep -n --untracked -e "fsPathAbs(" -- src`;新增收路徑之函數,依其有無等待歸入上表.

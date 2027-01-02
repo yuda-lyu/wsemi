@@ -9,7 +9,7 @@ import getOptReader from './_getOptReaderBase.mjs'
 import execOptRead, { execOptChk } from './_execOptRead.mjs'
 import envLookup from './_envLookup.mjs'
 import parseShim, { parseExec, isNodeProg, isNodeExt } from './_execShim.mjs'
-import execSysRoot from './_execSysRoot.mjs'
+import { getWinSysExeBase } from './_execSysRoot.mjs'
 
 
 // ── Windows .cmd/.bat 支援 ──
@@ -412,7 +412,7 @@ function buildSpawnArgs(command, args = [], opt = {}) {
         //fallback: 透過cmd.exe執行(注意: 不支援多行參數)
         let escaped = args.map((a) => escapeWinArg(a))
         let cmdLine = `${escapeWinCmd(resolved)} ${escaped.join(' ')}`
-        let comspec = process.env.comspec || process.env.COMSPEC || `${execSysRoot()}\\System32\\cmd.exe` //COMSPEC未設時以系統資料夾之絕對路徑, 不以裸名'cmd.exe'(Windows先搜工作目錄, 同名檔案會取代; R-EXEC-ABSPATH-01)
+        let comspec = process.env.comspec || process.env.COMSPEC || getWinSysExeBase('cmd') //COMSPEC未設時以系統資料夾之絕對路徑, 不以裸名'cmd.exe'(Windows先搜工作目錄, 同名檔案會取代; R-EXEC-ABSPATH-01)
         return {
             file: comspec,
             args: ['/d', '/s', '/c', `"${cmdLine}"`],

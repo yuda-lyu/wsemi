@@ -1,6 +1,6 @@
 import cp from 'child_process'
 import isestr from './isestr.mjs'
-import execSysRoot from './_execSysRoot.mjs'
+import { getWinSysExeBase } from './_execSysRoot.mjs'
 import oemTables from './_oemTables.mjs'
 
 
@@ -187,7 +187,7 @@ function getSystemCodePage() {
 
 //chcpExe, chcp.com之絕對路徑, 同步與非同步查詢共用(絕對路徑之取得為R-EXEC-ABSPATH-01之單一實作)
 function chcpExe() {
-    return `${execSysRoot()}\\System32\\chcp.com`
+    return getWinSysExeBase('chcp')
 }
 
 
@@ -221,7 +221,7 @@ function getAnsiCodePage() {
             resolve(label)
         }
         try {
-            cp.execFile(`${execSysRoot()}\\System32\\reg.exe`, ['query', ACP_KEY, '/v', 'ACP'], { windowsHide: true, encoding: 'latin1', timeout: 10000 }, done)
+            cp.execFile(getWinSysExeBase('reg'), ['query', ACP_KEY, '/v', 'ACP'], { windowsHide: true, encoding: 'latin1', timeout: 10000 }, done)
         }
         catch (err) {
             done(err)

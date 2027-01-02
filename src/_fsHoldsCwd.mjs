@@ -21,10 +21,16 @@ function hasDeps(fs, path) {
 }
 
 
-//holdsCwd, 既存之資料夾fd是否為工作目錄本身或其上層; 不拋錯, 無從判定者為false
+//holdsCwd, 既存之資料夾fd是否為工作目錄本身或其上層
+function holdsCwd(fd, deps) {
+    return holdsDir(fd, '.', deps)
+}
+
+
+//holdsDir, 既存之資料夾fd是否為資料夾dir本身或其上層(holdsCwd之dir為'.'即工作目錄; fsDeleteByRule另以家目錄判定); 不拋錯, 無從判定者為false; 下列以工作目錄說明
 //  工作目錄取path.resolve('.'); 兩者各取實際位置(realOf: 跟進junction與符號連結、8.3短名、\\?\前綴), 依序: ①路徑規則(含同一路徑), ②工作目錄之任一層與fd為同一資料夾(dev與ino; 網路分享等實際位置之字串仍不同者)
 //  實際位置取不到者以解析後之路徑代之; Windows語意另以解析後之路徑判定(工作目錄經連結進入者, 移除該連結之上層即使其路徑失效)
-function holdsCwd(fd, { fs, path }) {
+function holdsDir(fd, dir, { fs, path }) {
     try {
         if (!hasDeps(fs, path)) {
             return false
@@ -43,7 +49,7 @@ function holdsCwd(fd, { fs, path }) {
         }
         let holds = (a, b) => isPathInsideCore(a, b, { path, includeSelf: true })
         let a = absOf(isWin ? stripLongPrefix(fd) : fd, path.sep, path)
-        let c = path.resolve('.')
+        let c = path.resolve(dir)
         let ra = real(a)
         let rc = real(c)
         if ((isWin || ra === null || rc === null) && holds(a, c)) {
@@ -59,5 +65,5 @@ function holdsCwd(fd, { fs, path }) {
 }
 
 
-export { MSG_CWD, ANY_CWD_KEY }
+export { MSG_CWD, ANY_CWD_KEY, holdsDir }
 export default holdsCwd

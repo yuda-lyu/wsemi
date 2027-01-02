@@ -44,7 +44,7 @@ describe(`the temporary file is confirmed before it is put in place (R-FS-SAFE-0
     }
 
     //run, 於新夾執行; bad(n)決定對暫存檔之第n次取狀態(由1起)之結果: null為照常, 字串為拋出該錯誤碼, 'noino'為照常而ino為0; 回傳{ r, now(目標之內容), nRename, tmps(殘留之暫存檔數) }
-    let run = (f, bad, { exists = true, retries = 2 } = {}) => {
+    let run = (f, bad, { exists = true, retries = 2, over = {} } = {}) => {
         nCase++
         let d = path.join(root, `c${nCase}`)
         fs.mkdirSync(d)
@@ -75,6 +75,7 @@ describe(`the temporary file is confirmed before it is put in place (R-FS-SAFE-0
                 nRename++
                 return fs.renameSync(...a)
             },
+            ...over,
         }
         let r = f(fp, { fs: rfs, path, retries })
         return { r, fp, now: fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8') : null, nRename, tmps: tmpsIn(d).length }
@@ -116,6 +117,20 @@ describe(`the temporary file is confirmed before it is put in place (R-FS-SAFE-0
                 let x = run(f, () => v)
                 assert.deepEqual([v, x.r.error, x.now, x.nRename, x.tmps], [v, undefined, NEW, 1, 0])
             }
+        })
+
+        it(`${name}: the temporary file is deleted once after a failure: the success that the system reports is not checked again`, function() {
+            //僅刪除函數(deleteSafe)於刪除後確認項目已不存在(R-FS-SAFE-01規則20); 清除暫存檔不確認
+            let dels = []
+            let x = run(f, () => null, {
+                over: {
+                    renameSync: () => {
+                        throw mkErr('EIO')
+                    },
+                    unlinkSync: (p) => dels.push(path.extname(p)), //回報成功而項目仍在(如網路分享上被他行程開著者)
+                },
+            })
+            assert.deepEqual([errShape(x.r.error), x.r.leftovers, dels, x.now, x.tmps], [sysShape('EIO'), undefined, ['.tmp'], OLD, 1])
         })
 
     }

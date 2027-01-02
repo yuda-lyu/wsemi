@@ -68,6 +68,8 @@ add({ fn: 'fsCopyFileSafe', kind: 'env', params: [{ i: 0, name: 'fpSrc', ctlMsg:
 add({ fn: 'fsCopyFolderSafe', kind: 'env', params: [{ i: 0, name: 'fpSrc', ctlMsg: 'invalid fpSrc: must be an existing folder' }, { i: 1, name: 'fpTar' }], args: (v, i) => (i === 0 ? [v, 'd2'] : [D, v]), ctl: 'nopedir' })
 add({ fn: 'fsRenameFileSafe', kind: 'env', params: [{ i: 0, name: 'fpOld', ctlMsg: 'invalid fpOld: must be an existing file' }, { i: 1, name: 'fpNew' }], args: (v, i) => (i === 0 ? [v, 'n.txt'] : [F, v]), ctl: 'nope.txt' })
 add({ fn: 'fsRenameFolderSafe', kind: 'env', params: [{ i: 0, name: 'fdOld', ctlMsg: 'invalid fdOld: must be an existing folder' }, { i: 1, name: 'fdNew' }], args: (v, i) => (i === 0 ? [v, 'dn'] : [D, v]), ctl: 'nopedir' })
+add({ fn: 'fsDeleteByRule', kind: 'env', core: false, params: [{ i: 0, name: 'fd' }], args: (v) => [v, { msAge: 1 }], ctl: 'nopedir' }) //R-FS-DELBYRULE-01
+add({ fn: 'fsAcquireLock', kind: 'env', core: false, params: [{ i: 0, name: 'fd' }], args: (v) => [v, { peek: true }], ctl: 'nopedir' }) //R-FS-LOCK-01; 以opt.peek呼叫, 對照之不存在資料夾回free而不建檔
 
 //Promise
 add({ fn: 'fsDeleteFileSafe', kind: 'env', params: [{ i: 0, name: 'fp' }], args: (v) => [v], ctl: 'nope.txt' })

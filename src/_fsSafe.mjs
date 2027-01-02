@@ -1,4 +1,3 @@
-import get from 'lodash-es/get.js'
 import getOptReader from './_getOptReaderBase.mjs'
 import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
@@ -17,7 +16,7 @@ import { fsLastName } from './_fsParentDir.mjs'
 import fsPathAbs from './_fsPathAbs.mjs'
 import holdsCwd, { MSG_CWD } from './_fsHoldsCwd.mjs'
 import { realUpExist } from './_fsUpSeg.mjs'
-import { tmpNameOf } from './_tmpName.mjs'
+import { tmpNameOf, genTmpSuffix } from './_tmpName.mjs'
 import sleepSync from './_sleepSync.mjs'
 import delay from './delay.mjs'
 
@@ -227,17 +226,12 @@ function siblingOf(fp, name, path) {
 //tmpNameOf(暫存名之最末段長度上限, R-FS-SAFE-01規則14)之單一實作在_tmpName.mjs(fsDownloadFileVerifyCore之.part暫存名同用; 排程第917項b輪自本檔移出, 內容不變)
 
 
-//tmpPathOf, 與目標同資料夾之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomicCore, 使用端既有之暫存檔過濾仍適用); 最末段超過255位元組者截短目標名之部分(tmpNameOf), 仍以「.行程pid-時間戳base36-隨機4碼.tmp」結尾; 資料夾版之呼叫端先以trimSep去除尾端分隔字元; avoid為同一次呼叫內已用之暫存名
+//tmpPathOf, 與目標同資料夾之暫存名「目標.行程pid-時間戳base36-隨機4碼.tmp」(同fsWriteTextAtomicCore, 使用端既有之暫存檔過濾仍適用); 最末段超過255位元組者截短目標名之部分(tmpNameOf), 仍以「.行程pid-時間戳base36-隨機4碼.tmp」結尾; 資料夾版之呼叫端先以trimSep去除尾端分隔字元; avoid為同一次呼叫內已用之暫存名; 尾段由_tmpName之TMP_PATTERN產生, 與genTmpNameRule()之預設規則為同一份(R-FS-TMPRULE-01)
 //  沒有全域process之環境(注入fs而非於Node執行)行程pid以0代之(同fsDownloadFileVerifyCore), 名稱仍由時間戳與隨機碼區分
 function tmpPathOf(fp, avoid = '') {
-    let pid = 0
-    try {
-        pid = get(globalThis, 'process.pid', 0) || 0
-    }
-    catch (err) {}
     let r = ''
     do {
-        r = tmpNameOf(fp, `.${pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.tmp`)
+        r = tmpNameOf(fp, genTmpSuffix())
     } while (r === avoid)
     return r
 }
@@ -578,11 +572,12 @@ function chkRemoved(fp, fs) {
 
 //removeEntrySteps, 刪除單一標的之「判種類＋刪除＋可重試碼之重試」之單一實作(fsDeleteFileSafeCore、fsDeleteFolderSafeCore與removeOwned共用; removeEntry為其同步執行者): 一次嘗試為「以kindOne判種類, 種類相符者刪除」, 經busySteps(資料夾之可重試碼為BUSY_CODES_DIR)
 //  isDir為false者只刪一般檔案(unlinkSync), 為true者只刪實體資料夾(_fsLink之rmTree: 不進入其內之連結); 種類不合者不刪除
+//  link為true者(fsDeleteByRule)只刪連結本身而不看isDir: 符號連結與junction以unlinkSync, lstat為資料夾之掛載點型目錄連結以rmdirSync(同fsCleanFolderCore), 不進入指向處
 //  回傳{ out, kind }: out為'kind'時kind為所見之種類(kindOne之結果), 其餘kind為''; out為'deleted'(已刪除)、'absent'(第1次嘗試即不存在, 未刪除任何東西)、'vanished'(其後之嘗試時已不存在, 或刪除拋ENOENT、ENOTDIR而重判為不存在: 他方已刪)、'kind'(種類不合)、'foreign'(給了id而標的之dev與ino已非本次建立者: 不刪除)、'noid'(requireId為true而id為null: 無從比對, 不刪除); 刪除失敗拋出最後一次之錯誤(原值; 標的仍在而拋ENOENT者照拋)
 //  id為本次建立之暫存檔或暫存資料夾、移開之舊目標之識別鍵(_fsLink之fileId, 建立或移開後以lstatSync之bigint取得; null為無從比對), 每次嘗試於刪除前以lstatSync重取比對; requireId為true者(removeOwned之清除: 資料夾第793項、暫存檔第802項③)id為null即不刪除(fail-closed), 為false者(deleteSafe: 呼叫端指定之刪除, 無本次建立之識別)只依種類刪除
 //  guard(選配, 刪除資料夾之函數之工作目錄判定)為種類相符而即將刪除時呼叫之函數, 回true者不刪除而out為'guard'
 //  confirm為true者(deleteSafe)以chkRemoved確認, E_NOT_REMOVED亦為可重試碼: 刪除之呼叫已返回者, 其後各次嘗試只再確認而不再刪除(其間同名之項目可能是他方新建者; 刪除擱置中之項目其種類亦可能誤報); 判為不存在而確認仍在者尚未刪除過, 下次嘗試照常判種類與刪除
-function* removeEntrySteps(fp, { isDir, fs, join, retries, trace, step, id = null, requireId = false, guard = null, confirm = false }) {
+function* removeEntrySteps(fp, { isDir, link = false, fs, join, retries, trace, step, id = null, requireId = false, guard = null, confirm = false }) {
     let out = ''
     let kind = ''
     let removed = false
@@ -600,7 +595,7 @@ function* removeEntrySteps(fp, { isDir, fs, join, retries, trace, step, id = nul
             out = n === 1 ? 'absent' : 'vanished'
             return
         }
-        if (k !== (isDir ? 'dir' : 'file')) {
+        if (k !== (link ? 'link' : isDir ? 'dir' : 'file')) {
             out = 'kind'
             kind = k
             return
@@ -625,7 +620,13 @@ function* removeEntrySteps(fp, { isDir, fs, join, retries, trace, step, id = nul
             return
         }
         try {
-            if (isDir) {
+            if (link && !fs.lstatSync(fp).isDirectory()) {
+                fs.unlinkSync(fp)
+            }
+            else if (link) {
+                fs.rmdirSync(fp) //對非空之實體資料夾必失敗(ENOTEMPTY), 不會誤刪內容
+            }
+            else if (isDir) {
                 rmTree(fp, { fs, join })
             }
             else {
@@ -1009,6 +1010,7 @@ export {
     codeOnce,
     busySteps,
     retryBusy,
+    drive,
     trimSep,
     siblingOf,
     tmpPathOf,
@@ -1034,6 +1036,7 @@ export {
     renameSameEntrySteps,
     chkRemoved,
     removeEntry,
+    removeEntrySteps,
     deleteSafe,
     removeOwned,
     removeOwnedAsync,

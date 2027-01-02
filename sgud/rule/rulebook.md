@@ -64,7 +64,7 @@
 | 串流遮罩器 `genDiagStreamMasker`(逐列、長列分段不切開命中、與切塊無關;兩份使用端實作之對照與改用要點;2026-11-24 twsm1 新增) | `sgud/rule/rulebook_diag_stream.md` | R-DIAG-02 | 6.6 |
 | 查詢埠之監聽者 | `sgud/rule/rulebook_port.md` | R-PORT-PIDS-01 | 16.0 |
 | 字串取代之取代值須字面化: `replace`／`replaceAll` 站點全集(`$&`、`$'`、`` $` ``、`$$` 不得被展開;2026-11-12 ws427 wsrep 新增) | `sgud/rule/rulebook_replace.md` | R-REPLACE-LITERAL-01 | 約 8 |
-| fs 路徑參數無效(非字串、空字串、含 NUL)之處置: 依失敗通道回報、不帶值、與不存在分開(第 216 項①);路徑之實際位置 `fsRealPath`(含尚未存在者、懸空連結依目標續解,排程第 920 項 b 輪 ws920b,2026-12-08) | `sgud/rule/rulebook_fspath.md` | R-FS-INVALID-PATH-01、R-FS-REALPATH-01 | 約 13 |
+| fs 路徑參數無效(非字串、空字串、含 NUL)之處置: 依失敗通道回報、不帶值、與不存在分開(第 216 項①);路徑之實際位置 `fsRealPath`(含尚未存在者、懸空連結依目標續解,排程第 920 項 b 輪 ws920b,2026-12-08) | `sgud/rule/rulebook_fspath.md` | R-FS-INVALID-PATH-01、R-FS-REALPATH-01、R-FS-PKGROOT-01(套件根資料夾 `fsFindPkgRoot`,2027-01-03) | 約 17 |
 | fs 系 Core 缺注入相依(fs、path、crypto、Readable、pipeline)依家族通道 fail-closed、對外函數注入鍵 undefined 取內建;`levelLimit` 之 `null` 取預設 1(已由 R-LEVEL-LIMIT-02 取代);fs 列舉家族第 2 參數改為 opt、未給 `opt.levelLimit` 即窮舉、遷移期非物件報錯(第 667 項,2026-11-26);路徑型 opt 鍵非預期取預設;N-A 之 fs 函數入口檢測(第 492 項第 2 批 ws492c,2026-11-17) | `sgud/rule/rulebook_fsdeps.md` | R-FS-DEPS-01、R-LEVEL-LIMIT-01、R-LEVEL-LIMIT-02、R-FS-OPT-PATH-01、R-FS-ENTRY-CHECK-01 | 約 12 |
 | `fsWatchFolder` 被監看資料夾本身消失之 `unlinkDir` 一次消失只派發一次(第 238 項);根為連結、根被換成另一個資料夾、無權限之子資料夾、根之名稱、初次掃描時尚未寫完之檔(2026-12-29) | `sgud/rule/rulebook_watch.md` | R-WATCH-ROOT-ONCE-01、R-WATCH-ROOT-LINK-01、R-WATCH-ROOT-REPLACE-01、R-WATCH-DENIED-01、R-WATCH-ROOT-NAME-01、R-WATCH-WRITE-01 | 約 9 |
 | 目標為連結時之同意選項: 寫入所指之檔而保留連結(`opt.followLink`)、訊息之參數名稱(`opt.name`)、只移除連結本身(`opt.deleteLink`)(2026-12-29);原子寫入之 `opt.mtime`(2026-12-30) | `sgud/rule/rulebook_fslink.md` | R-FS-ATOMIC-03、R-FS-ATOMIC-04、R-FS-DELETE-LINK-01 | 約 5 |
@@ -112,5 +112,9 @@
 | 依使用端收斂需求以 opt 擴充既有函數(17 組: 站點全集、嚴格鍵與一般鍵之分、重疊例外與標籤遮罩之指引;2026-12-04 ws895,排程第 895 項) | `sgud/rule/rulebook_optext.md` | R-OPT-EXT-01 | 約 4 |
 | 同一功能之同步與非同步模式以 `opt.useSync` 統一(原即同步之 `fsReadTextCore`、`fsReadJsonCore`、`fsCopyFile(Core)`、`fsCopyFolder(Core)` 預設 `true`;其餘預設 `false`: `delay`、`fsGetFileHash`／`Core`、`execProcessList`、`execProcessPortPids`、`execProcessKillPid`;單一實作、失敗訊息兩模式相同、舊 `*Sync` 名稱〔5 個〕已於 2026-12-24 移除;排程第 1430 項,2026-12-21 ws1430) | `sgud/rule/rulebook_syncasync.md` | R-SYNC-ASYNC-01 | 約 14 |
 | fs 系 Core 於瀏覽器使用(不依賴 Node 內建模組、`process`、`Buffer`、同步等待;無 `createReadStream` 時以 `openAsBlob` 計算雜湊)、Blob 與 File 之雜湊須讀得完整內容、選入檔案之唯讀 `{ fs, path }` `genFspObj`(2026-12-23 ws1526,Gitea #402、#403) | `sgud/rule/rulebook_fsbrowser.md` | R-FS-BROWSER-01、R-BLOB-READ-01、R-FSP-OBJ-01 | 約 7 |
+| 跨行程之鎖 `fsAcquireLock`: 以作業系統之檔案鎖表示持有、前手紀錄 `took`、失鎖之判定與代碼(2027-01-03) | `sgud/rule/rulebook_lock.md` | R-FS-LOCK-01 | 約 7 |
+| 暫存檔名規則 `genTmpNameRule`(產生與辨認同一樣板)、依條件刪除 `fsDeleteByRule`(2027-01-03) | `sgud/rule/rulebook_fstmprule.md` | R-FS-TMPRULE-01、R-FS-DELBYRULE-01 | 約 6 |
+| 公開位址之判定 `isPublicIp`(依特殊用途位址登錄表,2027-01-03) | `sgud/rule/rulebook_publicip.md` | R-NET-PUBLICIP-01 | 約 3 |
 | 條號至檔之索引(各條目全標題,一條一列;要以條號找檔時 Grep 本檔,新增條目時同步加列) | `sgud/rule/rulebook_index.md` | 〈各條目全標題〉 | 37.5 |
 | 收錄判準: 函數須符合其一才收進 wsemi(使用者 2026-11-01)、已收與不收之清單 | `sgud/rule/rulebook_scope.md` | R-SCOPE-01 | 5.3 |
+| 內部函數(`src/_*.mjs`)之編列: 一個主題一個檔、命名、新增之程序、守門測試、主題表 53 檔(使用者 2027-01-02) | `sgud/rule/rulebook_internal.md` | R-INTERNAL-01 | 約 7 |

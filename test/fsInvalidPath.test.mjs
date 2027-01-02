@@ -69,6 +69,7 @@ describe(`fs invalid path (R-FS-INVALID-PATH-01)`, function() {
                 fsChkFileTargetCore: '同fsChkFileTarget',
                 fsIsPathOverlap: '路徑參數為字串陣列(逐元素經_chkFsPath; 訊息為排程第1461項指定之單一固定字面, 與expMsg之分句訊息不同), 逐值另由fsIsPathOverlap.test.mjs驗(R-FS-PATHOVERLAP-01)',
                 fsIsPathOverlapCore: '同fsIsPathOverlap',
+                fsFindPkgRoot: '沒有必要之路徑參數: name為套件名稱, 無效回null; opt.fdFrom為有預設值之選項, 無效視為未給(不寫入), 逐值另由fsFindPkgRoot.test.mjs驗(R-FS-PKGROOT-01)',
                 fsIsRoot: '本身即判斷函數(回布林): 無效路徑一律回false, 沒有訊息, 逐值另由fsIsRoot.test.mjs驗(R-FS-ROOT-01)',
             }
             let files = fs.readdirSync(path.resolve('./src')).filter((n) => /^fs.*\.mjs$/.test(n)).map((n) => n.replace(/\.mjs$/, ''))

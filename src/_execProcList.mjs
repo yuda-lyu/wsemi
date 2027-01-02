@@ -10,7 +10,7 @@ import getOptReader from './_getOptReaderBase.mjs'
 import getTrace from './getTrace.mjs'
 import isfun from './isfun.mjs'
 import isThenable from './isThenable.mjs'
-import execSysRoot from './_execSysRoot.mjs'
+import { getWinSysExeBase } from './_execSysRoot.mjs'
 import execSpawnError from './_execSpawnError.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
 import execThrownMsg from './_execThrownMsg.mjs'
@@ -117,10 +117,9 @@ let PS_SCRIPT = [
 //buildCmd, 依平台組子指令: src為資料來源字串'powershell'或'ps'
 function buildCmd(platform) {
     if (platform === 'win32') {
-        let sysRoot = execSysRoot() //絕對路徑起powershell, 不依PATH(R-EXEC-ABSPATH-01)
-        //以-EncodedCommand(UTF-16LE之base64)傳腳本, 免命令列引號之跳脫
+        //以-EncodedCommand(UTF-16LE之base64)傳腳本, 免命令列引號之跳脫; powershell以絕對路徑起, 不依PATH(R-EXEC-ABSPATH-01)
         let b64 = Buffer.from(PS_SCRIPT, 'utf16le').toString('base64')
-        return { src: 'powershell', prog: `${sysRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', b64] }
+        return { src: 'powershell', prog: getWinSysExeBase('powershell'), args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', b64] }
     }
     return { src: 'ps', prog: 'env', args: ['LC_ALL=C.UTF-8', 'TZ=UTC0', 'ps', '-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'rss=', '-o', 'time=', '-o', 'lstart=', '-o', 'comm='] }
 }

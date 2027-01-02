@@ -68,9 +68,10 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         }
     })
 
-    it(`should pin the owner's sites in src/_fsSafe.mjs (known positive: busy codes 4 incl. ENOTEMPTY, '.tmp' name 1, the synchronous wait imported from the single owner src/_sleepSync.mjs, Atomics 1 there; retries read by rd.int, no own iseint since 774b; no delete outside retryBusy)`, function() {
+    it(`should pin the owner's sites in src/_fsSafe.mjs (known positive: busy codes 4 incl. ENOTEMPTY, '.tmp' name 0 here and 1 in src/_tmpName.mjs, the synchronous wait imported from the single owner src/_sleepSync.mjs, Atomics 1 there; retries read by rd.int, no own iseint since 774b; no delete outside retryBusy)`, function() {
         let c = countKinds(scanSafeRule(src(OWNER)))
-        assert.deepStrictEqual(c, { busy: 4, tmp: 1 }) //各種類恰此數: 新增或消失皆紅(刪除只在removeEntry之retryBusy內); 同步等待(Atomics)自ws1430起由delay之同步模式共用, 單一擁有者移至_sleepSync.mjs(規格〈同步與非同步模式之統一〉S8)
+        assert.deepStrictEqual(c, { busy: 4 }) //各種類恰此數: 新增或消失皆紅(刪除只在removeEntry之retryBusy內); 同步等待(Atomics)自ws1430起由delay之同步模式共用, 單一擁有者移至_sleepSync.mjs(規格〈同步與非同步模式之統一〉S8)
+        assert.deepStrictEqual(countKinds(scanSafeRule(src('_tmpName'))), { tmp: 1 }, '_tmpName owns the only temporary name pattern') //R-FS-TMPRULE-01: 產生與辨認出自同一樣板
         assert.ok(/^import sleepSync from '\.\/_sleepSync\.mjs'$/m.test(src(OWNER)), '_fsSafe must import the shared synchronous wait')
         assert.deepStrictEqual(countKinds(scanSafeRule(src('_sleepSync'))), { atomics: 1 }, '_sleepSync owns the only Atomics site')
         assert.ok(/rd\.int\('retries', 3, \{ min: 0 \}, 'a non-negative integer'\)/.test(src(OWNER)), 'readRetries must use rd.int') //774b(原Number(rd(..iseint..)))
@@ -202,6 +203,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
             '_chkPathMsg.mjs': { isProtectedFilePath: 1 }, //排程第917項第6項: opt.file(可寫之檔案路徑)之判定; 第1081項⑫起判定之單一實作自chkPath.mjs移至此(chkPath與rd.strictPath共用)
             'downloadExcelFileFromData.mjs': { isProtectedFilePath: 1 },
             'execCliJsonFile.mjs': { isProtectedFilePath: 1 },
+            'fsAcquireLock.mjs': { isProtectedPath: 1 }, //鎖資料夾(R-FS-LOCK-01): 取得鎖時會建立資料夾與鎖檔
             'fsAppendLineCore.mjs': { isProtectedFilePath: 1 }, //R-FS-APPEND-LINE-01: 本機具名管道亦拒收, 不在下案之例外站點
             'fsBuildWriteStreamText.mjs': { isProtectedFilePath: 1 },
             'fsCleanFolderCore.mjs': { isProtectedPath: 2 }, //展開'..'之前與之後各一次(R-FS-OVERLAP-01規則6)
@@ -209,6 +211,7 @@ describe(`R-FS-PROTECTED-01之站點全集與非Safe之資料夾刪除經rmTree(
             'fsCopyFileSafeCore.mjs': { isProtectedFilePath: 2 },
             'fsCopyFolderSafeCore.mjs': { isProtectedPath: 2 }, //目標(展開'..'之前與之後各一次): 重疊判定之後、種類判定之前(R-FS-STATEERR-01: 受保護路徑為引數無效, 以說明字串回報)
             'fsCreateFileCore.mjs': { isProtectedFilePath: 1 },
+            'fsDeleteByRule.mjs': { isProtectedPath: 2 }, //同fsCleanFolderCore(R-FS-DELBYRULE-01規則2)
             'fsDeleteFileCore.mjs': { isProtectedFilePath: 1 },
             'fsDeleteFolderCore.mjs': { isProtectedPath: 2 }, //同fsCleanFolderCore
             'fsDownloadFileCore.mjs': { isProtectedFilePath: 1 },

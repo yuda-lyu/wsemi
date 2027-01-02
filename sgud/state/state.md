@@ -10,6 +10,16 @@
 - 1.9.119～1.9.130 之歷輪紀錄 16 段已移至 `sgud/state/state_rounds_20261230.md`(2026-12-30;只搬移、未改寫;各段之「已知限制」「刻意不做」仍有效,以函數名或代號 Grep 該檔).
 - 較早之歷輪紀錄 54 段已移至 `sgud/state/state_rounds_20261221.md`(只搬移、未改寫;需要某輪之細節時以代號或日期 Grep 該檔,不必整份讀入).
 
+### 六個新函數(2027-01-03;接 1.9.138,晚於 1.9.138 之版本起生效):
+
+- **已做**: 新增六個公開函數 `fsAcquireLock`(R-FS-LOCK-01)、`fsDeleteByRule`(R-FS-DELBYRULE-01)、`genTmpNameRule`(R-FS-TMPRULE-01)、`isPublicIp`(R-NET-PUBLICIP-01)、`fsFindPkgRoot`(R-FS-PKGROOT-01)、`getWinSysExe`(R-EXEC-ABSPATH-01 規則 7).只進 `wsemi`,不進 `wsemip`.
+- **已做**(內部): 寫檔所用之暫存名改由 `genTmpNameRule` 之同一規則產生;起系統程式之各站點改用 `_execSysRoot.mjs` 之 `getWinSysExeBase`;`_diagCodes.mjs` 之 `sqlite` 集合只寫一次前綴(內嵌之 `wpf_evEmit` 25,391 bytes,上限 26,000).
+- **破壞性變更**: 無.寫檔所用之暫存名只在 `Math.random()` 恰為 0 時不同(亂碼由空字串改為 `0`).
+- **測試檔**: 新增與函數同名之六檔,及 `test/tools/fsLockKit.mjs`、`fsLockChild.mjs`、`fsLockRacer.mjs`.
+- **已知缺口**: `fsAcquireLock` 於 macOS 未實測,`fsEnsureBins` 之下載鎖未改用它(回饋 #514);既有刪除類函數不拒絕家目錄(回饋 #530);`fsCleanFolder(Core)`、`fsDeleteFolder(Core)` 於 posix 對尾端帶分隔字元之連結會跟進(回饋 #532);`fsFindPkgRoot` 找不到以別名安裝者.
+- **待下游配合**: 各函數之改用與其差異(回饋 #510～#529;各套件自寫之鎖共 14 站,逐站寫法見 #511～#524).
+- **最近一次驗證**: Windows 全套 44,566 通過、225 pending、0 紅(2027-01-03 兩次,`src` 與 `test` 定稿後);Linux 容器受影響之 9 檔 0 紅;變異檢查 10 組 1,842 項全部跑完,存活與逾時皆已處置(其後 `_diagCodes.mjs` 之前綴改寫未重跑).
+
 ### wl2135b(2027-01-02;接 1.9.137,晚於 1.9.137 之版本起生效):
 
 - **已做**(選項): `rd.REQUIRED`(R-OPT-READER-01 規則 35);`cacheSt.setWithFree` 之 `errInUse`、`htmlDecode` 之 `onlyTerminated`、`getDiagSecrets` 之 `expandPaths` 與 `cookies`、`interp1` 之 `dupX`、`fsCleanFolder` 之 `keeps`、`replaceObj` 之 `useOnce`、`fsBuildWriteStreamText` 之 `atomic`、`fsReadJson` 之 `parse`、`cloneData` 之 `skipUnreadable`、`pmQueue` 之等待與停止、`color.isColor`、六對 `fs*Safe` 之 `useSync`、`chkOrmStr` 之 `empty`、`cvOrmFind` 之 `dateIso`、`chkOrmData` 之 `dateYear`、`pmTimeout` 之 `useResolve`、`fsIsRoot` 之只看寫法(條號見 `rulebook_index.md`;未給者行為不變).

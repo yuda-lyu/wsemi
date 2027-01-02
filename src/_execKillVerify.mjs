@@ -1,4 +1,4 @@
-import execSysRoot from './_execSysRoot.mjs'
+import execSysRoot, { getWinSysExeBase } from './_execSysRoot.mjs'
 import procKit from './_execProcList.mjs'
 import { TASKKILL_NOT_FOUND, taskkillArgs, taskkillExe } from './_execKillKit.mjs'
 
@@ -54,7 +54,7 @@ let verifyCmdWin = (pid, startMs) => {
         'exit 0',
     ].join('\n')
     let b64 = Buffer.from(ps, 'utf16le').toString('base64') //以-EncodedCommand(UTF-16LE之base64)傳腳本, 免命令列引號之跳脫
-    return { prog: `${sysRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', b64] }
+    return { prog: getWinSysExeBase('powershell', sysRoot), args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', b64] }
 }
 
 

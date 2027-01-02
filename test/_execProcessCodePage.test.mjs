@@ -250,7 +250,7 @@ describe('_execProcessCodePage', function() {
                     assert.equal(calls[0].fn, 'execFile')
                     assert.match(calls[0].prog, /^[A-Za-z]:\\.+\\System32\\reg\.exe$/)
                     assert.deepEqual(calls[0].rest[0], ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Nls\\CodePage', '/v', 'ACP'])
-                    assert.deepEqual([calls[0].rest[1].windowsHide, calls[0].rest[1].timeout], [true, 10000]) //查詢有逾時上限, 查詢卡住時不得使指令之結果無法回報
+                    assert.deepEqual(calls[0].rest[1], { windowsHide: true, encoding: 'latin1', timeout: 10000 }) //查詢有逾時上限, 查詢卡住時不得使指令之結果無法回報
                 })
             }
         })

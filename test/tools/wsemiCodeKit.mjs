@@ -10,6 +10,7 @@ import fsReadJsonCore from '../../src/fsReadJsonCore.mjs'
 import fsWriteTextAtomicCore from '../../src/fsWriteTextAtomicCore.mjs'
 import fsDownloadFileVerify from '../../src/fsDownloadFileVerify.mjs'
 import fsEnsureBinsCore from '../../src/fsEnsureBinsCore.mjs'
+import fsAcquireLock from '../../src/fsAcquireLock.mjs'
 import obj2u8arr from '../../src/obj2u8arr.mjs'
 import u8arr2obj from '../../src/u8arr2obj.mjs'
 import genErr from '../../src/genErr.mjs'
@@ -103,6 +104,27 @@ let genWsemiCodeTriggers = (fd) => {
         return Array.isArray(r.leftovers) && r.leftovers.length > 0 ? r.leftovers[0].error : null
     }
 
+    //lockWith, 以替身之node:sqlite呼叫fsAcquireLock(呼叫期間同步替換process.getBuiltinModule, 結束即還原)
+    let lockWith = (sqlite) => {
+        let org = process.getBuiltinModule
+        process.getBuiltinModule = (name) => (name === 'node:sqlite' ? sqlite : org.call(process, name))
+        try {
+            return fsAcquireLock(path.join(fx(), 'lk')).error
+        }
+        finally {
+            process.getBuiltinModule = org
+        }
+    }
+
+    //sqliteFail, 開啟即以指定結果碼失敗之node:sqlite替身
+    let sqliteFail = (errcode) => ({
+        DatabaseSync: class {
+            constructor() {
+                throw Object.assign(new Error('sqlite C:\\secret\\x'), { code: 'ERR_SQLITE_ERROR', errcode })
+            }
+        },
+    })
+
     //dec, 經u8arr2obj之失敗結果(封包以obj2u8arr產生後改動, 或直接給損毀者)
     let S = { returnWithStateAndMsg: true }
     let dec = (u8a, opt = {}) => {
@@ -130,6 +152,27 @@ let genWsemiCodeTriggers = (fd) => {
             u8a[Buffer.from(u8a).indexOf('Int8Array')] = 'X'.charCodeAt(0) //種類名改為不識得者
             return dec(u8a)
         },
+        E_LOCK_FAILED: () => {
+            let fd = fx()
+            fs.writeFileSync(path.join(fd, 'lock'), 'not a lock file')
+            return fsAcquireLock(fd).error
+        },
+        E_LOCK_LOST: () => {
+            let fd = fx()
+            let r = fsAcquireLock(fd)
+            fs.writeFileSync(path.join(fd, 'holder.json'), '{"token":"other"}') //他方已接手
+            return r.release().error
+        },
+        E_LOCK_READONLY: () => lockWith(sqliteFail(8)),
+        E_LOCK_UNSUPPORTED: () => lockWith(sqliteFail(22)),
+        E_LOCKED: () => {
+            let fd = fx()
+            let r = fsAcquireLock(fd)
+            let { error } = fsAcquireLock(fd)
+            r.release()
+            return error
+        },
+        E_NO_SQLITE: () => lockWith(undefined),
         E_LOCK_TIMEOUT: () => {
             //他方(以本行程之PID代表存活者)持有同一檔之鎖, 等候上限由totalMs推得
             let pkgRoot = fx()

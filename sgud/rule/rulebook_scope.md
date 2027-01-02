@@ -11,6 +11,7 @@
 - **處置**:收件(含主控轉交之建議)先判本條;不符者回覆理由與建議落點,不實作.已收而事後僅剩單一使用端者不主動移出,但不再擴充其語意.
 - **why**:使用者:「否則就會變成一堆下游自有套件把函數往wsemi塞, 這樣wsemi就會變大雜燴」.跨套件全文見主控 dspec 之〈wsemi 收錄原則〉.
 - **已收清單**(依本條判定後收錄者,附依據;新增時附於此):
+  - 2027-01-03(使用者 2027-01-02 裁定): **收** `fsAcquireLock`(判準 1: 7 個自有套件各自以鎖檔、心跳或行程編號推論存活)→ `rulebook_lock.md` R-FS-LOCK-01;`fsDeleteByRule`、`genTmpNameRule`(判準 1: 多個套件各自清理過期檔與殘留暫存檔;判準 2: 延伸 Safe 系之暫存名)→ `rulebook_fstmprule.md`;`isPublicIp`(判準 1: 兩個以上套件各自維護位址清單)→ `rulebook_publicip.md`;`fsFindPkgRoot`(判準 1: 8 個套件各寫一份)→ `rulebook_fspath.md` R-FS-PKGROOT-01;`getWinSysExe`(判準 1;判準 2: 內部既有之單一實作對外)→ `rulebook_execopt.md` R-EXEC-ABSPATH-01 規則 7.
   - 2026-12-29(使用者裁定): **收** `isThenable`(判準 1: 15 個套件共 26 處各自手寫「有 `then` 函數者」之判定,寫法不一;判準 2: 延伸 `ispm`,該函數只認原生 Promise 之標籤,不能代替)→ `rulebook_judge_kind.md` R-THENABLE-01.
   - 2026-12-24(使用者裁定): **收** `fsAppendLine`、`fsAppendLineCore`(判準 1: 多個使用端各自寫「看檔尾有無換行再附寫」;判準 2: 延伸 `fsWriteText`／`fsWriteTextCore`)→ `rulebook_fswrite.md` R-FS-APPEND-LINE-01.
   - 2026-12-24(使用者裁定): **收** `mdTable`、`mdQuote`、`mdCode`、`mdCodeBlock`、`mdGetSections`(判準 1: 表格、引用區塊、行內程式碼、程式碼區塊、依標題切章各有多個使用端手寫;判準 3: `src` 內無等價者);**不收**: 把文字放成單獨一行者(以 `strOneline` 套在值上即可)與公開之儲存格跳脫函數 → `rulebook_md.md`.

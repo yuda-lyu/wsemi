@@ -3,7 +3,7 @@ import isbol from './isbol.mjs'
 import isfun from './isfun.mjs'
 import isThenable from './isThenable.mjs'
 import isestr from './isestr.mjs'
-import execSysRoot from './_execSysRoot.mjs'
+import execSysRoot, { getWinSysExeBase } from './_execSysRoot.mjs'
 import chkValue from './chkValue.mjs'
 import execSpawnError from './_execSpawnError.mjs'
 import { fsErrCode } from './_fsErrMsg.mjs'
@@ -328,12 +328,12 @@ function getSysRoot() {
 function buildCmd(src, port, sysRoot) {
     if (src === 'netstat') {
         //不加-p TCP: 該參數只列IPv4, 會漏掉以::監聽者
-        return { prog: `${sysRoot}\\System32\\netstat.exe`, args: ['-ano'] }
+        return { prog: getWinSysExeBase('netstat', sysRoot), args: ['-ano'] }
     }
     if (src === 'powershell') {
         //以-EncodedCommand(UTF-16LE之base64)傳腳本, 免命令列引號之跳脫
         let b64 = Buffer.from(buildPsScript(port), 'utf16le').toString('base64')
-        return { prog: `${sysRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', b64] }
+        return { prog: getWinSysExeBase('powershell', sysRoot), args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', b64] }
     }
     return { prog: 'lsof', args: ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'] }
 }

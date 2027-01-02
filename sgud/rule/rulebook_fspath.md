@@ -48,3 +48,17 @@
 - **刻意之選擇(列為待裁示)**: 懸空連結採「續解至目標」(選項 A);另一選項為「視同不存在而回連結本身之位置」(選項 B,使用端一種之現況)或「回 `null`」(選項 C).A 對「判定寫入落點」安全,B 會放行經懸空連結寫到他處者,C 使呼叫端無法區分無效與懸空.
 - **站點**: `src/fsRealPath.mjs`、`src/fsRealPathCore.mjs`(單一實作 `realPathWith`)、`src/_fsRealLocation.mjs`(與 `_fsOverlap` 共用).
 - **測試**: `test/fsRealPath.test.mjs`(虛擬 posix 檔案系統替身:既存、尾段不存在、相對與絕對之懸空連結、懸空鏈、循環 ELOOP、續解上限 40／41(讀目標至多 40 次)、其他錯誤與注入不合回 `null`(含 realpath 回空字串、相對、含 NUL,readlink 回空字串、含 NUL)、`path.win32` 替身驗 `\\?\` 去除與懸空連結之目標為具名管道;子行程限時之案驗 `realLocation` 各層皆不存在(含根)時結束、Core 於注入之 dirname 不往上時仍結束;實體檔案系統:junction、目標已刪除之 junction、互指之 junction、大小寫、8.3、`\\?\` 含磁碟根、UNC 管理分享、不存在之磁碟代號、具名管道);`test/fsInvalidPath.test.mjs`(`null` 通道);`test/fsDepsFailClosed.test.mjs`(`thr` 通道,39 個 `fs*Core`);`test/fsOverlap.test.mjs` 等(`_fsOverlap` 不變).
+
+## R-FS-PKGROOT-01 `fsFindPkgRoot(name, opt)`: 由所在位置與工作目錄逐層往上找套件根資料夾(2027-01-03)
+
+- **依據**: 使用者 2027-01-02 裁示收錄(R-SCOPE-01 判準 1: 8 個自有套件各寫一份,用於尋找自己所附之檔案).以固定層數往上數者,由打包後之檔案執行時會找錯;以模組解析者,套件設有 `exports` 或 `package.json` 損壞時拋錯.
+- **單一實作**: `src/fsFindPkgRoot.mjs`.
+- **規則**:
+  1. 由 `opt.fdFrom`(資料夾、檔案路徑或 `file:` 網址)逐層往上,每層先看該資料夾本身,再看其 `node_modules/<name>`;皆以 `package.json` 所載之 `name` 為準,資料夾名稱不算.到根仍無者,改由工作目錄再找一次.
+  2. `package.json` 不存在、讀不到、不是 JSON、不是物件、名稱不符者略過並續往上找,不拋錯.檔首之 BOM 略去.
+  3. `name` 須為有效之套件名稱(可帶 `@scope/`),否則回 `null`: 不得以 `..` 等組出 `node_modules` 以外之路徑.
+  4. `opt.fdFrom` 無效或為其他網址(打包後之 `http:`)者只由工作目錄找起.
+  5. 只看檔案,不執行套件之程式、不檢查版本;同一套件有多份者取最先找到者.
+- **測試**: `test/fsFindPkgRoot.test.mjs`.
+- **已知限制**: 以別名安裝者(資料夾名與 `package.json` 之名稱不同)找不到;沒有 `node_modules` 資料夾之安裝方式(Plug'n'Play)不適用.
+- **變更紀錄**: 2027-01-03 新訂並實作(晚於 1.9.138).

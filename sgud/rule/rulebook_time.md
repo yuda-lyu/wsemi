@@ -9,7 +9,7 @@
 - **規則**:
   1. 判斷逾時、間隔、期限者用單調時鐘;對外回報之時刻、寫入檔案供他程序比對者、與檔案之修改時間比對者用系統時鐘.
   2. 以單調時鐘取得之值不寫入檔案,不交給另一個行程或執行緒(起點各自不同).
-- **站點全集**(盤點指令: `git grep -n -e "Date.now()" -e "nowMono" -- src`): `alive`、`cache`、`cacheSt`、`debounce`、`pmDebounce`、`domAlert`、`_execTmpFolder`、`fsEnsureBinsCore`(等鎖之期限、進度間隔)、`execCli`、`execCliJsonRpc`、`execCliSession`(`durationMs`,2027-01-02)已套.
+- **站點全集**(盤點指令: `git grep -n -e "Date.now()" -e "nowMono" -- src`): `alive`、`cache`、`cacheSt`、`debounce`、`pmDebounce`、`domAlert`、`_execTmpFolder`、`fsEnsureBinsCore`(等鎖之期限、進度間隔)、`execCli`、`execCliJsonRpc`、`execCliSession`(`durationMs`,2027-01-02)、`fsAcquireLock`(等待期限,2027-01-03)已套.
   刻意維持系統時鐘: `fsEnsureBinsCore` 之鎖內時刻與修改時間之比對(4 處)、`_watchHold`(與修改時間比對)、`_nowLocal`、`genClockTZ`、各暫存檔名.
 - **測試**: `test/nowMono.test.mjs`(時鐘往回、往前各撥 1 小時之各函數,與全部 `Date.now()` 站點之清單);`test/execCliDuration.test.mjs`(`durationMs` 之 11 條路徑 × 系統時鐘撥回、撥快、不動);假時鐘經 `test/tools/timeKit.mjs` 之 `useFakeClock`,`Date` 與單調時鐘可分別撥動.
 - **已知限制**: 單調時鐘於電腦休眠期間是否前進依平台而定(未實測);不前進者,休眠之時間不計入.

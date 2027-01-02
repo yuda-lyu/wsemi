@@ -28,7 +28,7 @@
   5. reject 型之出口一律 `fsErrRej(err)`:沒有 `code` 之固定訊息為字串,其餘同 `toResultError`.
   6. 判別「是不是狀態不合」一律用 `isStateErr(err)`,不得用 `typeof error === 'string'` 或比對訊息(`fsSyncFolderCore` 之 `copyErrToSync` 先以 `isStateErr` 過濾,再以對照表換訊息而保留代碼).
   7. 同一訊息只有一種形狀.例外只有以字面拒收者,皆為字串且不取狀態:受保護路徑(R-FS-PROTECTED-01)、具名管道、建立類函數入口之名稱(R-FS-WINNAME-01,含資料流路徑);及注入之 `fs` 拋出沒有錯誤碼之值時之切片訊息.
-- **站點全集**(2026-12-28,以語法樹計呼叫處): `fsStateErr` 20 檔 63 處、`wantErr` 29 檔 39 處、`isStateErr` 4 檔 6 處、`fsErrAs` 2 檔 3 處、`fsErrRej` 19 檔 26 處.直接交出字串之 5 檔 7 處(皆為規則 7 之例外)與交給共用函數者由 `test/fsStateErrShape.test.mjs` 逐檔釘住.
+- **站點全集**(2026-12-28,以語法樹計呼叫處): `fsStateErr` 20 檔 63 處、`wantErr` 29 檔 39 處、`isStateErr` 4 檔 6 處、`fsErrAs` 2 檔 3 處、`fsErrRej` 19 檔 26 處.直接交出字串之 5 檔 7 處(皆為規則 7 之例外;2027-01-03 另有 `fsDeleteByRule` 2 處,受保護路徑)與交給共用函數者由 `test/fsStateErrShape.test.mjs` 逐檔釘住.
 - **盤點指令**: `node test/tools/fsStateMsgScan.mjs ./src`(以 acorn 解析,經常數、單行函數與匯入追蹤狀態訊息之取用點,列出不在 `fsStateErr`、`wantErr` 引數內者;1.9.127 之原始碼得 84 處,其中 `error`、`reject`、`throw`、`return` 共 74 處).
 - **測試**: `test/fsStateErrShape.test.mjs`(結果物件型之代碼 × 四種呼叫、連結目標逐格、管道、靜態掃描與其自測)、`test/fsRejectState.test.mjs`(reject 型、同步拋出、下載);期望值工具 `test/tools/fsErrExpect.mjs` 之 `errShape`、`stateShape`、`sysShape`、`rejectShape`.
 - **新增代碼時**: 固定字面之 `E_*` 須同時列入 `src/_diagCodes.mjs` 之 `CODES.WSEMI`、README 之代碼表與 `test/tools/wsemiCodeKit.mjs` 之真實觸發(R-DIAG-01 規則 7).
