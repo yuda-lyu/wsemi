@@ -1,5 +1,4 @@
 import tz from './_tz.mjs'
-import isestr from './isestr.mjs'
 
 
 /**
@@ -43,24 +42,12 @@ import isestr from './isestr.mjs'
  */
 function istimeTZ(v) {
 
-    //check
-    if (!isestr(v)) {
-        return false
-    }
-
-    //check tz
-    if (!tz.checkTZ(v)) {
-        return false
-    }
-
-    //t
-    let t = tz.delTZ(v)
-
     //不需dayjs: 排程第864項起不再於dayjs不可用時拋'invalid dayjs'(timeTZ2past等經dayjs解析者, 有效輸入仍於解析時拋出)
 
-    //checkTZ只收有效偏移('Z'或'±HH:mm'; 排程第864項起, 修前寬鬆收錄者已拒收)
+    //parseTimeTZ只收有效偏移('Z'或'±HH:mm'; 排程第864項起, 修前寬鬆收錄者已拒收)
     //依該時區(固定偏移)逐欄驗證時刻, 不經本機時間往返比對(原以本機時區解析再format比對, 於本機時區之夏令空窗內差1小時而誤判無效; 使用者2026-11-15裁定表〈十四〉, 排程第428項)
-    return tz.isWallTime(t, false)
+    let p = tz.parseTimeTZ(v)
+    return p !== null && !p.withMs
 }
 
 

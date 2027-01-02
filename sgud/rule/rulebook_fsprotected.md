@@ -25,3 +25,19 @@
 - **測試**: `test/fsDeleteCwd.test.mjs`: 真實之刪除只於子行程進行,工作目錄設在自建之夾具內(`test/tools/fsDeleteCwdRunner.mjs`,資料夾同步者為 `test/tools/fsSyncCwdRunner.mjs`;執行前核對工作目錄與全部刪除目標皆在該夾具之下);其他以只記錄之替身.
 - **下游盤點**(2026-12-28,全部自有套件之 `src`、`server`、`test`、`toolg`): 沒有「刪除自己之工作目錄或其上層」之用法.
 - **變更紀錄**: 2026-12-28 新建(破壞性變更第 198 項).
+
+## R-FS-CLEAN-KEEPS-01 `fsCleanFolder` 之保留清單 `opt.keeps`: 給了而無效者於刪除任何項目之前失敗
+
+- **依據**: 使用端需要「清空資料夾而保留剛寫好之結果檔」,各自以列舉後逐項刪除實作,連結、唯讀與失敗之處置不一(2027-01-02 wl2135b,晚於 1.9.137).
+- **規則**:
+  1. 只比第一層項目之全名;保留之項目不取狀態、不刪除,資料夾之內容整個保留.清單內不存在者不算錯,不建立.
+  2. 未給(沒有此自有鍵、值為 `undefined`)＝全部清空,同前;空陣列＝沒有要保留者.繼承而來之 `keeps` 不讀.
+  3. 給了而無效者回 `{ error: 'invalid opt.keeps: must be an array of single names without path separators, not \'.\' or \'..\'' }`(說明字串),**先於路徑檢查、建立資料夾與任何刪除**: `null`、非陣列、元素非字串、空字串、`.`、`..`、含 `/` 或反斜線(不分平台)、讀取拋錯.不得退回全部清空.opt 不是一般物件而帶自有 `keeps` 者(陣列、類別實例)為 `invalid opt: must be a readable object`.
+  4. 每個元素只讀一次,取得副本後才列舉.
+  5. 同名之判定依 R-NAME-FOLD-01: Windows 不分大小寫,macOS 先轉 NFC 再不分大小寫,其他平台逐字.寧可多保留而不誤刪.
+  6. Windows 語意下,清單含不可能存在於磁碟之名稱者(以點或空白結尾、保留裝置名、含控制字元或 `<>:"|?*`、孤立之代理碼元)回 `{ error: 'invalid opt.keeps: must not contain a name that is not allowed on Windows' }`,先於任何狀態之查詢: 此類名稱必為誤給(樣式 `*.json`、未去空白之字串),照規則 1 當成不存在即清除原要保留之項目.字面判定用 `_chkFsWinName`(R-FS-WINNAME-01),冒號另拒.須先取得 path 才能判定平台,故相依缺漏者先得相依之訊息.
+  7. 平台依 `opt.path` 之 `sep`,未提供者依執行平台(有無 `dirname` 皆同);不直接用 `getRule`(它於 path 沒有 `dirname` 時不看 `sep`,而本函數只要求 `join`).
+- **單一實作**: `src/_fsKeepNames.mjs` 之 `readKeeps`、`chkKeepNames`、`genIsKept`;站點 `src/fsCleanFolderCore.mjs`(`fsCleanFolder` 經之).
+- **測試**: `test/fsCleanFolderKeeps.test.mjs`(20 案;`test/tools/fsCleanFolderKeepsCases.mjs`).
+- **已知限制**: ①以 8.3 短名列入者不認(刪除該項目);②清單內之名稱全部不存在時等同全部清空,要求「保留者必須存在」之呼叫端須先自行確認;③posix 上名稱含反斜線之項目不能列入;④逐項刪除後不確認已不存在(R-FS-SAFE-01 規則 20 之範圍外).
+- **變更紀錄**: 2027-01-02 wl2135b 新增;非破壞.

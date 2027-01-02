@@ -6,9 +6,19 @@
 
 ## 索引(哪類查哪檔)
 
-- 1.9.131～1.9.133 之歷輪紀錄 3 段(wc1966、ws1973、ws1708)已移至 `sgud/state/state_rounds_20270101.md`(2027-01-01;只搬移、未改寫).
+- 1.9.131～1.9.134 之歷輪紀錄 4 段(wc1966、ws1973、ws1708、ws2063)已移至 `sgud/state/state_rounds_20270101.md`(2027-01-01、2027-01-02;只搬移、未改寫).
 - 1.9.119～1.9.130 之歷輪紀錄 16 段已移至 `sgud/state/state_rounds_20261230.md`(2026-12-30;只搬移、未改寫;各段之「已知限制」「刻意不做」仍有效,以函數名或代號 Grep 該檔).
 - 較早之歷輪紀錄 54 段已移至 `sgud/state/state_rounds_20261221.md`(只搬移、未改寫;需要某輪之細節時以代號或日期 Grep 該檔,不必整份讀入).
+
+### wl2135b(2027-01-02;接 1.9.137,晚於 1.9.137 之版本起生效):
+
+- **已做**(選項): `rd.REQUIRED`(R-OPT-READER-01 規則 35);`cacheSt.setWithFree` 之 `errInUse`、`htmlDecode` 之 `onlyTerminated`、`getDiagSecrets` 之 `expandPaths` 與 `cookies`、`interp1` 之 `dupX`、`fsCleanFolder` 之 `keeps`、`replaceObj` 之 `useOnce`、`fsBuildWriteStreamText` 之 `atomic`、`fsReadJson` 之 `parse`、`cloneData` 之 `skipUnreadable`、`pmQueue` 之等待與停止、`color.isColor`、六對 `fs*Safe` 之 `useSync`、`chkOrmStr` 之 `empty`、`cvOrmFind` 之 `dateIso`、`chkOrmData` 之 `dateYear`、`pmTimeout` 之 `useResolve`、`fsIsRoot` 之只看寫法(條號見 `rulebook_index.md`;未給者行為不變).
+- **已做**(行為): 刪除後確認項目已不存在(R-FS-SAFE-01 規則 20、21);錯誤代碼收錄 `HPE_*`、`Z_*` 與 ws;磁碟區根之其他寫法判為根(R-FS-ROOT-01);`domDetect` 於送達前尺寸已變者改回時再發一次;外部程序三函數之 `durationMs` 改用單調時鐘;`fsTask` 之失敗交 `opt.funLog`;`opt.funLog` 之回傳以 `pm2resolve` 承接;`timeTZ2ms` 只解析一次;`fsBuildWriteStreamText` 之狀態改為各次 `create` 各有一份(R-FS-WRITE-ATOMIC-STREAM-01 規則 6、7);`getTrace` 對 `opt.onTrace` 之回傳以 `pm2resolve` 承接;`pmQueue` 對只有 `then` 之物件等其落定(R-QUEUE-WAIT-01 規則 10～12).
+- **破壞性變更**: 第 281～285 項(`rulebook_breaking_211on.md`).
+- **測試檔**: 新增 `getOptReaderRequired`、`execCliDuration`、`funLogOutcome`、`wsemipUmd`、`fsDeleteConfirm`、`fsSafeUseSync`、`interp1DupX`、`pmQueueWait`、`domDetectBack` 等,各條之測試檔見其帳本.
+- **已知缺口**: `fsWriteTextAtomic`、`fsWriteBufferAtomic` 沒有 `useSync`(#495);`pmThrottle`、`pmDebounce` 對只有 `then` 之物件未比照 `pmQueue`(#507);`domDetect` 於 `emit` 回調內 `clear()` 者仍發出同一次之 `resize`(#508);各函數自寫之小函數 7 站未合併(#492);診斷出口之打包大小距上限 71 位元組(#501);`fsDownloadFile` 未給 `opt.totalMs` 者沒有整體時限.
+- **待下游配合**: 各新選項之改用與其差異(#496～#500).
+- **最近一次驗證**: Windows 全套 44,260 通過、0 紅(2027-01-02,`src` 與 `test` 定稿後);Linux 容器之 179 檔未以最後之 `src` 重跑(先前受影響之檔 0 紅,另 2 檔因容器沒有瀏覽器或 Linux 版 rollup 而不能跑);變異檢查 30 組 2,462 項全部跑完,存活與逾時皆已處置.
 
 ### wl2135a(2027-01-01;接 1.9.136,晚於 1.9.136 之版本起生效):
 
@@ -17,7 +27,7 @@
 - **已做**(外部程序、檔案): npm、yarn、pnpm 所產生之 `.cmd` 不經 cmd.exe(`src/_execShim.mjs`,R-EXEC-FAIL-01 規則 6b);具名管道寫法與沒有分享名之路徑(R-FS-CWD-01 規則 2);下載就位沿用權限位元(`src/_fsKeepMode.mjs`,R-FS-ATOMIC-05);`fsDownloadFile` 之 `opt.totalMs`;Windows 名稱是否為同一項(R-NAME-FOLD-01 規則 3).
 - **破壞性變更**: 第 270～280 項(`rulebook_breaking_211on.md`).
 - **測試檔**: 新增 `nowMono`、`fsDownloadFileMode`、`optFunLog`、`writeXlsxRows`、`execCliShim` 各 `.test.mjs`.
-- **已知缺口**: `fsDownloadFile` 未給 `opt.totalMs` 者沒有整體時限;`execCli`、`execCliJsonRpc`、`execCliSession` 之 `durationMs` 仍以系統時鐘相減;`fsTask` 之 `report` 不交 `opt.funLog`;單調時鐘於電腦休眠時是否前進因平台而異;自寫之小函數 7 站與既有函數逐值不同,未合併(#492).
+- **已知缺口**: `fsDownloadFile` 未給 `opt.totalMs` 者沒有整體時限;單調時鐘於電腦休眠時是否前進因平台而異;自寫之小函數 7 站與既有函數逐值不同,未合併(#492).
 - **待下游配合**: 顏色字串之測試期望(#489);匯入同名欄(#490).
 - **最近一次驗證**: 2027-01-02(版本 1.9.136,晚於該版之工作樹): Windows 全套 43,552 passing、218 pending、0 failing;Linux 受影響 62 檔 3,932 passing、127 pending、2 failing(容器缺 Linux 版打包程式);eslint 只有既有 1 條;改動行之機械變異檢查全部跑完,存活者皆已補案或證為等價;下游 9 套件另加以假時鐘測試之 7 套件試跑,測試期望須隨升版更新者見「待下游配合」,假時鐘之測試工具已改為兩版皆可用.
 
@@ -39,16 +49,6 @@
 - **已知缺口**: 簽章參數之分隔字元已轉寫(`&amp;`、百分比編碼)者不遮;`fsEnsureBins` 清單檔之網址視為公開資料(#474);`fsWatchFile`、`fsWatchFolder` 略過編輯器暫存檔之判定隨工作目錄之路徑而異(R-FS-CWD-01 已知限制).
 - **待下游配合**: 三個下載套件可改用 `keepHttpHost`(#473).
 - **最近一次驗證**: 2027-01-01(版本 1.9.134,晚於該版之工作樹): Windows 全套 43,168 passing、35 pending、0 failing;Linux 容器跑受影響之 90 檔 4,092 passing、87 pending、0 failing,其後改動所涉之 30 檔再跑 1,849 passing;eslint 只有原有之 `src/index.mjs` 檔尾換行 1 條;變異檢查 635 個,存活者全部補案或判為等價;6 個下游套件以工作樹之 `src` 試跑皆 0 failing.
-
-### ws2063(2026-12-31;接 1.9.133,晚於 1.9.133 之版本起生效):
-
-- **已做**(新公開函數): `fsIsRoot`(是否為磁碟根、分享根,含連結所指;`src/_fsIsRoot.mjs`,R-FS-ROOT-01)、`arrLength`(可用於走訪之長度;R-ARRAY-LENGTH-01)、`foldFileName`(不分大小寫比對檔名;R-NAME-FOLD-01).
-- **已做**(檔案): `fsChkFileTarget` 於 Linux、macOS 對重複分隔字元與 `..` 之判定同實際寫入(R-FS-TARGET-01 規則 10);`fsRenameFolder` 同 Safe 版拒收到不了之新路徑(R-FS-OVERLAP-01 規則 6);紀錄檔略過開頭 1 個 BOM(R-FS-RECORD-01);`winName` 另判最末段之字元(R-CHKPATH-01 規則 6).
-- **已做**(資料、佇列、選項): `queue` 迴圈式派發,大量積壓不再停住(R-QUEUE-YIELD-01 規則 6);陣列長度以屬性描述核對(R-ARRAY-LENGTH-01);`rejectUnknown` 指出第一個未宣告之鍵(R-OPT-READER-01 規則 22);`downloadExcelFileFromData` 夾有無效列者回 `error`;`cloneData`、`getltdtkeys` 較快而結果不變.
-- **已做**(瀏覽器): `domDetect` 之 `emitHide`(R-DOM-DETECT-HIDE-01);`domConvertToPic` 之 `background`(R-DOMPIC-01 規則 5).
-- **破壞性變更**: 第 256～260 項(`rulebook_breaking_211on.md`).
-- **已知缺口**: `fsIsRoot` 讀不到實際位置時回 `false`,用於拒絕破壞性操作者須另以 `fsGetEntryKind` 確認讀得到;`foldFileName` 與 NTFS 之大小寫表不完全相同(判為相同而磁碟為兩檔者,種類見其 JSDoc);未給 `opt.atomic` 之 `fsChkFileTarget` 對最末段之懸空連結仍拒收;`domDetect` 之 `hide` 須由元件庫之指令轉交才用得到(#465);`cloneData` 對帶有自有 `Symbol.toStringTag` 屬性之 `Map`、`Set` 會拋錯(#469,既有).
-- **最近一次驗證**: 2026-12-31,Windows 全套 42,975 通過、0 紅、34 略過;eslint 只有既有之 1 條;Linux 受影響之 96 檔 6,046 通過、231 略過,紅案只有環境限制之 2 檔(缺 Linux 版 rollup、沒有瀏覽器);機械變異 489 項,存活者皆已補案或附等價之理由;下游 6 個套件試跑受影響之測試檔,20 紅皆為訊息之全等比對(#466、#470).
 
 ### `sgud/state/state_時間判斷與轉換.md`(時間字串之判斷與轉換;約 6KB;新增於 2026-11-27)
 

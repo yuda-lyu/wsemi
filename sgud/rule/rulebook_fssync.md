@@ -153,7 +153,7 @@
 
 - **規則**:
   1. fs 寫入類 Core(`fsWriteTextCore`、`fsAppendLineCore`、`fsWriteTextAtomicCore`、`fsCreateFileCore`、`fsRenameFileCore`、`fsRenameFolderCore`、`fsDownloadFileCore`、`fsMergeFilesCore`)推導要建立之上層資料夾,**只經 `src/_fsParentDir.mjs`**,不得用 `getPathParent`(不分平台之字串推導).語意同 Node 之 `path.posix.dirname`／`path.win32.dirname`(Core 不匯入 `path`,R-FS-DEPS-01;自行實作並以隨機路徑與 Node 逐一對拍).
-  2. 選配 `opt.path.dirname` 有函數者以之推導(平台依其 `sep`);未給、無 `dirname`、讀取拋錯者依 `process.platform`(K3);注入之 `dirname` 拋錯依各函數之失敗通道回報.
+  2. 選配 `opt.path.dirname` 有函數者以之推導(平台依其 `sep`;`sep` 未提供或不是字串者依 `process.platform`,2027-01-02 wl2135b,晚於 1.9.137: 原視為非 Windows,使 Windows 上之比較鍵分大小寫、名稱限制不檢查);未給、無 `dirname`、讀取拋錯者依 `process.platform`(K3);注入之 `dirname` 拋錯依各函數之失敗通道回報.
   3. 沒有要建立之資料夾時回 `''`: 上層為本進程工作目錄;Windows 之 UNC 共用根目錄(含 `\\?\C:\`、`\\?\UNC\server\share\`);Windows 之磁碟根(`C:\`、`C:/`,及目前磁碟之根 `\`、`/`;必然已存在,對磁碟根呼叫 `mkdirSync` 回 `EPERM`).Windows 下末段以冒號結尾之路徑沿純字串推導(照 `dirname` 推導會先建出上層,原子寫入且留下 0 位元組之檔).
   4. 純字串函數 `getClearPathName`／`getPathParent`／`getFileName`(公開,前後端皆用,與執行平台無關,`'/'` 與 `'\'` 皆視為分隔字元): UNC(以兩個反斜線起首)保留前置雙反斜線,只有 server 或 server 與 share(`\\?\UNC\` 含其後兩段)者為根並以反斜線結尾;尾端分隔字元(含混用)全部去除,`'/'`、`'\'`、`'C:\'`、`'C:/'` 為根;`getFileName` 對 UNC 之根回最末段、其餘根回根本身.以 `'//'` 起首者仍視為一般路徑收合;以冒號結尾之判定不變.
 - **適用範圍(判準)**: 為寫入、更名、下載、合併而推導上層資料夾並建立之 fs 函數.

@@ -41,6 +41,7 @@ let call = Function.prototype.call
 let hasOwn = call.bind(Object.prototype.hasOwnProperty)
 let toTag = call.bind(Object.prototype.toString)
 let getTimeOf = call.bind(Date.prototype.getTime)
+let toISO = call.bind(Date.prototype.toISOString)
 let oursAdd = call.bind(WeakSet.prototype.add)
 let oursHas = call.bind(WeakSet.prototype.has)
 let charCode = call.bind(String.prototype.charCodeAt)
@@ -157,6 +158,7 @@ let R = {
     type: 'unsupported value type',
     num: 'number is not finite',
     date: 'invalid Date',
+    dateYear: 'Date year is out of range 0000-9999',
     arrVal: 'array value is not supported, use $in',
     emptyOp: 'empty operator object',
     emptyDoc: 'empty condition',
@@ -405,12 +407,21 @@ let chkStr = (s) => {
     }
 }
 
-//dateOut, 有效Date之複本
-let dateOut = (ms) => {
+//dateOut, 有效Date之複本, c.dateIso為true者為其ISO字串(UTC, 'YYYY-MM-DDTHH:mm:ss.sssZ')
+//  西元0000~9999年者恆為24字元, 字典序即時間序; 其外者帶正負號與6位數年份(27字元)而字典序與時間序顛倒, 以字串比較之後端會回傳錯誤之列, 故拒收
+let dateOut = (c, ms) => {
     if (isNaNum(ms)) {
         fail(R.date)
     }
-    return new NewDate(ms)
+    let d = new NewDate(ms)
+    if (!c.dateIso) {
+        return d
+    }
+    let s = toISO(d)
+    if (s.length !== 24) {
+        fail(R.dateYear)
+    }
+    return s
 }
 
 //scalar, 純量: 字串、有限數字(含-0)、布林、有效Date; null依allowNull
@@ -439,7 +450,7 @@ let scalar = (c, v, allowNull) => {
     case 'object': {
         let ms = timeOf(v)
         if (ms !== undefined) {
-            return dateOut(ms)
+            return dateOut(c, ms)
         }
         return fail(`${R.type} [${kind(v)}]`)
     }
@@ -535,7 +546,7 @@ let chkField = (c, v) => {
         let ms = timeOf(v)
         if (ms !== undefined) {
             spend(c)
-            return dateOut(ms)
+            return dateOut(c, ms)
         }
         if (isArray(v)) {
             fail(R.arrVal)
@@ -611,9 +622,27 @@ let chkDoc = (c, obj, depth, top) => {
     return out
 }
 
-//getLimits, 上限(opt只可下調; 值須為正整數, 鍵須為已知之上限名, 否則拋invalid opt)
+//readOptKey, 只讀opt之自有資料屬性(以屬性描述子, 同find側之紀律): 不受繼承值影響, 存取器不被呼叫; 無此鍵者回undefined
+let readOptKey = (opt, k) => {
+    let d
+    try {
+        d = getDesc(opt, k)
+    }
+    catch (err) {
+        throw new Error(`invalid opt: can not read option [${k}]`)
+    }
+    if (d === undefined) {
+        return undefined
+    }
+    if (!hasOwn(d, 'value')) {
+        throw new Error(`invalid opt: accessor option [${k}] is not allowed`)
+    }
+    return d.value
+}
+
+//getLimits, 上限(opt只可下調; 值須為正整數, 鍵須為已知之上限名, 否則拋invalid opt)與dateIso(須為布林; 有給該鍵者才讀取)
 let getLimits = (opt) => {
-    let lim = { maxDepth: DEF.maxDepth, maxList: DEF.maxList, maxIn: DEF.maxIn, maxNodes: DEF.maxNodes, maxKey: DEF.maxKey }
+    let lim = { maxDepth: DEF.maxDepth, maxList: DEF.maxList, maxIn: DEF.maxIn, maxNodes: DEF.maxNodes, maxKey: DEF.maxKey, dateIso: false }
     if (opt === undefined || opt === null) {
         return lim
     }
@@ -627,31 +656,19 @@ let getLimits = (opt) => {
     catch (err) {
         throw new Error('invalid opt: can not read opt')
     }
+    let hasIso = false
     for (let i = 0; i < keys.length; i++) {
-        //含Symbol鍵與不可列舉鍵: 凡自有鍵非上限名者皆為未知之選項
+        //含Symbol鍵與不可列舉鍵: 凡自有鍵非已知名稱者皆為未知之選項
         let k = keys[i]
         if (typeof k !== 'string' || !hasOwn(lim, k)) {
             throw new Error(`invalid opt: unknown option [${typeof k === 'string' ? clean(k, 30) : 'symbol'}]`)
         }
+        hasIso = hasIso || k === 'dateIso'
     }
     let names = ['maxDepth', 'maxList', 'maxIn', 'maxNodes', 'maxKey']
     for (let i = 0; i < names.length; i++) {
-        //只讀自有資料屬性(以屬性描述子, 同find側之紀律): 不受繼承值影響, 存取器不被呼叫
         let k = names[i]
-        let d
-        try {
-            d = getDesc(opt, k)
-        }
-        catch (err) {
-            throw new Error(`invalid opt: can not read option [${k}]`)
-        }
-        if (d === undefined) {
-            continue
-        }
-        if (!hasOwn(d, 'value')) {
-            throw new Error(`invalid opt: accessor option [${k}] is not allowed`)
-        }
-        let v = d.value
+        let v = readOptKey(opt, k)
         if (v === undefined) {
             continue
         }
@@ -659,6 +676,13 @@ let getLimits = (opt) => {
             throw new Error(`invalid opt: ${k} must be a positive integer`)
         }
         lim[k] = v < DEF[k] ? v : DEF[k]
+    }
+    let iso = hasIso ? readOptKey(opt, 'dateIso') : undefined
+    if (iso !== undefined) {
+        if (typeof iso !== 'boolean') {
+            throw new Error('invalid opt: dateIso must be a boolean')
+        }
+        lim.dateIso = iso
     }
     return lim
 }
@@ -687,7 +711,9 @@ let getLimits = (opt) => {
  *
  * 8. 上限(opt只可下調，不可放寬)：邏輯巢狀深度32、$and/$or長度1000、$in/$nin長度10000、節點總數100000(條件物件、運算子物件、純量各計1)、欄名128
  *
- * 錯誤一律為同步拋出之Error('invalid find: 原因 at [路徑]')，不回顯值(鍵名為路徑之一部分，限30字元並以?取代控制字元、格式字元與方括號)；走訪中任何例外(含呼叫端之getter、Proxy陷阱、Symbol.toStringTag getter)一律轉為此格式，不轉述呼叫端之錯誤訊息，描述子陷阱拋錯、存取器與不可列舉屬性之路徑含該屬性鍵或元素索引；可重入。opt須為物件、null或未給，僅可含下列五個鍵(自有資料屬性)，設定錯誤另拋Error('invalid opt: 原因')。
+ * 9. opt.dateIso為true時，複本內之Date一律換成其UTC之ISO字串(Date.prototype.toISOString，如'2026-01-02T03:04:05.678Z')，供以JSON存值、以字串比較之後端使用；年份不在0000至9999者，其ISO字串之字典序與時間序不一致，拋出'invalid find: Date year is out of range 0000-9999 at [路徑]'。條件內原為字串者不變，無法與換成之字串區分
+ *
+ * 錯誤一律為同步拋出之Error('invalid find: 原因 at [路徑]')，不回顯值(鍵名為路徑之一部分，限30字元並以?取代控制字元、格式字元與方括號)；走訪中任何例外(含呼叫端之getter、Proxy陷阱、Symbol.toStringTag getter)一律轉為此格式，不轉述呼叫端之錯誤訊息，描述子陷阱拋錯、存取器與不可列舉屬性之路徑含該屬性鍵或元素索引；可重入。opt須為物件、null或未給，僅可含下列六個鍵(自有資料屬性)，設定錯誤另拋Error('invalid opt: 原因')。
  *
  * 已知限制：判定內部標籤須讀Symbol.toStringTag，可能執行呼叫端之Proxy陷阱或getter(例外一律轉為invalid find)；Proxy無法穿透，非空位置之Proxy包住原型被改之品牌物件視同其經陷阱暴露之條件物件；無法觀察品牌者(含私有欄位之類別實例與AbortController等宿主物件改原型為null、自有鍵為純量constructor之Promise)不被辨出；品牌檢查先以一次結構化複製(structuredClone)證明被記錄之條件物件皆非品牌物件，環境無可用之該全域、字串總長逾400萬碼元或樹內含Proxy時改逐物件探針(每物件約50微秒，含Proxy之近節點上限輸入可達數秒)，且無可用之該全域時無法辨出空Proxy；被判為品牌物件而reject者，其內部資料(Map/Set之項目、ArrayBuffer之位元組)可能被複製讀取一次，成本不受節點預算約束；Proxy之ownKeys結果於引擎內先被完整具現化，其成本不受節點預算約束；共享參照(同一物件出現於多處)每出現一次即各讀各檢各複製，節點數亦逐次計入
  *
@@ -702,6 +728,7 @@ let getLimits = (opt) => {
  * @param {Integer} [opt.maxIn=10000] 輸入$in/$nin長度上限整數，只可下調，預設10000
  * @param {Integer} [opt.maxNodes=100000] 輸入節點總數上限整數，只可下調，預設100000
  * @param {Integer} [opt.maxKey=128] 輸入欄名長度上限整數，只可下調，預設128
+ * @param {Boolean} [opt.dateIso=false] 輸入是否將複本內之Date換成ISO字串布林值，見第9點，非布林者拋出錯誤，預設false
  * @returns {Object} 回傳全新之null原型條件物件，無自有鍵代表全部
  * @throws {Error} 不合白名單者拋出Error('invalid find: 原因 at [路徑]')，opt錯誤者拋出Error('invalid opt: 原因')
  * @example
@@ -715,6 +742,9 @@ let getLimits = (opt) => {
  * let r = cvOrmFind({ name: 'a', age: { $gt: 20, $in: [21, 22] }, $or: [{ g: 'A' }, { g: null }] })
  * console.log(Object.getPrototypeOf(r), Object.keys(r))
  * // => null [ 'name', 'age', '$or' ]
+ *
+ * console.log(cvOrmFind({ t: new Date('2026-01-02T03:04:05.678Z') }, { dateIso: true }).t)
+ * // => 2026-01-02T03:04:05.678Z
  *
  * try {
  *     cvOrmFind({ name: { $regex: 'a' } })
@@ -740,7 +770,7 @@ function cvOrmFind(find, opt) {
 
     //c, 單次呼叫之狀態(無模組層可變狀態)
     //ob/pa/op/nt為走訪中記錄之條件物件、其路徑、是否運算子物件與筆數, 供走訪完畢後之品牌檢查使用
-    let c = { nodes: 0, path: null, maxDepth: lim.maxDepth, maxList: lim.maxList, maxIn: lim.maxIn, maxNodes: lim.maxNodes, maxKey: lim.maxKey, chars: 0, ob: setProto([], null), pa: setProto([], null), op: setProto([], null), nt: 0 }
+    let c = { nodes: 0, path: null, maxDepth: lim.maxDepth, maxList: lim.maxList, maxIn: lim.maxIn, maxNodes: lim.maxNodes, maxKey: lim.maxKey, dateIso: lim.dateIso, chars: 0, ob: setProto([], null), pa: setProto([], null), op: setProto([], null), nt: 0 }
 
     try {
         if (find === undefined) {

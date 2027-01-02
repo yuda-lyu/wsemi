@@ -4,6 +4,7 @@ import assert from 'assert/strict'
 import { spawnSync } from 'child_process'
 import { fileURLToPath, pathToFileURL } from 'url'
 import fsGetAbsPath from '../src/fsGetAbsPath.mjs'
+import fsChkFileTarget from '../src/fsChkFileTarget.mjs'
 import { makeLink, removeSandbox } from './tools/linkSandbox.mjs'
 
 
@@ -272,6 +273,33 @@ describe(`fsGetAbsPath`, function() {
             }
             assert.equal(n, list.length)
         })
+
+    })
+
+    //JSDoc之說明: 轉換後字面可能已改變, 寫檔者須先以原字串判定再轉換
+    describe(`先以fsChkFileTarget判定原字串再轉換(JSDoc範例)`, function() {
+
+        let toTarget = (fp) => {
+            let msg = fsChkFileTarget(fp, 'fp')
+            return msg === '' ? { success: fsGetAbsPath(fp) } : { error: msg }
+        }
+
+        it(`可寫入者回傳絕對路徑`, function() {
+            assert.deepEqual(toTarget('./tags_none.json'), { success: isWin ? path.join(cwd, 'tags_none.json') : join(cwd, './tags_none.json') })
+        })
+
+        for (let fp of ['./tags_none.json/.', './tags_none.json/', ...(isWin ? ['\\\\a', 'a.json.', 'a.json '] : [])]) {
+            it(`不是檔案之寫法於轉換前即拒收: ${JSON.stringify(fp)}`, function() {
+                assert.deepEqual(toTarget(fp), { error: 'invalid fp: must be a file path' })
+            })
+        }
+
+        if (isWin) {
+            it(`Windows: 轉換後才判定者已看不出(對照)`, function() {
+                assert.equal(fsChkFileTarget(fsGetAbsPath('./tags_none.json/.'), 'fp'), '')
+                assert.equal(fsGetAbsPath('\\\\a'), `${path.parse(cwd).root}a`)
+            })
+        }
 
     })
 

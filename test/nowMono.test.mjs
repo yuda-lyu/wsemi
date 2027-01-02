@@ -163,7 +163,7 @@ describe(`nowMono`, function() {
 
     }
 
-    it(`should have Date.now() in src only for a time of day, a temporary name, a reported duration, or a comparison with a file time or a time recorded by another process`, function() {
+    it(`should have Date.now() in src only for a time of day, a temporary name, or a comparison with a file time or a time recorded by another process`, function() {
         //允許之站點以各檔次數釘住: 新增Date.now()者須先判定是否用於判斷經過多久(是者改用_nowMono.mjs)
         let allow = {
             '_fsSafe.mjs': 1, //暫存檔名
@@ -171,9 +171,6 @@ describe(`nowMono`, function() {
             '_nowMono.mjs': 1, //無performance.now時之退路
             '_watchHold.mjs': 1, //與檔案修改時間比對
             'domDrag.mjs': 1, //無performance.now時之退路
-            'execCli.mjs': 7, //回報之耗時durationMs
-            'execCliJsonRpc.mjs': 5, //同上
-            'execCliSession.mjs': 2, //同上
             'fsEnsureBinsCore.mjs': 4, //與檔案修改時間、他程序寫入鎖內之時刻比對
             'genClockTZ.mjs': 1, //時刻
         }

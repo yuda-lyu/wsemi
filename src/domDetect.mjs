@@ -165,8 +165,9 @@ function isShown(s) {
 //  尺寸為0時差值必超過容許誤差而使基準歸0, 故由隱藏恢復顯示時必發出
 //  有給getBase時比較基準改為使用端目前套用之尺寸(例如圖表目前寬高), 故掛載時尺寸已一致者不發出, 且與偵測器之回報次序無關
 //  onReobserve為延後發出因元素已不被繪製而略過時, 請觀察層重新觀察目前元素並登記等待之函數(輪詢模式不需要, 下一次取樣即重新比較)
+//  onRecheck為延後發出送達時元素尺寸已與所報者不同時, 請觀察層使該元素於下一幀必回報一次之函數(輪詢模式不需要, 同上)
 //  col為呼叫端建立之收集器(optVal.defer()), 由呼叫端於createCore回傳後(opt之最後一次讀取之後)col.flush(opt)
-function createCore(ev, opt, onReobserve, col) {
+function createCore(ev, opt, onReobserve, onRecheck, col) {
 
     //tolerancePixel, toleranceBounce
     let tolerancePixel = getTolerancePixel(col, opt)
@@ -209,6 +210,8 @@ function createCore(ev, opt, onReobserve, col) {
     let seqPost = 0 //已處理(發出, 或因尺寸0、不被繪製、使用端已同步而不發出)之最新序號
     let sShown = null //最近一次可見之量測, 未曾可見或已通知未顯示者為null(只供emitHide)
     let timerHide = null //待發出hide之計時器
+    let sSeen = null //延後發出送達時元素之尺寸, 與所報者不同時才記錄, 至再判定為變化時清除(見noteMoved)
+    let nMoved = 0 //連續於送達時尺寸與所報者不同之次數
 
     //readBase, 比較基準: 有給getBase時取其回傳(該軸非數字表示該軸不比較, 例如固定寬度), 否則為sb
     //  pending為判定變化時: 有給getBase且尚有未處理之延後發出者, 使用端尺寸將被其更新, 故比較之軸改以其量測(sb)比較;
@@ -311,6 +314,54 @@ function createCore(ev, opt, onReobserve, col) {
             onReobserve()
         }
         noteHide(false) //不等重新觀察之回報: 舊版Safari對0尺寸之新觀察不回報
+    }
+
+    //noteMoved, 延後發出送達時元素尺寸已與所報者不同(自量測至發出之間又改變)者, 使其後之量測另與送達時之尺寸比較:
+    //  監聽器讀到的是當下之尺寸, 若於下一次量測前改回所報者, 相對比較基準(sb)為未變, ResizeObserver亦不回報(上次回報之尺寸未變), 使用端即停在其所讀到之尺寸
+    //  故記錄送達時之尺寸, 並請觀察層使下一幀必回報一次; 有給getBase者比較基準即使用端之尺寸, 只須使其再比較
+    //  比較基準不改為送達時之尺寸: 停在該尺寸者, 所報之尺寸仍為過期, 須照常再發出一次
+    //  之後已再判定變化者(sb非此次量測)由該次發出處理
+    //  連續RUN_MAX次皆如此而其間量得之尺寸未再改變者不再處理, 使監聽器互相改變尺寸者不因此無止盡
+    let noteMoved = (snew, p, seq) => {
+        if (sb !== snew) {
+            return
+        }
+        let s = measure(p, getSize)
+        if (s.width === snew.width && s.height === snew.height) {
+            nMoved = 0
+            return
+        }
+        if (trace) {
+            trace('moved', { seq, width: s.width, height: s.height })
+        }
+
+        //cleared, 觀察回調或getSize內可能呼叫clear, 其後不得再重新觀察
+        if (cleared) {
+            return
+        }
+        nMoved++
+        if (nMoved > RUN_MAX) {
+            return
+        }
+        if (!getBase) {
+            sSeen = s
+        }
+        if (onRecheck) {
+            onRecheck(p)
+        }
+    }
+
+    //judgeBack, 未判定為變化而有送達時之尺寸者, 改與其比較; 容許誤差內之差依該軸目前之判定狀態(見judgeAxis), 不更動之
+    let judgeBack = (seen, snew) => {
+        let j = (key) => {
+            let s = bounce[key]
+            let dAxis = Math.abs(seen[key] - snew[key])
+            return dAxis > tolerancePixel || (dAxis > 0 && s.n < toleranceBounce && s.m < RUN_MAX)
+        }
+        return {
+            d: { dw: seen.width - snew.width, dh: seen.height - snew.height },
+            q: { cw: j('width'), ch: j('height') },
+        }
     }
 
     //noteShown, noteHide, 於每次量測後記錄可見與否, 由可見變為未顯示(尺寸任一維為0、移出頁面或取不到元素)時發出一次hide; 只於emitHide為true時作用, 不影響其他事件
@@ -420,6 +471,14 @@ function createCore(ev, opt, onReobserve, col) {
                 }
                 sm = mode(d, q)
             }
+            if (!sync) {
+                noteMoved(snew, p, seq)
+
+                //cleared, 同noteMoved內所述, 該次亦不發出
+                if (cleared) {
+                    return
+                }
+            }
         }
 
         //trace, 於派發前通知: 監聽器拋錯時(非sync之派發會中斷)仍已通知
@@ -461,7 +520,8 @@ function createCore(ev, opt, onReobserve, col) {
     }
 
     //fire, 於ResizeObserver回呼內同步發出(inSync)或延後發出
-    //  延後發出各自一個task: 前一個監聽器於microtask之DOM異動(如Vue之非同步更新)於下一個發出前已套用, 且監聽器不集中於同一個task; 發出前之確認只需樣式(domIsRendered, 只計算樣式不讀外框), 故不因此強制重排
+    //  延後發出各自一個task: 前一個監聽器於microtask之DOM異動(如Vue之非同步更新)於下一個發出前已套用, 且監聽器不集中於同一個task
+    //  發出前之確認只需樣式(domIsRendered, 只計算樣式不讀外框); sync為false者確認後另量測一次(noteMoved), 版面於量得後已被更動者因此至多多一次強制重排, 未更動者無
     let inSync = false
     let fire = (sold, snew, sm, p, seq) => {
         if (inSync) {
@@ -542,6 +602,11 @@ function createCore(ev, opt, onReobserve, col) {
             cw: judgeAxis('width', d.dw, d.bw, stepWidth),
             ch: judgeAxis('height', d.dh, d.bh, stepHeight),
         }
+        let seen = sSeen
+        let back = !q.cw && !q.ch && seen !== null && isShown(snew)
+        if (back) {
+            ({ d, q } = judgeBack(seen, snew))
+        }
         if (!q.cw && !q.ch) {
             if (trace) {
                 trace('check', { source, found: true, width: snew.width, height: snew.height, changed: false, seq: null })
@@ -549,9 +614,15 @@ function createCore(ev, opt, onReobserve, col) {
             return
         }
 
-        //sold, sb
-        let sold = sb
+        //nMoved, 量得之尺寸確有改變者重新計次
+        if (snew.width !== sb.width || snew.height !== sb.height) {
+            nMoved = 0
+        }
+
+        //sold, sb, 改回所報之尺寸者以送達時之尺寸為sold
+        let sold = back ? seen : sb
         sb = snew
+        sSeen = null
 
         //deliver, 判定為變化之check事件於交付前通知, 使其先於同步發出之emit事件
         seqCheck++
@@ -624,7 +695,7 @@ function domDetectByPolling(f, opt = {}) {
     //ev, core
     let ev = evem()
     let col = optVal.defer()
-    let core = createCore(ev, opt, undefined, col)
+    let core = createCore(ev, opt, undefined, undefined, col)
 
     //timeInterval, 其後opt無其他讀取, 於此flush
     let timeInterval = getTimeInterval(col, opt)
@@ -674,9 +745,15 @@ function domDetectByObserver(f, opt = {}) {
     //ev, core
     //  延後發出略過時重新觀察目前元素, 並依[尺寸為0時等待DOM變動]登記等待(最新量測已歸0), 不依賴重新觀察之首次回報(舊版Safari對0尺寸之新觀察不回報)
     let ev = evem()
+    //  送達時尺寸已與所報者不同者只重新觀察content-box, 使下一幀必回報一次; border-box之觀察不動, 尺寸變為0時仍由其回報(理由同上)
     let core = createCore(ev, opt, () => {
         reobserve()
         updateWaiting()
+    }, (p) => {
+        if (p === ele) {
+            roContent.unobserve(ele)
+            roContent.observe(ele)
+        }
     }, col)
 
     //createCore已讀完opt之其餘鍵, 於此flush
@@ -849,11 +926,13 @@ function domDetectByObserver(f, opt = {}) {
  *
  * 瀏覽器支援ResizeObserver與MutationObserver時以其偵測(即時且閒置時不耗資源)，否則退回定期輪詢，兩者之比較規則與事件相同：以比較用尺寸(預設offsetWidth、offsetHeight)與比較基準之差超過容許誤差即發出，比較基準預設為上次發出事件時之尺寸，故緩慢之連續小變化累積超過容許誤差亦會發出；容許誤差內之變化亦照常發出(同向逐px之變化如動畫或拖曳之末段不被略過)，惟為阻斷使用端於事件內改變尺寸所形成之回授，某軸之量測來回跳動(相鄰兩次量測之變化方向連續反向)達toleranceBounce次後，該軸容許誤差內之變化不再發出，直到該軸出現同向變化或超過容許誤差，且某軸容許誤差內之同向變化連續發出10次後，不再發出容許誤差內之同向變化，直到該軸反向或超過容許誤差(持續之逐px變化於下一次即累積超過容許誤差而照發，單向回授則至此中斷)；尺寸為0(隱藏或移出DOM)不發出，由隱藏恢復顯示時會發出，首次取得非0尺寸時會發出；延後發出(非同步、節流或refresh)時，發出前元素已不被繪製(移出頁面，或自身或祖先為display:none)者不發出，待其再顯示時重新比較(同由隱藏恢復顯示，sold為0、smode兩軸為'larger')，此確認只計算樣式而不讀外框，故元素仍被繪製而尺寸於空檔內縮為0者照發；sync為true時refresh與節流之後續發出仍為延後發出，其量測早於已處理之事件者不發出
  *
+ * 延後發出之待送期間尺寸又改變：事件於量得尺寸後約1毫秒(節流之後續發出亦同)才送達，監聽器於送達時讀到之當下尺寸可與事件所報者(snew)不同，其後停在該尺寸或改為其他尺寸者，依上述規則再發出；改回所報之尺寸者亦再發出一次，其sold為送達時之尺寸，使依當下尺寸排版之使用端不停在中間之尺寸。有給getBase者依使用端尺寸判定，已套用事件所報之尺寸者不再發出；與送達時尺寸之差在容許誤差內者依toleranceBounce，給0者不發出；每次送達時皆與所報者不同而其後皆改回、其間未量得其他尺寸者，最多連續再發出10次；監聽器於事件內改變所監聽元素之尺寸者不屬此情形。為此延後發出前另量測一次當下尺寸，同頁有多個偵測器而其監聽器改變版面者，每個事件至多因此多一次強制重排(監聽器本來即讀取尺寸者不增加)；opt.sync為true者不適用，不另量測
+ *
  * 元素尺寸為0(未顯示)時：寬或高任一為0即視為未顯示(含自身或祖先為display:none，或只有高度為0之空元素)，visibility:hidden者仍有尺寸而視為顯示；一開始即未顯示者不發出任何事件，至顯示後才發出第一次；由顯示變為未顯示時不發出resize與resizeWithWindow，須得知者給opt.emitHide為true而監聽hide事件；未顯示期間尺寸或視窗改變皆不發出；再顯示時即使尺寸與隱藏前相同仍發出一次，其sold為未顯示時之量測(display:none者寬高皆為0，只有一軸為0者另一軸為當時之值)，而非隱藏前之尺寸；有給getBase者依使用端尺寸比較，再顯示時尺寸相同即不發出
  *
  * 元素可取不到、中途消失或重建為新節點：取不到、不在頁面中或尺寸為0時，於DOM變動時重新以f取得元素並改觀察之。行內元素(display:inline)ResizeObserver不回報，該偵測器改以定期量測，元素自身隱藏(display:none，如v-show)期間亦持續，顯示後即可量得；是否為行內於取得元素、ResizeObserver回報、定期量測及元素插入或移出頁面時判定
  *
- * 事件內容：sold為上次判定變化時之量測，snew為本次量測(另含width、height為比較用尺寸)，smode為寬與高相對比較基準之變化方向('larger'、'smaller'或'')，僅該軸判定為變化時(超過容許誤差，或容許誤差內且未因回授而停止)給方向，否則為''，有給getBase者延後發出時依發出當下與使用端尺寸之比較重給，ele為元素；from為'window'之事件無ele，其snew為最新量測，其中視窗尺寸取事件當下之值，其smode寬與高恆為''(視窗事件不代表元素尺寸變化，且最新量測與比較基準之差必在容許誤差內)；視窗事件於最新量測之任一維為0(隱藏、移出頁面、取不到元素、尚未量得尺寸，或寬高其一為0之元素)，或元素當下不被繪製(例如媒體查詢隨視窗改變而隱藏)時不發出，與dom事件之規則一致
+ * 事件內容：sold為上次判定變化時之量測(待送期間改變又改回而再發出者為前次送達時之量測)，snew為本次量測(另含width、height為比較用尺寸)，smode為寬與高相對比較基準之變化方向('larger'、'smaller'或'')，僅該軸判定為變化時(超過容許誤差，或容許誤差內且未因回授而停止)給方向，否則為''，有給getBase者延後發出時依發出當下與使用端尺寸之比較重給，ele為元素；from為'window'之事件無ele，其snew為最新量測，其中視窗尺寸取事件當下之值，其smode寬與高恆為''(視窗事件不代表元素尺寸變化，且最新量測與比較基準之差必在容許誤差內)；視窗事件於最新量測之任一維為0(隱藏、移出頁面、取不到元素、尚未量得尺寸，或寬高其一為0之元素)，或元素當下不被繪製(例如媒體查詢隨視窗改變而隱藏)時不發出，與dom事件之規則一致
  *
  * hide事件(opt.emitHide為true者)：元素由顯示變為未顯示(寬或高變為0，含自身或祖先為display:none、移出頁面、f取不到元素、換成未顯示之新節點)時發出一次，內容為{ sold, snew, ele }，sold為最近一次顯示時之量測，snew為變為未顯示時之量測(display:none、移出頁面者皆為0，只有一軸為0者另一軸為當時之值)，ele為元素(取不到者為null)；一開始即未顯示者未曾顯示故不發出，未顯示期間尺寸或視窗改變亦不發出，因此[由有尺寸變為0]會收到hide，[一直為0而視窗已縮放]則不會；其後再顯示時必發出resize(sold為0)，f取不到元素後再取得同尺寸之元素者亦同，惟有給getBase者仍依使用端尺寸比較，須於hide事件內使getBase改回傳0，再顯示時才會發出；預設延後發出，發出前又量得顯示者取消，opt.sync為true且由ResizeObserver回報者於其回呼內同步發出；不受opt.throttle節流，節流中待發出之resize於hide發出後不再補發
  *
@@ -867,16 +946,16 @@ function domDetectByObserver(f, opt = {}) {
  * @param {Integer} [opt.timeInterval=20] 輸入定期偵測時間整數，單位毫秒，用於輪詢模式與行內元素，須為1至2147483647(計時器上限)之有效整數(可為數字字串)，非預期之輸入(0、負數、小數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給而改用預設，不報錯、不夾至上限，預設20
  * @param {Integer} [opt.tolerancePixel=1] 輸入容許誤差整數，單位px，差值不超過此值之變化為容許誤差內之變化(是否發出見toleranceBounce)，可給0表示任何變化皆發出(無回授之阻斷)，須為不小於0之有效整數(可為數字字串)，非預期之輸入(負數、小數、Infinity、超出安全整數範圍、'0x10'、包裝物件等)視為未給而改用預設，不報錯(給Infinity不代表任何變化皆不發出)；欲幾乎不發出任何變化者請給足夠大之有限整數並將toleranceBounce給0，預設1
  * @param {Integer} [opt.toleranceBounce=3] 輸入容許誤差內來回跳動之次數整數，容許誤差內之變化照常發出，惟某軸相鄰兩次量測(同一元素之前後兩次可見量測，元素換新、取不到或隱藏後重新計數)之變化方向連續反向達此次數後(視為使用端於事件內改變尺寸所形成之回授)，該軸容許誤差內之變化不再發出，直到該軸出現同向變化或超過容許誤差；另某軸容許誤差內之同向變化連續發出10次後，不再發出容許誤差內之同向變化，直到該軸反向或超過容許誤差(阻斷單向回授)；給0表示容許誤差內之變化一律不發出(舊版行為)，須為不小於0之有效整數(可為數字字串)，非預期之輸入(負數、小數、Infinity、超出安全整數範圍、'0x10'、包裝物件等)視為未給而改用預設，不報錯(給Infinity不代表不阻斷回授，單向回授之連續發出上限10次不可關閉)，預設3
- * @param {Boolean} [opt.sync=false] 輸入是否於ResizeObserver回呼內同步發出事件布林值，true時使用端可於瀏覽器繪製前更新版面(例如圖表重繪)，僅ResizeObserver模式有效，預設false
+ * @param {Boolean} [opt.sync=false] 輸入是否於ResizeObserver回呼內同步發出事件布林值，true時使用端可於瀏覽器繪製前更新版面(例如圖表重繪)，僅ResizeObserver模式有效，輪詢模式仍為延後發出，惟給true者於兩種模式皆不處理延後發出之待送期間改變又改回者(見上)，預設false
  * @param {Boolean} [opt.watchIdentity=false] 輸入元素可見時是否仍於DOM變動時重新取得元素布林值，f可能於舊元素仍可見時改回傳另一元素者給true，僅ResizeObserver模式有效，預設false
- * @param {Function} [opt.getSize=null] 輸入比較用尺寸函數，傳入元素，回傳{width,height}，供依內容區或特定量測方式繪製之使用端(例如圖表依clientWidth扣除padding)，給予時只改padding、元素內出現或消失捲軸等外框不變之變化亦會發出，回傳非數字或拋錯(含回傳拒絕中之Promise)之軸視為0(不發出)，預設null表示使用offsetWidth、offsetHeight
+ * @param {Function} [opt.getSize=null] 輸入比較用尺寸函數，傳入元素，回傳{width,height}，供依內容區或特定量測方式繪製之使用端(例如圖表依clientWidth扣除padding)，給予時只改padding、元素內出現或消失捲軸等外框不變之變化亦會發出，每次量測呼叫一次，opt.sync非true者延後發出前另呼叫一次，回傳非數字或拋錯(含回傳拒絕中之Promise)之軸視為0(不發出)，預設null表示使用offsetWidth、offsetHeight
  * @param {Function} [opt.getBase=null] 輸入比較基準函數，回傳使用端目前套用之尺寸{width,height}，該軸非數字(含拋錯、回傳拒絕中之Promise)表示該軸不比較(例如固定寬度)，給予時以其取代上次發出事件時之尺寸，故掛載時尺寸已一致者不發出(其後事件之sold於首次判定變化前為0)，由隱藏恢復顯示時若與使用端尺寸相同亦不發出；使用端須於事件內套用新尺寸(getBase之回傳隨之更新)，否則之後每次回報皆判定為變化而發出，預設null
  * @param {Integer} [opt.throttle=0] 輸入節流時間整數，單位毫秒，首次立即發出，其後每throttle毫秒至多發出一次並以最後一次之量測發出(其sold為最後一次判定變化前之量測，可能未曾發出)，clear時取消待發出者，僅作用於元素尺寸之事件(resize與from為'dom'之resizeWithWindow)，視窗事件不節流，須為1至2147483647(計時器上限)之有效整數(可為數字字串)，非預期之輸入(0、負數、小數、Infinity、超過2147483647、'0x10'、包裝物件等)視為未給而改用預設0，不報錯、不夾至上限，預設0表示不節流
  * @param {Boolean} [opt.emitHide=false] 輸入元素由顯示變為未顯示時是否另發出hide事件布林值(見上)，須恰為true才生效，預設false
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.timeInterval、opt.tolerancePixel、opt.toleranceBounce、opt.throttle為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Boolean} [opt.logDetail=false] 輸入監聽器拋錯之通報(無error監聽者時)輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，建立時取快照，預設false(只輸出固定詞彙與安全摘要)
  * @param {Function} [opt.funLog=null] 輸入警告與診斷之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，監聽器拋錯之通報(無error監聽者時)以(label, { errType, errCode? }, detail)呼叫(同getDiag)；給予時皆只交給它而不寫console，未給則警告用console.warn、通報用console.error，預設null
- * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於偵測器內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'check'時為每次量測與比較(含source為量測來源：'poll'輪詢、'observer'ResizeObserver回報、'inline'行內元素之定期量測、'refresh'；found為是否取得元素；width、height為比較用尺寸，取不到元素時為0；changed為是否判定為變化而交付發出；seq為判定為變化之序號，否則null)，'emit'時為即將發出resize事件(含seq、width、height，deferred為是否延後發出)，'skip'時為判定為變化而不發出(含seq，reason為'stale'已處理較新之量測、'zero'尺寸為0、'hidden'延後發出前元素已不被繪製、'base'延後發出前與getBase之尺寸已一致)，'inline'時為行內元素之定期量測開始或停止(含on)，'hide'時為即將發出hide事件(含deferred，僅opt.emitHide為true時)；節流期間併入後續發出之判定無emit或skip事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，clear後不再呼叫，預設null
+ * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於偵測器內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；type為'check'時為每次量測與比較(含source為量測來源：'poll'輪詢、'observer'ResizeObserver回報、'inline'行內元素之定期量測、'refresh'；found為是否取得元素；width、height為比較用尺寸，取不到元素時為0；changed為是否判定為變化而交付發出；seq為判定為變化之序號，否則null)，'emit'時為即將發出resize事件(含seq、width、height，deferred為是否延後發出)，'skip'時為判定為變化而不發出(含seq，reason為'stale'已處理較新之量測、'zero'尺寸為0、'hidden'延後發出前元素已不被繪製、'base'延後發出前與getBase之尺寸已一致)，'moved'時為延後發出送達時元素尺寸已與所報者不同(含seq與送達時之width、height，於該次emit之前)，'inline'時為行內元素之定期量測開始或停止(含on)，'hide'時為即將發出hide事件(含deferred，僅opt.emitHide為true時)；節流期間併入後續發出之判定無emit或skip事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響偵測，clear後不再呼叫，預設null
  * @returns {Object} 回傳物件，可使用on、refresh與clear函數，on可監聽resize與resizeWithWindow事件(opt.emitHide為true時另有hide)，refresh為立即重新量測並比較(延後發出，給throttle時併入節流而至多延後throttle毫秒)，供比較基準因尺寸以外之原因改變時使用，clear為釋放監聽，可於任何時點呼叫(含元素尚未取得)，並取消已排定之事件；延後發出(預設，於計時器內)之事件經evEmit派發，監聽器之同步拋錯不成為uncaught exception、不使其後之事件不發(有error監聽者時以error事件{ fun: 'listener', name, msg, args }通報，否則經getDiag輸出固定標籤與安全摘要)；opt.sync為true時於ResizeObserver回呼內直接派發，監聽器拋錯仍外拋至瀏覽器之回呼
  * @example
  * need test in browser

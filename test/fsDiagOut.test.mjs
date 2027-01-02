@@ -2213,7 +2213,7 @@ let SITES1 = {
     'fsRenameFileCore.mjs': { label: ['fsRenameFile', 'rename file'], diag: 1 },
     'fsRenameFolderCore.mjs': { label: ['fsRenameFolder', 'rename folder'], diag: 1 },
     'fsReadTextCore.mjs': { label: ['fsReadText', 'read file'], diag: 1 },
-    'fsReadJsonCore.mjs': { label: ['fsReadJson', 'read file'], with: 'readTextWith' },
+    'fsReadJsonCore.mjs': { label: ['fsReadJson', 'read file'], with: 'readTextWith', reader: 1 }, //opt.parse之讀取
     'fsWriteTextCore.mjs': { label: ['fsWriteText', 'write file'], diag: 1 },
     'fsAppendLineCore.mjs': { label: ['fsAppendLine', 'append line'], diag: 1 }, //R-FS-APPEND-LINE-01
     'fsWriteJsonCore.mjs': { label: ['fsWriteJson', 'write json'], diag: 1, with: 'writeTextWith' },
@@ -2234,17 +2234,17 @@ let SITES1 = {
 }
 
 //SITES2, 批2(ws1043c已套, 主控裁示7): Safe 6對、原子寫入2對與其兩個共用實作; 檔 → NAMES2各呼叫數(未列者須為0)
-//  單一淨化點(主控裁示3、4): 主錯誤只在runCore之catch(4個Core之resultErrorOf)、fsWriteAtomic之catch(resultErrorOf)、deleteSafe之catch(toResultErrorStep); leftovers經addLeftover(toResultErrorStep)
+//  單一淨化點(主控裁示3、4): 主錯誤只在runWork之catch(4個Core共用之resultErrorOf)、fsWriteAtomic之catch(resultErrorOf)、deleteSafe之catch(toResultErrorStep); leftovers經addLeftover(toResultErrorStep)
 //  _fsSafe之toResultErrorStep 3處: deleteSafe之主錯誤、addLeftover、resultErrorOf; 快照經readCoreOpt內之fsDiagCtxRd一處(警告與診斷共用同一次讀取, 主控裁示2)
 //  fsCopyFolderSafeCore改經拋原錯誤之內部入口copyFolderSyncRaw, 不再呼叫fsCopyFolderCore(其回傳之淨化結果會使主錯誤淨化兩次)
 let NAMES2 = ['toResultError', 'toResultErrorDiag', 'toResultErrorStep', 'fsDiagCtx', 'fsDiagCtxRd', 'resultErrorOf', 'readCoreOpt', 'getOptReader', 'copyFolderSyncRaw', 'fsCopyFolderCore', 'fsCopyFolderCoreSync', 'runCore', 'deleteSafe', 'fsWriteAtomic']
 let SITES2 = {
-    '_fsSafe.mjs': { toResultErrorStep: 3, fsDiagCtxRd: 1, readCoreOpt: 1, getOptReader: 1 },
+    '_fsSafe.mjs': { toResultErrorStep: 3, resultErrorOf: 1, fsDiagCtxRd: 1, readCoreOpt: 1, getOptReader: 1 }, //resultErrorOf: 4個Core共用之外框runWork(wl2135b)
     '_fsWriteAtomic.mjs': { resultErrorOf: 1, readCoreOpt: 1 },
-    'fsCopyFolderSafeCore.mjs': { resultErrorOf: 1, readCoreOpt: 1, copyFolderSyncRaw: 1, runCore: 1 },
-    'fsCopyFileSafeCore.mjs': { resultErrorOf: 1, readCoreOpt: 1, runCore: 1 },
-    'fsRenameFileSafeCore.mjs': { resultErrorOf: 1, readCoreOpt: 1, runCore: 1 },
-    'fsRenameFolderSafeCore.mjs': { resultErrorOf: 1, readCoreOpt: 1, runCore: 1 },
+    'fsCopyFolderSafeCore.mjs': { readCoreOpt: 1, copyFolderSyncRaw: 1, runCore: 1 },
+    'fsCopyFileSafeCore.mjs': { readCoreOpt: 1, runCore: 1 },
+    'fsRenameFileSafeCore.mjs': { readCoreOpt: 1, runCore: 1 },
+    'fsRenameFolderSafeCore.mjs': { readCoreOpt: 1, runCore: 1 },
     'fsDeleteFileSafeCore.mjs': { deleteSafe: 1 },
     'fsDeleteFolderSafeCore.mjs': { deleteSafe: 1 },
     'fsWriteTextAtomicCore.mjs': { fsWriteAtomic: 1 },

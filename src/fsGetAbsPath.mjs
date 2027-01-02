@@ -31,6 +31,8 @@ function cwdPosix() {
  * 5. 非字串、空字串、只有空白者原樣回傳(呼叫端自行檢測；無效輸入不得變成工作目錄)
  * 6. 工作目錄取不到(如Linux之工作目錄已被刪除)者原樣回傳，由其後之檔案操作回報；瀏覽器等沒有path模組之環境原樣回傳
  *
+ * 轉換後字面可能已改變，寫檔函數依字面拒收者即不再生效：Windows上'tags.json/.'成為'…\tags.json'、'\\a'(沒有分享名)成為目前磁碟根之檔案'C:\a'。要寫檔者先以原字串經fsChkFileTarget判定，通過後才轉換，見範例
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/fsGetAbsPath.test.mjs Github}
  * @memberOf wsemi
  * @param {String} fp 輸入路徑字串
@@ -50,6 +52,16 @@ function cwdPosix() {
  *
  * console.log(fsGetAbsPath(''))
  * // => ''
+ *
+ * //要寫檔者: 先以原字串判定, 再轉為絕對路徑
+ * let toTarget = (fp) => {
+ *     let msg = fsChkFileTarget(fp, 'fp') //可寫入為''
+ *     return msg === '' ? { success: fsGetAbsPath(fp) } : { error: msg }
+ * }
+ * console.log(toTarget('./tags.json').success)
+ * // => (於C:\work執行) C:\work\tags.json ; (於/work執行) /work/./tags.json
+ * console.log(toTarget('./tags.json/.').error, fsGetAbsPath('./tags.json/.'))
+ * // => (於C:\work執行) invalid fp: must be a file path C:\work\tags.json ; (於/work執行) invalid fp: must be a file path /work/./tags.json/.
  *
  */
 function fsGetAbsPath(fp, opt = {}) {

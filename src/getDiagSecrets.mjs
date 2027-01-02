@@ -1,5 +1,6 @@
 import { RE_HOSTPORT } from './_diagCodes.mjs'
 import { NONE, tryCall, isObjLike, isProxy, gd, hasOwn, declOf, isIndexKey, ownPlain, kindOf, LIST_FAIL_ITEM, CRED_SCHEME_SRC } from './_diagKit.mjs'
+import { platformPath } from './_fsPathAbs.mjs'
 
 
 //查詢參數中, 參數名稱含下列字樣者其值視為憑證(不含單獨之key: 如checkKeys為布林選項)
@@ -20,6 +21,15 @@ const RE_SCHEME_ONLY = new RegExp(`^(?:${CRED_SCHEME_SRC})$`, 'i')
 
 //路徑須至少含一個非路徑符號、非空白之字元(如'.'、'./'會吞掉大量無關文字)
 const RE_PATH_OK = /[^./\\\s:]/
+
+//磁碟根(含\\?\與\\.\前綴者)與只有磁碟代號者('C:', 正規化為'C:.'): 為該磁碟內一切路徑之前段
+const RE_DRIVE_ROOT = /^(?:[\\/]{2}[?.][\\/])?[A-Za-z]:(?:\.|[\\/]*)$/
+
+//Set-Cookie之屬性段(名稱=值, 或只有名稱): 名稱與值之形狀皆合才算, 名稱相同而值為其他形狀者可能是同名之cookie
+const RE_COOKIE_ATTR = /^(?:secure|httponly|partitioned|path=(?:\/[^,]*)?|domain=(?:[a-z0-9-]*\.[a-z0-9.-]*|localhost)?|max-age=-?\d+|samesite=(?:lax|strict|none)|priority=(?:low|medium|high)|expires=[a-z]{3,9}, \d{1,2}[ -][a-z]{3}[ -]\d{2,4} \d{1,2}:\d{2}:\d{2} GMT)$/i
+
+//多個Set-Cookie標頭併為一個字串時之分界(如fetch之Headers.get以', '相接): 逗號之後為「名稱=」; Expires之日期內之逗號不合
+const RE_COOKIE_JOIN = /,(?=\s*[^\s;,=]+=)/
 
 
 //str, 原始字串或包裝字串取原始值; 有限數字與bigint以String()收; 其餘null
@@ -106,7 +116,7 @@ let readSrc = (src, k) => {
 
 
 //SRC_KEYS, 來源物件之已知鍵
-const SRC_KEYS = ['urls', 'conns', 'username', 'password', 'paths', 'values']
+const SRC_KEYS = ['urls', 'conns', 'username', 'password', 'paths', 'values', 'cookies']
 
 
 //isSrcObj, 來源是否為可讀其已知鍵之物件: undefined與null為未給; 陣列、函數、原始值、包裝物件、Date、Map、Set、Error等(直接給秘密本身或清單之誤用)不是, 由呼叫端標記為無法使用(否則靜默成為沒有秘密);
@@ -269,6 +279,83 @@ let pathVariants = (s) => {
         }
     }
     return r
+}
+
+
+//fileUrlForms, 路徑於file:網址內之寫法中與encodeURI(見pathVariants)不同者(不含開頭之file:///): #與?編碼(兩者於網址為分界), ~編碼者(pathToFileURL, Node 26.15實測), [、]、|不編碼者(URL解析器); 網路路徑去除'\\?\UNC\'前綴, 並含主機名為小寫者(URL解析器)
+let fileUrlForms = (s) => {
+    let u = s.replace(/\\/g, '/')
+    let e = tryDo(encodeURI, u)
+    if (e === null) {
+        return []
+    }
+    let net = u.replace(/^\/\/\?\/UNC\//i, '//')
+    let low = net.replace(/^\/\/[^/?]+(?=\/)/, (host) => host.toLowerCase())
+    return [u, net, low].flatMap((x) => {
+        let f = encodeURI(x).replace(/[#?]/g, (c) => encodeURIComponent(c))
+        return [f, f.replace(/~/g, '%7E'), f.replace(/%5B/g, '[').replace(/%5D/g, ']').replace(/%7C/g, '|')]
+    }).filter((x) => x !== e)
+}
+
+
+//expandPath, opt.expandPaths為true時一條路徑之各種形式: 原樣、正規化、絕對路徑, 與其各自去除尾端分隔字元者; 取不到path模組者(瀏覽器)只有原樣
+//不列磁碟根; 相對路徑之絕對路徑為工作目錄或其上層者(如'.'、'../')亦不列: 皆為大量無關路徑之前段
+let expandPath = (p) => {
+    if (p.trim() === '') {
+        return []
+    }
+    let forms = [p]
+    let pm = platformPath()
+    if (pm !== null) {
+        forms.push(tryDo((x) => pm.normalize(x), p), tryDo((x) => {
+            let abs = pm.resolve(x)
+            let rel = pm.relative(abs, pm.resolve('.'))
+            let aboveCwd = !pm.isAbsolute(rel) && !/^\.\.(?:[\\/]|$)/.test(rel)
+            return aboveCwd && !pm.isAbsolute(x) ? null : abs
+        }, p))
+    }
+    let r = []
+    for (let x of forms) {
+        if (x !== null && !RE_DRIVE_ROOT.test(x)) {
+            let n = x.length
+            while (n > 0 && (x[n - 1] === '/' || x[n - 1] === '\\')) {
+                n--
+            }
+            r.push(x, x.slice(0, n))
+        }
+    }
+    return r.filter((x) => x.length >= 3 && RE_PATH_OK.test(x)).flatMap((x) => [x, ...fileUrlForms(x)]) //先以編碼前之長度判定: 單一字元編碼後即有3字元(如'~'得'%7E')
+}
+
+
+//addCookie, 一個Cookie或Set-Cookie標頭字串: 整串, 與各組之值(首個=之後, 去前後空白與前後引號; 無=者整段), 值以方案名稱開頭者(如Bearer%20…, 同addValue)另列其後之憑證; 值為true、false、null者與Set-Cookie之屬性段不列
+let addCookie = (s, add) => {
+    let put = (x) => {
+        let n = lenientDecode(x).length //以解碼後之長度計: 單一之空白、/等會以%20、%2F列入, 遮去文字內全部之該編碼
+        add(x, n >= 3 ? 3 : Infinity, n >= 4 ? 4 : Infinity)
+    }
+    put(s)
+    put(s.trim())
+    let valueOf = (x) => x.slice(x.indexOf('=') + 1).trim().replace(/^"|"$/g, '')
+    let isAttr = (x) => {
+        let i = x.indexOf('=')
+        return RE_COOKIE_ATTR.test(i < 0 ? x.trim() : `${x.slice(0, i).trim()}=${valueOf(x)}`)
+    }
+    s.split(';').forEach((seg, i) => {
+        let parts = seg.split(RE_COOKIE_JOIN)
+        let whole = parts.length > 1 ? [seg] : [] //值本身可含逗號, 未切分者亦列
+        if (i > 0 && isAttr(parts[0])) {
+            parts.shift()
+        }
+        for (let x of [...parts, ...whole]) {
+            let v = valueOf(x)
+            let t = lenientDecode(v).replace(RE_SCHEME, '')
+            if (!/^(?:true|false|null)$/i.test(v)) {
+                put(v)
+                put(RE_SCHEME_ONLY.test(t) ? '' : t)
+            }
+        }
+    })
 }
 
 
@@ -533,9 +620,17 @@ let fromUrl = (u, add) => {
  * opt.keepHttpHost為true時，urls(與conns)中之http、https網址不列主機(含埠)、路徑與整串，遮罩後仍可看出是哪個主機與檔案(供錯誤訊息)：只列帳密各形、查詢值(取法依opt.queryValues)，與自?或#起至結尾之整段(故名稱無從判斷之查詢值於整個網址被輸出時仍遮到)。
  * 以URL規範之解析結果為準(路徑、查詢內之@不視為帳密段)；無法解析而含@者、帳密段形如主機:埠者(反向筆誤)照未給此選項處理。其他協定之連線字串不受影響；須恰為true才生效，讀法同queryValues
  *
- * username、password(單值或陣列，各項皆列): 帳號、密碼、帳號:密碼與其base64(依原索引成對〔空洞與轉不成字串之項不使其後之項錯位〕，一方只有一項者與另一方之每一項成對；密碼為空者不列)；paths: 儲存路徑(由套件以path模組算好之原樣、正規化、絕對、暫存檔路徑)，本函數只加正反斜線、磁碟機代號大小寫、UNC兩式等字串變體，全為路徑符號者不收；values: 原樣(如權杖)，另列去頭尾空白者與再去開頭之方案名稱(Bearer、Basic、Digest、Negotiate、Token，不分大小寫)者(detail至少3字元、reject至少4字元；所得恰為方案名稱者不列)；
+ * username、password(單值或陣列，各項皆列): 帳號、密碼、帳號:密碼與其base64(依原索引成對〔空洞與轉不成字串之項不使其後之項錯位〕，一方只有一項者與另一方之每一項成對；密碼為空者不列)；paths: 儲存路徑(由套件以path模組算好之原樣、正規化、絕對、暫存檔路徑)，本函數只加正反斜線、磁碟機代號大小寫、UNC兩式等字串變體，全為路徑符號者不收；由本函數推導正規化與絕對路徑者見opt.expandPaths)；values: 原樣(如權杖)，另列去頭尾空白者與再去開頭之方案名稱(Bearer、Basic、Digest、Negotiate、Token，不分大小寫)者(detail至少3字元、reject至少4字元；所得恰為方案名稱者不列)；
  * conns: 連線位址(ORM等之設定可為連線字串或檔案型資料庫之位置者)，各項依其字串(包裝字串解包)分類：含'://'或'@'者為連線字串，同urls(帳密為憑證，兩份清單皆列)，其餘為儲存路徑，同paths(只列detail，對外錯誤值不遮儲存路徑，dspec Q3)；
  * 與套件自行分類後分別給urls、paths之結果相同(取代各套件各寫一份之分類，如w-serv-orm之getUrlSecrets)
+ *
+ * cookies: Cookie或Set-Cookie標頭之字串，或其陣列(各項為一個標頭字串)。列整串，與以;分段之各組之值：取首個=之後(值本身可含=)、去前後空白與前後之引號(引號內之值於原字面內亦遮到)，無=者取整段；百分比編碼之值其解碼形亦列(同其他秘密)，值以方案名稱開頭者(如Bearer%20…)另列其後之憑證；兩份清單皆列(detail至少3字元、reject至少4字元，以百分比解碼後之長度計；過短之值如1、zh會遮去大量無關文字)，值為true、false、null者不列，cookie之名稱不遮；
+ * Set-Cookie之屬性段(Path、Domain、Expires、Max-Age、SameSite、Priority、Secure、HttpOnly、Partitioned，不分大小寫)不列，須不是首段，且值合於該屬性之形狀(Path以/開頭、Domain含.或為localhost、Expires為HTTP日期、Max-Age為整數)才視為屬性，名稱相同而形狀不合者視為同名之cookie而照列；多個Set-Cookie併為一個字串者(如fetch之Headers.get以逗號相接)於「逗號後接名稱=」處另行分段；
+ * 物件(如{ 名稱: 值 })與含物件之陣列(如瀏覽器工具之[{ name, value }])不收，同其他鍵給了無法使用之值而fail-closed(見下)
+ *
+ * opt.expandPaths為true時，路徑類之秘密(paths，與conns內不含'://'與'@'者)各由本函數推導：原樣、path.normalize、path.resolve(依呼叫當時之工作目錄)三者與其各自去除尾端分隔字元者，再各取上述之字串變體(正反斜線、JSON跳脫、磁碟機代號大小寫、UNC兩式、URL編碼)與file:網址之編碼(#、?、~編碼者，與[、]、|不編碼者；網路路徑之主機名含小寫者)，套件不須自行以path模組計算；連線字串不推導；仍只列detail。
+ * 不列者：空白字串、磁碟根(如C:\\，含直接給予者)、少於3字元或全為路徑符號者，與相對路徑之絕對路徑恰為工作目錄或其上層者(如'.'、'../'；其為大量無關路徑之前段)。取不到Node之path模組者(瀏覽器)只推導原樣去除尾端分隔字元者與file:網址之編碼；不查磁碟，故連結之實際路徑、8.3短檔名不列；相對路徑經正規化者可為單一名稱(如'./data'得data)，文字內之該字皆遮。
+ * 須恰為true才生效，讀法同queryValues，未給與其他值者不推導
  *
  * 每個秘密另取各種輸出形式：百分比解碼(嚴格與寬鬆)、單引號加倍、JSON跳脫、反斜線跳脫、util.inspect跳脫、URL編碼(RFC 3986嚴格、表單編碼、URLSearchParams之編碼)、空白為%20
  *
@@ -558,9 +653,11 @@ let fromUrl = (u, add) => {
  * @param {String|Array} [src.paths] 輸入儲存路徑或其陣列
  * @param {String|Array} [src.values] 輸入其他秘密值(如權杖)或其陣列
  * @param {String|Array} [src.conns] 輸入連線位址(連線字串或檔案型資料庫之位置，依內容自動分類為urls或paths)或其陣列
+ * @param {String|Array} [src.cookies] 輸入Cookie或Set-Cookie標頭字串或其陣列
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {String} [opt.queryValues='named'] 輸入網址查詢參數值之取法，'named'為名稱屬憑證或帳號者之值、'all'為每個值，預設'named'
  * @param {Boolean} [opt.keepHttpHost=false] 輸入http、https網址之主機(含埠)、路徑與不含查詢之整串是否不列入清單布林值，須恰為true才生效，預設false
+ * @param {Boolean} [opt.expandPaths=false] 輸入路徑類之秘密是否一併推導正規化、絕對路徑、去除尾端分隔字元與file:網址等寫法布林值，須恰為true才生效，預設false
  * @returns {Object} 回傳秘密清單物件{ detail, reject }，兩者皆為凍結之字串陣列(長者在前；來源無法讀取時最末另含失敗標記字串)
  * @example
  *
@@ -588,6 +685,16 @@ let fromUrl = (u, add) => {
  * console.log(maskDiagText('GET https://u1:pw5678@h.example:8443/a.bin?k=Zx81qLm refused by h.example:8443', ss6))
  * // => 'GET https://***@h.example:8443/a.bin*** refused by h.example:8443'
  *
+ * let s7 = 'C:/data/a1/../s'
+ * console.log(maskDiagText('lock C:\\data\\s\\LOCK', getDiagSecrets({ paths: [s7] })))
+ * // => 'lock C:\\data\\s\\LOCK'
+ * console.log(maskDiagText('lock C:\\data\\s\\LOCK', getDiagSecrets({ paths: [s7] }, { expandPaths: true })))
+ * // => 'lock ***\\LOCK'
+ *
+ * let ss8 = getDiagSecrets({ cookies: 'sid="Zx81qLm"; lang=zh; Path=/app' })
+ * console.log(maskDiagText('bad value Zx81qLm for sid at /app, lang zh', ss8))
+ * // => 'bad value *** for sid at /app, lang zh'
+ *
  */
 function getDiagSecrets(src, opt = {}) {
     let detail = new Set()
@@ -598,6 +705,9 @@ function getDiagSecrets(src, opt = {}) {
 
     //keepHost, 讀法同上, 須恰為true
     let keepHost = !isProxy(opt) && ownPlain(opt, 'keepHttpHost') === true
+
+    //expand, 讀法同上, 須恰為true
+    let expand = !isProxy(opt) && ownPlain(opt, 'expandPaths') === true
 
     //add, 加入一個基底(含全部變體); minDetail、minReject為各清單之最短長度(Infinity為不列入)
     let add = (s, minDetail, minReject) => {
@@ -685,7 +795,7 @@ function getDiagSecrets(src, opt = {}) {
                 }
             }
         }
-        for (let p of [...each('paths'), ...conns.filter((s) => !isConnStr(s))]) {
+        for (let p of [...each('paths'), ...conns.filter((s) => !isConnStr(s))].flatMap((x) => (expand ? expandPath(x) : [x]))) {
             if (p.length < 3 || !RE_PATH_OK.test(p)) {
                 continue
             }
@@ -697,6 +807,13 @@ function getDiagSecrets(src, opt = {}) {
         }
         for (let v of each('values')) {
             addValue(v, add)
+        }
+        for (let v of each('cookies')) {
+            addCookie(v, add)
+        }
+        let cs = readSrc(src, 'cookies')
+        if (Array.isArray(cs) && cs.some((v) => isObjLike(v) && !isStrNum(v))) {
+            failed = true //瀏覽器工具之{ name, value }陣列: 略過即漏遮, 同直接給物件者fail-closed
         }
     }
     catch (err) {

@@ -38,7 +38,7 @@
   | 可在非同步函數內直接等待 | 直接 `await`,不先判斷(`await` 一般值即得原值) |
   | 對方回傳一般值時須維持同步;不等待結果但須接住其拒絕;只支援同步而須拒收非同步之結果 | `isThenable` |
   | 須辨認原生 Promise 之標籤 | `ispm`(維持標籤判定,R-JUDGE-NATIVE-01 規則 3;自訂 thenable、資料庫查詢建構器、第三方 Promise 函式庫之物件為 `false`) |
-- **站點**: `src/isThenable.mjs`(對外).使用: `src/_execPortPids.mjs`(`driveSync`)、`src/_execProcList.mjs`(同步模式)、`src/_numOpt.mjs`(`warnOnce`).`src/ispm.mjs` 之 `then` 為標籤判定之一部分,刻意不套.
+- **站點**: `src/isThenable.mjs`(對外).使用: `src/_execPortPids.mjs`(`driveSync`)、`src/_execProcList.mjs`(同步模式)、`src/_errInUse.mjs` 與 `src/fsReadJsonCore.mjs`(拒收非同步之結果)、`src/pmTimeout.mjs`(`valueTimeout`).`src/_numOpt.mjs` 之 `warnOnce` 自 2027-01-02 起改用 `pm2resolve`(不呼叫只有 `then` 之物件,R-CALLBACK-01).`src/ispm.mjs` 之 `then` 為標籤判定之一部分,刻意不套.
 - **改用後之差異**: 注入之 `opt.exec` 於同步模式回傳帶 `then` 之函數者,訊息由 `result is not an object` 改為 `exec returned a Promise, which the sync version cannot wait for`;回傳之物件讀取 `then` 即拋錯而其他屬性可讀者,訊息由該錯誤之文字改為 `code[null]`.兩者改前改後皆為失敗;其餘 64 格(17 種回傳值 × 2 函數 × 同步與非同步)不變.
 - **盤點指令**: `Grep "\.then === 'function'" src/`,預期只有 `isThenable.mjs`、`ispm.mjs`.
 - **測試**: `test/isThenable.test.mjs`(以語言之 `await` 為對照: 會等待者 14 種、得原值者 25 種;讀取即拋錯;只讀一次而不呼叫;原始值不看原型;與 `ispm` 之分別;入口匯出),`test/isThrowFree.test.mjs` 自動入表.變異 11 項殺 10,餘 1 項(不先排除 `null`)等價: 讀取拋錯後同樣回 `false`.

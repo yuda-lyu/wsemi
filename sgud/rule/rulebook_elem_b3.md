@@ -56,6 +56,8 @@
 - **等價證據**:新舊對 200000 組隨機輸入 × 4 種呼叫(共 800000)於 Asia/Taipei 與 UTC 皆 0 處不同(隨機生成不含夏令空窗之時刻);夏令空窗內者(Asia/Taipei 1974、1979;America/New_York 2026-03-08 02:30)修前 `false`、修後 `true`.
 - **帶時區之 11 個轉換函數(裁定表〈十五〉,使用者 2026-11-15 甲;撤銷〈十三〉對此 11 個之「程式碼不改」;ws430c3)**:`timeTZ2day`、`timeTZ2hour`、`timeTZ2min`、`timemsTZ2day`、`timemsTZ2hour`、`timemsTZ2min`、`timemsTZ2time` 經 `istimeTZ`／`istimemsTZ` 驗證後直接取字串中之時刻欄位(`t.slice(0, 10|13|16|19)`),不經本機時間解析(原以本機時間解析再 format,空窗內差 1 小時);`timeTZ2past`、`timemsTZ2past`、`timeTZ2expire`、`timemsTZ2expire` 之時刻原即以帶偏移之字串解析為絕對時刻(固定偏移),程式不需改,日界與顯示之時:分依本機時區(對所有輸入一致,不變).差分(HEAD 對新碼,11 函數 × 6000 組隨機輸入,含各種偏移、毫秒、年 0000～0120、空窗)於 Asia/Taipei、UTC、America/New_York 之非空窗輸入各 66000 次呼叫 0 處不同.
 
+- **(2027-01-02)**: 帶時區之秒、毫秒時間之有效定義與取值現集中於 `_tz.parseTimeTZ`,見 `rulebook_time.md` R-TZ-OFFSET-01 規則 5;本條之有效範圍不變.
+
 - **擴及不帶時區者與非有效偏移(排程第 428 項,wsr1 2026-11-27;主控裁示: 原誤判為無效者改為有效屬缺陷修正;撤銷裁定表〈十三〉〈十四〉對 `istime`／`istimems` 與 7 個不帶時區轉換函數之「程式不改」)**:
   1. `istime`、`istimems` 以 `_tz.isWallTime`;`isday` 以 `_tz.isWallDay`;`ismonth` 以 `_tz.isWallMonth`(程式改而結果不變:月份往返不跨月,變異 M04 為等價);`istimeTZ`、`istimemsTZ` 對 checkTZ 所收之全部時區(含非有效偏移 `'|08:00'`、`'+99:99'`、`'+24:00'`,寬鬆收錄不變)一律 `isWallTime`,`_tz.isValidOffset` 已移除.各函數於驗證前仍呼叫 `_dayjs.assertDayjs()`(dayjs 不可用時拋 `invalid dayjs`,維持呼叫端之失敗形式).
   2. 轉換函數 `time2day`／`time2hour`／`time2min`／`timems2day`／`timems2hour`／`timems2min`／`timems2time`(`t.slice(0, 10|13|16|19)`)、`getTimeRange`(日 `slice(0, 10)`、時分 `slice(11, 16)`)、`day2cht`(年月日以 `Number(t.slice(…))`)、`domShowInputDatatime`(顯示值 `slice(0, 16)`)經判斷後直接取字串欄位,不經本機時間解析;上列檔不再 import `_dayjs`(`istime` 等仍 import 以 assertDayjs).

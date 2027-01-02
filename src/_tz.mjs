@@ -87,18 +87,18 @@ let RE_WALL_MS = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})$/
 
 
 /**
- * 判斷已去除時區之時刻字串是否為有效之日曆時刻(供istimeTZ、istimemsTZ; 排程第428項起亦供不帶時區之istime、istimems): 須為標準寫法'YYYY-MM-DDTHH:mm:ss'(withMs為true時'YYYY-MM-DDTHH:mm:ss.SSS'),
+ * 解析已去除時區之時刻字串(牆鐘時刻之有效定義與取值之單一出處, 供isWallTime、parseTimeTZ): 須為標準寫法'YYYY-MM-DDTHH:mm:ss'(withMs為true時'YYYY-MM-DDTHH:mm:ss.SSS'),
  * 年0000~9999、月、日(依格里曆之閏年)、時、分、秒、毫秒皆在範圍內; 以其時區之固定偏移解析(以UTC建立並逐欄比對, 固定偏移無夏令時間), 不經本機時間往返比對,
  * 故不受執行環境之時區(含夏令空窗)影響(使用者2026-11-15, 排程第430項第三批裁定表〈十四〉)
  *
  * @param {String} t 輸入已去除時區之時刻字串
  * @param {Boolean} withMs 輸入是否含毫秒
- * @returns {Boolean} 回傳是否有效
+ * @returns {Number|null} 回傳牆鐘時刻視為UTC之毫秒數, 無效回傳null
  */
-function isWallTime(t, withMs) {
+function parseWall(t, withMs) {
     let m = (withMs ? RE_WALL_MS : RE_WALL).exec(t)
     if (m === null) {
-        return false
+        return null
     }
     let y = Number(m[1])
     let mo = Number(m[2])
@@ -110,13 +110,50 @@ function isWallTime(t, withMs) {
     let dt = new Date(0)
     dt.setUTCFullYear(y, mo - 1, d) //setUTCFullYear不將0~99對映為1900~1999
     dt.setUTCHours(h, mi, s, ms)
-    return dt.getUTCFullYear() === y &&
+    let b = dt.getUTCFullYear() === y &&
         dt.getUTCMonth() === mo - 1 &&
         dt.getUTCDate() === d &&
         dt.getUTCHours() === h &&
         dt.getUTCMinutes() === mi &&
         dt.getUTCSeconds() === s &&
         dt.getUTCMilliseconds() === ms
+    return b ? dt.getTime() : null
+}
+
+
+/**
+ * 判斷已去除時區之時刻字串是否為有效之日曆時刻(供不帶時區之istime、istimems等; 有效之定義見parseWall)
+ *
+ * @param {String} t 輸入已去除時區之時刻字串
+ * @param {Boolean} withMs 輸入是否含毫秒
+ * @returns {Boolean} 回傳是否有效
+ */
+function isWallTime(t, withMs) {
+    return parseWall(t, withMs) !== null
+}
+
+
+/**
+ * 解析帶時區之秒時間或毫秒時間字串(istimeTZ、istimemsTZ、timeTZ2ms共用之單一出處, 一個字串只解析一次): 字尾須為有效偏移(isOffset), 其前須為有效之牆鐘時刻(parseWall)
+ *
+ * @param {*} t 輸入任意資料
+ * @returns {Object|null} 回傳{ wall, offStr, withMs }: wall為牆鐘時刻視為UTC之毫秒數、offStr為偏移字串(分鐘數由需要者以offsetMin取得)、withMs為是否含毫秒; 無效回傳null, 永不拋錯
+ */
+function parseTimeTZ(t) {
+    if (typeof t !== 'string') {
+        return null
+    }
+    let offStr = t.endsWith('Z') ? 'Z' : t.substring(t.length - 6) //以substring取段而不用slice(offsetMin亦用slice): 各轉換函數之故障注入測試以try內第一次slice為觸發點, 此處在其try之外
+    if (!isOffset(offStr)) {
+        return null
+    }
+    let base = t.substring(0, t.length - offStr.length)
+    let withMs = base.length !== 19 //秒時間恰為19字元, 其餘長度只可能為毫秒時間
+    let wall = parseWall(base, withMs)
+    if (wall === null) {
+        return null
+    }
+    return { wall, offStr, withMs }
 }
 
 
@@ -471,6 +508,7 @@ let tz = {
     isWallTime,
     isWallDay,
     isWallMonth,
+    parseTimeTZ,
     parseWallUnit,
     utcDay,
     parseTimeAny,

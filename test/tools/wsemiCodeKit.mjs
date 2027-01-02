@@ -5,6 +5,8 @@ import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import pmTimeout from '../../src/pmTimeout.mjs'
 import fsAppendLineCore from '../../src/fsAppendLineCore.mjs'
+import fsDeleteFileCore from '../../src/fsDeleteFileCore.mjs'
+import fsReadJsonCore from '../../src/fsReadJsonCore.mjs'
 import fsWriteTextAtomicCore from '../../src/fsWriteTextAtomicCore.mjs'
 import fsDownloadFileVerify from '../../src/fsDownloadFileVerify.mjs'
 import fsEnsureBinsCore from '../../src/fsEnsureBinsCore.mjs'
@@ -154,8 +156,23 @@ let genWsemiCodeTriggers = (fd) => {
                 throw sysErr('EIO')
             },
         }),
+        E_NOT_REMOVED: () => {
+            let fp = path.join(fx(), 'a.txt')
+            fs.writeFileSync(fp, 'x')
+            return errOf(() => fsDeleteFileCore(fp, { fs: { ...fs, rmSync: () => {}, unlinkSync: () => {} }, path })) //刪除已返回而檔案仍在
+        },
         E_OFFLINE_MISSING: () => ens(mfTool, { offline: true }),
         E_PACKET: () => dec(new Uint8Array([1, 2, 3])),
+        E_PARSE: () => {
+            let fp = path.join(fx(), 'a.json5')
+            fs.writeFileSync(fp, '{ a }')
+            return errOf(() => fsReadJsonCore(fp, {
+                fs,
+                parse: () => {
+                    throw new SyntaxError('bad text { a }')
+                },
+            }))
+        },
         E_READ: () => {
             let u8a = new Uint8Array(16)
             structuredClone(u8a.buffer, { transfer: [u8a.buffer] }) //緩衝區已分離

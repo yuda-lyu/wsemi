@@ -219,10 +219,11 @@ describe(`getDiagBriefErr undici codes of real fetch failures`, function() {
         assert.strict.deepStrictEqual([brief(e1), brief(e2)], [{ errType: 'TypeError', errCode: 'UND_ERR_HEADERS_TIMEOUT' }, { errType: 'TypeError', errCode: 'UND_ERR_BODY_TIMEOUT' }])
     })
 
-    it(`should list the undici codes not reproducible locally, and not list undici codes of argument or usage errors nor ERR_SSL_PROTOCOL_ERROR (a Chromium network error name that Node does not produce; 第663項)`, function() {
+    it(`should list the undici codes not reproducible locally, and the HPE_* of its parser, and not list undici codes of argument or usage errors nor ERR_SSL_PROTOCOL_ERROR (a Chromium network error name that Node does not produce; 第663項)`, function() {
         let f = (c) => brief(Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('x'), { code: c }) })).errCode
         assert.strict.deepStrictEqual(['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_CLOSED', 'UND_ERR_DESTROYED', 'UND_ERR_PRX_TLS'].map(f), ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_CLOSED', 'UND_ERR_DESTROYED', 'UND_ERR_PRX_TLS'])
-        assert.strict.deepStrictEqual(['UND_ERR_INVALID_ARG', 'UND_ERR_NOT_SUPPORTED', 'UND_ERR_INFO', 'HPE_INVALID_CONSTANT', 'UND_ERR_', 'ERR_SSL_PROTOCOL_ERROR'].map(f), [undefined, undefined, undefined, undefined, undefined, undefined])
+        assert.strict.deepStrictEqual(f('HPE_INVALID_CONSTANT'), 'HPE_INVALID_CONSTANT') //HTTP剖析器之代碼另為一集合, 見getDiagBriefErrNative.test.mjs
+        assert.strict.deepStrictEqual(['UND_ERR_INVALID_ARG', 'UND_ERR_NOT_SUPPORTED', 'UND_ERR_INFO', 'UND_ERR_HTTP_PARSER', 'UND_ERR_', 'ERR_SSL_PROTOCOL_ERROR'].map(f), [undefined, undefined, undefined, undefined, undefined, undefined])
         assert.ok(!CODES.NODE.includes('ERR_SSL_PROTOCOL_ERROR'), 'ERR_SSL_PROTOCOL_ERROR must not be listed')
     })
 
@@ -381,15 +382,16 @@ describe(`getDiagBriefErr codes of wsemi itself (WSEMI)`, function() {
             //規則7: 每個代碼之真實觸發(錯誤由本套件之函數產生); 新增代碼而未附觸發者轉紅
             let triggers = genWsemiCodeTriggers(fdt)
             assert.strict.deepStrictEqual([...CODES.WSEMI].sort(), Object.keys(triggers).sort())
-            assert.strict.deepStrictEqual(CODES.WSEMI.length, 23) //TIMEOUT與22個E_*
+            assert.strict.deepStrictEqual(CODES.WSEMI.length, 25) //TIMEOUT與24個E_*
             for (let c of CODES.WSEMI) {
                 let e = await triggers[c]()
                 assert.strict.deepStrictEqual([c, e instanceof Error, e && e.code], [c, true, c])
                 //規則7: 摘要帶此代碼, 不帶原訊息
-                assert.strict.deepStrictEqual(getDiagBriefErr(e), { errType: 'Error', errCode: c })
-                assert.strict.deepStrictEqual(getDiagBriefErr(e, { format: 'text' }), `(Error ${c})`)
+                let t = c === 'E_PARSE' ? 'SyntaxError' : 'Error' //內容解析失敗者之類別同JSON.parse
+                assert.strict.deepStrictEqual(getDiagBriefErr(e), { errType: t, errCode: c })
+                assert.strict.deepStrictEqual(getDiagBriefErr(e, { format: 'text' }), `(${t} ${c})`)
                 //getDiag之brief同一判定
-                assert.strict.deepStrictEqual(getDiag().brief(e), { errType: 'Error', errCode: c })
+                assert.strict.deepStrictEqual(getDiag().brief(e), { errType: t, errCode: c })
                 assert.strict.deepStrictEqual(Object.keys(CODES).filter((k) => CODES[k].includes(c)), ['WSEMI'], c)
             }
         })

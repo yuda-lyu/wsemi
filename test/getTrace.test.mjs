@@ -68,15 +68,24 @@ describe(`getTrace`, function() {
             assert.strict.deepStrictEqual(t1('a', {}), undefined)
             let t2 = getTrace({ onTrace: () => Promise.reject(new Error('trace reject')) })
             assert.strict.deepStrictEqual(t2('a', {}), undefined)
-            let caught = false
-            let t3 = getTrace({
-                onTrace: () => ({
-                    catch() {
-                        caught = true
-                    },
-                }),
+            //回傳值只承接Promise之拒絕: 惰性之thenable(如資料庫查詢建構器, 呼叫其then或catch即執行)不得因觀察而執行
+            let called = []
+            let lazy = () => ({
+                then() {
+                    called.push('then')
+                },
+                catch() {
+                    called.push('catch')
+                },
             })
-            assert.strict.deepStrictEqual(t3('a', {}), undefined)
+            for (let onTrace of [lazy, () => ({ then: lazy().then }), () => ({ catch: lazy().catch }), () => Object.assign(() => {}, lazy(), { subscribe() {} })]) {
+                assert.strict.deepStrictEqual(getTrace({ onTrace })('a', {}), undefined)
+            }
+            assert.strict.deepStrictEqual(getTrace({
+                onTrace: async () => {
+                    throw new Error('trace async reject')
+                }
+            })('a', {}), undefined)
             let t4 = getTrace({
                 onTrace: () => ({
                     get catch() {
@@ -86,7 +95,7 @@ describe(`getTrace`, function() {
             })
             assert.strict.deepStrictEqual(t4('a', {}), undefined)
             await new Promise((resolve) => setImmediate(resolve))
-            assert.strict.deepStrictEqual([caught, un], [true, []])
+            assert.strict.deepStrictEqual([called, un], [[], []])
         }
         finally {
             process.removeListener('unhandledRejection', onUn)

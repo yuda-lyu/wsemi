@@ -1,5 +1,3 @@
-import istimeTZ from './istimeTZ.mjs'
-import istimemsTZ from './istimemsTZ.mjs'
 import tz from './_tz.mjs'
 
 
@@ -41,23 +39,14 @@ import tz from './_tz.mjs'
  */
 function timeTZ2ms(t) {
 
-    //check, 有效之定義即istimeTZ、istimemsTZ(判斷函數為單一出處)
-    if (!istimeTZ(t) && !istimemsTZ(t)) {
+    //p, 有效之定義即istimeTZ、istimemsTZ(三者共用tz.parseTimeTZ), 只解析一次
+    let p = tz.parseTimeTZ(t)
+    if (p === null) {
         return null
     }
 
-    //p, 逐欄解析(同istimeTZ、istimemsTZ之解析); 已經判定為有效, 防禦性處置解析不到或無偏移者
-    let p = tz.parseTimeAny(t, false)
-    if (p === null || p.offM === null) {
-        return null
-    }
-
-    //r, 牆鐘減偏移; -0正規化為0
-    let r = p.wall - p.offM * 60000
-    if (!Number.isFinite(r)) {
-        return null
-    }
-    return r === 0 ? 0 : r
+    //r, 牆鐘減偏移; 兩者皆為有限整數, 相減不得-0
+    return p.wall - tz.offsetMin(p.offStr) * 60000
 }
 
 

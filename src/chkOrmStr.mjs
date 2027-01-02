@@ -23,15 +23,16 @@ let R = {
     notStr: 'not a string',
     nul: 'string contains NUL',
     lone: 'string contains lone surrogate',
+    empty: 'string is empty',
 }
 
-//nulOn, 是否檢查NUL: 僅當opt有自有資料屬性nul且值嚴格等於false時不檢查(繼承值、存取器、其他假值皆不生效, 存取器不被呼叫; 避免原型汙染關閉檢核)
-let nulOn = (opt) => {
+//isOff, opt之鍵key是否關閉: 僅當opt有自有資料屬性key且值嚴格等於false(繼承值、存取器、其他假值皆不生效, 存取器不被呼叫; 避免原型汙染關閉或改變檢核)
+let isOff = (opt, key) => {
     if (opt === undefined || opt === null) {
-        return true
+        return false
     }
-    let d = getDesc(opt, 'nul')
-    return !(d !== undefined && hasOwn(d, 'value') && d.value === false)
+    let d = getDesc(opt, key)
+    return d !== undefined && hasOwn(d, 'value') && d.value === false
 }
 
 
@@ -46,7 +47,9 @@ let nulOn = (opt) => {
  *
  * 3. 孤立代理：含孤立之代理碼元(高代理之後無低代理，或低代理之前無高代理，即String.prototype.isWellFormed()為false)回傳'string contains lone surrogate'；U+FFFD本身與成對代理(emoji、CJK擴充B區以後之罕用字)為良構，回傳null。
  *
- * 4. 長度不另限；對字串輸入不拋錯；不修改輸入；純JS(不import任何模組、不用Node API)，無String.prototype.isWellFormed之環境走等價之正則退路；檢核所用之內建於模組載入時取得，載入後被覆寫或原型被汙染不影響結果。
+ * 4. 空字串：預設為合格；opt.empty嚴格等於false時回傳'string is empty'(同樣僅自有資料屬性生效)，供主鍵與儲存位址等不得為空之字串使用；純空白字串不算空字串。
+ *
+ * 5. 長度不另限；對字串輸入不拋錯；不修改輸入；純JS(不import任何模組、不用Node API)，無String.prototype.isWellFormed之環境走等價之正則退路；檢核所用之內建於模組載入時取得，載入後被覆寫或原型被汙染不影響結果。
  *
  * 回傳之原因字串為固定詞彙，不回顯輸入值，供呼叫端組成'invalid id: 原因 at [路徑]'等訊息；w-orm系列契約案例表見wsemi/src/_cvOrmStrCases.mjs。
  *
@@ -55,7 +58,8 @@ let nulOn = (opt) => {
  * @param {*} s 輸入任意值，通常為字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}
  * @param {Boolean} [opt.nul=true] 輸入是否檢查NUL布林值，僅嚴格等於false時不檢查，預設true
- * @returns {String|null} 回傳null(合格)，或原因字串'not a string'、'string contains NUL'、'string contains lone surrogate'
+ * @param {Boolean} [opt.empty=true] 輸入空字串是否合格布林值，僅嚴格等於false時空字串回傳'string is empty'，預設true
+ * @returns {String|null} 回傳null(合格)，或原因字串'not a string'、'string contains NUL'、'string contains lone surrogate'、'string is empty'
  * @example
  *
  * console.log(chkOrmStr('abc'))
@@ -76,16 +80,22 @@ let nulOn = (opt) => {
  * console.log(chkOrmStr(123))
  * // => not a string
  *
+ * console.log(chkOrmStr(''), chkOrmStr('', { empty: false }))
+ * // => null string is empty
+ *
  */
 function chkOrmStr(s, opt) {
     if (typeof s !== 'string') {
         return R.notStr
     }
-    if (nulOn(opt) && strIndexOf(s, '\u0000') !== -1) {
+    if (!isOff(opt, 'nul') && strIndexOf(s, '\u0000') !== -1) {
         return R.nul
     }
     if (isWF !== null ? !isWF(s) : reExec(reLone, s) !== null) {
         return R.lone
+    }
+    if (s === '' && isOff(opt, 'empty')) {
+        return R.empty
     }
     return null
 }

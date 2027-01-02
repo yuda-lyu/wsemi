@@ -1,6 +1,6 @@
 //本檔為內部使用, 不由index匯出
 import isPlainObj from './isPlainObj.mjs'
-import isThenable from './isThenable.mjs'
+import pm2resolve from './pm2resolve.mjs'
 import pmMarkHandled from './_pmMarkHandled.mjs'
 
 
@@ -207,12 +207,7 @@ function warnOnce(id, msg, info, funLog, store = warned) {
     setAdd.call(store, id)
     try {
         if (typeof funLog === 'function') {
-            let r = funLog(msg, info)
-
-            //出口回傳thenable(如async函數)時, 其rejection一律忽略, 否則成為unhandledRejection而使行程崩潰
-            if (isThenable(r)) {
-                r.then(undefined, () => {})
-            }
+            pm2resolve(() => funLog(msg, info))() //於當下同步呼叫而不等其結果: 同步拋錯與其後之拒絕皆忽略(拒絕不成為unhandledRejection); 只有then之物件(如延遲執行之查詢建構器)不呼叫其then
         }
         else {
             pmMarkHandled(console.warn(msg)) //被改寫之console.warn回傳原生Promise者標記已處理(同getDiag之console出口), 不呼叫一般thenable之then

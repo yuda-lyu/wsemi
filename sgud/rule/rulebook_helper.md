@@ -70,11 +70,12 @@
 ## R-TIME-TZ2MS-01 `timeTZ2ms(t)` 帶時區之時間字串轉時刻
 
 - **規則**:
-  1. 有效之定義即 `istimeTZ(t) || istimemsTZ(t)`(判斷函數為單一出處);其餘(不帶時區、只有日期、其他小數位數、無效偏移如 `+24:00`、無效日期、非字串、`String` 包裝物件)回 `null`,永不拋錯.
-  2. 以 `_tz.parseTimeAny` 逐欄解析,牆鐘減偏移;不經本機時間與 `Date.parse`,故不受執行環境時區影響;年份 0000~0099 不對映 1900~1999;無 `-0`.
+  1. 有效之定義即 `istimeTZ(t) || istimemsTZ(t)`: 三者共用 `_tz.parseTimeTZ`(單一出處,見 `rulebook_time.md` R-TZ-OFFSET-01 規則 5);其餘(不帶時區、只有日期、其他小數位數、無效偏移如 `+24:00`、無效日期、非字串、`String` 包裝物件)回 `null`,永不拋錯.
+  2. 以 `_tz.parseTimeTZ` 逐欄解析**一次**(不先呼叫兩個判斷函數再解析),牆鐘減偏移;不經本機時間與 `Date.parse`,故不受執行環境時區影響;年份 0000~0099 不對映 1900~1999;無 `-0`.
   3. 結果與 ISO 8601 之 `Date.parse` 同值(測試以之對拍).
 - **與使用端之差異(下游待辦)**: 使用端有以 `Date.parse` 接受任意字串者(含不帶時區之字串依本機時區解讀),改用本函數時該類輸入改回 `null`,須先確認其輸入皆帶時區.
-- **測試**: `test/timeTZ2ms.test.mjs`(行為表 4 列;11208 格有效輸入對 `Date.parse`;子行程以 4 個 TZ 驗不受本機時區影響).
+- **測試**: `test/timeTZ2ms.test.mjs`(行為表 5 列;11208 格有效輸入對 `Date.parse`;子行程以 4 個 TZ 驗不受本機時區影響;三函數有效性之矩陣 8 種牆鐘 × 8 種小數 × 16 種偏移;列 5 以建立牆鐘時刻之次數驗一次呼叫只解析一次).
+- **變更紀錄**: 2027-01-02 `wl2135b`(晚於 1.9.137): 有效之字串一次呼叫由解析 3 次改為 1 次,結果逐值不變.
 
 ## R-NAME-SANITIZE-01 `sanitizeFileName(name, opt)` 之回傳值恆為可用之單一檔名
 
@@ -123,14 +124,43 @@
 - **備註**: 經 `cstr` 轉出文字可含上述字元者只有 `String` 包裝物件、`Symbol` 與 `Symbol` 包裝物件;一般物件、類別實例(含自訂 `toString` 者)、陣列、函數、`Date`、`null`、`undefined`、`Boolean` 包裝物件經 `cstr` 為空字串.
 - **測試**: `test/getCsvStrFromData.test.mjs`(以 `hucre/csv` 之 `parseCsv` 往返,含 500 筆固定種子隨機列;非字串格之往返案)、`test/getDataFromExcelFileU8Arr.test.mjs`(`fmt: 'csv'` 往返).
 
-## R-INTERP-XY-01 `interp1` 之資料點: x 不得重複,欄位只讀自有屬性
+## R-INTERP-XY-01 `interp1` 之資料點: x 預設不得重複,欄位只讀自有屬性
 
 - **依據**: 排程第 1009 項(2026-12-08 ws1208);專案原則 14(收嚴,不保留舊行為).
 - **規則**:
-  1. 有效資料點(x、y 皆為有效數字)經單調檢查時,相鄰兩點 x 相同者回 `{ err: 'invalid ps[<i>]: must have a distinct x' }`(`i` 為濾除無效點後之索引,不帶 x 值),不內插(原 `checkTrend` 回之 `{ err }` 被入口忽略而照常內插,結果隨點序而定或為 `NaN`).
+  1. 有效資料點(x、y 皆為有效數字)經單調檢查時,相鄰兩點 x 相同者回 `{ err: 'invalid ps[<i>]: must have a distinct x' }`(`i` 為濾除無效點後之索引,不帶 x 值),不內插(原 `checkTrend` 回之 `{ err }` 被入口忽略而照常內插,結果隨點序而定或為 `NaN`);明給 `opt.dupX: 'jump'` 者例外,見 R-INTERP-JUMP-01.
   2. 物件元素之欄位(`opt.keyX`、`opt.keyY`,預設 `x`、`y`)只讀自有屬性(`interp1.mjs` 之 `ownField`): 字串沒有資料欄位;元素本身為陣列、函數或字串包裝物件者,其 `length` 不是資料欄位(只看元素本身: `keyX` 明給之巢狀路徑如 `a.length` 仍讀 `a` 之自有 `length`;字串包裝物件上另行指定之自有欄位照讀);物件有同名之自有鍵者取該鍵,否則依 lodash 路徑逐段取且各段皆須為自有屬性,每段只讀一次.字串包裝物件以內部槽判定(`String.prototype.valueOf`),不讀 `Symbol.toStringTag`.
 - **刻意不套**: 陣列元素以索引 `[0]`、`[1]` 取值(不經 `keyX`／`keyY`);`px` 與 `ps` 之純數值元素.
 - **測試**: `test/interp1.test.mjs`〈interp1 重複x與keyX之自有屬性(ws1208)〉.
+
+## R-INTERP-JUMP-01 `interp1` 之 `opt.dupX: 'jump'`: 重複之 x 為跳躍點,左極限取組首、右極限取組末
+
+- **依據**: 使用端有以同一 x 給兩點表示突變之資料(分層數據、分段曲線),各自於呼叫前另寫處理且寫法不一.
+- **規則**(`src/interp1.mjs` 之 JSDoc 同載而編為 (1)～(7),測試檔內之編號依 JSDoc):
+  1. ps 之 x 須不減或不增(相鄰可相同),否則回 `{ err: 'invalid ps: must be monotonic in x' }`;不增者先反轉,由大到小給與由小到大給結果相同;全部之 x 皆相同者依給定順序.組首(F)、組末(L)以排為由小到大後之順序計.
+  2. 同一 x 有 3 點以上者只用 F 與 L(`keepEnds`),中間之點不影響結果,`out of x-range` 之 `data.ps` 亦不含.
+  3. 各 mode 之取值:
+
+     | | `linear` | `stairs` | `blocks` |
+     |---|---|---|---|
+     | 左側 | 內插至 F | F 之 bar | F 之 bar |
+     | 右側 | 自 L 起內插 | L 之 bar | 下一個 x 之 F(各點為 bar 之終點) |
+     | 恰在跳躍點上 | F | F | F |
+     | 恰在跳躍點上,且其為起點 | F | F | L(沒有左側之 bar) |
+     | 全部之 x 皆相同 | F | F(`xMin` 側為 F、`xMax` 側為 L) | L |
+
+     恰在跳躍點上者直接取 F 之 y,不經內插算式(算式於端點有末位捨入之差).
+
+  4. 「相同」為轉成數字後相等(`1` 與 `'1'`、`0` 與 `-0`);極接近而不相等者不是跳躍點,以容許差判定屬使用端.
+  5. 只收 `'jump'`(大小寫須相同);未給、其他值、讀取拋錯、繼承而來者一律為未給,照 R-INTERP-XY-01 規則 1 拒絕.給了而無效時於 `opt.debug: true` 警告一次(`getOptReader` 之慣例).
+  6. 讀取時點: 只於有重複 x 時讀 `dupX`(其後 `debug`、`funLog` 依讀取器);沒有重複 x 者不讀,讀取 opt 鍵之次數與次序不變.`opt.mode` 照舊以 `get` 讀取(含繼承),`dupX` 只讀自有屬性.
+- **單一實作**: `interp1.mjs` 之 `keepEnds`(留組首、組末)、`checkTrend(ps, allowDup)`(單調與重複之判定);內插三函數除 `linear` 之長度 0 區段外未增分支.
+- **已知限制**(沿用原有算式,未另處理):
+  - `stairs` 以兩點之中點為 bar 之界線: 鄰點只差 1 ulp 或為次正規數時中點捨入到點上,|x| 逾約 8.98e307 時中點溢位;此時該側之極限不照上表.沒有重複 x 之資料亦同.
+  - `linear` 之 x、y 相乘溢位者(約 1e308)得 `Infinity` 或 `NaN`.
+- **測試**: `test/interp1DupX.test.mjs`(76 案;期望值為手算之表,每列以單一 px 與陣列 px 各驗一次,並驗反轉後同值).
+- **驗證**: 以有理數(BigInt)依極限定義另寫之參考解對拍 240,000 次 0 差;另以極近、極大、次正規之 x 對拍,`linear` 相對誤差最大 2.8e-16,`stairs`、`blocks` 除上列已知限制外 0 差;未給 `dupX` 者新舊 200,000 次(含讀取 opt 鍵之次序)0 差;沒有重複 x 而給 `dupX` 者 29,058 次 0 差.
+- **變更紀錄**: 2027-01-02 `wl2135b`(晚於 1.9.137): 新增(非破壞).
 
 ## R-CVJS-01 產生 JS 原始碼時外來文字之寫法 `cvJsStr`、`cvJsKey`
 
@@ -180,7 +210,20 @@
   7. **`opt.keepInstance`(預設 `false`;2026-12-29,wb1930,晚於 1.9.129)**: 為 `true` 時,類別實例(原型鏈不是該種類之原型與 `Object.prototype` 兩層者,含內建容器之子類別)不論在最外層或內層皆交回原物件: 含私有欄位或系統資源(連線、檔案代碼)之實例,複本之方法呼叫即拋錯.一般物件、陣列、`Map`、`Set`、`Date` 與位元組值照常複製,他執行環境者亦同.
   8. **偽造標籤者交回原物件**(同上): 以 `Symbol.toStringTag` 之存取器自稱內建種類而內部槽不符者,`cloneDeep` 拋錯或得空物件,故先以內部槽確認(`isBrand`).
   9. `opt` 有給物件才讀取: 本函數常於大量資料逐一呼叫,建立讀取器較複製小物件本身為慢.`isErr`、`getErrorMessage` 之選項同此作法.
+  10. **`opt.skipUnreadable`(預設 `false`;2027-01-02,wl2135b,晚於 1.9.137)**: 為 `true` 時略過讀取即拋錯之部分(getter 拋錯、Proxy 之陷阱拋錯、已撤銷之 Proxy),其餘照複製;未給者原樣拋出.資料皆讀得到者,結果、存取器之執行次序與次數皆同未給.
+
+      | 讀取拋錯之處 | 複本 |
+      |---|---|
+      | 物件之鍵(含 Symbol 鍵) | 沒有該鍵 |
+      | 陣列之元素 | 自有之 `undefined`;長度不變、其後不移位 |
+      | 整個值讀不到(已撤銷之 Proxy、列舉鍵即拋錯、陣列之 `length` 讀不到或不可信、種類之標籤讀不到) | 視同所在之鍵或元素讀不到;`Map` 之值者略過該組,`Set` 之成員者略過該成員,輸入資料本身者回 `undefined` |
+      | 只用來決定複製方式之 `constructor`、`length`、首元素 | 略過該鍵,原型照保留 |
+
+      `Map`、`Set` 之成員以內建之 `set`、`add` 放入,子類別覆寫者不被呼叫(來源之鍵值已是其處理過者);種類為 `Map`、`Set`、`Date` 等而依 `constructor` 建立時拋錯者,以內建者建立並照留原型;陣列元素因原型上有同索引之存取器而寫入拋錯者,以 `Object.defineProperty` 建立自有屬性.
+
+      可與 `keepInstance` 併用.交回原物件者(規則 2、7、8)不走訪,其內讀取即拋錯之鍵仍在.巢狀(含最外層)上限 10,000 層,超過者拋 `RangeError`: 每次讀取皆回新物件之存取器使結構沒有盡頭;未給者約 2,000 餘層即因堆疊用盡而拋錯.**不以遞迴實作**: 遞迴至堆疊用盡之錯誤會被逐鍵之 `catch` 當成該鍵讀取拋錯,靜默少掉資料.建立複本之方式取自 lodash 之內部函數(`_initCloneObject` 等),lodash 升版時以規則 10 之對拍案核對.
 - **站點全集**(`cloneData` 12 檔 18 處): `cache` 2、`clearXSS` 1(只用於位元組值,另補上自有屬性;晚於 1.9.136)、`filepathToTree` 5、`composeToTree` 2、`alive`、`arr2dt`、`arrGroupByMaxmin`、`arrLookupByMaxmin`、`arrPull`、`arrPullAt`、`arrReverse`、`dtmapping` 各 1.**刻意不套**(`cloneDeep` 7 檔 8 處): `arrFilterByNum`、`arrFilterByPnum`(複本只供篩選,只交出轉換後之數字)、`arrSort`(本檔自建之 `{ key, value }`)、`domShowImages`(顯示選項,內含之函數須保留原參照)、`flattenToConn`(`treeObj` 所給之鍵路徑)、`fsTask`(紀錄檔讀出之 JSON 字典)、`treeObj`(本檔自建之鍵路徑,2 處).盤點指令: `Grep "\bcloneData\(|\bcloneDeep\(" src`.
 - **規則 7、8 之測試**: `test/cloneDataOpt.test.mjs`;未給選項者與修改前逐值相同: 固定種子 5,500 組 0 差異.
+- **規則 10 之測試**: `test/cloneDataSkipUnreadable.test.mjs`(20 案);未給選項者與修改前、給 `true` 者與未給,於可讀之資料逐值相同: 固定種子 12,000 組 0 差異(含 `keepInstance`).
 - **測試**: `test/cloneData.test.mjs`(`src`、打包後之 UMD〔測試時自行打包〕、沒有 `Buffer` 與 `SharedArrayBuffer` 之環境)、`test/cloneDataUses.test.mjs`(規則 5: 11 個函數於 `src` 與打包後之 CommonJS 各以內含 `Buffer`、`Error`、函數之值核對;使用 `cloneDeep` 之檔須與上列「刻意不套」相同).**只測 `src` 看不出共用記憶體**: ES 模組形式之 lodash 取不到 `Buffer`,走的是另一支;打包後之案另以自備之 `shareDeep`(`buffer.slice()`)作對照,證明檢查方法測得出共用;同時斷言打包後之 `cloneDeep` 亦不再共用(w-package-tools 1.1.44 起於打包時修正).
-- **變更紀錄**: 2026-12-28 公開(原內部檔 `_cloneData`),增規則 5、6,10 檔改用(破壞性變更第 193 項);2026-12-27 新建(破壞性變更第 190 項).
+- **變更紀錄**: 2027-01-02(wl2135b,晚於 1.9.137)增規則 10;2026-12-28 公開(原內部檔 `_cloneData`),增規則 5、6,10 檔改用(破壞性變更第 193 項);2026-12-27 新建(破壞性變更第 190 項).

@@ -1,5 +1,11 @@
 import cloneDeepWith from 'lodash-es/cloneDeepWith.js'
 import getTag from 'lodash-es/_getTag.js' //cloneDeepWith內部所用之標籤判定, 用以得知它將以何種類處理
+import initCloneArray from 'lodash-es/_initCloneArray.js' //以下四者皆為cloneDeepWith內部所用, 供cloneReadable得到相同之複本
+import initCloneObject from 'lodash-es/_initCloneObject.js'
+import initCloneByTag from 'lodash-es/_initCloneByTag.js'
+import getAllKeys from 'lodash-es/_getAllKeys.js'
+import assignValue from 'lodash-es/_assignValue.js'
+import { readLength } from './_arrayLength.mjs'
 import getOptReader from './_getOptReaderBase.mjs'
 import plainKind from './_plainKind.mjs'
 import { isArrayBuffer, typedArrayName } from './_slotKind.mjs'
@@ -139,6 +145,134 @@ function isBuiltin(v) {
 }
 
 
+//DEPTH_MAX, opt.skipUnreadable為true時物件與陣列之巢狀層數上限(含最外層): 每次讀取皆回新物件之存取器使結構沒有盡頭, 不設上限則不會結束; cloneDeepWith於此層數早已用盡堆疊而拋錯
+const DEPTH_MAX = 10000
+
+//UNREADABLE, 整個無法讀取之值
+const UNREADABLE = Symbol('unreadable')
+
+
+//tryOr, 執行fn並回傳其結果, 拋錯者回傳def之結果
+function tryOr(fn, def) {
+    try {
+        return fn()
+    }
+    catch (err) {
+        return def()
+    }
+}
+
+
+//newByTag, 內部標籤 -> 以內建建構子建立同類之新值(不含成員與加掛之屬性); 供值之constructor讀取拋錯, 或其類別不能以lodash之方式建立者
+let newByTag = {
+    '[object Map]': () => new Map(),
+    '[object Set]': () => new Set(),
+    '[object Date]': (v) => new Date(Date.prototype.getTime.call(v)),
+    '[object RegExp]': (v) => Object.assign(new RegExp(v.source, v.flags), { lastIndex: v.lastIndex }),
+}
+
+
+//initByTag, 建立Map、Set、Date、RegExp與原始值之包裝物件之複本, 其成員與加掛之屬性留待走訪
+function initByTag(v, tag) {
+    return tryOr(() => initCloneByTag(v, tag, true), () => likeProto(newByTag[tag] ? newByTag[tag](v) : Object(brands[tag].call(v)), v))
+}
+
+
+//putOwn, 寫入r之鍵k; 原型上有同名之存取器而寫入拋錯者, 改為直接建立自有屬性
+function putOwn(r, k, c) {
+    tryOr(() => assignValue(r, k, c), () => Object.defineProperty(r, k, { value: c, writable: true, enumerable: true, configurable: true }))
+}
+
+
+//cloneReadable, 同cloneDeepWith({ v: data }, customize).v, 惟讀取拋錯者略過而不拋錯; data本身無法讀取者回UNREADABLE
+//  以陣列記各層走訪到第幾項而不遞迴: 遞迴至堆疊用盡之RangeError, 會被逐鍵之catch誤認為該鍵讀取拋錯, 靜默少掉資料; 各鍵之讀取次序同cloneDeepWith
+function cloneReadable(data, customize) {
+    let seen = new Map() //原物件 -> 複本, 供循環與共用之參照
+    let levels = [] //走訪中之各層, 最末者為目前所在
+
+    //open, 建立一值之複本, 其內容留待走訪; 種類、長度或鍵清單讀取拋錯者, 整個值無從複製而拋錯
+    let open = (v) => {
+        let c = customize(v)
+        if (c !== undefined || typeof v !== 'object' || v === null) {
+            return c === undefined ? v : c
+        }
+        if (seen.has(v)) {
+            return seen.get(v)
+        }
+        let n = 0
+        let keys = []
+        let subs = []
+        let add = null
+        let r
+        if (Array.isArray(v)) {
+            n = readLength(v)
+            if (n === null) {
+                throw new Error('unreadable length')
+            }
+            r = tryOr(() => initCloneArray(v), () => likeProto(new Array(n), v)) //constructor或首元素讀取拋錯者
+        }
+        else {
+            let tag = getTag(v)
+            if (tag === '[object Object]' || tag === '[object Arguments]') {
+                r = tryOr(() => initCloneObject(v), () => (Object.getPrototypeOf(v) === null ? {} : likeProto({}, v))) //constructor讀取拋錯者
+            }
+            else if (!Object.prototype.hasOwnProperty.call(brands, tag)) {
+                return v //無法複製者
+            }
+            else {
+                r = initByTag(v, tag)
+                //成員放入時其內容尚未走訪: 以內建之set、add放入, 子類別覆寫者若於放入時另行複製, 其後填入之內容即遺失
+                if (tag === '[object Map]') {
+                    v.forEach((x, k) => subs.push([k, x]))
+                    add = (k, c) => tryOr(() => Map.prototype.set.call(r, k, c), () => r.set(k, c)) //constructor所建而非Map者, 用其自己之set
+                }
+                else if (tag === '[object Set]') {
+                    v.forEach((x) => subs.push([x, x]))
+                    add = (k, c) => tryOr(() => Set.prototype.add.call(r, c), () => r.add(c))
+                }
+            }
+            keys = tryOr(() => getAllKeys(v), () => Reflect.ownKeys(v).filter((k) => Object.prototype.propertyIsEnumerable.call(v, k))) //constructor或length讀取拋錯者
+        }
+        seen.set(v, r)
+        levels.push({ v, r, n, keys, subs, add, i: 0 })
+        return r
+    }
+    let copy = (get) => tryOr(() => open(get()), () => UNREADABLE)
+
+    let res = copy(() => data)
+    while (levels.length > 0) {
+        if (levels.length > DEPTH_MAX) {
+            throw new RangeError(`invalid data: must not be nested more than ${DEPTH_MAX} levels`)
+        }
+        let lv = levels[levels.length - 1]
+        let { v, r, n, keys, subs, add } = lv
+        let i = lv.i++
+        if (i < subs.length) { //Map與Set之成員, 其後為加掛之屬性
+            let [k, x] = subs[i]
+            let c = copy(() => x)
+            if (c !== UNREADABLE) {
+                add(k, c)
+            }
+        }
+        else if (i < n) { //陣列之元素
+            let c = copy(() => v[i])
+            putOwn(r, i, c === UNREADABLE ? undefined : c) //不略過, 否則其後之元素移位
+        }
+        else if (i - subs.length < keys.length) {
+            let k = keys[i - subs.length]
+            let c = copy(() => v[k])
+            if (c !== UNREADABLE) {
+                putOwn(r, k, c)
+            }
+        }
+        else {
+            levels.pop()
+        }
+    }
+    return res
+}
+
+
 /**
  * 深複製資料，供交出內部所存之值或保留輸入之快照
  *
@@ -160,12 +294,20 @@ function isBuiltin(v) {
  * 指向緩衝區一部分之型別陣列只複製該部分，複本之byteOffset為0；同一個位元組值出現多次者共用同一份複本，但指向同一緩衝區之不同檢視各自複製而不再共用；可改變長度之緩衝區(resizable、growable)，其複本為固定長度。
  * 執行環境不提供SharedArrayBuffer者(未隔離之網頁)，WebAssembly共用記憶體之緩衝區本身無從認出而交回原物件，指向其上之型別陣列照常複製。
  *
+ * 資料內有讀取即拋錯者(getter拋錯、Proxy之陷阱拋錯、已撤銷之Proxy)，預設於複製時原樣拋出該錯誤。給opt.skipUnreadable為true者略過讀不到之部分，其餘照常複製，資料皆讀得到者之結果同未給:
+ * - 物件之鍵(含Symbol鍵): 複本沒有該鍵
+ * - 陣列之元素: 複本之該元素為undefined，長度與其餘元素之位置不變
+ * - 整個值讀不到者(已撤銷之Proxy、列舉鍵即拋錯、陣列之長度或物件之種類讀不到): 視同所在之鍵或元素讀不到，為Map之值者略過該組，為Set之成員者略過該成員，為輸入資料本身者回傳undefined
+ * - 交回原物件者(見上)不走訪其內容，其內讀取即拋錯之鍵仍在
+ * - 物件與陣列之巢狀層數(含最外層)上限為10000，超過者拋錯(未給此選項者約2000餘層即因堆疊用盡而拋錯)
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/cloneData.test.mjs Github}
  * @memberOf wsemi
  * @param {*} data 輸入任意資料
  * @param {Object} [opt={}] 輸入設定物件，非一般物件者(如直接交給陣列之map時所收到之索引)視為未給，預設{}
  * @param {Boolean} [opt.keepInstance=false] 輸入是否不複製類別實例而交回原物件布林值，恰為true才生效：為true時只複製一般物件、陣列、Map、Set、Date、RegExp、原始值之包裝物件與位元組值，其餘物件(類別實例，含Map等之子類別)不論在最外層或內層皆交回原物件，其內容不再走訪，預設false
- * @returns {*} 回傳複製後之資料，原始值與無法複製者為輸入值本身
+ * @param {Boolean} [opt.skipUnreadable=false] 輸入是否略過讀取即拋錯之鍵而不拋錯布林值，恰為true才生效，可與opt.keepInstance併用，預設false
+ * @returns {*} 回傳複製後之資料，原始值與無法複製者為輸入值本身；opt.skipUnreadable為true而輸入資料本身讀不到者為undefined
  * @example
  *
  * let o = { a: [1, { b: 2 }], u: new Uint8Array([1, 2, 3]) }
@@ -192,6 +334,19 @@ function isBuiltin(v) {
  * console.log(c === conn, c.db === conn.db, c.db.isOpen())
  * // => false true true
  *
+ * let bad = { get b() {
+ *     throw new Error('can not read')
+ * } }
+ * console.log(cloneData({ a: 1, n: bad, list: [1, bad, 3] }, { skipUnreadable: true }))
+ * // => { a: 1, n: {}, list: [ 1, {}, 3 ] }
+ *
+ * let list = [1, 2, 3]
+ * Object.defineProperty(list, 1, { get: () => {
+ *     throw new Error('can not read')
+ * } })
+ * console.log(cloneData(list, { skipUnreadable: true }))
+ * // => [ 1, undefined, 3 ]
+ *
  * let k = { id: 1 }
  * console.log([...cloneData(new Map([[k, { n: 1 }]])).keys()][0] === k)
  * // => true
@@ -199,11 +354,13 @@ function isBuiltin(v) {
  */
 function cloneData(data, opt) {
 
-    //keepInstance, 有給物件才讀取(本函數常於大量資料逐一呼叫)
+    //keepInstance, skipUnreadable, 有給物件才讀取(本函數常於大量資料逐一呼叫)
     let keepInstance = false
+    let skipUnreadable = false
     if (typeof opt === 'object' && opt !== null) {
-        let rd = getOptReader('wsemi cloneData', opt, { keys: ['keepInstance'] })
+        let rd = getOptReader('wsemi cloneData', opt, { keys: ['keepInstance', 'skipUnreadable'] })
         keepInstance = rd('keepInstance', false, (x) => typeof x === 'boolean', 'a boolean', 'false')
+        skipUnreadable = rd('skipUnreadable', false, (x) => typeof x === 'boolean', 'a boolean', 'false')
     }
 
     let seen = new Map() //已複製之位元組值, 使同一物件出現多次者對應同一份複本
@@ -224,6 +381,10 @@ function cloneData(data, opt) {
             seen.set(x, r)
         }
         return r
+    }
+    if (skipUnreadable) {
+        let r = cloneReadable(data, customize)
+        return r === UNREADABLE ? undefined : r
     }
     return cloneDeepWith({ v: data }, customize).v //包一層: 於物件內之無法複製者, lodash交回原物件
 }

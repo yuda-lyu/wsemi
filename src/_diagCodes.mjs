@@ -12,7 +12,11 @@ const ERR_TYPES = ['Error', 'TypeError', 'RangeError', 'SyntaxError', 'Reference
 let sp = (s) => s.split(/\s+/).filter((v) => v !== '')
 
 
-//錯誤代碼集合: SYS、NODE與WSEMI恆含, 其餘須由套件以opt.codes宣告名稱
+//spPre, 同sp而各項前加pre: 本檔會內嵌於有大小上限之產物(R-BUNDLE-LOWER-01規則5), 前綴相同之長清單只寫一次前綴
+let spPre = (pre, s) => sp(s).map((v) => pre + v)
+
+
+//錯誤代碼集合: 大寫名稱者(SYS、NODE、HTTP、ZLIB、WSEMI)恆含, 小寫名稱者須由套件以opt.codes宣告
 const CODES = {
 
     //libuv系統錯誤名稱: 其全部代碼(util.getSystemErrorMap()所列者皆在, 見test/getDiagBriefErr.test.mjs), 另含作業系統與舊版之名稱
@@ -27,11 +31,11 @@ const CODES = {
     //Node內部與TLS之常見代碼, 及undici(Node內建fetch)之連線與回應層代碼(排程第621項②, 皆為fetch之TypeError之cause.code):
     //  2026-11-24本機以真實fetch實得UND_ERR_SOCKET(本體中途斷線)、UND_ERR_HEADERS_OVERFLOW(標頭過大)、UND_ERR_RES_CONTENT_LENGTH_MISMATCH(本體短於content-length)、
     //  UND_ERR_HEADERS_TIMEOUT與UND_ERR_BODY_TIMEOUT(undici之Agent設短時限); UND_ERR_CONNECT_TIMEOUT(本機之連線拒絕即回, 無法重現)、UND_ERR_CLOSED與UND_ERR_DESTROYED(用戶端已關閉或銷毀時之請求)、
-    //  UND_ERR_PRX_TLS(經TLS代理連線失敗)依undici之lib/core/errors.js列入; 參數與程式用法(UND_ERR_INVALID_ARG等)、攔截器、WebSocket之代碼與HTTP剖析器之HPE_*不列
+    //  UND_ERR_PRX_TLS(經TLS代理連線失敗)依undici之lib/core/errors.js列入; 參數與程式用法(UND_ERR_INVALID_ARG等)、攔截器與WebSocket之代碼不列, HTTP剖析器之HPE_*另見HTTP
     //  2026-11-27(排程第663項, 主控裁定): 本集合限以Node或undici實證之代碼; ERR_SSL_PROTOCOL_ERROR為Chromium之網路錯誤名, Node(OpenSSL 3.5.9)不產生(其原因碼見ERR_SSL_WRONG_VERSION_NUMBER等, 本機https連http服務實得ERR_SSL_WRONG_VERSION_NUMBER), 不列
     //  2026-11-27(排程第621項複核): 以Node 24.22.1內建之undici 7.30.1原始碼核對, 上列9個UND_ERR_*皆在; 另補經SOCKS5代理連線失敗之UND_ERR_SOCKS5一族(同UND_ERR_PRX_TLS屬連線層; npm之undici 7.24.8尚無);
     //  其中UND_ERR_SOCKS5_REPLY_1至_8於原始碼以前綴加代理之回覆碼組成, 1至8為SOCKS5規格(RFC 1928)所定之失敗回覆碼, 逐一列出; UND_ERR_PRX_CONN(代理於CONNECT期間斷線)同屬連線層(undici 7.24.8尚無, 7.30.5已有);
-    //  UND_ERR_HTTP_PARSER(回應剖析失敗, 同HPE_*)與攔截器、參數類代碼仍不列(UND_ERR_RESPONSE、UND_ERR_REQ_RETRY屬攔截器; UND_ERR_RES_EXCEEDED_MAX_SIZE、UND_ERR_MAX_ORIGINS_REACHED屬用戶端設定之上限
+    //  UND_ERR_HTTP_PARSER(undici只用於辨識類別之Symbol, 不設於錯誤之code)與攔截器、參數類代碼仍不列(UND_ERR_RESPONSE、UND_ERR_REQ_RETRY屬攔截器; UND_ERR_RES_EXCEEDED_MAX_SIZE、UND_ERR_MAX_ORIGINS_REACHED屬用戶端設定之上限
     //  maxResponseSize、maxOrigins, Node內建fetch之預設不設; UND_ERR_REQ_CONTENT_LENGTH_MISMATCH為請求端之用法錯誤)
     //  2026-12-15(ws1215c第8項c, 主控裁定): 模組載入失敗類代碼, 限以本機Node(v24.22.1, Windows)之真實載入失敗觸發得到者(test/getDiagBriefErrNodeLoad.test.mjs各以真實夾具觸發並比對err.code):
     //  ERR_DLOPEN_FAILED(原生模組不是有效之二進位)、MODULE_NOT_FOUND(CommonJS找不到模組)、ERR_MODULE_NOT_FOUND(ESM找不到模組或套件)、ERR_INVALID_PACKAGE_CONFIG(package.json無法解析)、
@@ -53,13 +57,28 @@ const CODES = {
         ERR_UNKNOWN_FILE_EXTENSION ERR_REQUIRE_ASYNC_MODULE
         ERR_REQUIRE_ESM ERR_DLOPEN_DISABLED ERR_UNKNOWN_BUILTIN_MODULE ERR_REQUIRE_CYCLE_MODULE ERR_FS_EISDIR ERR_INTERNAL_ASSERTION ERR_WORKER_INIT_FAILED`),
 
+    //HTTP剖析器(llhttp; node:http與undici共用)之錯誤代碼, 為HPE_加llhttp之錯誤名; 出處為執行中Node內建之undici原始碼之llhttp錯誤名全集(test/getDiagBriefErrNative.test.mjs逐一核對)
+    //  另含node:http自加之HPE_HEADER_OVERFLOW(標頭過大)、HPE_CHUNK_EXTENSIONS_OVERFLOW(chunk擴充欄過長)
+    //  Node 26.15.1內建之undici 8.14.1與npm之7.24.8, 回應剖析失敗(HTTPParserError)之code實得undefined(其以數字查只有名稱為鍵之常數表), 故fetch之此類失敗仍無代碼; 由node:http(含以其為底之套件)與伺服端之clientError事件取得
+    //  不收: HPE_OK、HPE_PAUSED、HPE_PAUSED_UPGRADE(成功、暫停與切換協定之狀態, 不是失敗); HPE_PAUSED_H2_UPGRADE收(HTTP/1之伺服端收到HTTP/2之連線前言, 即以此為錯誤代碼)
+    //  HTTP與ZLIB不併入NODE: NODE另供getErrorMessage判定以代碼取代訊息之系統錯誤, 併入即改變其輸出
+    HTTP: spPre('HPE_', `INTERNAL STRICT CR_EXPECTED LF_EXPECTED UNEXPECTED_CONTENT_LENGTH UNEXPECTED_SPACE CLOSED_CONNECTION INVALID_METHOD INVALID_URL INVALID_CONSTANT
+        INVALID_VERSION INVALID_HEADER_TOKEN INVALID_CONTENT_LENGTH INVALID_CHUNK_SIZE INVALID_STATUS INVALID_EOF_STATE INVALID_TRANSFER_ENCODING PAUSED_H2_UPGRADE
+        USER CB_MESSAGE_BEGIN CB_HEADERS_COMPLETE CB_MESSAGE_COMPLETE CB_CHUNK_HEADER CB_CHUNK_COMPLETE CB_URL_COMPLETE CB_STATUS_COMPLETE CB_METHOD_COMPLETE
+        CB_VERSION_COMPLETE CB_HEADER_FIELD_COMPLETE CB_HEADER_VALUE_COMPLETE CB_CHUNK_EXTENSION_NAME_COMPLETE CB_CHUNK_EXTENSION_VALUE_COMPLETE CB_RESET
+        CB_PROTOCOL_COMPLETE HEADER_OVERFLOW CHUNK_EXTENSIONS_OVERFLOW`),
+
+    //zlib(壓縮與解壓; 回應本體解壓失敗者在fetch之cause)之錯誤代碼; 出處為node:zlib之codes中數值為負者全集, 與Z_NEED_DICT(數值為正, 而解壓缺少字典時Node以之為錯誤代碼)
+    //  不收: Z_OK、Z_STREAM_END(成功之狀態), 與zlib.constants內之壓縮等級、策略、緩衝大小等設定常數; brotli與zstd之代碼(ERR__ERROR_*、ZSTD_error_*)不屬zlib, 亦不收
+    ZLIB: sp('Z_NEED_DICT Z_ERRNO Z_STREAM_ERROR Z_DATA_ERROR Z_MEM_ERROR Z_BUF_ERROR Z_VERSION_ERROR'),
+
     //本套件函數所產生之錯誤代碼(NODE限以Node或undici實證者, 故另立; 逐一明列, 各以真實呼叫實證, 見test/getDiagBriefErr.test.mjs):
     //  TIMEOUT(pmTimeout逾時, 其message含呼叫端之label故不輸出, 只列代碼供辨別為逾時); 固定詞彙, 不夾帶資料值
     //  E_*(檔案、下載與外部執行檔之函數設於錯誤之code者, 與u8arr2obj設於失敗結果之code者): 收錄條件為固定字面、由本套件之函數設於code、有真實觸發; src新增此類代碼時須同時列入(掃描src核對, 未列者測試轉紅)
     //  不以E_起首之樣式收錄: 使用端自訂之E_*不收; E_UNKNOWN只是訊息之文字(原錯誤無code時), 不設於code, 不收
     WSEMI: sp(`TIMEOUT
-        E_ARG E_EXPECTED E_EXTRACT E_FS E_HASH_MISMATCH E_HTTP E_KIND E_LOCK_TIMEOUT E_MANIFEST E_MAX_NODES E_NETWORK E_NO_ID E_OFFLINE_MISSING E_PACKET
-        E_READ E_READ_TAIL E_RENAME E_REPLACED E_SIZE_MISMATCH E_TIMEOUT E_TIMEOUT_TOTAL E_WRITE_PARTIAL`),
+        E_ARG E_EXPECTED E_EXTRACT E_FS E_HASH_MISMATCH E_HTTP E_KIND E_LOCK_TIMEOUT E_MANIFEST E_MAX_NODES E_NETWORK E_NO_ID E_NOT_REMOVED E_OFFLINE_MISSING E_PACKET
+        E_PARSE E_READ E_READ_TAIL E_RENAME E_REPLACED E_SIZE_MISMATCH E_TIMEOUT E_TIMEOUT_TOTAL E_WRITE_PARTIAL`),
 
     //PostgreSQL之SQLSTATE(官方附錄A)
     sqlstate: sp(`00000 01000 0100C 01008 01003 01007 01006 01004 01P01 02000 02001 03000 08000 08003 08006 08001 08004 08007 08P01 09000 0A000 0B000 0F000
@@ -113,6 +132,10 @@ const CODES = {
         LockTimeout NamespaceNotFound CursorNotFound NamespaceExists MaxTimeMSExpired CommandNotFound ImmutableField CannotCreateIndex IndexOptionsConflict
         IndexKeySpecsConflict NetworkTimeout ShutdownInProgress WriteConflict DocumentValidationFailure PrimarySteppedDown NoSuchTransaction ExceededTimeLimit
         NotWritablePrimary DuplicateKey InterruptedAtShutdown Interrupted NotPrimaryNoSecondaryOk NotPrimaryOrSecondary`)],
+
+    //ws套件(WebSocket)之錯誤代碼; 出處為ws 8.23.4之lib/*.js內全部WS_ERR_*字面; 非Node本身者, 故須宣告
+    ws: spPre('WS_ERR_', `EXPECTED_FIN EXPECTED_MASK INVALID_CLOSE_CODE INVALID_CONTROL_PAYLOAD_LENGTH INVALID_OPCODE INVALID_UTF8 TOO_MANY_BUFFERED_PARTS
+        UNEXPECTED_MASK UNEXPECTED_RSV_1 UNEXPECTED_RSV_2_3 UNSUPPORTED_DATA_PAYLOAD_LENGTH UNSUPPORTED_MESSAGE_LENGTH`),
 
     //LMDB之錯誤名稱
     lmdb: sp(`MDB_KEYEXIST MDB_NOTFOUND MDB_PAGE_NOTFOUND MDB_CORRUPTED MDB_PANIC MDB_VERSION_MISMATCH MDB_INVALID MDB_MAP_FULL MDB_DBS_FULL MDB_READERS_FULL

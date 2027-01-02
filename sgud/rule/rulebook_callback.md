@@ -28,7 +28,7 @@
 | 類別 | 回呼 | 呼叫處 | 處置 |
 |---|---|---|---|
 | 觀察/診斷 | `onTrace`(各函數經 `getTrace`) | `getTrace.mjs:55` | 已套(修前即忽略) |
-| 觀察/診斷 | `funLog`(警告) | `_numOpt.mjs` `warnOnce` | 已套(修前即忽略) |
+| 觀察/診斷 | `funLog`(警告) | `_numOpt.mjs` `warnOnce` | 已套: 以 `pm2resolve` 於當下同步呼叫而不等結果(2027-01-02,wl2135b;原以 `isThenable` 判定後呼叫其 `then`,回傳延遲執行之查詢建構器者即被啟動).測試 `test/funLogOutcome.test.mjs`: 8 個出口 × 13 種結果 |
 | 觀察/診斷 | `funLog`(診斷)、`getDetail`、`secrets`、`when` | `getDiag.mjs`、`_diagKit.mjs` | 已套(修前即忽略/fail-closed) |
 | 觀察/診斷 | `onRetry`、`fsEnsureBins.onProgress` | `fsDownloadFileVerifyCore.mjs`、`fsEnsureBinsCore.mjs` | 已套(修前即忽略) |
 | 觀察/診斷 | `getOptReader` 之 `check` | `getOptReader.mjs` | 已套(修前即未通過) |

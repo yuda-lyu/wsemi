@@ -14,7 +14,7 @@ import pickDiagOpt from './pickDiagOpt.mjs'
  * @param {Boolean} [opt.deleteLink=false] 輸入目標為連結(符號連結含懸空者、junction、掛載點型目錄連結)時是否刪除該連結布林值，須為true才生效(非預期之輸入視為未給)；生效時只移除連結本身，不動其所指之檔案或資料夾；實體之資料夾與特殊項目仍回傳error；預設false(連結回傳error)
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之原錯誤布林值，須為true才生效，預設false(靜默)，細節見fsDeleteFileCore
  * @param {Function} [opt.funLog=null] 輸入診斷之出口函數，失敗時(Node原生錯誤被改為固定詞彙時)以(label, { errType, errCode }, detail)呼叫(label為'[wsemi fsDeleteFile] can not delete file'，detail為原錯誤，其path遮為'***'(長度3以上者，同R-DIAG-01之路徑下限))，給予時只交給它而不寫console，預設null，細節見fsDeleteFileCore
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等，見fsDeleteFileCore)與以分隔字元('/'或'\')結尾之路徑不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否)，不刪除；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
+ * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息(返回前以一次lstat確認檔案已不存在；仍在者(如網路分享上被其他程式開著而刪除擱置)不算成功，error之訊息為'not removed: the entry still exists'(code：'E_NOT_REMOVED')，此時稍後可能自行消失，須待其消失才可重建同名項目)，提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表))，路徑參數須為非空字串且不含NUL字元，無效時回傳error為說明字串(如'invalid <參數名>: must be a non-empty string'，不帶輸入值，與路徑不存在分開)；受保護路徑(根、磁碟根、UNC分享根、最末段為'.'或'..'等，見fsDeleteFileCore)與以分隔字元('/'或'\')結尾之路徑不查狀態即回傳error說明字串'invalid fp: must be a file path'(不依存在與否)，不刪除；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目
  * @example
  * need test in nodejs.
  *

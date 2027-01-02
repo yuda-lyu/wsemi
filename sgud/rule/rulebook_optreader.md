@@ -6,7 +6,7 @@
 
 ## R-OPT-READER-01 公開之 opt 讀取函數 `getOptReader(tag, opt, { keys })`:opt 須為一般物件、只讀自有屬性且每鍵只取一次、讀取拋錯與非預期取預設(寬鬆)或拒(`rd.strict`)、`opt.debug` 警告「同鍵每行程一次」(排程第 663 項批 11 之同批評估;2026-11-27 wsr2;2026-11-30 a774 擴充,排程第 770 項①,dspec §4 V4 丙)
 
-本節之 規則 18～33 已分冊,所在之檔見 `rulebook.md` 之索引.
+本節之 規則 18～35 已分冊,所在之檔見 `rulebook.md` 之索引.
 
 - **依據**: dspec〈輸入參數之檢測機制〉§7(「opt 解析」須由 wsemi 單一擁有、各套件 import 使用,不另寫等價實作)、K3(opt 非預期之輸入視為未給改用預設)、K9(警告不含傳入之值)、V5、V11(每鍵只讀一次;`debug` 之讀取不影響其後業務鍵之讀取);主控 2026-11-27 派工「評估公開 opt 讀取函數」.
 - **收錄評估(R-SCOPE-01,三判準皆符合)**: ①**判準 1(多套件共用,使用端 file:line 全集)**: w-gis `src/geojsonToMultiPolygon.mjs:29`(`pickOpt(opt, key)`:`opt[key]` 於 try,拋錯回 undefined)、w-ftp `src/downloadViaTemp.mjs:57`(`readKey`,同)、w-dwdata-ftp `src/_optReader.mjs:54`(`optReader(fn, opt)`:含 `debug` 警告「同函數同鍵每行程一次」、`funLog` 出口、檢測函數;其註解明載「待 wsemi 公開後改用」)——三套件語意相同(拋錯視為未給,K3);另 w-orm-reladb `src/WOrmReladb.mjs:68`、w-orm-mongodb `src/WOrmMongodb.mjs:97`、w-fft `src/_chkParam.mjs:198`、w-trade-adaptivess `src/eval/evalCore.mjs:221` 各有取鍵寫法而語意為「拋錯即報錯」(fail-closed,另一種契約),**不併入**;②判準 2(延伸既有): 延伸內部 `_optVal`(只收數字種類)之警告出口與去重表至任意種類,警告出口與去重表共用 `_numOpt.mjs` 之 `warnOnce`(上限 256 筆);③判準 3: wsemi 內以手寫 `get(opt, …)` + 型別不符改預設者 203 處(dspec K3 盤點)、無安全取鍵之等價函數(lodash `get` 遇拋錯之存取器即外拋).**不收**: 單鍵取值之薄包裝(`rd.read` 已涵蓋);「宣告表」式之完整 §7.3(`{ err, o }`,含種類、範圍、是否必給之宣告)——須先定種類表之字彙,仍為內部,另案.
@@ -45,6 +45,7 @@
 - **規則**:
   1. 讀取器之本體為 `src/_getOptReaderBase.mjs`,不含 `rd.strictPath` 亦不匯入路徑之判定;`src/getOptReader.mjs` 只以 `ext` 加掛 `rd.strictPath` 並保有全部公開說明.兩者之其他行為、訊息、警告與讀取次序相同.
   2. `src/` 內之檔一律 `import getOptReader from './_getOptReaderBase.mjs'`;只有要用 `rd.strictPath` 者才匯入 `getOptReader.mjs`(現為 0 檔,`index.mjs` 除外).
+- **相依**(2027-01-02,wl2135b): `_numOpt.mjs` 改用 `pm2resolve` 呼叫 `funLog`,本體之匯入閉包為 25 檔(去 `isThenable`,增 `genPm`、`isfun`、`ispm`、`pm2resolve`、`pmConvertResolve`);`pmConvertResolve` 因此改為直接讀 `reason`,不匯入 `lodash-es`(`getDiag` 之匯入閉包不得含第三方模組,由 `getDiag.test.mjs` 守門).
 - **已知界線**: 直接使用公開之 `getOptReader` 者打包大小不減: `rd.strictPath` 為回傳物件之方法,打包工具無從得知未使用.
-- **盤點指令**: `git grep -l "_getOptReaderBase.mjs'" -- src`(46 檔加 `getOptReader.mjs`);`git grep -l "'./getOptReader.mjs'" -- src`(只有 `index.mjs`).
+- **盤點指令**: `git grep -l "_getOptReaderBase.mjs'" -- src`(52 檔加 `getOptReader.mjs`;2027-01-02);`git grep -l "'./getOptReader.mjs'" -- src`(只有 `index.mjs`).
 - **測試**: `test/getOptReaderEnumPath.test.mjs`〈單一實作之守門〉(本體之匯入閉包不含路徑判定、內部之匯入對象).

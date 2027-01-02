@@ -30,7 +30,7 @@
   - 規則 12 之 JSDoc(2026-10-16 已套): pmConvertResolve(`@returns {Function}`,建立時同步拋出)、pmHook/pmHookReject(`@returns {Function|null}`;2026-11-18 起 `{Function}`,fun 非函數同步拋錯)、pmInvResolve(`@returns` 改為 resolve msg、pm 非 Promise 同步拋出)、pmQueue、pmThrottle、pmDebounce、debounce、setIntervalHp、setTimeoutHp、cache(fun 非函數視為回傳 undefined 之空函數)、cacheBd(`[opt.nMax=200]`、`[opt.nTrigger=3]` 為正整數;原「get 以 TypeError reject、getFromCache 輪詢至 nMax」於 2026-11-18 起改為 fun 非函數同步拋錯)、waitFun;queue(`get` 為陣列前端移出,積壓量大時成本與積壓數成正比).其餘非函數入口(pmKeyMutex、cacheSt.setWithFree 原生 TypeError、domVirtualCreate(Queue)、execJsCode Error、pmMap/pmSeries/pmChain 視為未給、pmTimeout)JSDoc 已載或屬原生,未改.
   - 規則 16 盤點(2026-10-16): Grep `src/{pm*,cache*,waitFun,debounce,setIntervalHp,setTimeoutHp,queue}.mjs` 之 `isfun\(` 共 15 處,皆為每次呼叫判其自身輸入之入口檢查或進入時一次;迴圈/逐元素回呼內判定不變值者 0 處.
   - 排除(附理由): exec 家族(execProcess、execCli、execCliSession、execCliJsonRpc)之回呼為串流/事件型,屬 R-EXEC-FAIL-01;evem/evEmit/queue 為事件派發(監聽器同步拋錯由 evEmit 處理);fs*Core、domDropFiles 以 pmSeries 循序;fsTask、fsTaskCp 為原生 then/catch/finally 鏈;cacheSt、domShowImages、_getHtmlToText 內部之 waitFun 謂詞不拋錯且已 catch 或 await 傳遞;pmIni、genPm 無呼叫端結果.
-- 已知限制與設計事實: ispm 認帶 then 之函數、標籤為 Promise 之物件、Promise 之 Proxy 為 true,一般物件 thenable 為 false(同步回傳一般物件 thenable 時 pm2resolve 判 success,佇列族以原生 resolve 吸收);同步拋出之值不判取消;永不 settle 之任務使 pmQueue(takeLimit≥1)、pmKeyMutex、pmThrottle、pmDebounce 之後續任務等待,任務內再排入同一佇列並等待其結果為互等;pmQueue 之任務函數為已撤銷 Proxy 時監聽器內 isfun 拋錯(2026-11-18 ws492g 已修: 視為無效任務而 reject 固定字串,其後任務照常;ws492g 時改經內部 `_isFunSafe`,2026-11-19 ws492i 起 `isfun` 本身判定拋錯即回 `false`、`_isFunSafe` 已移除,見 R-PM-ARG-01 規則 4 與 `rulebook_judge_nothrow.md` R-JUDGE-NOTHROW-01).
+- 已知限制與設計事實: ispm 認帶 then 之函數、標籤為 Promise 之物件、Promise 之 Proxy 為 true,一般物件 thenable 為 false(同步回傳一般物件 thenable 時 pm2resolve 判 success;`pmQueue` 於晚於 1.9.137 之版本等其落定才讓出名額〔R-QUEUE-WAIT-01 規則 12〕,`pmThrottle`、`pmDebounce` 尚未,其執行中之判定早於該物件落定);同步拋出之值不判取消;永不 settle 之任務使 pmQueue(takeLimit≥1)、pmKeyMutex、pmThrottle、pmDebounce 之後續任務等待,任務內再排入同一佇列並等待其結果為互等;pmQueue 之任務函數為已撤銷 Proxy 時監聽器內 isfun 拋錯(2026-11-18 ws492g 已修: 視為無效任務而 reject 固定字串,其後任務照常;ws492g 時改經內部 `_isFunSafe`,2026-11-19 ws492i 起 `isfun` 本身判定拋錯即回 `false`、`_isFunSafe` 已移除,見 R-PM-ARG-01 規則 4 與 `rulebook_judge_nothrow.md` R-JUDGE-NOTHROW-01).
   - 2026-10-16 增列: 非函數之任務仍有多種約定(D16,裁示 U2 只修 pmThrottle,其餘寫入 JSDoc,見規則 12;**2026-11-18 ws492g 已依 W-15「甲」統一為三種處理,見規則 12 與 R-PM-ARG-01,下列 cacheBd 之『吞掉 fun 之真實錯誤、逾 nMax』情形對非函數之 fun 已不存在**);queue 以 `splice(0,1)` 取出,積壓量大時每次 get 之成本與積壓數成正比(D30,改索引法會改變 message 監聽器收到之陣列而破壞範例與 2 個既有測試,裁示文件化);cacheBd 之 getFromCache 吞掉 fun 之真實錯誤,逾 nMax 只得 `exceeded nMax[N]`(預設約 200 秒),以 `cc !== null` 判定有無快取(fun resolve null 視為無快取而續等、resolve undefined 視為已有快取),async generator 函數之 fun 不經 isfun 而 resolve generator 物件;cache.get 之 fun 等待同 key 之 get 為互等(規則 11);pmThrottle `src/pmThrottle.mjs:300-314` 與 pmSeries `:268-270` 之非函數分支不可達(既有死碼,只提出);isfun 改 typeof 本次不做(裁示 10);cacheSt `:224,255` 逾時訊息低估實際等待(訊息文字,不修).
   - 2026-12-07 增列(ws917b,排程第 912 項;只改 JSDoc,行為不變): **`pmKeyMutex` 之 `waitMs` 等候計時器不 `unref`**——本條「必定 settle」之保證:前面執行中之 fn 不佔事件迴圈(等待永不落定之 Promise、或其內之計時器已 unref)時,若等候計時器 unref,行程會帶著未落定之呼叫直接結束(子行程實測:不 unref 時 200ms 後如實 reject 'exceeded waitMs';未給 waitMs 時行程照常結束、呼叫未落定);代價為此情形下行程最多多存活 waitMs,寫入 JSDoc;計時器只保證行程存活至有機會處理逾時,不保證準時(事件迴圈被同步佔住時 reject 隨之延後;外審 ws917b-sol#8 後改寫,原寫「必於 waitMs 內落定」過強),`waitMs: 0` 之敘述同步改為「計時器觸發時仍未輪到即 reject」(前面之 fn 於此之前以微任務完成者仍會輪到).**續行時序**:fn 落定後同 key 之下一個呼叫若緊接在後且會執行(未因逾 waitMs 而放棄),其 fn 於微任務中開始(外審 ws917b-sol#9 後限縮:下一個為已放棄者時先略過,其後之 fn 與本次之續行孰先不保證,外審之實測序列為 `A fn → skip → A cont → C fn`,不以測試釘住此不保證之先後),先於本次呼叫端 `await run(...)` 之後之續行(給 waitMs 時,下一個 fn 在其第一個 await 之後之部分亦可能先於該續行;實測序列 未給 `A fn, B fn start, A cont, B fn end, B cont`、給 `A fn, B fn start, B fn end, A cont, B cont`);互斥只涵蓋 fn 本身,寫入 JSDoc.測試: `test/pmKeyMutex.test.mjs` 之「第 912 項」describe(子行程之 settle 保證、兩種序列皆 B 之同步部分先於 A 之續行).
 - 2026-10-16 審計(run01)之更正已於 run02 實作: pmInvResolve 規則 4、cache.get 規則 5/11、pmThrottle 規則 12(見上列站點).
@@ -56,6 +56,26 @@
   8. **不再等待 `pm` 而拒絕者(`ms` 或 `signal` 無效、呼叫時已中止),`pm` 其後之拒絕亦須接住**(規則 5 之適用範圍;同上).原生 Promise 以 `_pmMarkHandled` 標記,不讀取其 `then`;其他 thenable 照原樣承接.破壞性變更第 221 項.
 - **站點**: `src/pmTimeout.mjs`.其他 `pm*` 函數沒有此選項;要加者照本條.
 - **測試**: `test/pmTimeoutSignal.test.mjs`;規則 7、8 為 `test/pmTimeoutSettle.test.mjs`.
+
+## R-PM-TIMEVALUE-01 `pmTimeout` 逾時改以指定值完成: `opt.useResolve`、`opt.valueTimeout`(2027-01-02,wl2135b,晚於 1.9.137)
+
+- **依據**: 多個使用端各自以 `Promise.race` 與計時器寫「逾時回指定值」.
+- **規則**:
+  1. `useResolve` 為 `true` 者,逾時以 `valueTimeout`(預設 `undefined`)完成;未給、`undefined`、`null`、`false` 者照舊拒絕.
+  2. 只改變逾時之結果: `pm` 自身之拒絕(含 `code` 為 `'TIMEOUT'` 者)、`signal` 之取消、`pm`／`ms`／`signal` 無效仍為拒絕;負數之 `ms` 不當成 0.
+  3. `useResolve` 給了而非布林、`valueTimeout` 為 Promise 者拒絕(固定詞彙),不啟動計時器;檢測次序在 `signal` 之後.`valueTimeout` 於 `useResolve` 未給或為 `false`、`null` 時不讀取;誤給之 Promise 先以 `pmMarkHandled` 承接,且**先於任何檢查**: 因 `pm`、`ms`、`signal` 或 `useResolve` 無效而提早拒絕者,其拒絕亦不成為未處理之拒絕.
+  4. trace 不變: 逾時者 `settle` 之 `by` 為 `'timeout'`、`ok` 為 `false`.
+- **站點**: `src/pmTimeout.mjs`.**測試**: `test/pmTimeoutResolve.test.mjs`.
+
+## R-PM-INUSE-01 `cacheSt.setWithFree` 占用時之拒絕值: `opt.errInUse`(2027-01-02,wl2135b,晚於 1.9.137)
+
+- **依據**: 多個使用端以比對固定訊息判斷是否為「鍵使用中」,再換成自己之錯誤.
+- **規則**:
+  1. 非空字串者以該字串拒絕;函數者以被占用之鍵呼叫,以其回傳值拒絕(不限字串);未給、空字串、其他型別者以原訊息拒絕.
+  2. 先釋放本次已占之鍵並發出 `setWithFree` 事件(其 `msg` 不變),才呼叫該函數.
+  3. 函數拋錯,或回傳 `undefined`、`null`、`''`、Promise 者改以原訊息拒絕(`setWithFree` 之 `opt.debug` 為 `true` 者警告一次);其 Promise 之拒絕依 R-PM-SETTLE-01 承接.
+  4. `fn` 自己之拒絕一律原樣傳出,不經 `errInUse`.
+- **站點**: `src/cacheSt.mjs`.**測試**: `test/cacheStErrInUse.test.mjs`.
 
 ## R-PM-STARTNOW-01 `pmKeyMutex` 之 `run` 之 `opt.startNow`(2026-12-29,wb1930,晚於 1.9.129)
 

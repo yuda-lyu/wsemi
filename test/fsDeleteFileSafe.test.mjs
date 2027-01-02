@@ -202,7 +202,7 @@ describe(`fsDeleteFileSafe`, function() {
             for (let p of NOT_PROTECTED) {
                 let rec = recFs('file')
                 let r = fsDeleteFileSafeCore(p, { fs: rec.fs })
-                assert.deepStrictEqual({ p, r, ops: rec.calls.map((c) => c[0]) }, { p, r: { success: 'done: ' + p }, ops: ['lstatSync', 'unlinkSync'] })
+                assert.deepStrictEqual({ p, r, ops: rec.calls.map((c) => c[0]) }, { p, r: { success: 'done: ' + p }, ops: ['lstatSync', 'unlinkSync', 'lstatSync'] }) //末次lstatSync為刪除後之確認(R-FS-SAFE-01規則20)
             }
         })
 

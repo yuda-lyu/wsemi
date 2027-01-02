@@ -57,6 +57,7 @@
   34. **`pickDiagOpt` 只讀一般物件之自有鍵(2026-12-29,wb1930;規則 18 之修訂;破壞性變更第 225 項)**: 與其他 opt 之讀法一致(dspec V4);改前連繼承鍵與類別實例之 `opt` 亦取用,受污染之 `Object.prototype` 會使細節外流至他人之 `funLog`;以本函數取兩鍵之內部站點(`fsDiagCtx`、`_evEmitCore`、`_diagIfAsked` 與 `fs*` 包裝)同步改變.測試: `test/pickDiagOpt.test.mjs`、`test/fsDiagOut.test.mjs` 之 C1.
      - (晚於 1.9.136;破壞性變更第 275 項)`getDiag(opt)` 亦同: `readOpt`(`src/_diagKit.mjs`)只讀自有鍵.與 `pickDiagOpt` 之差別: 後者只收一般物件,類別實例之自有鍵於 `getDiag` 有效、於 `pickDiagOpt` 視為未給.
      - 監聽器拋錯之通報,原不交給使用端之 `opt.funLog` 者改經 `pickDiagOpt(opt)` 之快照: `alive`、`cache`、`cacheSt`、`queue`、`fsTask`、`domDetect`、`domDrag`、`domDragPointer`、`domDropFiles`、`domIsStable`、`domIsVisible`.沒有 `opt` 之 `fsBuildReadStreamText` 照舊寫 console.測試: `test/optFunLog.test.mjs`.
+     - (2027-01-02,wl2135b,晚於 1.9.137)`fsTask` 之失敗通報(讀不到資料夾、紀錄檔)於沒有 `error` 監聽者時亦經同一份 `pickDiagOpt(opt)`: 原為不帶設定之 `getDiag()`,`opt.funLog`、`opt.logDetail` 無作用.全 `src` 其餘不帶設定之 `getDiag()` 只有 `domIsClientXYIn`(2 處)與 `domIsFocused`(1 處),兩者皆不收 `opt`.盤點指令: `git grep -n -F "getDiag()" -- src`.測試: `test/fsTask.test.mjs`.
      - 直接以 `console` 印捕獲之錯誤者改經 `getDiag`: `domCompareText`、`domIsClientXYIn`、`domIsFocused`、`domShowImages`、`domShowInputDatatime`(規則 20〈印捕獲之錯誤本體〉之後議站點).
   35. **網址查詢之簽章(2026-12-31,wl2094,晚於 1.9.134;破壞性變更第 262 項)**: 未列於秘密清單時,`sig`、`signature`、`X-Amz-Signature`、`X-Goog-Signature`(不分大小寫)只在前一字元為 `?` 或 `&` 而後接 `=` 時遮其值(`src/_diagKit.mjs` 之 `RE_SIGN_QUERY`,於 `addPairsCore` 末).這些字不列入 `credKind`: 一般文字與原始碼常有 `signature: …`、`sig=…`,以鍵名判定會多遮.
      - 值至引號、空白、`&`、`;`、`}`、`]`、`#`、`<`、`>` 為止;值尾之反斜線、右括號與句讀(`,`、`.`、`:`、`!`)不屬值,原樣留下(簽章不以這些字元結尾;錯誤訊息常以括號包住網址);串流遮罩器之切點不落在參數名與值之間.`opt.credPatterns` 為 `false` 者不作用.
@@ -77,3 +78,30 @@
      - 非 http(s) 之連線字串(`postgres://`、`mongodb://`)、相對網址與 `paths`、`values` 等不受影響.
      - 已知限制: 密碼含未編碼之 `/` 而使解析結果沒有帳密者(`http://user:12/34@host/a` 解析為埠 12),該段視為路徑.
      - 使用處: `src/fsDownloadFileVerifyCore.mjs`.測試: `test/diagUrlSecret.test.mjs` 之 S2.
+  37. **`getDiagSecrets` 之 `opt.expandPaths`(2027-01-02 wl2135b,晚於 1.9.137;預設 `false`)**: 為 `true` 時由本函數推導路徑之各種寫法,套件只給原樣.資料庫、檔案系統之訊息所載為正規化後之路徑,與使用端所給之寫法(含 `..`、`.`、連續之分隔字元、相對路徑)可不同,各套件自行推導即各自漏形.
+     - **路徑類**: `paths` 之各項,與 `conns` 內不含 `://` 與 `@` 者;連線字串、`values`、`cookies`、帳密不推導.仍只列 detail(規則 3 之 Q3).
+
+       | 每條路徑之形式 | 內容 |
+       |---|---|
+       | 基底 | 原樣、`path.normalize`、`path.resolve`(依呼叫當時之工作目錄),與三者各自去除尾端分隔字元者 |
+       | 字串變體(同未給時) | 正反斜線、JSON 與 `util.inspect` 跳脫、磁碟機代號大小寫、UNC 兩式、`encodeURI`、`encodeURIComponent` |
+       | `file:` 網址 | `#`、`?` 編碼者;`~` 亦編碼者(Node 之 `pathToFileURL`);`[`、`]`、`|` 不編碼者(URL 解析器);網路路徑者另含主機名小寫者(URL 解析器) |
+
+     - **不列**: 空白字串;磁碟根(`C:\`、`C:/`、`\\?\C:\`,含直接給予者,未給選項時 `C:\` 照舊列入);少於 3 字元或全為路徑符號之形式(以編碼前之寫法計: `~` 編碼為 `%7E` 仍不列);只有磁碟機代號者(`C:`)正規化所得之 `C:.`;相對路徑之絕對路徑恰為工作目錄或其上層者(`.`、`../`、`x/..`).列入則無關之路徑全被遮去.下限與排除套在推導後之形,不套在所給之字串: `ab` 之原樣過短不列,其絕對路徑照列.明給之絕對路徑恰為工作目錄者照列.
+     - 須恰為 `true`,只讀 `opt` 之自有資料屬性;其他值與未給相同.path 模組以 `_fsPathAbs.mjs` 之 `platformPath` 於呼叫時取得(不靜態匯入 Node 內建模組,規則 2);取不到者(瀏覽器)只推導去除尾端分隔字元者與 `file:` 網址.
+     - 已知限制: 不查磁碟,故連結之實際路徑與 8.3 短檔名不列;相對路徑經正規化可為單一名稱(`./data` 得 `data`),細節內之該字皆遮;路徑所衍生之其他檔(如暫存檔 `.名稱.tmp`)須由套件另列.
+     - 測試: `test/getDiagSecretsExpandPaths.test.mjs`.
+  38. **`getDiagSecrets` 之來源 `cookies`(2027-01-02 wl2135b,晚於 1.9.137)**: 收 `Cookie` 或 `Set-Cookie` 標頭之字串,或其陣列;兩份清單皆列(憑證).物件(`{ 名稱: 值 }`)、含物件之陣列(瀏覽器工具之 `[{ name, value }]`;包裝之字串與數字不算)等其他形狀同其他鍵給了無法使用之值而 fail-closed(規則 13).
+
+       | 內容 | 處置 |
+       |---|---|
+       | 整串 | 列 |
+       | 各組(以 `;` 分段)之值 | 取首個 `=` 之後(值可含 `=`),去前後空白與前後引號;無 `=` 者整段.名稱不列 |
+       | 百分比編碼之值 | 原樣與解碼後皆列;以方案名稱開頭者(`Bearer%20…`)另列其後之憑證 |
+       | 短值 | detail 至少 3 字元、reject 至少 4 字元,**以百分比解碼後之長度計**(否則單一之 `/` 以 `%2F` 列入);`true`、`false`、`null` 不列 |
+       | `Set-Cookie` 之屬性段 | 不列.須不是首段,且名稱與值之形狀皆合(`Path` 以 `/` 開頭、`Domain` 含 `.` 或為 `localhost`、`Expires` 為 HTTP 日期、`Max-Age` 為整數、`SameSite` 與 `Priority` 為其固定詞、`Secure`／`HttpOnly`／`Partitioned` 無值);名稱相同而形狀不合者視為同名之 cookie 而照列 |
+       | 多個 `Set-Cookie` 併為一個字串(`Headers.get`) | 於「逗號後接 `名稱=`」處另行分段;未切分者亦列(值本身可含逗號) |
+
+     - 已知限制: 1 至 2 字元之值不遮(列入則文字內之該字皆遮);名為 `path` 而值以 `/` 開頭之 cookie,不在首段者視為屬性而其值不單獨列入(整串仍列).
+     - `cookies` 為來源物件之已知鍵: `diag.with({ cookies })` 不再視為寫錯鍵名;整個設定物件作為來源而其 `cookies` 為物件者,fail-closed.
+     - 測試: `test/getDiagSecretsCookies.test.mjs`.

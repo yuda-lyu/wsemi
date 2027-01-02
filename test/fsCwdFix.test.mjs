@@ -18,6 +18,8 @@ import fsCopyFileCore from '../src/fsCopyFileCore.mjs'
 import fsCopyFolder from '../src/fsCopyFolder.mjs'
 import fsReadTextCore from '../src/fsReadTextCore.mjs'
 import fsReadJsonCore from '../src/fsReadJsonCore.mjs'
+import fsRenameFileSafeCore from '../src/fsRenameFileSafeCore.mjs'
+import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
 import execCliSession from '../src/execCliSession.mjs'
 
 
@@ -288,6 +290,16 @@ describe(`fsPathAbs`, function() {
             assert.equal(canPathAbs(pm), false)
         }
         assert.equal(canPathAbs(path), true)
+
+        //沒有sep(或不是'/'、反斜線)者不知其平台語意: 連結之後之'..'不可以字面消去, 故不轉換
+        for (let sep of [undefined, null, '', ':', 1]) {
+            let pm = { resolve: path.resolve, join: path.join, sep }
+            assert.equal(canPathAbs(pm), false)
+            for (let v of ['a/b', 'l/../a', 'a/', '.']) {
+                assert.equal(fsPathAbs(v, pm), v)
+            }
+        }
+        assert.deepEqual([canPathAbs({ resolve: path.resolve, sep: '/' }), canPathAbs({ resolve: path.resolve, sep: '\\' })], [true, true])
         for (let v of [null, undefined, 1, Object('a')]) {
             assert.ok(fsPathAbs(v, path) === v)
         }
@@ -411,6 +423,33 @@ describe(`fsCwdFix: injected fs and path`, function() {
         assert.deepEqual(await fsReadJsonCore('j.json', { fs, path: pm, useSync: false }), { success: { a: 1 } })
         assert.equal((await fsReadJsonCore('j.json', { fs, useSync: false })).error.code, 'ENOENT')
         assert.deepEqual(await fsCopyFileCore(path.join(fdi, 'a.txt'), path.join(fdi, 'q.txt'), { fs, path: { dirname: path.dirname }, useSync: false }), { success: `done: ${path.join(fdi, 'q.txt')}` })
+    })
+
+    it(`fsRenameFileSafeCore and fsRenameFolderSafeCore: opt.backupName receives the target as it was given, in both modes`, async function() {
+        let pm = { ...path, resolve: (...ps) => path.resolve(fdi, ...ps) }
+        for (let useSync of [false, true]) {
+            let gots = []
+            let given = (fp) => (useSync ? path.join(fdi, fp) : fp) //同步模式不轉換相對路徑, 故給絕對路徑
+            let opt = {
+                fs,
+                path: pm,
+                useSync,
+                overwrite: true,
+                useBackupFallback: true,
+                backupName: (fp) => {
+                    gots.push(fp)
+                    return 'old.bak'
+                }
+            }
+            fs.writeFileSync(path.join(fdi, 'a.txt'), 'a')
+            fs.writeFileSync(path.join(fdi, 'b.txt'), 'b')
+            assert.deepEqual(await fsRenameFileSafeCore(given('a.txt'), given('b.txt'), opt), { success: `done: ${given('b.txt')}` })
+            fs.mkdirSync(path.join(fdi, 's'), { recursive: true })
+            fs.mkdirSync(path.join(fdi, 't'), { recursive: true })
+            assert.deepEqual(await fsRenameFolderSafeCore(given('s'), given('t'), opt), { success: `done: ${given('t')}` })
+            assert.deepEqual(gots, [given('b.txt'), given('t')])
+            assert.deepEqual([fs.readFileSync(path.join(fdi, 'b.txt'), 'utf8'), fs.existsSync(path.join(fdi, 'a.txt')), fs.existsSync(path.join(fdi, 's'))], ['a', false, false])
+        }
     })
 
     it(`fsMergeFilesCore: with opt.path each part is read once at the call, a value that changes later is not used`, async function() {

@@ -26,6 +26,7 @@ import readNewKey from './_optNewKey.mjs'
 import { execAbort, untilAbort, delayAbort } from './_execAbort.mjs'
 import execExitTrace from './_execExitTrace.mjs'
 import fsPathAbs from './_fsPathAbs.mjs'
+import { nowMonoMs } from './_nowMono.mjs'
 
 
 //buildSpawnArgs, buildSpawnEnv, 共用核心已抽至execCliCore
@@ -91,8 +92,8 @@ function execCliOnce(command, args = [], opt = {}, trace = null, signal = null) 
     //clip, 失敗結果之stdout、stderr: 預設截至n字元並註記原始總長, opt.keepFailOutput為true時保留已累積之全部(仍受maxBuffer限制)
     let clip = (s, n) => keepFailOutput === true ? s : strTruncate(s, n, optTruncate)
 
-    //startTime
-    let startTime = Date.now()
+    //startTime, 單調時鐘(R-TIME-MONO-01): 只供相減得durationMs, 不是時刻
+    let startTime = nowMonoMs()
 
     //pm
     let pm = genPm()
@@ -123,7 +124,7 @@ function execCliOnce(command, args = [], opt = {}, trace = null, signal = null) 
             code: null,
             error: `${e.code}: ${e.message}`,
             ...failFields(isArgErr(err) ? EXEC_REASON.params : EXEC_REASON.error, err, e.code), //node之參數檢查失敗(args、env值含NUL等)源於使用端輸入, failReason為params且不帶errorCode, error文字與settle事件(error)不變
-            durationMs: Date.now() - startTime,
+            durationMs: nowMonoMs() - startTime,
             pid: undefined, //與'error'事件(如ENOENT)之結果一致: 未能啟動者帶pid鍵且其值為undefined(JSDoc契約)
         }
         kNoRetry.set(r, 'spawn')
@@ -189,7 +190,7 @@ function execCliOnce(command, args = [], opt = {}, trace = null, signal = null) 
             code: null,
             error: `${e.code}: ${e.message}`,
             ...failFields(EXEC_REASON.error, err, e.code),
-            durationMs: Date.now() - startTime,
+            durationMs: nowMonoMs() - startTime,
             pid: proc.pid,
         })
     }
@@ -312,7 +313,7 @@ function execCliOnce(command, args = [], opt = {}, trace = null, signal = null) 
                 code: null,
                 error: `TIMEOUT after ${timeoutMs / 1000}s(子進程未能結束)`,
                 ...failFields(EXEC_REASON.stuck),
-                durationMs: Date.now() - startTime,
+                durationMs: nowMonoMs() - startTime,
                 pid: proc.pid,
             })
             //有opt.exitGraceMs者(呼叫端要求不因被握住之管道而不返回)亦銷毀管道; 本定案路徑會清掉寬限計時器
@@ -392,7 +393,7 @@ function execCliOnce(command, args = [], opt = {}, trace = null, signal = null) 
         }
 
         //durationMs
-        let durationMs = Date.now() - startTime
+        let durationMs = nowMonoMs() - startTime
 
         //timeout
         if (timedOut) {
@@ -795,7 +796,7 @@ function readBeforeRetry(h, def) {
  * @param {Boolean} [opt.debug=false] 輸入是否於opt.maxRetries、opt.retryDelayMs、opt.timeoutMs、opt.maxBuffer、opt.exitGraceMs、opt.keepFailOutput、opt.failOnTruncated為非預期之輸入而改用預設時輸出警告布林值，須為true才生效，警告為固定詞彙(不含輸入值)，同一參數每個行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；欄位皆為原始值，不含stdout與stderr之內文(只有長度)；type為'attempt'時為即將啟動第n次嘗試(含n，由1起算)，'retry'時為上次嘗試失敗而即將等待ms毫秒後啟動第n次嘗試(含n、ms；n由2起算，ms即實際間隔)，'spawn'時為子進程已建立(含pid，未能啟動者為null)，'data'時為收到一段已解碼之輸出(含stream為'stdout'或'stderr'、len為該段字元數、size為處理後該串流已累積之字元數、kept為該段是否被累積；累積量已達maxBuffer者kept為false且size不變；子進程結束時殘餘之解碼不通知，settle之後亦不通知)，'full'時為該串流累積量首次達到maxBuffer(含stream、size)，'timeout'時為timeoutMs逾時計時器觸發而即將樹殺(含ms為timeoutMs)，'kill'時為即將以execProcessKillPid樹殺(含pid)，'grace'時為子進程已exit而逾opt.exitGraceMs仍未close、即將定案(含ms為exitGraceMs；只於給了該鍵時)，'settle'時為本次嘗試即將定案(含reason：'ok'為離開碼0且通過驗證，'exit'為非零離開碼或被訊號終止(被訊號終止者另含signal；結果之failReason則分為'exit'與'signal')，'timeout'為逾時樹殺後close，'validate'為驗證失敗，'error'為子進程未能啟動，'stuck'為樹殺後3秒仍未收到close而強制定案，'truncated'為離開碼0而輸出被丟棄且opt.failOnTruncated為true，'abort'為由opt.signal中止(code與signal皆為null)；reason與結果之failReason共用同一詞彙來源，'params'與'signal'不是settle事件之reason：輸入無效於啟動前即回報而無事件，被訊號終止者reason為'exit'；另含code為離開碼數字或null、signal為終止訊號字串或null)，'exit'時為樹殺後3秒仍未收到close而已強制定案之子進程(逾時者settle之reason為'stuck'，中止者為'abort')真正結束且管線皆已關閉(含pid；code為離開碼數字，因訊號結束者為null；signal為訊號名稱字串，非因訊號結束者為null)，於該次settle之後通知一次，按時收到close者沒有此事件；只表示子進程本身已結束，其衍生之行程可能仍在執行；未給opt.exitGraceMs者強制定案時不銷毀管線，衍生行程放開管線後才通知，故可能晚於其後之attempt與done；等候此事件不使本程序延後結束，'done'時為整個呼叫即將回傳(含n為實際嘗試次數、ok、reason：成功為'ok'，失敗為'spawn'(無法啟動子進程之同步錯誤)、'truncated'(離開碼0而輸出被丟棄且opt.failOnTruncated為true)、'enoent'(命令不存在)、'code2'(離開碼2)等不可重試者，'stopped'為opt.stopRetryIf或opt.beforeRetry中止重試，由opt.signal中止為'abort'(呼叫時已中止、等待重試期間中止者沒有執行中之嘗試，只有done而無settle)，其餘含maxRetries為0者為'exhausted')；command或opt.signal無效或opt不可讀而在啟動前即回報者無事件；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響本函數，預設null
- * @returns {Promise} 回傳Promise，resolve回傳結果物件，內含ok(是否成功布林值)、stdout(標準輸出字串)、stderr(標準錯誤字串)、code(離開碼)、error(錯誤訊息字串，成功時為空字串)、durationMs(耗時毫秒)、pid(子進程pid)、attempts(實際嘗試次數)。子進程未能啟動時(spawn同步拋錯、'error'事件、不存在之.cmd/.bat、npm shim之入口檔不存在、cwd不存在、opt不可讀等)code為null且結果帶pid鍵、其值為undefined；已啟動者(含逾時、訊號結束、非零離開、驗證失敗)皆帶pid數值；command非非空字串或含NUL時不啟動，attempts為0且不帶pid鍵。任一串流有輸出因累積達maxBuffer而被丟棄時，結果另帶truncated為true(成功與失敗皆同)；未丟棄者不帶此鍵。truncated只表示本函數因maxBuffer丟棄了子進程之部分輸出(stdout、stderr字串因此不完整)，與子進程之內容本身是否完整無關(如外部程式或模型自身之輸出被其上限截斷，本函數無從得知，不以此鍵表示)；包裝本函數而另有「內容被截斷」欄位之上層，請勿以同名欄位混用(排程第917項b輪，第912項；欄名維持)。子進程執行中其stdout或stderr管線讀取失敗(罕見)時輸出已不完整，以失敗定案(failReason為'error')並結束子進程。重試時各次嘗試各自累積，truncated只對應回傳結果所屬之那一次嘗試(前一次有丟棄而最終採用之嘗試未丟棄者不帶此鍵)。失敗結果之字元截斷(500、1000)不屬此類。失敗結果(ok為false)另帶機器可判讀之failReason(字串，值為下列固定詞彙之一，供程式依原因分流而不解析error文字；成功結果不帶此鍵)：'error'為子進程未能啟動(spawn同步拋錯、'error'事件、cwd不存在、不存在之.cmd/.bat等；另帶errorCode，為作業系統或node之錯誤碼字串如'ENOENT'、'EPERM'，取不到時不帶此鍵，error文字不變)，'params'為輸入無效而未啟動(command非非空字串或含NUL、opt.signal非AbortSignal、opt或其選項值、args之元素、opt.env不可讀)，'timeout'為逾時而樹殺後收到close，'stuck'為逾時而樹殺後3秒仍未結束，'exit'為非零離開碼，'signal'為被訊號終止(error為'Signal: …'；觀察回調之settle事件reason仍為'exit'並另帶signal)，'validate'為離開碼0而驗證失敗，'truncated'為離開碼0而輸出被丟棄且opt.failOnTruncated為true。error文字維持不變(failReason不取代error)；詞彙與觀察回調settle事件之reason共用單一出處(僅'params'與'signal'只出現於結果，不是事件之reason；'abort'只出現於事件，中止者以reject回報而無結果物件)。opt只讀自有屬性、每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)；opt非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給
+ * @returns {Promise} 回傳Promise，resolve回傳結果物件，內含ok(是否成功布林值)、stdout(標準輸出字串)、stderr(標準錯誤字串)、code(離開碼)、error(錯誤訊息字串，成功時為空字串)、durationMs(耗時毫秒，為0以上之整數，不受系統時鐘調整影響)、pid(子進程pid)、attempts(實際嘗試次數)。子進程未能啟動時(spawn同步拋錯、'error'事件、不存在之.cmd/.bat、npm shim之入口檔不存在、cwd不存在、opt不可讀等)code為null且結果帶pid鍵、其值為undefined；已啟動者(含逾時、訊號結束、非零離開、驗證失敗)皆帶pid數值；command非非空字串或含NUL時不啟動，attempts為0且不帶pid鍵。任一串流有輸出因累積達maxBuffer而被丟棄時，結果另帶truncated為true(成功與失敗皆同)；未丟棄者不帶此鍵。truncated只表示本函數因maxBuffer丟棄了子進程之部分輸出(stdout、stderr字串因此不完整)，與子進程之內容本身是否完整無關(如外部程式或模型自身之輸出被其上限截斷，本函數無從得知，不以此鍵表示)；包裝本函數而另有「內容被截斷」欄位之上層，請勿以同名欄位混用(排程第917項b輪，第912項；欄名維持)。子進程執行中其stdout或stderr管線讀取失敗(罕見)時輸出已不完整，以失敗定案(failReason為'error')並結束子進程。重試時各次嘗試各自累積，truncated只對應回傳結果所屬之那一次嘗試(前一次有丟棄而最終採用之嘗試未丟棄者不帶此鍵)。失敗結果之字元截斷(500、1000)不屬此類。失敗結果(ok為false)另帶機器可判讀之failReason(字串，值為下列固定詞彙之一，供程式依原因分流而不解析error文字；成功結果不帶此鍵)：'error'為子進程未能啟動(spawn同步拋錯、'error'事件、cwd不存在、不存在之.cmd/.bat等；另帶errorCode，為作業系統或node之錯誤碼字串如'ENOENT'、'EPERM'，取不到時不帶此鍵，error文字不變)，'params'為輸入無效而未啟動(command非非空字串或含NUL、opt.signal非AbortSignal、opt或其選項值、args之元素、opt.env不可讀)，'timeout'為逾時而樹殺後收到close，'stuck'為逾時而樹殺後3秒仍未結束，'exit'為非零離開碼，'signal'為被訊號終止(error為'Signal: …'；觀察回調之settle事件reason仍為'exit'並另帶signal)，'validate'為離開碼0而驗證失敗，'truncated'為離開碼0而輸出被丟棄且opt.failOnTruncated為true。error文字維持不變(failReason不取代error)；詞彙與觀察回調settle事件之reason共用單一出處(僅'params'與'signal'只出現於結果，不是事件之reason；'abort'只出現於事件，中止者以reject回報而無結果物件)。opt只讀自有屬性、每鍵只取一次(繼承而來之鍵，如被汙染之Object.prototype上之同名屬性，一律不採用)；opt非一般物件(陣列、類別實例、已撤銷之Proxy等)視為未給
  * @example
  * //need test in nodejs
  *
@@ -861,7 +862,7 @@ function readBeforeRetry(h, def) {
 async function execCli(command, args = [], opt = {}) {
 
     //parseInput, 輸入之讀取與判型一律於此try內: 讀取拋錯者(args之元素、opt之任一鍵之getter拋錯)以結果物件回報, 同spawn同步錯誤(code null、帶pid鍵且為undefined、attempts 1、不重試), 不reject
-    let startTime = Date.now()
+    let startTime = nowMonoMs()
     let p
     try {
         p = parseInput(command, args, opt)
@@ -874,7 +875,7 @@ async function execCli(command, args = [], opt = {}) {
             code: null,
             error: unreadableMsg(err, 'invalid opt: must be a readable object'), //固定訊息(V19), 不含呼叫端getter所拋出之文字與錯誤碼(V20); 讀取呼叫端之值而可能拋錯者為opt、args之元素與opt.env(command以isestr、args以isarr判型皆不拋錯)
             ...failFields(EXEC_REASON.params), //輸入不可讀屬輸入無效(未啟動), 不屬'error'(子進程未能啟動), 故不帶errorCode
-            durationMs: Date.now() - startTime,
+            durationMs: nowMonoMs() - startTime,
             pid: undefined, //同spawn同步錯誤: 未能啟動者帶pid鍵且其值為undefined(JSDoc契約)
             attempts: 1,
         }

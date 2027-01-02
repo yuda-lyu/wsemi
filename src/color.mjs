@@ -1283,6 +1283,18 @@ function parseColor(color) {
 }
 
 
+//isColor, 有效與否即toRgba是否拋錯, 不另寫一套判定規則
+function isColor(c) {
+    try {
+        toRgba(parseColor(c))
+        return true
+    }
+    catch (err) {
+        return false
+    }
+}
+
+
 function interp(gradient) {
 
     //check gradient
@@ -1372,9 +1384,14 @@ let kpCv = {
  * - opt.debug為是否於opt.useRound為非預期之輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，預設false；
  * - opt.funLog為警告輸出函數，格式為(msg, { fn, reason, key })=>{}，未給則用console.warn，預設null。
  *
+ * isColor(c)回傳c是否為可解析之顏色布林值，不拋錯亦不輸出console：
+ * - 有效範圍與toRgba相同，toRgba不拋錯者為true，即顏色字串(顏色名稱、十六進位、rgb、hsl、hsv系)，或{r,g,b}、{h,s,l}、{h,s,v}物件(皆可含a)且各值有效者；其餘(空字串、null、數字、陣列、包裝物件、讀取即拋錯之物件等)為false；
+ * - 只表示本函數能解析，不等於瀏覽器能使用，例如'burntsienna'為true而非CSS顏色名稱，'currentColor'、'var(--a)'為false而CSS可用；
+ * - 物件亦為true，只收字串者須另以isestr判定，例如isestr(c) && oc.isColor(c)。
+ *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/color.test.mjs Github}
  * @memberOf wsemi
- * @returns {Object} 回傳color物件，提供toRgbaString、toHslaString、toHsvaString、toHexString等共37種處理函數
+ * @returns {Object} 回傳color物件，提供toRgbaString、toHslaString、toHsvaString、toHexString等共37種處理函數，以及isColor與interp
  * @example
  *
  * import oc from 'wsemi/src/color.mjs'
@@ -1517,6 +1534,10 @@ let kpCv = {
  * console.log(r)
  * // => { r: 20, g: 18, b: 18, a: 0.1 }
  *
+ * r = ['#6b8e23', 'skyblue', { r: 255, g: 150, b: 50 }, 'zzz', '', null].map((v) => oc.isColor(v))
+ * console.log(r)
+ * // => [ true, true, true, false, false, false ]
+ *
  * let gradient = {
  *     0: 'rgb(255, 255, 255)',
  *     0.2: 'rgb(254, 178, 76)',
@@ -1590,6 +1611,7 @@ function color() {
         mix: (c1, w1, c2, w2, fmtOutput) => mix(parseColor(c1), w1, parseColor(c2), w2, fmtOutput),
         getBrightness: (c) => getBrightness(parseColor(c)),
         getLuminance: (c) => getLuminance(parseColor(c)),
+        isColor,
         interp,
     }
     return o

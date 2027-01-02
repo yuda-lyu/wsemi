@@ -120,7 +120,7 @@ function adjust(r, fp, win32) {
  * 推導檔案或資料夾路徑fp之上層資料夾
  *
  * @param {String} fp 輸入路徑字串(呼叫端已檢核為非空字串)
- * @param {Object} [opt={}] 輸入呼叫端Core之設定物件, 只讀其path鍵: 提供dirname函數者以之推導(平台依其sep), 未給、不提供dirname或不可讀者依執行平台推導
+ * @param {Object} [opt={}] 輸入呼叫端Core之設定物件, 只讀其path鍵: 提供dirname函數者以之推導(平台依其sep, 未提供sep者依執行平台), 未給、不提供dirname或不可讀者依執行平台推導
  * @returns {String} 回傳上層資料夾路徑, 沒有要建立之資料夾(純檔名、Windows之磁碟根與UNC根等)時回傳''
  */
 function fsParentDir(fp, opt = {}) {
@@ -129,7 +129,7 @@ function fsParentDir(fp, opt = {}) {
 }
 
 
-//getRule, 依opt.path(提供dirname函數者, 平台依其sep)或執行平台取得dirname與是否Windows語意; opt.path為選配之注入, 非預期(含讀取拋錯)視為未給(K3)
+//getRule, 依opt.path(提供dirname函數者, 平台依其sep, sep不是字串者依執行平台)或執行平台取得dirname與是否Windows語意; opt.path為選配之注入, 非預期(含讀取拋錯)視為未給(K3)
 function getRule(opt) {
     let path = null
     let dirname = null
@@ -139,11 +139,11 @@ function getRule(opt) {
     }
     catch (err) {}
 
-    if (typeof dirname === 'function') {
-        return { dirname: (fp) => path.dirname(fp), win32: get(path, 'sep') === '\\' }
-    }
-
     let win32 = get(globalThis, 'process.platform') === 'win32'
+    if (typeof dirname === 'function') {
+        let sep = get(path, 'sep')
+        return { dirname: (fp) => path.dirname(fp), win32: typeof sep === 'string' ? sep === '\\' : win32 }
+    }
     return { dirname: win32 ? dirnameWin32 : dirnamePosix, win32 }
 }
 

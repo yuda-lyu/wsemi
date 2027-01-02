@@ -918,8 +918,9 @@ describe(`fsStateErrShape`, function() {
                 'fsCopyFolderSafeCore.mjs': { assign: 2 },
                 'fsRenameFolderSafeCore.mjs': { assign: 2 },
                 '_fsSafe.mjs': { assign: 2 },
-                //交給commitTmp(以wantErr建立)
-                'fsCopyFileSafeCore.mjs': { 'arg commitTmp': 1 },
+                //交給commitTmp、其步驟commitTmpSteps或commitTmpAsync(以wantErr建立)
+                'fsCopyFileSafeCore.mjs': { 'arg commitTmpSteps': 1 },
+                'fsBuildWriteStreamText.mjs': { 'arg commitTmpAsync': 1 },
                 '_fsWriteAtomic.mjs': { 'arg commitTmp': 1 },
                 //對照表(由copyErrToSync以fsStateErr建立)
                 'fsSyncFolderCore.mjs': { table: 11 },

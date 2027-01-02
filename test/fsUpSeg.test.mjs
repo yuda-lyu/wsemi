@@ -402,6 +402,21 @@ describe(`posix路徑內'..'之展開(R-FS-OVERLAP-01規則6)`, function() {
             assert.deepEqual([m.read('/r/out/n\\/a'), m.has('/r/out/n')], ['A', false])
             assert.deepEqual(fsRenameFolderSafeCore('/r/src', '/r/out/m\\/', { fs: m.fs, path: px }), { success: 'done: /r/out/m\\/' })
             assert.deepEqual([m.read('/r/out/m\\/a'), m.has('/r/out/m'), m.has('/r/src')], ['A', false, false])
+            //取代既有之目標: 交給opt.backupName者同樣只去除尾端之'/'
+            let gots = []
+            let r = fsRenameFolderSafeCore('/q/x/src', '/r/out/m\\/', {
+                fs: m.fs,
+                path: px,
+                overwrite: true,
+                backupName: (p) => {
+                    gots.push(p)
+                    return 'old'
+                }
+            })
+            assert.deepEqual([r, gots, m.read('/r/out/m\\/c')], [{ success: 'done: /r/out/m\\/' }, ['/r/out/m\\'], 'C'])
+            //刪除亦同: 刪除的是名稱以反斜線結尾者, 不是去除反斜線後之另一項目
+            assert.deepEqual(fsDeleteFolderSafeCore('/r/out/m\\/', { fs: m.fs, path: px }), { success: 'done: /r/out/m\\/' })
+            assert.deepEqual([m.has('/r/out/m\\'), m.has('/r/out/n\\')], [false, true])
         })
 
         //fives, 複製、同步與改名: 各函數之來源與目標參數名

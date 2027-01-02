@@ -26,12 +26,13 @@ import { runCore } from './fsRenameFileSafeCore.mjs'
  * @param {Boolean} [opt.useBackupFallback=false] 輸入是否開啟上述覆蓋退路布林值，只有原始布林true才開啟，僅於opt.overwrite為true時有作用，預設false(重試用盡即回傳error，原檔與目標檔皆不動)
  * @param {Array} [opt.backupFallbackCodes=[]] 輸入覆蓋退路另容許之錯誤碼非空字串陣列(如['EEXIST'])，只擴大不取代占用類(EPERM、EBUSY、EACCES)，僅於opt.useBackupFallback開啟時有作用，非陣列或含非非空字串元素者視為未給，預設[]，細節見fsRenameFileSafeCore
  * @param {Function} [opt.backupName=null] 輸入覆蓋退路移開舊目標時之命名函數(fpTarget)=>備份之檔名(不含路徑，置於fpNew之同一上層資料夾)，opt.overwrite與opt.useBackupFallback皆為true且fpNew已是一般檔案者於任何寫入之前呼叫；回傳非檔名或該名稱已有項目者回傳error，其訊息為'invalid opt.backupName: …'(非檔名者為說明字串，該名稱已有項目者為code為'EEXIST'之Error物件)而不改名(目標檔名為Windows保留裝置名而回傳名亦屬保留名且與目標名不同者前加'_')，細節見fsRenameFileSafeCore，預設null
- * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3；重試前之等待為同步阻塞(預設之3次合計約0.3秒)，主執行緒不可阻塞者(如伺服器、視窗程式)給0，並以pmRetry重試(以其shouldRetry判定回傳之error)
- * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.overwrite、opt.followLink、opt.useBackupFallback、opt.backupFallbackCodes為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
+ * @param {Number} [opt.retries=3] 輸入rename遇占用類錯誤時之最大重試次數非負整數(數字字串亦可)，非預期輸入視為未給，預設3；重試前之等待為同步阻塞(預設之3次合計約0.3秒)，主執行緒不可阻塞者(如伺服器、視窗程式)給0，並以pmRetry重試(以其shouldRetry判定回傳之error)，或給opt.useSync為false
+ * @param {Boolean} [opt.useSync=true] 輸入是否使用同步模式布林值，預設true；給了而不是布林值或讀取拋錯者視為未給(opt.debug為true時警告一次)。true者直接回傳結果物件，重試前之等待阻塞主執行緒；false者回傳Promise，resolve與同步模式相同之結果物件(任何失敗皆不reject)，重試前之等待使用計時器而不阻塞，次數、間隔與事件皆同。false者opt於呼叫當下讀取完畢，相對路徑以呼叫當時之工作目錄為準，leftovers之fp為絕對路徑(opt.backupName仍收所給之寫法)；第一次嘗試仍於呼叫當下執行；等待期間(以opt.useBackupFallback移開舊檔而新者尚未就位時)目標短暫不存在，同一行程內之其他程式可見
+ * @param {Boolean} [opt.debug=false] 輸入是否於opt.retries、opt.useSync、opt.overwrite、opt.followLink、opt.useBackupFallback、opt.backupFallbackCodes為非預期之輸入時輸出警告布林值，須恰為true才生效，預設false
  * @param {Function} [opt.funLog=null] 輸入診斷與警告之出口函數：失敗時(Node原生錯誤被改為固定詞彙時，不需opt.debug)以(label, { errType, errCode }, detail)呼叫(同getDiag；funLog帶noDetail===true者只以(label, { errType, errCode })呼叫)：label為'[wsemi fsRenameFileSafe] can not rename file'，detail為{ step, err }，step為失敗之步驟('prepare'(入口之判定、上層資料夾之建立)、'backup'(覆蓋退路移開舊目標)、'commit'(改名、覆蓋退路就位))，err為原錯誤(其path、dest於細節內遮為'***'(長度3以上者，同R-DIAG-01之路徑下限)，不另交絕對路徑)；結果物件之leftovers每一項另各呼叫一次(step為'restore'或'cleanup')；opt.debug之警告以(msg, { fn, reason, key })呼叫(第2引數帶reason者為警告、帶errType者為診斷)；給予時皆只交給它而不寫console，未給則診斷不輸出(opt.logDetail為true者除外)、警告寫console.warn；每次失敗只呼叫一次，於檔案作業與清除完成、結果物件定稿之後(回傳前)依序呼叫，其副作用不影響同次之結果；回傳值不受其拋錯或回傳之Promise影響；與opt.logDetail、opt.debug於入口同一次讀取(每鍵只讀一次，警告與診斷共用)，預設null
  * @param {Boolean} [opt.logDetail=false] 輸入失敗時(Node原生錯誤被改為固定詞彙時)是否於console.log輸出遮罩後之診斷細節布林值(經getDiag之出口，label與detail同opt.funLog之診斷)，須為true才生效(給了opt.funLog者只交給opt.funLog)，入口取快照，預設false(未給opt.funLog時靜默)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，格式為(e)=>{}，供測試以事件(而非等待時間)同步與診斷，事件種類見fsRenameFileSafeCore，預設null
- * @returns {Object} 回傳結果物件，提供鍵success代表成功訊息'done: <fpNew>'(同fsRenameFile)；提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表)，不帶輸入值)；有殘留時另帶leftovers為[{ fp, error }]；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；上層路徑之某一段為檔案者code為'ENOTDIR'，'EEXIST'只表示新路徑本身已存在；失敗源自作業系統或Node之原生錯誤者，結果物件另附不可列舉之cause(原錯誤，含路徑，只供程式內使用，不可原樣寫入記錄或回應；其code可與error之code不同，如上層路徑之某一段為檔案者error之code為'ENOTDIR'而cause之code可為'EEXIST')，由本函數自行判定者(引數無效之說明字串、種類不符、路徑已存在之'EEXIST'等)沒有cause：要取原因時，有cause取cause，否則取error
+ * @returns {Object|Promise} 回傳結果物件(opt.useSync為false者回傳Promise，resolve同一結果物件，不reject)，提供鍵success代表成功訊息'done: <fpNew>'(同fsRenameFile)；提供鍵error代表錯誤(引數無效者為說明字串，其餘為帶code之Error物件(各代碼見README之代碼表)，不帶輸入值)；有殘留時另帶leftovers為[{ fp, error }]；讀不到路徑之狀態(如無權限、同時開啟之檔案過多)者不當成不存在，error為code等於系統錯誤碼之Error物件，不寫入、不改名、不刪除任何項目；上層路徑之某一段為檔案者code為'ENOTDIR'，'EEXIST'只表示新路徑本身已存在；失敗源自作業系統或Node之原生錯誤者，結果物件另附不可列舉之cause(原錯誤，含路徑，只供程式內使用，不可原樣寫入記錄或回應；其code可與error之code不同，如上層路徑之某一段為檔案者error之code為'ENOTDIR'而cause之code可為'EEXIST')，由本函數自行判定者(引數無效之說明字串、種類不符、路徑已存在之'EEXIST'等)沒有cause：要取原因時，有cause取cause，否則取error
  * @example
  * need test in nodejs.
  *
@@ -63,6 +64,21 @@ import { runCore } from './fsRenameFileSafeCore.mjs'
  * //   { content: 'new' },
  * //   { files: [ 'b.txt' ] }
  * // ]
+ *
+ * let testAsync = async () => {
+ *
+ *     let fdt = './_test_fsRenameFileSafe'
+ *     fsCreateFolder(fdt)
+ *     fs.writeFileSync(`${fdt}/a.txt`, 'new', 'utf8')
+ *
+ *     let r = await fsRenameFileSafe(`${fdt}/a.txt`, `${fdt}/b.txt`, { useSync: false }) //回傳Promise, 重試前之等待不阻塞
+ *     console.log('r', r)
+ *
+ *     fsDeleteFolder(fdt)
+ *
+ * }
+ * await testAsync()
+ * // => r { success: 'done: ./_test_fsRenameFileSafe/b.txt' }
  *
  */
 function fsRenameFileSafe(fpOld, fpNew, opt = {}) {

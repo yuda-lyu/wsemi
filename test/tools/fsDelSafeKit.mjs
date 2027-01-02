@@ -46,13 +46,21 @@ function seqFs(op, plan, { hook = null, base = fs } = {}) {
 
 
 //recFs, 只記錄不刪除之替身: 每個方法之呼叫皆記入calls; lstatSync回報為kind('dir'或'file')之狀態, 其餘方法不做事(readdirSync回空陣列, realpathSync回原路徑)
+//  經unlinkSync、rmSync、rmdirSync刪除過之路徑, 其後之lstatSync拋ENOENT(同真實檔案系統; 刪除類函數於刪除後確認項目已不存在, R-FS-SAFE-01規則20)
 function recFs(kind = 'dir') {
     let calls = []
+    let gone = new Set()
     let stat = { isSymbolicLink: () => false, isDirectory: () => kind === 'dir', isFile: () => kind === 'file' }
     let f = {}
     for (let m of ['statSync', 'lstatSync', 'readdirSync', 'realpathSync', 'rmdirSync', 'rmSync', 'unlinkSync', 'mkdirSync', 'copyFileSync', 'renameSync']) {
         f[m] = (p) => {
             calls.push([m, p])
+            if (m === 'unlinkSync' || m === 'rmSync' || m === 'rmdirSync') {
+                gone.add(p)
+            }
+            if (m === 'lstatSync' && gone.has(p)) {
+                throw mkErr('ENOENT')
+            }
             if (m === 'lstatSync' || m === 'statSync') {
                 return stat
             }

@@ -9,10 +9,9 @@
 - **規則**:
   1. 判斷逾時、間隔、期限者用單調時鐘;對外回報之時刻、寫入檔案供他程序比對者、與檔案之修改時間比對者用系統時鐘.
   2. 以單調時鐘取得之值不寫入檔案,不交給另一個行程或執行緒(起點各自不同).
-- **站點全集**(盤點指令: `git grep -n -e "Date.now()" -e "nowMono" -- src`): `alive`、`cache`、`cacheSt`、`debounce`、`pmDebounce`、`domAlert`、`_execTmpFolder`、`fsEnsureBinsCore`(等鎖之期限、進度間隔)已套.
+- **站點全集**(盤點指令: `git grep -n -e "Date.now()" -e "nowMono" -- src`): `alive`、`cache`、`cacheSt`、`debounce`、`pmDebounce`、`domAlert`、`_execTmpFolder`、`fsEnsureBinsCore`(等鎖之期限、進度間隔)、`execCli`、`execCliJsonRpc`、`execCliSession`(`durationMs`,2027-01-02)已套.
   刻意維持系統時鐘: `fsEnsureBinsCore` 之鎖內時刻與修改時間之比對(4 處)、`_watchHold`(與修改時間比對)、`_nowLocal`、`genClockTZ`、各暫存檔名.
-  未套: `execCli`、`execCliJsonRpc`、`execCliSession` 之 `durationMs`(只供顯示,不據以判斷).
-- **測試**: `test/nowMono.test.mjs`(時鐘往回、往前各撥 1 小時之各函數,與全部 `Date.now()` 站點之清單);假時鐘經 `test/tools/timeKit.mjs` 之 `useFakeClock`,`Date` 與單調時鐘可分別撥動.
+- **測試**: `test/nowMono.test.mjs`(時鐘往回、往前各撥 1 小時之各函數,與全部 `Date.now()` 站點之清單);`test/execCliDuration.test.mjs`(`durationMs` 之 11 條路徑 × 系統時鐘撥回、撥快、不動);假時鐘經 `test/tools/timeKit.mjs` 之 `useFakeClock`,`Date` 與單調時鐘可分別撥動.
 - **已知限制**: 單調時鐘於電腦休眠期間是否前進依平台而定(未實測);不前進者,休眠之時間不計入.
 - **變更紀錄**: 晚於 1.9.136 新增(破壞性變更第 270 項).
 
@@ -23,9 +22,11 @@
   1. `_tz.checkTZ` 之偏移判定為 `/^[+-](?:[01]\d|2[0-3]):[0-5]\d$/`(ISO 8601、RFC 3339 之 time-numoffset)或結尾 `'Z'`;`_tz.isOffset(s)` 判整個字串恰為有效偏移,`_tz.offsetMin(s)` 轉分鐘數.修前之 `/[+|-]\d\d:\d\d/`(字元類內之 `|` 為字面)只檢後 6 字元有無此形.
   2. 不收 `'±HHmm'`、`'±HH'`、小寫 `'z'`、秒、單位數之時、非 ASCII 數字;`'-00:00'` 收(RFC 3339 之未知本地偏移,修前即收).**不收 `±HHmm` 之理由**: 修前即不收(`checkTZ` 要冒號),使用端全掃描無此寫法(dayjs 之 `format('Z')` 為有冒號形,未見 `ZZ`),收之屬擴充而非修正.
   3. **時之上限 23**: 依 RFC 3339 之文法(`time-hour` 為 00～23);不用現行實際偏移之範圍(−12:00～+14:00),因地方平時曾有 ±15 時以上(如 Asia/Manila 1844 年前 −15:56)且字串文法與資料無關.
-  4. 適用全部經 `checkTZ` 者: `istimeTZ`、`istimemsTZ`、`isDate`(其字串判定)、`timeTZ2day`／`hour`／`min`／`past`／`expire`、`timemsTZ2day`／`hour`／`min`／`time`／`past`／`expire`,及新函數 `getTimeDiff`、`addHour`／`addMinute`／`addSecond`、`timeTZ2offset`(經 `_tz.parseTimeAny`).
+  4. 適用: `istimeTZ`、`istimemsTZ`、`timeTZ2ms`(經 `_tz.parseTimeTZ`,以 `isOffset` 判定)、`isDate`(其字串判定)、`timeTZ2day`／`hour`／`min`／`past`／`expire`、`timemsTZ2day`／`hour`／`min`／`time`／`past`／`expire`,及 `getTimeDiff`、`addHour`／`addMinute`／`addSecond`、`timeTZ2offset`(經 `_tz.parseTimeAny`).
+  5. **單一出處**: 牆鐘時刻之有效定義與取值為 `_tz.parseWall(t, withMs)`(無效回 null),`isWallTime` 即其結果不為 null;帶時區之秒或毫秒時間為 `_tz.parseTimeTZ(t)`,回 `{ wall, offStr, withMs }` 或 null,一個字串只解析一次(偏移之分鐘數由需要者以 `offsetMin(offStr)` 取得).`istimeTZ` 為其 `withMs` 為 false 者、`istimemsTZ` 為 true 者、`timeTZ2ms` 為兩者皆收;三者不得各自再判偏移或欄位.
 - **測試**: `test/time864.test.mjs`〈缺陷1〉(6 種符號 × 100 × 100 之後綴全集 60000 個,期望取自逐字元判定之參考 `isOffsetRef`,另 17 種其他寫法;鑑別前提: 修前寬鬆判定與規格不同者 > 1000);改寫 `test/elemLevelRulesB3.test.mjs`〈十四-6〉〈十五-3〉、`test/timeWallGap428.test.mjs`(原以無效偏移驗空窗之列改用有效偏移).
 - **變異**: M01(時可為 24)、M02(分可為 60～99)、M03(改回修前判定)皆殺.
+- **變更紀錄**: 2027-01-02 `wl2135b`(晚於 1.9.137): 增規則 5,`istimeTZ`、`istimemsTZ`、`timeTZ2ms` 改共用 `_tz.parseTimeTZ`;全部測試檔之字串常值與其變形、隨機字串及異常值共三個種子新舊對拍 0 差.
 
 ## R-TZ-ZONE-01 時刻與時區之換算單一擁有者 `_tz`(偏移取自 Intl 或本機牆鐘之差、年份 0000～9999、含秒之偏移之處置)
 

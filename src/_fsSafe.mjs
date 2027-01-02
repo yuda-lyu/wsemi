@@ -14,6 +14,7 @@ import safeText from './_safeText.mjs'
 import { realPathWith } from './fsRealPathCore.mjs'
 import { rePipe, isMissing, statOrNull, dirKind, isProtectedPath, isProtectedFilePath, rmTree, fileId } from './_fsLink.mjs'
 import { fsLastName } from './_fsParentDir.mjs'
+import fsPathAbs from './_fsPathAbs.mjs'
 import holdsCwd, { MSG_CWD } from './_fsHoldsCwd.mjs'
 import { realUpExist } from './_fsUpSeg.mjs'
 import { tmpNameOf } from './_tmpName.mjs'
@@ -22,7 +23,7 @@ import delay from './delay.mjs'
 
 
 //fs之Safe系(fsCopyFileSafeCore、fsRenameFileSafeCore、fsCopyFolderSafeCore、fsRenameFolderSafeCore、fsDeleteFileSafeCore、fsDeleteFolderSafeCore)共用之占用類重試、暫存名、opt讀取、目標種類、刪除與清除、資料夾就位, 內部共用不對外(R-FS-SAFE-01)
-//  原子寫入家族(_fsWriteAtomic: fsWriteTextAtomicCore、fsWriteBufferAtomicCore, R-FS-ATOMIC-01、R-FS-ATOMIC-02)亦經此, 單一實作: 占用類錯誤碼EPERM、EBUSY、EACCES(資料夾之刪除另含ENOTEMPTY)才重試, 間隔依序50、100、150…毫秒(Atomics.wait同步阻塞); 非占用類錯誤立即停止; 重試用盡即失敗, 不退回就地覆寫
+//  原子寫入家族(_fsWriteAtomic: fsWriteTextAtomicCore、fsWriteBufferAtomicCore, R-FS-ATOMIC-01、R-FS-ATOMIC-02)亦經此, 單一實作: 占用類錯誤碼EPERM、EBUSY、EACCES(資料夾之刪除另含ENOTEMPTY)才重試, 間隔依序50、100、150…毫秒(Atomics.wait同步阻塞; Safe系之opt.useSync為false者以計時器等待); 非占用類錯誤立即停止; 重試用盡即失敗, 不退回就地覆寫
 
 
 //BUSY_CODES, 占用類錯誤碼: Windows下目標檔被任何行程開著(即使只讀), 或資料夾內有檔被開著時, rename暫時失敗; 被開著之檔(持有者不共用刪除)之unlinkSync回EBUSY、rmSync回EPERM
@@ -62,6 +63,11 @@ let MSG_DIR_RESTORE_TAKEN = 'not restored: the target already exists'
 //固定訊息(不帶路徑; 非輸入錯誤): 檔案版之就位與移回(fsRenameFileSafeCore之覆蓋退路, 第1342項①), 同資料夾版之MSG_DIR_NOT_COMMITTED、MSG_DIR_NOT_RESTORED
 let MSG_FILE_NOT_COMMITTED = 'not committed: the file was replaced by another entry'
 let MSG_FILE_NOT_RESTORED = 'not restored: the file was replaced by another entry'
+
+
+//固定訊息(不帶路徑; 非輸入錯誤)與其代碼: 刪除之呼叫已返回, 或刪除前判為不存在, 而確認時項目仍存在(chkRemoved)
+let MSG_NOT_REMOVED = 'not removed: the entry still exists'
+let CODE_NOT_REMOVED = 'E_NOT_REMOVED'
 
 
 //固定訊息(不帶路徑): opt.backupName回傳值之檢查(第1342項②; 非函數之訊息由rd.strict產生)
@@ -119,11 +125,38 @@ function codeOnce(err) {
 }
 
 
-//retryBusy, 執行op(n)(n為由1起算之嘗試序號), 遇可重試碼(codes, 預設BUSY_CODES)之錯誤重試至多retries次(第n次嘗試前等待50*(n-1)毫秒), 其餘錯誤立即停止; 成功回傳undefined, 失敗拋出最後一次之錯誤(原值)
-//  占用類之重試規則之單一擁有者(busySteps): Safe系6個Core與原子寫入家族(_fsWriteAtomic, R-FS-ATOMIC-01規則2)皆經retryBusy, 資料夾同步之就位(_fsCopyAtomic)經retryBusyAsync, 不各寫一份
-//  兩者只差等待之方式: retryBusy為同步阻塞, retryBusyAsync不阻塞(同一行程內正在讀取該檔者才得以於等待期間關閉)
+//driveSync、driveAsync, 執行「步驟」(產生器, 每次yield為須等待之毫秒數)至結束, 回傳其回傳值, 拋錯照拋(driveAsync為reject); r為已先執行到之位置, 未給者自首步起
+//  判斷邏輯只有步驟一份, 兩者只差等待之方式: driveSync為同步阻塞, driveAsync不阻塞(同一行程內正在讀取該檔者才得以於等待期間關閉)
+//  環境不能同步等待(瀏覽器主執行緒、無SharedArrayBuffer)者不等待而立即再試, 次數不變: 等待失敗不得蓋掉占用之錯誤(用盡時仍拋出原錯誤, 其碼與診斷不變)
+function driveSync(steps, r = steps.next()) {
+    while (!r.done) {
+        try {
+            sleepSync(r.value)
+        }
+        catch (err) {} //不能等待者立即再試
+        r = steps.next()
+    }
+    return r.value
+}
+async function driveAsync(steps, r = steps.next()) {
+    while (!r.done) {
+        await delay(r.value)
+        r = steps.next()
+    }
+    return r.value
+}
+
+
+//drive, Safe系6個Core之執行(opt.useSync, R-SYNC-ASYNC-01): 先於呼叫當下執行到第一次等待(opt已讀取, 非同步者之路徑已定案為絕對路徑), 其後依st.useSync擇一; 回傳結果物件或resolve該物件之Promise
+function drive(steps, st) {
+    let r = steps.next()
+    return st.useSync ? driveSync(steps, r) : driveAsync(steps, r)
+}
+
+
+//busySteps, 執行op(n)(n為由1起算之嘗試序號), 遇可重試碼(codes, 預設BUSY_CODES)之錯誤重試至多retries次(第n次嘗試前等待50*(n-1)毫秒), 其餘錯誤立即停止; 失敗拋出最後一次之錯誤(原值)
+//  占用類之重試規則之單一擁有者: Safe系6個Core、原子寫入家族(_fsWriteAtomic, R-FS-ATOMIC-01規則2)、資料夾同步之就位(_fsCopyAtomic)與fsEvem皆經之, 不各寫一份; retryBusy為其同步執行者
 //  每次失敗只取一次錯誤碼(codeOnce: 與op內已讀者共用), 是否重試與其後'retry'事件之code共用該次之值(錯誤之code為存取器者不被重讀)
-//  環境不能同步等待(瀏覽器主執行緒、無SharedArrayBuffer)者不等待而立即再試, 次數仍以retries為限: 等待失敗不得蓋掉占用之錯誤(用盡時仍拋出原錯誤, 其碼與診斷不變)
 //  trace事件: 每次嘗試前'attempt'{ step, n }, 每次等待前'retry'{ step, n, ms, code }(n為即將進行之嘗試序號, code為上次錯誤碼)
 function* busySteps(op, { retries, trace, step, codes = BUSY_CODES }) {
     let errLast = null
@@ -154,17 +187,7 @@ function* busySteps(op, { retries, trace, step, codes = BUSY_CODES }) {
     throw errLast
 }
 function retryBusy(op, cfg) {
-    for (let ms of busySteps(op, cfg)) {
-        try {
-            sleepSync(ms)
-        }
-        catch (err) {} //不能等待者立即再試
-    }
-}
-async function retryBusyAsync(op, cfg) {
-    for (let ms of busySteps(op, cfg)) {
-        await delay(ms)
-    }
+    driveSync(busySteps(op, cfg))
 }
 
 
@@ -245,8 +268,9 @@ function readCodes(rd) {
 //  retries: 見readRetries; overwrite: withOverwrite為true者才讀, 只有原始布林true才為true(會取代既有目標); onTrace經getTrace之規則(非函數為null)
 //  createParent: withCreate為true者(原子寫入家族, 排程第917項)才讀, 只有原始布林false才為false(不建立上層資料夾), 未給或非預期者為true(預設自動建立, 同前版)
 //  names: 原子寫入家族與檔案改名版給訊息所用之參數名稱之鍵與預設名(如{ name: 'fp' }), 給定時於createParent之後另讀followLink(只有原始布林true才為true: 目標為連結時寫入其所指之檔)與各名稱鍵(經safeText淨化, 同chkPath之name; 非非空字串者取預設名), 皆放入回傳物件; 其餘為null而不讀
+//  useSync: 原子寫入家族(withCreate為true)以外者才讀, 於其餘各鍵之後; 未給或非預期者為true(同步, R-SYNC-ASYNC-01); 為false而withPath為false者另讀path(選配, 只供相對路徑定案: R-FS-CWD-01)
 //  dctx: 診斷出口之快照(R-FS-DIAG-01規則7, 主控裁示2): funLog、logDetail與opt.debug之警告共用同一次讀取(funLog兼收警告與診斷), label為'[wsemi <fn>] can not <ACT[fn]>'
-//  回傳{ fs, path, trace, retries, overwrite, createParent, dctx }(withBackup者另有backupName、backupErr, withFallback者另有useBackupFallback); 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
+//  回傳{ fs, path, trace, retries, overwrite, createParent, useSync, dctx }(withBackup者另有backupName、backupErr, withFallback者另有useBackupFallback); 讀取拋錯與非預期之輸入視為未給而改用預設, opt.debug為true時另輸出固定詞彙之警告(不含輸入值)
 function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate = false, withBackup = false, withFallback = false, names = null) {
     let keys = fixed ? [] : (withPath ? ['fs', 'path'] : ['fs'])
     keys.push('onTrace', 'retries')
@@ -266,6 +290,9 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
         keys.push('followLink', ...Object.keys(names))
     }
     keys.push('funLog', 'logDetail')
+    if (!withCreate) {
+        keys.push('useSync')
+    }
     let rd = getOptReader(`wsemi ${fn}`, opt, { keys })
     let fs = fixed ? fixed.fs : rd.read('fs')
     let path = fixed ? fixed.path : (withPath ? rd.read('path') : null)
@@ -275,8 +302,12 @@ function readCoreOpt(fn, opt, fixed, withOverwrite, withPath = true, withCreate 
     let useBackupFallback = withFallback ? readBool(rd, 'useBackupFallback') : false
     let backupFallbackCodes = withFallback ? readCodes(rd) : []
     let createParent = withCreate ? rd('createParent', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false : true
+    let useSync = withCreate ? true : rd('useSync', true, (v) => typeof v === 'boolean', 'a boolean', 'true') !== false
+    if (!useSync && !withPath && !fixed) {
+        path = rd.read('path')
+    }
     let dctx = fsDiagCtxRd(rd, fn, ACT[fn], true) //延後送出: 收尾(finish、deleteSafe)於結果物件定稿後依序送出(R-FS-DIAG-01規則8, 外審B F05)
-    let r = { fs, path, trace, retries, overwrite, createParent, dctx }
+    let r = { fs, path, trace, retries, overwrite, createParent, useSync, dctx }
     if (names !== null) {
         r.followLink = readBool(rd, 'followLink')
         for (let k of Object.keys(names)) {
@@ -521,12 +552,12 @@ function sameEntryId(fpOld, fpNew, isDir, { fs, path }, ss = null) {
 }
 
 
-//renameSameEntry, 同一目錄項(sameEntryId所判定者)之改名: 直接改名(step 'commit', 經retryBusy之占用類重試), 不移開舊目標、不走覆蓋退路(目標即來源, 移開等於把來源搬走), 重試用盡即拋最後一次之錯誤; 每次嘗試前以id比對兩路徑, 其間被換成他項者不改名而拋「not committed」之訊息(同commitReplace)
-function renameSameEntry(fpOld, fpNew, isDir, id, st) {
+//renameSameEntrySteps, 同一目錄項(sameEntryId所判定者)之改名: 直接改名(step 'commit', 經busySteps之占用類重試), 不移開舊目標、不走覆蓋退路(目標即來源, 移開等於把來源搬走), 重試用盡即拋最後一次之錯誤; 每次嘗試前以id比對兩路徑, 其間被換成他項者不改名而拋「not committed」之訊息(同commitReplace)
+function* renameSameEntrySteps(fpOld, fpNew, isDir, id, st) {
     let { fs, retries, trace } = st
     let msg = isDir ? MSG_DIR_NOT_COMMITTED : MSG_FILE_NOT_COMMITTED
     st.why = 'rename'
-    retryBusy(() => {
+    yield * busySteps(() => {
         chkMoveId(fpOld, id, isDir, fs, msg)
         chkMoveId(fpNew, id, isDir, fs, msg)
         fs.renameSync(fpOld, fpNew)
@@ -535,17 +566,37 @@ function renameSameEntry(fpOld, fpNew, isDir, id, st) {
 }
 
 
-//removeEntry, 刪除單一標的之「判種類＋刪除＋可重試碼之重試」之單一實作(fsDeleteFileSafeCore、fsDeleteFolderSafeCore與removeOwned共用): 一次嘗試為「以kindOne判種類, 種類相符者刪除」, 經retryBusy(資料夾之可重試碼為BUSY_CODES_DIR)
+//chkRemoved, 刪除之確認(R-FS-SAFE-01規則20; fsDeleteFileCore、fsDeleteFolderCore與removeEntrySteps之confirm共用): 刪除之呼叫返回後, 或刪除前判為不存在時, 以一次lstatSync確認項目已不存在(ENOENT、ENOTDIR)
+//  仍存在者拋代碼E_NOT_REMOVED之狀態不合, 讀不到狀態者拋該錯誤(原值; 不當成已刪除, R-FS-STATE-01)
+//  呼叫之成功不足以為據: 檔案系統可回報成功而項目仍在(如網路分享上被他行程開著之檔案, 至其關閉才消失), 取狀態亦可誤回不存在
+function chkRemoved(fp, fs) {
+    if (statOrNull(fp, { fs }) !== null) {
+        throw fsStateErr(MSG_NOT_REMOVED, CODE_NOT_REMOVED)
+    }
+}
+
+
+//removeEntrySteps, 刪除單一標的之「判種類＋刪除＋可重試碼之重試」之單一實作(fsDeleteFileSafeCore、fsDeleteFolderSafeCore與removeOwned共用; removeEntry為其同步執行者): 一次嘗試為「以kindOne判種類, 種類相符者刪除」, 經busySteps(資料夾之可重試碼為BUSY_CODES_DIR)
 //  isDir為false者只刪一般檔案(unlinkSync), 為true者只刪實體資料夾(_fsLink之rmTree: 不進入其內之連結); 種類不合者不刪除
 //  回傳{ out, kind }: out為'kind'時kind為所見之種類(kindOne之結果), 其餘kind為''; out為'deleted'(已刪除)、'absent'(第1次嘗試即不存在, 未刪除任何東西)、'vanished'(其後之嘗試時已不存在, 或刪除拋ENOENT、ENOTDIR而重判為不存在: 他方已刪)、'kind'(種類不合)、'foreign'(給了id而標的之dev與ino已非本次建立者: 不刪除)、'noid'(requireId為true而id為null: 無從比對, 不刪除); 刪除失敗拋出最後一次之錯誤(原值; 標的仍在而拋ENOENT者照拋)
 //  id為本次建立之暫存檔或暫存資料夾、移開之舊目標之識別鍵(_fsLink之fileId, 建立或移開後以lstatSync之bigint取得; null為無從比對), 每次嘗試於刪除前以lstatSync重取比對; requireId為true者(removeOwned之清除: 資料夾第793項、暫存檔第802項③)id為null即不刪除(fail-closed), 為false者(deleteSafe: 呼叫端指定之刪除, 無本次建立之識別)只依種類刪除
 //  guard(選配, 刪除資料夾之函數之工作目錄判定)為種類相符而即將刪除時呼叫之函數, 回true者不刪除而out為'guard'
-function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null, requireId = false, guard = null }) {
+//  confirm為true者(deleteSafe)以chkRemoved確認, E_NOT_REMOVED亦為可重試碼: 刪除之呼叫已返回者, 其後各次嘗試只再確認而不再刪除(其間同名之項目可能是他方新建者; 刪除擱置中之項目其種類亦可能誤報); 判為不存在而確認仍在者尚未刪除過, 下次嘗試照常判種類與刪除
+function* removeEntrySteps(fp, { isDir, fs, join, retries, trace, step, id = null, requireId = false, guard = null, confirm = false }) {
     let out = ''
     let kind = ''
-    retryBusy((n) => {
+    let removed = false
+    let codes = isDir ? BUSY_CODES_DIR : BUSY_CODES
+    yield * busySteps((n) => {
+        if (removed) {
+            chkRemoved(fp, fs)
+            return
+        }
         let k = kindOne(fp, fs)
         if (k === 'none') {
+            if (confirm) {
+                chkRemoved(fp, fs)
+            }
             out = n === 1 ? 'absent' : 'vanished'
             return
         }
@@ -583,15 +634,22 @@ function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null, req
             out = 'deleted'
         }
         catch (err) {
-            let code = codeOnce(err) //與retryBusy共用同一次取得之碼
+            let code = codeOnce(err) //與busySteps共用同一次取得之碼
             if ((code === 'ENOENT' || code === 'ENOTDIR') && kindOne(fp, fs) === 'none') {
-                out = 'vanished'
+                out = 'vanished' //上列之重判即為刪除後之確認
                 return
             }
             throw err
         }
-    }, { retries, trace, step, codes: isDir ? BUSY_CODES_DIR : BUSY_CODES })
+        if (confirm) {
+            removed = true
+            chkRemoved(fp, fs)
+        }
+    }, { retries, trace, step, codes: confirm ? [...codes, CODE_NOT_REMOVED] : codes })
     return { out, kind }
+}
+function removeEntry(fp, cfg) {
+    return driveSync(removeEntrySteps(fp, cfg))
 }
 
 
@@ -599,7 +657,12 @@ function removeEntry(fp, { isDir, fs, join, retries, trace, step, id = null, req
 //  ①讀opt(readCoreOpt: fs、onTrace、retries; 資料夾版另path; fixed為對外函數固定之{ fs, path })→②路徑(chkFsPath)→③受保護路徑(isProtectedPath; 檔案版另拒以分隔字元結尾者)→④相依(R-FS-DEPS-01, 一次檢查全部方法)→⑤removeEntry(step 'delete'; 資料夾版以trimSep去除尾端分隔字元後之同一路徑判種類與刪除)
 //  資料夾版於⑤判種類後、刪除前另拒工作目錄本身或其上層(holdsCwd, R-FS-PROTECTED-02), 訊息MSG_CWD
 //  ③之拒收為固定訊息(資料夾版為種類不合之訊息, 檔案版為'invalid fp: must be a file path'), 不查狀態、不刪除; trace('done'{ ok, reason })恰一次: 成功為'deleted'、'absent'、'vanished', 失敗為'prepare'(路徑、受保護路徑、相依)、'kind'、'delete'
+//  刪除與判為不存在皆經確認(removeEntrySteps之confirm); opt.useSync為false者回傳resolve同一結果物件之Promise(drive), 所用之路徑於第一次等待前定案為絕對路徑(R-FS-CWD-01), 結果之訊息維持所給之路徑
 function deleteSafe(p, opt, isDir, fixed) {
+    let st = newState()
+    return drive(deleteSteps(p, opt, isDir, fixed, st), st)
+}
+function* deleteSteps(p, opt, isDir, fixed, st) {
     let msgKind = isDir ? MSG_DEL_DIR : MSG_DEL_FILE
     let trace = null
     let dctx = DIAG_NONE
@@ -612,6 +675,7 @@ function deleteSafe(p, opt, isDir, fixed) {
         let fs = o.fs
         trace = o.trace
         dctx = o.dctx
+        st.useSync = o.useSync
         let retries = o.retries
         let path = isDir ? o.path : null
 
@@ -633,9 +697,10 @@ function deleteSafe(p, opt, isDir, fixed) {
             res = { error: msg }
         }
         else {
-            let tar = isDir ? realUpExist(trimSep(p, path), { fs, path }) : p //資料夾版: posix之路徑含'..'者先展開為實際位置(R-FS-OVERLAP-01規則6, 同fsDeleteFolderCore)
+            let pAt = st.useSync ? p : fsPathAbs(p, o.path)
+            let tar = isDir ? realUpExist(trimSep(pAt, path), { fs, path }) : pAt //資料夾版: posix之路徑含'..'者先展開為實際位置(R-FS-OVERLAP-01規則6, 同fsDeleteFolderCore)
             why = 'delete'
-            let { out, kind } = isDir && isProtectedPath(tar) ? { out: 'kind', kind: 'other' } : removeEntry(tar, { isDir, fs, join: isDir ? (a, b) => path.join(a, b) : null, retries, trace, step: 'delete', guard: isDir ? () => holdsCwd(tar, { fs, path }) : null })
+            let { out, kind } = isDir && isProtectedPath(tar) ? { out: 'kind', kind: 'other' } : yield * removeEntrySteps(tar, { isDir, fs, join: isDir ? (a, b) => path.join(a, b) : null, retries, trace, step: 'delete', guard: isDir ? () => holdsCwd(tar, { fs, path }) : null, confirm: true })
             why = out
             if (out === 'guard') {
                 why = 'prepare' //工作目錄本身或其上層(R-FS-PROTECTED-02), 同受保護路徑
@@ -674,12 +739,12 @@ function addLeftover(st, fp, err, step) {
 }
 
 
-//removeOwned, 清除本次建立之暫存檔(isDir為false: 只刪一般檔案)或暫存資料夾、移開之舊目標(isDir為true: 只刪實體資料夾, 不進入其內之連結, 連結本身不刪), 經removeEntry(同fsDeleteFileSafeCore、fsDeleteFolderSafeCore之判種類、刪除與重試; step 'cleanup'), 已不存在視為完成; 種類不合、已非本次建立或移開者(id不符)、識別取不到(id為null)或失敗不拋錯而記入leftovers
+//removeOwnedSteps, 清除本次建立之暫存檔(isDir為false: 只刪一般檔案)或暫存資料夾、移開之舊目標(isDir為true: 只刪實體資料夾, 不進入其內之連結, 連結本身不刪; removeOwned為其同步執行者), 經removeEntrySteps(同fsDeleteFileSafeCore、fsDeleteFolderSafeCore之判種類、刪除與重試; step 'cleanup'), 已不存在視為完成; 種類不合、已非本次建立或移開者(id不符)、識別取不到(id為null)或失敗不拋錯而記入leftovers
 //  資料夾者以st.join組其內之路徑(資料夾版之Core設定); id見removeEntry; 一律須比對識別(requireId): 資料夾第793項(只依種類判定時, 其間被換成另一實體資料夾者會被遞迴刪除), 暫存檔第802項③(原只依種類清除: 774b之已知限制; 取不到識別者改為不刪而記入leftovers, 與資料夾一致)
 //  種類不合(本次建立之暫存檔或暫存資料夾、移開之舊目標已成為連結、資料夾、檔案等: 即被他方換掉)與識別不符同一訊息: 資料夾MSG_DIR_NOT_OWNED(第805項③)、暫存檔MSG_NOT_OWNED(第805項主控裁定需裁示1⇒A: 原為刪除之種類訊息MSG_DEL_FILE, 原子寫入家族與fsCopyFileSafeCore)
-function removeOwned(fp, isDir, st, id = null) {
+function* removeOwnedSteps(fp, isDir, st, id = null) {
     try {
-        let { out } = removeEntry(fp, { isDir, fs: st.fs, join: st.join, retries: st.retries, trace: st.trace, step: 'cleanup', id, requireId: true })
+        let { out } = yield * removeEntrySteps(fp, { isDir, fs: st.fs, join: st.join, retries: st.retries, trace: st.trace, step: 'cleanup', id, requireId: true })
         if (out === 'kind' || out === 'foreign') {
             throw fsStateErr(isDir ? MSG_DIR_NOT_OWNED : MSG_NOT_OWNED, 'E_REPLACED')
         }
@@ -692,6 +757,12 @@ function removeOwned(fp, isDir, st, id = null) {
         addLeftover(st, fp, err, 'cleanup')
         return false
     }
+}
+function removeOwned(fp, isDir, st, id = null) {
+    return driveSync(removeOwnedSteps(fp, isDir, st, id))
+}
+function removeOwnedAsync(fp, isDir, st, id = null) {
+    return driveAsync(removeOwnedSteps(fp, isDir, st, id))
 }
 
 
@@ -736,8 +807,9 @@ function guardDevName(name, to, path) {
 //backupPathOf, opt.backupName之呼叫與檢查(第1342項②): 以fn(to)取備份之檔名, 置於to之同一上層資料夾; 回傳{ bak }或{ error }(回傳值無效為說明字串, 該名稱已被占用為代碼EEXIST之狀態不合); 函數拋錯照拋
 //  檔名須為原始字串且過Windows之嚴格檔名規則(同chkPath之segment, 不依執行平台: 不含分隔字元、不為'.'與'..'、不為保留裝置名等; 目標名為保留裝置名者先經guardDevName), 且該名稱之項目須不存在(含原資料夾、原檔與目標本身)
 //  回傳值由本庫消費: async函數等回傳之原生Promise非字串而拒收, 其拒絕另標記已處理(R-CALLBACK-01規則4)
-function backupPathOf(fn, to, { fs, path }) {
-    let name = fn(to)
+//  toGiven為交給fn之路徑, 預設同to; 非同步模式之to已定案為絕對路徑, 交給fn者仍為同步模式所交之寫法
+function backupPathOf(fn, to, { fs, path }, toGiven = to) {
+    let name = fn(toGiven)
     pmMarkHandled(name)
     if (typeof name === 'string') {
         name = guardDevName(name, to, path)
@@ -753,7 +825,7 @@ function backupPathOf(fn, to, { fs, path }) {
 }
 
 
-//commitReplace, 以from改名取代to(資料夾: fsCopyFolderSafeCore、fsRenameFolderSafeCore; 檔案: fsRenameFileSafeCore之覆蓋退路, 第1342項①; isDir為true者from與to為資料夾, 預設true), 各步之rename與刪除皆經retryBusy:
+//commitReplaceSteps(commitReplace為其同步執行者), 以from改名取代to(資料夾: fsCopyFolderSafeCore、fsRenameFolderSafeCore; 檔案: fsRenameFileSafeCore之覆蓋退路, 第1342項①; isDir為true者from與to為資料夾, 預設true), 各步之rename與刪除皆經busySteps:
 //  ①exists(to為既存之實體資料夾或一般檔案且呼叫端已同意取代)時先把to改名移開(step 'backup'): 至bakPath(呼叫端之opt.backupName; 每次嘗試前重判該名稱不存在, 已存在者拋MSG_BAK_TAKEN而不移開), 未給('')則至同資料夾之暫存名; 失敗即拋錯(to不動)
 //  ②from改名為to(step 'commit'; 每次嘗試前先以targetKind重判to之種類, 非'none'者拋tarErr(種類)而不就位〔第805項②, 比照commitTmp: Windows之rename可把資料夾改名蓋掉其間出現之檔案, 其他平台可取代其間出現之空資料夾〕, 再比對fromId, 已被換成他項者拋「not committed」之訊息而不就位); 失敗時把移開者改名移回to(step 'restore'; 每次嘗試前比對bakId, 已被換成他項者不移回; 再重判to之種類, 非'none'者〔他方於其間放入項目〕不移回而記MSG_DIR_RESTORE_TAKEN〔第805項②: 否則移回會蓋掉他方之檔案〕)再拋出commit之錯誤; 移回失敗或不移回者, 移開之位置之項目不刪除, 記入leftovers(step 'restore')
 //  ③成功後刪除移開者(step 'cleanup', 經removeOwned; 資料夾不進入其內之連結; 比對expectId, 已被換成他項或識別取不到者不刪), 刪除失敗不視為失敗(新內容已就位), 記入leftovers
@@ -762,7 +834,7 @@ function backupPathOf(fn, to, { fs, path }) {
 //  fromId為from之識別(fsCopyFolderSafeCore之暫存資料夾於建立後所記之st.stageId, 第802項②; fsRenameFolderSafeCore、fsRenameFileSafeCore之原資料夾、原檔於入口判定種類時所記者, 第805項①), null為取不到而不比對(改名不刪除內容)
 //  tarErr為(種類)=>呼叫端之目標錯誤(就位前目標已非'none'時之error; 呼叫端以入口判定同一組訊息: 未同意取代或其間出現之同種項目為「不得已存在」, 同意取代而為他種項目為種類訊息)
 //  st.why依步驟更新('backup'、'rename'、'restore'), 成功為'replaced'(取代既有)或'renamed'; st.moved於from已成為to時設為true
-function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '', expectId = null, fromId = null, tarErr }, st) {
+function* commitReplaceSteps(from, to, { isDir = true, exists, avoid = '', bakPath = '', expectId = null, fromId = null, tarErr }, st) {
     let { fs, retries, trace } = st
     let msgNotCommitted = isDir ? MSG_DIR_NOT_COMMITTED : MSG_FILE_NOT_COMMITTED
     let msgNotRestored = isDir ? MSG_DIR_NOT_RESTORED : MSG_FILE_NOT_RESTORED
@@ -773,7 +845,7 @@ function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '
     if (exists) {
         st.why = 'backup'
         let b = bakPath !== '' ? bakPath : tmpPathOf(to, avoid)
-        retryBusy(() => {
+        yield * busySteps(() => {
             if (bakPath !== '' && targetKind(b, { fs }) !== 'none') {
                 throw fsStateErr(MSG_BAK_TAKEN, 'EEXIST') //呼叫端命名之備份名於其間出現項目者不移開(rename會蓋掉之)
             }
@@ -786,7 +858,7 @@ function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '
     //commit, 就位前重判目標之種類(不蓋掉他方其間放入之項目)並比對from之識別(不把他方之資料夾搬到目標), 失敗則restore
     st.why = 'rename'
     try {
-        retryBusy(() => {
+        yield * busySteps(() => {
             let k = targetKind(to, { fs })
             if (k !== 'none') {
                 throw tarErr(k)
@@ -798,7 +870,7 @@ function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '
     catch (err) {
         if (bak !== '') {
             try {
-                retryBusy(() => {
+                yield * busySteps(() => {
                     chkMoveId(bak, bakId, isDir, fs, msgNotRestored) //移開者已被他方換掉者不移回(他方之項目不得被搬到目標)
                     if (targetKind(to, { fs }) !== 'none') {
                         throw fsStateErr(MSG_DIR_RESTORE_TAKEN, 'EEXIST') //目標已被他方放入項目者不移回(不蓋掉他方之項目)
@@ -818,18 +890,21 @@ function commitReplace(from, to, { isDir = true, exists, avoid = '', bakPath = '
 
     //cleanup, 刪除移開之舊目標(只刪識別與移開時相同者)
     if (bak !== '') {
-        removeOwned(bak, isDir, st, bakId)
+        yield * removeOwnedSteps(bak, isDir, st, bakId)
     }
+}
+function commitReplace(from, to, cfg, st) {
+    driveSync(commitReplaceSteps(from, to, cfg, st))
 }
 
 
-//commitTmp, 以本次建立之暫存檔改名取代目標檔(原子寫入家族與fsCopyFileSafeCore共用; step 'commit', 經retryBusy之占用類重試), 每次嘗試於rename之前(該次'attempt'事件之後)重判(774b外審sol R11):
+//commitTmpSteps, 以本次建立之暫存檔改名取代目標檔(原子寫入家族、fsCopyFileSafeCore與fsBuildWriteStreamText之opt.atomic共用; step 'commit', 經busySteps之占用類重試),每次嘗試於rename之前(該次'attempt'事件之後)重判(774b外審sol R11):
 //  ①目標種類(targetKind, 不跟進連結): 'none'、'file'以外(資料夾、連結、特殊項目)拋訊息msgKind之狀態不合(wantErr; msgKind為函數者以(種類)取得錯誤), 不重試(Windows之rename遇資料夾、junction亦回EPERM, 不得當成占用而重試: EPERM兼指種類不合)
 //  ②暫存檔之識別: 已非本次建立者(被他方換掉; 含種類已非一般檔案, isOwned)拋MSG_TMP_REPLACED(代碼E_REPLACED), 不就位他方之內容(其後之清除依removeOwned之比對不刪而記入leftovers); 已不存在者交由rename回報
 //    取不到暫存檔之狀態者(lstatSync拋錯)拋該錯誤而不就位, 占用類重試後仍取不到即失敗; 建立後未取得識別(st.tmpId為null)者亦須取得狀態, 以該次之識別補記, 檔案系統不提供ino者無從比對而照常就位
 //  兩項只縮小而不能消除路徑式操作之競態(重判與rename之間)
 //  chk(選配, fsCopyFileSafeCore之opt.expected): 同樣於每次嘗試之rename之前呼叫, 拋錯即不改名(內容之驗證緊接改名, 觀察回調或重試等候期間之原地改寫亦擋下)
-//  chkCommit為其每次嘗試之重判(①②); commitTmpAsync同commitTmp而等待不阻塞(資料夾同步用)
+//  chkCommit為其每次嘗試之重判(①②); commitTmp為其同步執行者, commitTmpAsync則等待不阻塞(資料夾同步、串流寫檔用)
 function chkCommit(tmp, fp, st, msgKind) {
     let fs = st.fs
     let k = targetKind(fp, { fs })
@@ -844,8 +919,8 @@ function chkCommit(tmp, fp, st, msgKind) {
         throw fsStateErr(MSG_TMP_REPLACED, 'E_REPLACED')
     }
 }
-function commitTmp(tmp, fp, st, msgKind, chk = null) {
-    retryBusy(() => {
+function* commitTmpSteps(tmp, fp, st, msgKind, chk = null) {
+    yield * busySteps(() => {
         chkCommit(tmp, fp, st, msgKind)
         if (chk !== null) {
             chk()
@@ -853,21 +928,21 @@ function commitTmp(tmp, fp, st, msgKind, chk = null) {
         st.fs.renameSync(tmp, fp)
     }, { retries: st.retries, trace: st.trace, step: 'commit' })
 }
+function commitTmp(tmp, fp, st, msgKind, chk = null) {
+    driveSync(commitTmpSteps(tmp, fp, st, msgKind, chk))
+}
 async function commitTmpAsync(tmp, fp, st, msgKind) {
-    await retryBusyAsync(() => {
-        chkCommit(tmp, fp, st, msgKind)
-        st.fs.renameSync(tmp, fp)
-    }, { retries: st.retries, trace: st.trace, step: 'commit' })
+    await driveAsync(commitTmpSteps(tmp, fp, st, msgKind))
 }
 
 
-//finish, Core之收尾: 清除尚未就位之暫存(st.tmp檔案或st.stage資料夾), 有無法清除者於結果物件附leftovers, 通知trace('done'{ ok, reason }); 不拋錯
-function finish(res, st) {
+//finishSteps, Core之收尾: 清除尚未就位之暫存(st.tmp檔案或st.stage資料夾), 有無法清除者於結果物件附leftovers, 通知trace('done'{ ok, reason }); 不拋錯; finish為其同步執行者(原子寫入家族用)
+function* finishSteps(res, st) {
     if (st.tmp !== '') {
-        removeOwned(st.tmp, false, st, st.tmpId)
+        yield * removeOwnedSteps(st.tmp, false, st, st.tmpId)
     }
     if (st.stage !== '' && !st.moved) {
-        removeOwned(st.stage, true, st, st.stageId)
+        yield * removeOwnedSteps(st.stage, true, st, st.stageId)
     }
     if (st.leftovers.length > 0) {
         res = { ...res, leftovers: st.leftovers }
@@ -878,12 +953,34 @@ function finish(res, st) {
     }
     return withCause(res) //置於展開leftovers之後(展開不帶不列舉屬性)
 }
+function finish(res, st) {
+    return driveSync(finishSteps(res, st))
+}
 
 
-//newState, Core之共享狀態: fs、trace、retries、join(資料夾之清除組其內之路徑)供收尾使用; tmp為已建立而尚未取代目標之暫存檔(tmpId為其建立後〔或建立中途失敗時〕之識別鍵, null為取不到: 就位時不比對, 清除時不刪除〔第802項③〕), stage為已建立之暫存資料夾(stageId為其建立後之識別鍵, null為取不到而清除時不刪除; moved為true代表已就位), 空字串代表無須清除; why為trace('done')之reason; leftovers為無法清除者
+//runWork, 複製與改名4個Core之共用外框: work為主流程之步驟(產生器函數, 依序收兩路徑、opt、st、fixed; 成功與輸入無效回傳結果物件, 失敗拋錯), 拋出之錯誤於此轉為結果物件(單一淨化點resultErrorOf), 其後收尾; 回傳結果物件, opt.useSync為false者為resolve該物件之Promise(不reject)
+function runWork(work, a, b, opt, fixed) {
+    let st = newState()
+    return drive(workSteps(work, a, b, opt, fixed, st), st)
+}
+function* workSteps(work, a, b, opt, fixed, st) {
+    let res = null
+    try {
+        res = yield * work(a, b, opt, st, fixed)
+    }
+    catch (err) {
+        res = {
+            error: resultErrorOf(err, st), //Error或非空字串原樣, 其餘(null、undefined等)轉字串, 恆為truthy; 原生錯誤經診斷出口一次(R-FS-DIAG-01, label依對外函數名, detail.step依st.why)
+        }
+    }
+    return yield * finishSteps(res, st)
+}
+
+
+//newState, Core之共享狀態: useSync(讀得opt.useSync之前為true)、fs、trace、retries、join(資料夾之清除組其內之路徑)供收尾使用; tmp為已建立而尚未取代目標之暫存檔(tmpId為其建立後〔或建立中途失敗時〕之識別鍵, null為取不到: 就位時不比對, 清除時不刪除〔第802項③〕), stage為已建立之暫存資料夾(stageId為其建立後之識別鍵, null為取不到而清除時不刪除; moved為true代表已就位), 空字串代表無須清除; why為trace('done')之reason; leftovers為無法清除者
 //  dctx為診斷出口之快照(readCoreOpt之dctx, 其前為DIAG_NONE), at為複製資料夾出錯處之相對路徑({ rel }; fsCopyFolderSafeCore之copy步設定, 其餘為null)
 function newState() {
-    return { fs: null, trace: null, retries: 3, join: null, tmp: '', tmpId: null, stage: '', stageId: null, moved: false, why: 'prepare', leftovers: [], dctx: DIAG_NONE, at: null }
+    return { useSync: true, fs: null, trace: null, retries: 3, join: null, tmp: '', tmpId: null, stage: '', stageId: null, moved: false, why: 'prepare', leftovers: [], dctx: DIAG_NONE, at: null }
 }
 
 
@@ -910,6 +1007,7 @@ export {
     BUSY_CODES_DIR,
     codeOf,
     codeOnce,
+    busySteps,
     retryBusy,
     trimSep,
     siblingOf,
@@ -933,15 +1031,20 @@ export {
     FOLLOW_FS,
     FOLLOW_PATH,
     sameEntryId,
-    renameSameEntry,
+    renameSameEntrySteps,
+    chkRemoved,
     removeEntry,
     deleteSafe,
     removeOwned,
+    removeOwnedAsync,
     backupPathOf,
+    commitReplaceSteps,
     commitReplace,
+    commitTmpSteps,
     commitTmp,
     commitTmpAsync,
     finish,
+    runWork,
     newState,
     resultErrorOf,
     ownedId

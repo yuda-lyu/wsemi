@@ -856,7 +856,10 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
                 changes.push([m.type, m.fn])
                 m.pm.resolve()
             })
-            if (listenError) {
+            if (typeof listenError === 'function') {
+                ev.on('error', listenError)
+            }
+            else if (listenError) {
                 ev.on('error', (m) => {
                     assert.strict.strictEqual(m.msg instanceof Error, true)
                     errs.push([m.fun, m.msg.message, m.msg.code])
@@ -988,6 +991,60 @@ describe(`fsTask 檔案來源之紀錄須為一般物件(R-OBJ-ITER-01 候選9)`
             }
             assert.strict.deepStrictEqual(logs, [['[wsemi fsTask] can not read the watched folder', { errType: 'Error', errCode: 'EPERM' }]])
             assert.strict.deepStrictEqual(r.fails, ['readFolder', 'readFolder'])
+        })
+
+        //診斷出口(R-DIAG-01規則14): 無error監聽者時之輸出經opt.funLog、opt.logDetail, 同監聽器拋錯之通報
+        for (let [title, diagOf, nConsole, nLog, hasDetail] of [
+            ['only to opt.funLog, with the details', (calls) => ({ funLog: (...a) => calls.push(a) }), 0, 1, true],
+            ['to console.error with the details when opt.logDetail is true', () => ({ logDetail: true }), 1, 0, true],
+            ['to console.error without the details when opt.logDetail is not true and opt.funLog is not a function', () => ({ logDetail: 'true', funLog: 'x' }), 1, 0, false],
+        ]) {
+            it(`should give the failure ${title} when there is no error listener`, async function() {
+                let c = await ready('fail-diag', { 'a.txt': 'A' })
+                let logs = []
+                let calls = []
+                let orig = console.error
+                console.error = (...a) => logs.push(a)
+                let r = null
+                try {
+                    r = await runPlan(c, ['EPERM', 'EPERM', 'ok'], { listenError: false, ...diagOf(calls) })
+                }
+                finally {
+                    console.error = orig
+                }
+                assert.strict.deepStrictEqual([logs.length, calls.length], [nConsole, nLog])
+                let out = [...logs, ...calls][0]
+                assert.strict.deepStrictEqual(out[0], '[wsemi fsTask] can not read the watched folder')
+                //細節為遮罩後之錯誤: 有細節者可見原錯誤之訊息, 沒有者只有類別與代碼
+                let err = out.map((x) => x.err).find((x) => x instanceof Error)
+                assert.strict.deepStrictEqual([err !== undefined, err?.code, typeof err?.message], hasDetail ? [true, 'EPERM', 'string'] : [false, undefined, 'undefined'])
+                if (nLog === 1 || !hasDetail) {
+                    assert.strict.deepStrictEqual(out[1], { errType: 'Error', errCode: 'EPERM' })
+                }
+                assert.strict.deepStrictEqual(r.fails, ['readFolder', 'readFolder'])
+            })
+        }
+
+        it(`should give what an error listener throws to opt.funLog under the name of this function`, async function() {
+            //spec: 監聽器拋錯之通報以'fsTask'為名, 經opt.funLog交出而不寫console
+            let c = await ready('fail-listener', { 'a.txt': 'A' })
+            let calls = []
+            let logs = []
+            let orig = console.error
+            console.error = (...a) => logs.push(a)
+            try {
+                await runPlan(c, ['EPERM', 'ok'], {
+                    listenError: () => {
+                        throw Object.assign(new Error('listener boom'), { code: 'EBUSY' })
+                    },
+                    funLog: (...a) => calls.push(a),
+                })
+            }
+            finally {
+                console.error = orig
+            }
+            assert.strict.deepStrictEqual(logs, [])
+            assert.strict.deepStrictEqual(calls.map((v) => v.slice(0, 2)), [['[wsemi fsTask] listener threw', { errType: 'Error', errCode: 'EBUSY' }]])
         })
 
         it(`should dispatch del when the watched folder is removed, also when it is removed right before it is listed, and add when it is back; no error is reported`, async function() {

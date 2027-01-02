@@ -246,10 +246,10 @@ describe(`getDiagBriefErr format error`, function() {
         assert.ok(getDiagBriefErr(e, { format: 'error' }) instanceof Error)
     })
 
-    it(`should share the wording with the fs error helpers (single source _opFailed): same message for every code of SYS and NODE, and for TIMEOUT`, function() {
-        //規則27: 與_fsErrMsg之fsErrCause、fsErrSan、fsErrMsg、fsErrMsgNet之訊息逐字相同(全部SYS、NODE代碼與TIMEOUT; 本套件之E_*見下一案)
+    it(`should share the wording with the fs error helpers (single source _opFailed): same message for every code of SYS, NODE, HTTP and ZLIB, and for TIMEOUT`, function() {
+        //規則27: 與_fsErrMsg之fsErrCause、fsErrSan、fsErrMsg、fsErrMsgNet之訊息逐字相同(全部SYS、NODE、HTTP、ZLIB代碼與TIMEOUT; 本套件之E_*見下一案)
         let n = 0
-        for (let c of [...CODES.SYS, ...CODES.NODE, ...CODES.WSEMI.filter((c) => !c.startsWith('E_'))]) {
+        for (let c of [...CODES.SYS, ...CODES.NODE, ...CODES.HTTP, ...CODES.ZLIB, ...CODES.WSEMI.filter((c) => !c.startsWith('E_'))]) {
             let e = mk('whatever C:\\p\\q', c)
             let r = fe(e)
             assert.strict.deepStrictEqual(r.message, fsErrCause(e).message, c)
@@ -274,7 +274,7 @@ describe(`getDiagBriefErr format error`, function() {
     it(`should build 'operation failed (code E_...)' for the fixed codes of this package, while the fs error helpers keep the message of such errors`, function() {
         //規則27: 本套件之固定代碼在允許集合內; fs系之錯誤轉換(fsErrCode)不認E_*, 本套件自建錯誤之訊息(固定詞彙)不被改寫為operation failed
         let cs = CODES.WSEMI.filter((c) => c.startsWith('E_'))
-        assert.strict.deepStrictEqual(cs.length, 22)
+        assert.strict.deepStrictEqual(cs.length, 24)
         for (let c of cs) {
             let e = mk(`fixed words of ${c}`, c)
             let r = fe(e)

@@ -35,10 +35,10 @@ function rawPathOf(path) {
 }
 
 
-//canPathAbs, 是否得以path轉換: 沒有resolve函數(未給path、只給部分方法)與rawPathOf所建者否; 不拋錯
+//canPathAbs, 是否得以path轉換: 沒有resolve函數(未給path、只給部分方法)、sep不是'/'或反斜線(不知其平台語意: 於posix逕以resolve轉換會先消去連結之後之'..'而指到另一處)與rawPathOf所建者否; 不拋錯
 function canPathAbs(path) {
     try {
-        return !RAW.has(path) && typeof path.resolve === 'function'
+        return !RAW.has(path) && typeof path.resolve === 'function' && (path.sep === '/' || path.sep === '\\')
     }
     catch (err) {
         return false
@@ -77,7 +77,7 @@ let reDotSeg = /(?:^|\/)\.\.?(?:\/|$)/
  * 不能轉換(見canPathAbs)、path之方法拋錯(如posix之工作目錄已被刪除)或未得字串者原樣回傳，由其後之檔案操作回報；不拋錯
  *
  * @param {String} fp 輸入路徑字串
- * @param {Object} path 輸入path物件，須提供resolve，另讀sep
+ * @param {Object} path 輸入path物件，須提供resolve與sep
  * @returns {String} 回傳絕對路徑，不能轉換者為原字串
  */
 function fsPathAbs(fp, path) {

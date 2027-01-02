@@ -6,6 +6,7 @@ import haskey from './haskey.mjs'
 import getTrace from './getTrace.mjs'
 import pickDiagOpt from './pickDiagOpt.mjs'
 import optVal from './_optVal.mjs'
+import readErrInUse from './_errInUse.mjs'
 import { nowMonoMs } from './_nowMono.mjs'
 
 
@@ -30,7 +31,7 @@ let RULE_WAIT_TIME_INTERVAL = { fn: 'cacheSt', name: 'optWait.timeInterval', kin
  * @param {Boolean} [opt.logDetail=false] 輸入監聽器拋錯之通報(無error監聽者時)輸出至console時是否改列遮罩後之細節，須恰為true才生效，同getDiag，建立時取快照，預設false(只輸出固定詞彙與安全摘要)
  * @param {Function} [opt.funLog=null] 輸入警告與診斷之出口函數：opt.debug之警告以(msg, { fn, reason, key })呼叫，監聽器拋錯之通報(無error監聽者時)以(label, { errType, errCode? }, detail)呼叫(同getDiag)；給予時皆只交給它而不寫console，未給則警告用console.warn、通報用console.error，預設null
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，於TTL偵測週期內部事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }，供測試以事件(而非等待時間)同步與診斷；僅涵蓋TTL偵測週期，不含set、get、check、checkWithSet、setWithFree、del之呼叫(其本身皆為同步完成，並已有同名事件可由on監聽)，亦不含waitExist與waitNotExist之輪詢(其輪詢事件由waitFun之opt.onTrace提供，本函數不轉發，其開始與結束已有waitExist、waitNotExist事件可由on監聽)；type為'expire'時為偵測到key已超過timeExpire而剛被刪除(含key、age為其寫入至本次偵測之毫秒數)，'detect'時為每次偵測週期結束(含n為第幾次偵測、size為偵測前之key數、expired為本次刪除之key數)；回調不帶接收者呼叫，其拋錯與回傳值皆忽略，不影響快取，clear後不再呼叫(含clear時正在進行之偵測週期之餘下部分)，預設null
- * @returns {Object} 回傳事件物件，內含上述對外方法可呼叫，亦提供on用於監聽各方法之事件。waitExist(key, optWait)與waitNotExist(key, optWait)之optWait.attemptNum為最大嘗試次數正整數(1至4294967295，預設30)、optWait.timeInterval為嘗試週期正整數(1至2147483647，單位ms，預設100)，非預期(含Infinity、超出範圍、'0x10'等)視為未給而改用預設，不報錯(attemptNum為Infinity不代表無限次輪詢)。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發(通知型)：監聽器同步拋錯不使行程崩潰，其後之監聽器照呼叫；監聽器回傳之原生Promise被reject(如async監聽器)亦由本模組攔截，不成unhandledRejection。每個拋出值改以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要
+ * @returns {Object} 回傳事件物件，內含上述對外方法可呼叫，亦提供on用於監聽各方法之事件。setWithFree(keys, fn, opt)之opt.errInUse為任一key已被占用時之拒絕值：非空字串則原樣以其拒絕；函數則於本次已占之key皆回滾後以被占用之key呼叫(不帶接收者)，以其同步回傳值拒絕(可為Error物件等任意值)，其拋錯，或回傳undefined、null、空字串、Promise(含只有then之物件，不等待，其後失敗不成unhandledRejection)者用預設之拒絕值；未給(undefined、null)則以字串'setWithFree: key in use: <key>'拒絕，給了而為其他型別、空字串或讀取拋錯者視為未給，opt非一般物件者整份視為未給。setWithFree之opt.debug須恰為true才於errInUse無效或其函數沒有可用之值時警告(固定詞彙，出口為同一opt之funLog，未給則console.warn，同一情形每個行程只警告一次)，與cacheSt之opt.debug無關。fn自己之失敗一律原樣傳出，不受errInUse影響；占用與fn以相同文字失敗時無從由文字分辨，須分辨者errInUse給函數而回傳自己持有之物件。setWithFree事件之msg不受errInUse影響。waitExist(key, optWait)與waitNotExist(key, optWait)之optWait.attemptNum為最大嘗試次數正整數(1至4294967295，預設30)、optWait.timeInterval為嘗試週期正整數(1至2147483647，單位ms，預設100)，非預期(含Infinity、超出範圍、'0x10'等)視為未給而改用預設，不報錯(attemptNum為Infinity不代表無限次輪詢)。事件物件為原生EventEmitter(eventemitter3)。本模組以evEmit派發(通知型)：監聽器同步拋錯不使行程崩潰，其後之監聽器照呼叫；監聽器回傳之原生Promise被reject(如async監聽器)亦由本模組攔截，不成unhandledRejection。每個拋出值改以error事件回報{ fun: 'listener', name, msg, args }，無error監聽者則console.error輸出安全摘要
  * @example
  *
  * let test1 = async () => {
@@ -107,6 +108,29 @@ let RULE_WAIT_TIME_INTERVAL = { fn: 'cacheSt', name: 'optWait.timeInterval', kin
  * //   { 'after waitExist': 'data-x' }
  * // ]
  *
+ * let test4 = async () => {
+ *     let ms = []
+ *
+ *     let cs = cacheSt({ timeExpire: 10000 })
+ *     cs.checkWithSet('save:u1') //處理中
+ *
+ *     //案例: 已被占用時以指定之值拒絕, 未給errInUse者為預設之字串
+ *     let run = (opt) => cs.setWithFree(['save:u1'], async () => 'done', opt).catch((err) => ms.push(err))
+ *     await run()
+ *     await run({ errInUse: 'saveInProgress' })
+ *     await run({ errInUse: (key) => ({ code: 'IN_USE', key }) })
+ *
+ *     cs.clear()
+ *     console.log('ms', ms)
+ *     return ms
+ * }
+ * await test4()
+ * // ms [
+ * //   'setWithFree: key in use: save:u1',
+ * //   'saveInProgress',
+ * //   { code: 'IN_USE', key: 'save:u1' }
+ * // ]
+ *
  */
 function cacheSt(opt = {}) {
 
@@ -170,7 +194,11 @@ function cacheSt(opt = {}) {
         return true
     }
 
-    let _setWithFree = async (keys, fn) => {
+    let _setWithFree = async (keys, fn, optSet) => {
+
+        //errInUse, 占用時之拒絕值(非空字串或函數), 未給或非預期者用預設之msg
+        let errInUse = readErrInUse(optSet)
+
         evEmit(ev, 'setWithFree', [{ state: 'start' }], optEmit)
         let _ks = []
         for (let key of keys) {
@@ -184,7 +212,7 @@ function cacheSt(opt = {}) {
                 }
                 let msg = `setWithFree: key in use: ${key}`
                 evEmit(ev, 'setWithFree', [{ state: 'error', msg }], optEmit)
-                return Promise.reject(msg)
+                return Promise.reject(errInUse(key, msg)) //此時已回滾, errInUse為函數者其內可再占用已回滾之key
             }
         }
         try {

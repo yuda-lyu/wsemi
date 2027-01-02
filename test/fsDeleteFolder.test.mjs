@@ -181,7 +181,7 @@ describe(`fsDeleteFolderCore 經rmTree: 其內之掛載點型目錄連結先只�
         let r = fsDeleteFolderCore('C:\\w\\e', { fs: rec.fs, path: W })
         assert.strict.deepStrictEqual(r, { success: 'done: C:\\w\\e' })
         let args = []
-        let f2 = { ...rec.fs, rmSync: (...a) => args.push(a) }
+        let f2 = { ...recFs('dir').fs, rmSync: (...a) => args.push(a) }
         fsDeleteFolderCore('C:\\w\\e', { fs: f2, path: W })
         assert.strict.deepStrictEqual(args, [['C:\\w\\e', { recursive: true, force: true, maxRetries: 0, retryDelay: 0 }]])
     })

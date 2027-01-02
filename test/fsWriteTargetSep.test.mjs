@@ -301,7 +301,7 @@ describe(`寫入類函數入口拒收受保護路徑與以分隔字元結尾之�
                 w.write('a')
                 await w.end()
                 let r = await settle(() => pm)
-                assert.deepStrictEqual({ p, r, opened: opened.slice(-1) }, { p, r: { ok: true }, opened: [path.isAbsolute(p) ? p : path.resolve(p)] }) //管道之例外與一般路徑照常開啟, 相對路徑於呼叫當時定案(R-FS-CWD-01)
+                assert.deepStrictEqual({ p, r, opened: opened.slice(-1) }, { p, r: { ok: true }, opened: [path.isAbsolute(p) || LOCAL_PIPES.includes(p) ? p : path.resolve(p)] }) //管道之例外(於各平台皆原樣)與一般路徑照常開啟, 相對路徑於呼叫當時定案(R-FS-CWD-01)
             }
         }
         finally {

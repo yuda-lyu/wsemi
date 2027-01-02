@@ -7,6 +7,8 @@ import fsCopyFileSafeCore from '../src/fsCopyFileSafeCore.mjs'
 import fsCopyFolderSafeCore from '../src/fsCopyFolderSafeCore.mjs'
 import fsRenameFileSafeCore from '../src/fsRenameFileSafeCore.mjs'
 import fsRenameFolderSafeCore from '../src/fsRenameFolderSafeCore.mjs'
+import fsDeleteFileSafeCore from '../src/fsDeleteFileSafeCore.mjs'
+import fsDeleteFolderSafeCore from '../src/fsDeleteFolderSafeCore.mjs'
 import getOptReader from '../src/getOptReader.mjs'
 import { isProtectedPath, isProtectedFilePath } from '../src/_fsLink.mjs'
 import { scanSafeRule, countKinds, countCalls } from './tools/safeRuleScan.mjs'
@@ -37,7 +39,8 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
             ['let { renameSync } = fs', 'rename'],
             ['x.retryBusy(() => fs.renameSync(a, b), {})', 'rename'],
             ['retryBusy({}, () => fs.renameSync(a, b))', 'rename'],
-            ['x.retryBusyAsync(() => fs.renameSync(a, b), {})', 'rename'],
+            ['x.busySteps(() => fs.renameSync(a, b), {})', 'rename'],
+            ['function* f() { yield * otherSteps(() => fs.renameSync(a, b), {}) }', 'rename'],
             ['retryBusyOther(() => fs.renameSync(a, b), {})', 'rename'],
             ['iseint(v, { min: 0 })', 'iseint'],
             [`let c = ['ENOTEMPTY']`, 'busy'],
@@ -54,7 +57,7 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         let allowed = [
             'retryBusy(() => fs.renameSync(a, b), { retries, trace })',
             'retryBusy(function() { fs.renameSync(a, b) }, {})',
-            'retryBusyAsync(() => { fs.renameSync(a, b) }, { retries, trace })',
+            'function* f() { yield * busySteps(() => { fs.renameSync(a, b) }, { retries, trace }) }',
             'retryBusy((n) => { fs.unlinkSync(a) }, { codes })',
             `chkFsDeps({ fs }, { fs: ['statSync', 'lstatSync', 'unlinkSync'] })`,
             `import { BUSY_CODES } from './_fsSafe.mjs'; BUSY_CODES.includes(c)`,
@@ -83,7 +86,7 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
         assert.strictEqual(scanned, 7) //掃描範圍: 7檔(範圍壞了即紅)
     })
 
-    it(`should import the shared retry from _fsSafe in every family Core (retryBusy, commitReplace or deleteSafe; opt via readCoreOpt, or inside deleteSafe)`, function() {
+    it(`should import the shared retry from _fsSafe in every family Core (commitReplaceSteps, commitTmpSteps, commitTmp or deleteSafe; opt via readCoreOpt, or inside deleteSafe)`, function() {
         for (let n of FAMILY) {
             let code = src(n)
             let m = /import \{([^}]*)\} from '\.\/_fsSafe\.mjs'/.exec(code)
@@ -93,7 +96,12 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
                 assert.deepStrictEqual(names, ['deleteSafe'], `${n}: the delete Cores delegate entirely to deleteSafe`)
                 continue
             }
-            assert.ok(names.includes('retryBusy') || names.includes('commitReplace') || names.includes('commitTmp'), `${n}: retryBusy, commitReplace or commitTmp`) //774b: 暫存檔之就位經commitTmp(原子寫入家族、fsCopyFileSafeCore)
+            //原子寫入家族只有同步模式(commitTmp); 複製與改名4個Core之步驟由兩種模式共用(wl2135b, R-FS-SAFE-01規則21), 其流程須為產生器且只經runWork執行, 不得匯入同步執行者(等待即阻塞)
+            assert.ok(names.includes(n === '_fsWriteAtomic' ? 'commitTmp' : 'commitTmpSteps') || names.includes('commitReplaceSteps') || names.includes('busySteps'), `${n}: shared retry`)
+            if (n !== '_fsWriteAtomic') {
+                assert.deepStrictEqual(names.filter((k) => ['retryBusy', 'commitReplace', 'commitTmp', 'removeOwned', 'removeEntry', 'finish'].includes(k)), [], `${n}: no synchronous runner`)
+                assert.ok(/^function\* work\(/m.test(code) && countCalls(code, ['runWork']).runWork === 1, `${n}: steps through runWork`)
+            }
             assert.ok(names.includes('readCoreOpt'), `${n}: readCoreOpt`)
         }
     })
@@ -133,16 +141,16 @@ describe(`占用類重試規則只有一份(src/_fsSafe.mjs)`, function() {
 
     it(`should route every delete of the Safe family (delete Cores and removeOwned) through removeEntry, and rmTree only from _fsLink (R-FS-REALDIR-01)`, function() {
         let owner = src(OWNER)
-        //removeOwned與deleteSafe皆呼叫removeEntry; removeEntry內之資料夾刪除經rmTree
+        //removeOwnedSteps與deleteSteps皆經removeEntrySteps(同步與不阻塞共用之步驟, wl2135b); removeEntrySteps內之資料夾刪除經rmTree
         let fnBody = (name) => {
-            let i = owner.indexOf(`function ${name}(`)
+            let i = owner.indexOf(`function* ${name}(`)
             assert.ok(i >= 0, name)
             let j = owner.indexOf('\n}\n', i)
             return owner.slice(i, j)
         }
-        assert.ok(/removeEntry\(/.test(fnBody('removeOwned')), 'removeOwned must call removeEntry')
-        assert.ok(/removeEntry\(/.test(fnBody('deleteSafe')), 'deleteSafe must call removeEntry')
-        assert.ok(/rmTree\(/.test(fnBody('removeEntry')), 'removeEntry must call rmTree for folders')
+        assert.ok(/removeEntrySteps\(/.test(fnBody('removeOwnedSteps')), 'removeOwnedSteps must call removeEntrySteps')
+        assert.ok(/removeEntrySteps\([^\n]*confirm: true/.test(fnBody('deleteSteps')), 'deleteSteps must call removeEntrySteps and confirm (R-FS-SAFE-01 rule 20)')
+        assert.ok(/rmTree\(/.test(fnBody('removeEntrySteps')), 'removeEntrySteps must call rmTree for folders')
         assert.ok(!/^import [^\n]*fsDelete(File|Folder)Core/m.test(owner), '_fsSafe must not delete through the non-Safe Cores')
         //rmTree之單一實作: 只在_fsLink定義, fsCleanFolderCore與_fsSafe皆匯入之
         let defs = fs.readdirSync('./src').filter((f) => f.endsWith('.mjs') && /function rmTree\(/.test(fs.readFileSync(path.join('./src', f), 'utf8')))
@@ -470,10 +478,10 @@ describe(`fsWriteTextAtomic: opt.debug(固定詞彙之警告)與未給時不變`
 describe(`Safe系Core之opt鍵: 只讀所支援者且依序預讀(readCoreOpt)`, function() {
 
     //各鍵以存取器記錄讀取順序; 路徑給''使各Core讀完opt即回錯, 不碰磁碟
-    let readsOf = (core) => {
+    let readsOf = (core, useSync = true) => {
         let reads = []
         let o = {}
-        for (let [k, v] of Object.entries({ fs, path, onTrace: null, retries: 0, overwrite: false, useBackupFallback: false, backupFallbackCodes: [], backupName: null, createParent: true, followLink: false, name: 'a', nameOld: 'b', nameNew: 'c', funLog: null, logDetail: false })) {
+        for (let [k, v] of Object.entries({ fs, path, onTrace: null, retries: 0, overwrite: false, useBackupFallback: false, backupFallbackCodes: [], backupName: null, createParent: true, followLink: false, name: 'a', nameOld: 'b', nameNew: 'c', funLog: null, logDetail: false, useSync, debug: false })) {
             Object.defineProperty(o, k, {
                 enumerable: true,
                 get() {
@@ -482,7 +490,8 @@ describe(`Safe系Core之opt鍵: 只讀所支援者且依序預讀(readCoreOpt)`,
                 },
             })
         }
-        assert.ok(core('', '', o).error)
+        let r = core('', '', o)
+        assert.ok(useSync ? r.error : r instanceof Promise)
         return reads
     }
 
@@ -497,8 +506,19 @@ describe(`Safe系Core之opt鍵: 只讀所支援者且依序預讀(readCoreOpt)`,
         ['fsWriteTextAtomicCore', fsWriteTextAtomicCore, ['createParent', 'followLink', 'name']],
     ]) {
         it(`should read the supported opt keys of ${name} once each in order, and no others`, function() {
-            assert.deepStrictEqual(readsOf(core), [...HEAD_KEYS, ...mid, ...TAIL_KEYS])
+            //useSync為複製與改名各Core所有(排於各業務鍵之最後、debug之前, 既有各鍵之次序不變), 原子寫入家族只有同步模式而不讀
+            assert.deepStrictEqual(readsOf(core), [...HEAD_KEYS, ...mid, ...TAIL_KEYS, ...(name === 'fsWriteTextAtomicCore' ? [] : ['useSync']), 'debug'])
         })
     }
+
+    it(`should read the supported opt keys of the two delete Cores once each in order, and opt.path of fsDeleteFileSafeCore only when opt.useSync is false`, function() {
+        let keysFile = ['fs', 'onTrace', 'retries', ...TAIL_KEYS, 'useSync', 'debug']
+        let keysFolder = [...HEAD_KEYS, ...TAIL_KEYS, 'useSync', 'debug']
+        let del = (core) => (a, b, o) => core('', o)
+        assert.deepStrictEqual(readsOf(del(fsDeleteFileSafeCore)), keysFile)
+        assert.deepStrictEqual(readsOf(del(fsDeleteFileSafeCore), false), [...keysFile, 'path'])
+        assert.deepStrictEqual(readsOf(del(fsDeleteFolderSafeCore)), keysFolder)
+        assert.deepStrictEqual(readsOf(del(fsDeleteFolderSafeCore), false), keysFolder)
+    })
 
 })

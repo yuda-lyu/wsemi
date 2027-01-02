@@ -113,7 +113,7 @@ describe('diag.with(src) and getDiagSecrets(src) refuse a value that is not an o
     })
 
     //KEYS, 來源物件之已知鍵
-    let KEYS = ['urls', 'conns', 'username', 'password', 'paths', 'values']
+    let KEYS = ['urls', 'conns', 'username', 'password', 'paths', 'values', 'cookies']
 
     it('a known key with a value of a wrong type hides every output', function() {
         let vals = [{ a: S }, {}, () => S, true, false, Symbol('s'), new Set([S]), new Map([[S, 1]]), new Date(0), new Uint8Array([1]), Promise.resolve(S), new Boolean(true)] // eslint-disable-line no-new-wrappers
@@ -129,7 +129,9 @@ describe('diag.with(src) and getDiagSecrets(src) refuse a value that is not an o
         for (let k of KEYS) {
             for (let v of [undefined, null, '', 'zzz9999', 98765, 0, NaN, Infinity, BigInt(98765), new String('zzz9999'), new Number(98765), [], ['zzz9999', null, { a: S }]]) { // eslint-disable-line no-new-wrappers
                 let src = { [k]: v }
-                assert.deepEqual([maskDiagText(T, getDiagSecrets(src)), getDiag({}, {}).with(src).mask(T)], [T, T], k)
+                let hide = k === 'cookies' && Array.isArray(v) && v.length > 0 //cookies之陣列內有物件者整段遮蔽(規則38)
+                let t = hide ? '***' : T
+                assert.deepEqual([maskDiagText(T, getDiagSecrets(src)), getDiag({}, {}).with(src).mask(T)], [t, t], k)
             }
         }
         //陣列內之元素轉不成字串者略過(已知限制), 其餘照列

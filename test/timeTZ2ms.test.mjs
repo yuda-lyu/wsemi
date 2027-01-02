@@ -15,6 +15,7 @@ import { hostileValues } from './tools/hostileValues.mjs'
 //  列2 其餘(不帶時區、只有日期、其他小數位數、無效偏移、無效日期、非字串、String包裝物件) → null, 永不拋錯
 //  列3 結果不受執行環境之時區影響
 //  列4 有效輸入之結果為有限數字(含0與負數), 無-0
+//  列5 一次呼叫只解析一次(istimeTZ、istimemsTZ、timeTZ2ms共用_tz.parseTimeTZ)
 
 
 //grid, 有效輸入之格: 年 × 月日 × 時刻 × 小數 × 偏移
@@ -128,6 +129,58 @@ describe(`timeTZ2ms`, function() {
             let valid = istimeTZ(s) || istimemsTZ(s)
             assert.strict.deepStrictEqual([s, timeTZ2ms(s) !== null], [s, valid])
         }
+    })
+
+    it(`列1、列2: 三個函數之有效定義一致(時刻 × 小數位數 × 偏移寫法之全部組合): 有值若且唯若istimeTZ、istimemsTZ恰有一者為true`, function() {
+        let walls = ['2019-01-01T08:00:00', '2024-02-29T23:59:59', '2019-02-29T00:00:00', '2019-01-01T24:00:00', '2019-01-01T23:59:60', '2019-01-01 08:00:00', '2019-01-01', '19-01-01T08:00:00']
+        let fracs = ['', '.', '.1', '.12', '.123', '.1234', '.123456789', ':123']
+        let offs = ['', 'Z', 'z', 'ZZ', '+08:00', '-00:00', '+23:59', '+24:00', '+08:60', '+0800', '+08', '+8:00', '|08:00', ' +08:00', '+08:00 ', '+08:00Z']
+        let goodWalls = ['2019-01-01T08:00:00', '2024-02-29T23:59:59']
+        let goodOffs = ['Z', '+08:00', '-00:00', '+23:59']
+        let n = 0
+        for (let w of walls) {
+            for (let f of fracs) {
+                for (let o of offs) {
+                    let s = w + f + o
+                    let good = goodWalls.includes(w) && goodOffs.includes(o)
+                    let want = [good && f === '', good && f === '.123', good && (f === '' || f === '.123') ? Date.parse(s) : null]
+                    assert.strict.deepStrictEqual([istimeTZ(s), istimemsTZ(s), timeTZ2ms(s)], want, JSON.stringify(s))
+                    n += want[2] === null ? 0 : 1
+                }
+            }
+        }
+        assert.strict.deepStrictEqual(n, 16)
+    })
+
+    it(`列5: 一次呼叫只解析一次(以建立牆鐘時刻之次數計; 沒有有效偏移者不解析)`, function() {
+        let org = Date.prototype.setUTCFullYear
+        let n = 0
+        let count = (f, s) => {
+            n = 0
+            f(s)
+            return n
+        }
+        Date.prototype.setUTCFullYear = function(...args) { // eslint-disable-line no-extend-native
+            n++
+            return org.apply(this, args)
+        }
+        let got = {}
+        try {
+            for (let s of ['2019-01-01T08:00:00+08:00', '2019-01-01T08:00:00.123Z', '2019-02-29T08:00:00Z', '2019-01-01T08:00:00', '2019-01-01T08:00:00+24:00', 'abc']) {
+                got[s] = [timeTZ2ms, istimeTZ, istimemsTZ].map((f) => count(f, s))
+            }
+        }
+        finally {
+            Date.prototype.setUTCFullYear = org // eslint-disable-line no-extend-native
+        }
+        assert.strict.deepStrictEqual(got, {
+            '2019-01-01T08:00:00+08:00': [1, 1, 1],
+            '2019-01-01T08:00:00.123Z': [1, 1, 1],
+            '2019-02-29T08:00:00Z': [1, 1, 1],
+            '2019-01-01T08:00:00': [0, 0, 0],
+            '2019-01-01T08:00:00+24:00': [0, 0, 0],
+            'abc': [0, 0, 0],
+        })
     })
 
     it(`列3: 執行環境之時區不影響結果(子行程分別以TZ=UTC、Asia/Taipei、America/New_York、Australia/Lord_Howe計算)`, function() {

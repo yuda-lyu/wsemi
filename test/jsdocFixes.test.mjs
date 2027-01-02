@@ -418,7 +418,12 @@ describe(`JSDoc文字修正(排程第492項第1批, 不改行為)`, function() {
             let n = 0
             let fsx = {
                 ...fs,
-                lstatSync: () => ({ isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false }),
+                lstatSync: () => {
+                    if (n >= 3) { //已刪除者不存在(刪除後確認, R-FS-SAFE-01規則20)
+                        throw Object.assign(new Error('gone'), { code: 'ENOENT' })
+                    }
+                    return { isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false }
+                },
                 unlinkSync: () => {
                     n++
                     if (n < 3) {

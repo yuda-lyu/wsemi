@@ -30,6 +30,7 @@ let NewSet = Set
 let setHasM = call.bind(Set.prototype.has)
 let setAddM = call.bind(Set.prototype.add)
 let getTimeOf = call.bind(Date.prototype.getTime)
+let getYearOf = call.bind(Date.prototype.getUTCFullYear)
 let taTag = call.bind(getDesc(getProto(Uint8Array.prototype), Symbol.toStringTag).get)
 let abLength = call.bind(getDesc(ArrayBuffer.prototype, 'byteLength').get)
 let dvBuffer = call.bind(getDesc(DataView.prototype, 'buffer').get)
@@ -99,6 +100,40 @@ let okRoot = (s) => {
     }
     return clean(a, 1000) === a
 }
+
+//readYears, 讀opt.dateYear, 回傳null(未給、undefined、null)或{ min, max }; 給了而無效(含存取器、讀取拋錯)者拋錯, 不當成未給: 使用端以此擋下無法正確比較之日期, 當成未給即等於不檢查
+let readYears = (opt) => {
+    let bad = () => new Error('invalid opt.dateYear: must be an object with integer min and max (min not greater than max)')
+    let own = (o, k) => {
+        let d
+        try {
+            d = getDesc(o, k)
+        }
+        catch (err) {
+            throw bad()
+        }
+        if (d !== undefined && !hasOwn(d, 'value')) {
+            throw bad()
+        }
+        return d === undefined ? undefined : d.value
+    }
+    let y = own(opt, 'dateYear')
+    if (y === undefined || y === null) {
+        return null
+    }
+    if (typeof y !== 'object') {
+        throw bad()
+    }
+    let min = own(y, 'min')
+    let max = own(y, 'max')
+    if (!isInt(min) || !isInt(max) || min > max) {
+        throw bad()
+    }
+    return { min, max }
+}
+
+//fmtYear, 訊息內之年份: 0~9999補為4位數
+let fmtYear = (n) => (n >= 0 && n < 1000 ? '0' : '') + (n >= 0 && n < 100 ? '0' : '') + (n >= 0 && n < 10 ? '0' : '') + toStr(n)
 
 //has, 以品牌方法確認內部槽(對不具該槽者拋錯)
 let has = (fn, v) => {
@@ -200,7 +235,7 @@ let textOf = (v) => {
  *
  * 1. 走訪範圍：一般物件與類別實例之自有可列舉字串鍵(鍵名與值)及繼承自Object.prototype以外原型之可列舉字串鍵(lodash merge、sequelize update、mdb取值皆經原型鏈，自有同名或較近原型同名者含不可列舉者遮蔽之)、陣列元素(依索引)、Map之項目(字串鍵、物件鍵之內容與值，逐項迭代)、Set之元素、String包裝物件之字串值與其額外屬性(字元索引鍵除外)、RegExp之source、Error之name/message/cause；Map、Set、RegExp、Error另走訪其自有與繼承之可列舉屬性；被後端自動轉成文字之函數(原始碼)與Symbol值(描述)；字串經chkOrmStr檢核，預設只檢孤立代理(值之NUL不檢查，opt.nul為true時一併檢查NUL)。內建物件依內部槽判型(與標籤無關，標籤被改寫者亦然；原型為Object.prototype或null者直接當一般物件)。
  *
- * 2. 略過：Date、TypedArray、ArrayBuffer、SharedArrayBuffer、DataView、Buffer(整個物件，連其上自有額外屬性)、數字、布林、null、undefined、BigInt、Symbol鍵、不可列舉鍵、陣列之洞與非索引屬性、Object.prototype上之屬性、Number/Boolean包裝與Promise/WeakMap/WeakSet(無可列舉內容)；toJSON或自訂序列化之輸出不檢查。
+ * 2. 略過：Date(opt.dateYear未給者，見第9點)、TypedArray、ArrayBuffer、SharedArrayBuffer、DataView、Buffer(整個物件，連其上自有額外屬性)、數字、布林、null、undefined、BigInt、Symbol鍵、不可列舉鍵、陣列之洞與非索引屬性、Object.prototype上之屬性、Number/Boolean包裝與Promise/WeakMap/WeakSet(無可列舉內容)；toJSON或自訂序列化之輸出不檢查。
  *
  * 3. 走訪順序固定為文件順序(深度優先)：同一物件內鍵名先於其值(自有鍵名、由近至遠之繼承鍵名、自有值、繼承值)，各值依自有鍵序(陣列依索引、整數樣鍵依引擎規定先於其他鍵)；回傳首個不合格處。
  *
@@ -214,6 +249,8 @@ let textOf = (v) => {
  *
  * 8. opt.onlyOwnKeys為true時只走自有可列舉字串鍵：第1點所列之繼承鍵(鍵名與值)一律不檢查，原型上之存取器不執行(自有之存取器仍呼叫一次)；Error之name、message、cause取自原型上之存取器者不檢查(取自原型上之資料屬性者照檢)。供後端只寫入自有鍵，或原型來自呼叫端而不可執行其程式者使用；後端會寫入繼承鍵者不可用，否則不合格之鍵名與值會漏檢。執行環境未提供Error.isError者，判定物件是否為Error時仍讀取Symbol.toStringTag。
  *
+ * 9. opt.dateYear為{ min, max }時，第1點範圍內遇到之Date其年份(UTC)須在min至max之內(含兩端)，不合者回傳reason為'Date year is out of range min-max'(0至9999補為4位數，如0000-9999)，與良構性依同一走訪順序回傳首個不合格處；無效日期(Invalid Date)不在此限。供以ISO字串存放與比較日期之後端使用：年份不在0000至9999者，ISO字串之字典序與時間序不一致。走訪範圍同第1點，Map、Set之項目亦在內，較「只檢查JSON序列化後會出現之Date」為廣；不呼叫Date之toJSON，以時間值判定。給了而無效(非物件、min或max非整數、min大於max、為存取器)者拋出Error('invalid opt.dateYear: must be an object with integer min and max (min not greater than max)')。
+ *
  * 後端依回傳組成訊息：invalid data: reason at [path]；w-orm系列契約案例表見wsemi/src/_cvOrmStrCases.mjs。
  *
  * Unit Test: {@link https://github.com/yuda-lyu/wsemi/blob/master/test/chkOrmData.test.mjs Github}
@@ -223,6 +260,7 @@ let textOf = (v) => {
  * @param {Boolean} [opt.nul=false] 輸入是否一併檢查鍵名與字串值之NUL布林值，僅嚴格等於true時檢查，預設false
  * @param {String} [opt.root='data'] 輸入path之起始標籤字串，如data[1]，預設'data'
  * @param {Boolean} [opt.onlyOwnKeys=false] 輸入是否只走自有可列舉字串鍵而不執行原型上之存取器布林值，僅嚴格等於true時生效，見第8點，預設false
+ * @param {Object} [opt.dateYear=null] 輸入Date之年份範圍物件{ min, max }，皆為整數，見第9點，未給、undefined與null為不檢查，預設null
  * @returns {null|Object} 回傳null(合格)，或{ reason, path }
  * @example
  *
@@ -245,6 +283,9 @@ let textOf = (v) => {
  * console.log(chkOrmData({ name: 'a\u0000b' }, { nul: true }))
  * // => { reason: 'string contains NUL', path: 'data.name' }
  *
+ * console.log(chkOrmData({ t: new Date('+010000-01-01T00:00:00.000Z') }, { dateYear: { min: 0, max: 9999 } }))
+ * // => { reason: 'Date year is out of range 0000-9999', path: 'data.t' }
+ *
  */
 function chkOrmData(data, opt) {
 
@@ -252,6 +293,7 @@ function chkOrmData(data, opt) {
     let nul = false
     let root = 'data'
     let onlyOwnKeys = false
+    let years = null
     if (opt !== undefined && opt !== null) {
         let dk = getDesc(opt, 'onlyOwnKeys')
         if (dk !== undefined && hasOwn(dk, 'value') && dk.value === true) {
@@ -265,6 +307,7 @@ function chkOrmData(data, opt) {
         if (dr !== undefined && hasOwn(dr, 'value') && typeof dr.value === 'string' && okRoot(dr.value)) {
             root = dr.value
         }
+        years = readYears(opt)
     }
     let so = nul ? OPT_NUL : OPT_NO_NUL
 
@@ -449,6 +492,11 @@ function chkOrmData(data, opt) {
             return null
         }
         let c = kindOf(v)
+        if (c === 11 && years !== null) {
+            //Date: 年份(UTC)須在範圍內; 無效日期之年份為NaN, 兩個比較皆不成立, 不在此限
+            let y = getYearOf(v)
+            return y < years.min || y > years.max ? { reason: `Date year is out of range ${fmtYear(years.min)}-${fmtYear(years.max)}`, path: render(root, p) } : null
+        }
         if (c === 1 || (c >= 11 && c <= 14)) {
             return null
         }

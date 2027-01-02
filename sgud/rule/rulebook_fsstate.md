@@ -65,9 +65,13 @@
   1. `fsReadJson`、`fsReadJsonCore`(同步與 `useSync: false` 皆同)之失敗結果為 `{ error, state }`;`error` 之內容不變,成功之結果不帶 `state`.
   2. `'missing'`: 錯誤碼為 `ENOENT` 或 `ENOTDIR`(檔案或其上層不存在,或上層是檔案;懸空連結跟進不到者亦同).`'corrupt'`: 讀得內容而 `JSON.parse` 失敗,含空檔.`'invalid'`: 相依無效(2026-12-29)與路徑無效(非字串、空字串、含 NUL;2026-12-30),重試無用.`'unreadable'`: 其餘(路徑為資料夾、無權限、被占用等).
   3. 判不出者歸 `'unreadable'`,不歸 `'missing'`(R-FS-STATE-01).
+  4. (晚於 1.9.137)`opt.parse` 為取代 `JSON.parse` 之解析函數(如 JSON5),收去除 BOM 後之文字,回傳值(含 `null`)即結果:
+     - 給了而非函數(含讀取拋錯)為 `'invalid'`,不讀檔,也不改用 `JSON.parse`;回 Promise 者亦為 `'invalid'`,其後之拒絕不成為未處理之拒絕.
+     - 拋錯或回 `undefined` 為 `'corrupt'`: `error` 為訊息固定之 `SyntaxError`,帶 `code: 'E_PARSE'`,可得行列時另帶 `lineNumber`、`columnNumber`(自 1 起之整數;取自原錯誤之同名鍵,或其訊息結尾之 `(line L column C)`).原錯誤之訊息可能含檔案內容(如密碼),故不放入訊息,也不附 `cause`,只交診斷出口.
+     - 未給者之結果與改前相同,不帶 `code` 與行列.
 - **站點**: `src/fsReadJsonCore.mjs` 之 `fsReadJsonCore` 與其 `parse`(`fsReadJson` 經之);讀 JSON 而不經此二函數者不在此限.
 - **測試**: `test/fsReadJsonCore.test.mjs` 案名以 `state` 起首之兩案(錯誤碼全集、實體檔案系統);`test/fsInvalidPath.test.mjs` 之兩站點;`test/fsUseSyncInputs.test.mjs` 之 `fsReadJsonCore`(`opt.useSync` 逐輸入表).
-- **變更紀錄**: 2026-12-27 新建(破壞性變更第 189 項: 失敗結果多一鍵).2026-12-30 wc1966: 路徑無效者改為 `'invalid'`(第 230 項).
+- **變更紀錄**: 2026-12-27 新建(破壞性變更第 189 項: 失敗結果多一鍵).2026-12-30 wc1966: 路徑無效者改為 `'invalid'`(第 230 項).2027-01-02 wl2135b 增規則 4(測試 `test/fsReadJsonParse.test.mjs`).
 
 ## R-FS-WINNAME-01 建立類函數於 Windows 拒收其他程式無法開啟或刪除之名稱
 

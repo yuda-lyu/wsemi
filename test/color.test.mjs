@@ -2383,7 +2383,7 @@ describe(`color 輸入檢測(ws492e)`, function() {
     //spec: 28個轉換方法與mod、spread、mix皆經同一解析, 顏色無效一律同訊息
     it(`should throw the same fixed message for an invalid color in every conversion method`, function() {
         for (let k of Object.keys(oc)) {
-            if (k === 'interp') {
+            if (k === 'interp' || k === 'isColor') { //isColor以回傳false表示無效, 不拋錯
                 continue
             }
             let args = ['not-a-color-zzz']

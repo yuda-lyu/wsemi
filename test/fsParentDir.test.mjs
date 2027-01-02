@@ -357,6 +357,31 @@ describe(`fs寫入類Core之上層資料夾推導(R-FS-PARENT-01)`, function() {
             return out
         }
 
+        it(`注入之path有dirname而無sep者依執行平台(規則2): 上層資料夾、比較鍵、最末段與名稱之限制皆同`, async function() {
+            let { default: chkFsWinName } = await import('../src/_chkFsWinName.mjs')
+            let desc = Object.getOwnPropertyDescriptor(process, 'platform')
+            let run = (platform, pm) => {
+                Object.defineProperty(process, 'platform', { ...desc, value: platform })
+                try {
+                    let opt = { path: pm }
+                    return [mod.getRule(opt).win32, mod.default('C:\\a.txt', opt), mod.fsPathKey('A', opt) === mod.fsPathKey('a', opt), mod.fsLastName('x\\y', opt), chkFsWinName('a/con', 'fp', opt) !== null]
+                }
+                finally {
+                    Object.defineProperty(process, 'platform', desc)
+                }
+            }
+            let W = [true, '', true, 'y', true]
+            let P = [false, '', false, 'x\\y', false]
+            for (let sep of [undefined, null, 1]) { //不是字串者同未提供
+                assert.deepStrictEqual([sep, run('win32', { dirname: wn.dirname, sep })], [sep, W])
+                assert.deepStrictEqual([sep, run('linux', { dirname: px.dirname, sep })], [sep, P])
+            }
+            for (let platform of ['win32', 'linux']) { //有sep者依其sep, 不看執行平台
+                assert.deepStrictEqual(run(platform, { dirname: wn.dirname, sep: '\\' }), W)
+                assert.deepStrictEqual(run(platform, { dirname: px.dirname, sep: '/' }), P)
+            }
+        })
+
         it(`dirnamePosix與path.posix.dirname、dirnameWin32與path.win32.dirname於隨機路徑逐一相同`, function() {
             let frags = ['a', 'b', '.', '..', '/', '/', '\\', '\\', ':', 'C:', ' ', '?', 'UNC', 'srv', '中']
             let diff = []

@@ -1,4 +1,3 @@
-import get from 'lodash-es/get.js'
 import genPm from './genPm.mjs'
 import isfun from './isfun.mjs'
 import ispm from './ispm.mjs'
@@ -188,11 +187,11 @@ function pmConvertResolve(fn) {
             return pm
         }
 
-        //onReject, 依拒絕值之形狀判取消, 讀取拋錯者(已撤銷之Proxy、會拋錯之getter或陷阱)視為一般錯誤且msg為原拒絕值, 使本回呼必不拋錯
+        //onReject, 直接讀reason(本檔屬getDiag之匯入閉包, 不得匯入第三方模組), 依拒絕值之形狀判取消, 讀取拋錯者(已撤銷之Proxy、會拋錯之getter或陷阱)視為一般錯誤且msg為原拒絕值, 使本回呼必不拋錯
         let onReject = (msg) => {
             let isCancelled = false
             try {
-                isCancelled = get(msg, 'reason') === 'cancelled'
+                isCancelled = msg !== null && msg !== undefined && msg.reason === 'cancelled'
             }
             catch (err) {}
             if (isCancelled) {

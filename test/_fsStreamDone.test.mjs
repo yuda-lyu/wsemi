@@ -1312,6 +1312,7 @@ describe(`_fsStreamDone`, function() {
             assert.deepEqual(c, { //新增以串流讀檔者: 依R-FS-STREAM-DONE-01處理後加入本表與規則帳本之讀取流站點表; destroy為不經destroyStream而直接銷毀者(規則7, 皆為for await或toWeb之讀取流)
                 '_fsStreamDone.mjs': { createReadStream: 1, destroy: 1 },
                 'fsBuildReadStreamText.mjs': { createReadStream: 1 }, //以close事件回報
+                'fsBuildWriteStreamText.mjs': { destroy: 1 }, //opt.atomic之destroy(): 須以ABORT_ERR銷毀, 該錯誤即create之Promise之拒絕值
                 'fsDownloadFileVerifyCore.mjs': { createReadStream: 1, destroy: 1 }, //for await
                 'fsEnsureBinsCore.mjs': { createReadStream: 3, destroy: 3 }, //for await兩處, 另一處交Readable.toWeb
                 'fsGetBinManifestEntry.mjs': { createReadStream: 1, destroy: 1 }, //for await

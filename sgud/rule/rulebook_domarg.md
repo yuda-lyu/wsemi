@@ -80,8 +80,11 @@
 4. `toHsv`、`toHsva` 之第 2 引數 `opt.useRound`(布林,預設 `true`,輸出不變)為 `false` 時 `h`、`s`、`v` 不取整(`a` 仍 3 位),供須再轉回原色者使用;單一擁有者 `getUseRound`、`hsva2Obj`.無效值視為未給(K3;`opt.debug` 為 `true` 時警告).以兩者為 `fmtOutput` 時 `kpCv` 只給 `rgba`,恆為取整.其餘輸出函數不提供此鍵.
 5. `interp` 內部自算之權重經 `mixCore`(不檢測、維持原輸出):重複之漸變鍵使 `r0 === r1` 時權重為 `NaN`,維持得 `'rgba(NaN, NaN, NaN, NaN)'` 而不拋錯(不屬本批改動).
 6. **顏色字串須整串符合一種寫法**(晚於 1.9.136;破壞性變更第 273 項): 十六進位為 `#` 後接 2(灰階)、3、6、8 個十六進位數字;函數寫法為名稱(`rgb`、`hsl`、`hsv`,可帶 `a`)後接一組成對之括號,或以空白隔開而不加括號,分量以逗號或空白分隔,恰 3 或 4 個,不得有空分量;百分號只在分量結尾一個.不符者依規則 2 拋 `invalid color: must be a valid color`.單一擁有者 `strIsHex`、`strFnArgs`、`strExtract4`、`strCvFromPercent`.
+7. **`isColor(c)`**(2027-01-02,wl2135b,晚於 1.9.137;只新增成員,非破壞): 回傳 `c` 是否可解析之布林值,不拋錯、不輸出 console.有效範圍以 `toRgba(parseColor(c))` 是否拋錯為準,**不另寫判定規則**,規則 2、6 改變時隨之改變.字串與 `{r,g,b}`、`{h,s,l}`、`{h,s,v}` 物件(含類別實例)各值有效者為 `true`;`''`、`null`、數字、陣列、`{}`、包裝物件、讀取即拋錯之物件、已撤銷之 Proxy 為 `false`.只表示本函數能解析,不等於瀏覽器能用(`'burntsienna'` 為 `true`,`'currentColor'` 為 `false`);只收字串者寫 `isestr(c) && oc.isColor(c)`.
 
 ### 測試
+
+規則 7: `test/colorIsColor.test.mjs`(41 案: 37 種輸入逐一與 `toRgba` 是否拋錯相同且 console 0 次、900 種分量組合、單獨取出使用、不更動輸入).
 
 `test/color.test.mjs`〈color 輸入檢測(ws492e)〉(4 函數 × 24 種無效 amount、`mix` 之 w1／w2 各 24 種、數字字串等同數字、無效顏色與無效 `fmtOutput` 只拋錯而 console 0 次〔log、info、warn、error、debug〕、訊息不含輸入值與其 getter 所拋之文字、`interp` 之漸層內含無效色者 0 次而 `gradient` 無效者恰 1 次、26 個轉換方法之無效顏色同訊息、〈color useRound〉(預設與 `true` 同取整、`false` 往返 0 不符而取整者有不符、無效值 8 種、`opt.debug` 之警告、`fmtOutput` 不受影響、`opt` 一讀即拋錯)、`fmtOutput` 8 種、`num`、`interp` 重複鍵);既有 `invalidInputQ1`、`isenumCallersCalc`、`objIterG3Runner` 之舊訊息斷言依新訊息更新.
 

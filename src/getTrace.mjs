@@ -1,5 +1,6 @@
 import get from 'lodash-es/get.js'
 import isfun from './isfun.mjs'
+import pm2resolve from './pm2resolve.mjs'
 
 
 /**
@@ -9,7 +10,7 @@ import isfun from './isfun.mjs'
  *
  * 觀察回調於函數內部之事件發生當下同步呼叫，傳入一個凍結之事件物件{ type, ... }：type為各函數於JSDoc列舉之固定字串，其餘欄位為原始值(數字、字串、布林或null)之快照，不含內部可變狀態與Error物件
  *
- * 回調不帶接收者呼叫(this為undefined)，回傳值不使用；其同步拋錯與回傳Promise之rejection皆忽略，故不中斷被觀察之函數、不改變其結果，亦不產生未處理之rejection
+ * 回調不帶接收者呼叫(this為undefined)，回傳值不使用；其同步拋錯與回傳Promise之rejection皆忽略，故不中斷被觀察之函數、不改變其結果，亦不產生未處理之rejection。回傳不是Promise而有then或catch之物件(如呼叫then才執行之查詢建構器)者，不呼叫其then與catch
  *
  * opt.onTrace未給、非函數或讀取拋錯(已撤銷之Proxy、拋錯之存取器)時回傳null，呼叫端以if (trace)略過組事件物件，使未傳回調時之行為、時序與效能同未支援前；函數被釋放(停止、清除)後呼叫端不應再通知
  *
@@ -55,13 +56,7 @@ function getTrace(opt) {
         return null
     }
     return (type, info) => {
-        try {
-            let r = fn(Object.freeze({ type, ...info }))
-            if (r && isfun(r.catch)) {
-                r.catch(() => {})
-            }
-        }
-        catch (err) {}
+        pm2resolve(() => fn(Object.freeze({ type, ...info })))() //同步呼叫; 拋錯與所回Promise之拒絕皆由其承接, 只有then之物件(惰性之查詢等)不啟動
     }
 }
 

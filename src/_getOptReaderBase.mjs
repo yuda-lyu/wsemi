@@ -49,6 +49,22 @@ let MSG_OMIT = 'invalid omit: must be an array'
 let MSG_KEYS = 'invalid keys: must be an array'
 
 
+//REQUIRED, rd.REQUIRED: 作為嚴格讀取之def, 表示必須之鍵, 未給即以同一訊息拋錯(規則35)
+let REQUIRED = Symbol('required')
+
+
+//MSG_REQUIRED, 寬鬆讀取以rd.REQUIRED作def(程式誤用: 寬鬆讀取遇無效取def, 標記會被當成值使用)時於呼叫當下拋出之訊息(規則35)
+let MSG_REQUIRED = 'invalid def: must not be rd.REQUIRED except with rd.strict, rd.strictInt and the other strict readers'
+
+
+//chkDef, 寬鬆讀取之def不得為REQUIRED
+function chkDef(def) {
+    if (def === REQUIRED) {
+        throw new Error(MSG_REQUIRED)
+    }
+}
+
+
 //NAME_MAX, 訊息中之名稱(ropt.name與ropt.names之值)至多之字元數(規則19、32); 須指名檔案或較深之位置者可逾64字元
 let NAME_MAX = 200
 
@@ -653,6 +669,7 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
         if (typeof check !== 'function') {
             throw new Error(MSG_CHECK)
         }
+        chkDef(def)
         let e = entry(key)
         if (e.s === 'absent') {
             return def
@@ -664,7 +681,7 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
         return def
     }
 
-    //strictRead, 嚴格讀取之單一實作(rd.strict與其衍生者皆經之, 不另寫一份): 判斷順序為check非函數、opt非一般物件、key非字串、未給取def、通過check回傳、其餘拋錯; getDesc回傳種類描述, 只於拋錯時呼叫(規則31); failMsg(選配)為(訊息中之名稱, 讀取結果)=>訊息字串, 未給時為'invalid <name>.<key>: must be <desc>'
+    //strictRead, 嚴格讀取之單一實作(rd.strict與其衍生者皆經之, 不另寫一份): 判斷順序為check非函數、opt非一般物件、key非字串、未給取def(def為REQUIRED者拋錯, 規則35)、通過check回傳、其餘拋錯; getDesc回傳種類描述, 只於拋錯時呼叫(規則31); failMsg(選配)為(訊息中之名稱, 讀取結果)=>訊息字串, 未給時為'invalid <name>.<key>: must be <desc>'
     let strictRead = (key, def, check, getDesc, failMsg) => {
         if (typeof check !== 'function') {
             throw new Error(MSG_CHECK)
@@ -676,7 +693,7 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
             throw mkErr(`invalid ${nm}.?: must be ${safeText(getDesc(), 200, 'a valid value')}`)
         }
         let e = entry(key)
-        if (e.s === 'absent') {
+        if (e.s === 'absent' && def !== REQUIRED) {
             return def
         }
         if (e.s === 'given' && runCheck(check, e.v)) {
@@ -684,6 +701,9 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
         }
         throw mkErr(failMsg === undefined ? `invalid ${nameOf(key)}: must be ${safeText(getDesc(), 200, 'a valid value')}` : failMsg(nameOf(key), e))
     }
+
+    //reqOr, 須由讀取結果分辨未給與有效值者(strictInt、strictNum、strictArr)交給strictRead之def: 必須之鍵照帶, 其餘為undefined(未給時由各函數回傳def)
+    let reqOr = (def) => def === REQUIRED ? REQUIRED : undefined
 
     //strict, 嚴格讀取(K3例外之鍵)
     rd.strict = (key, def, check, desc) => strictRead(key, def, check, () => desc)
@@ -701,31 +721,34 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
 
     //int, 整數類執行參數(iseint判定, toInt轉數值, -0為0)
     rd.int = (key, def, spec, desc) => {
+        chkDef(def)
         let v = rd(key, undefined, (x) => iseint(x, spec), desc, defText(def))
         return v === undefined ? def : toInt(v)
     }
 
     //strictInt, 嚴格版之整數讀取(K3例外之整數鍵; 第805項④): 判定同rd.int(iseint), 拋錯之條件與訊息同rd.strict(經之, 不另寫一份); 未給原樣回傳def, 有效者以toInt轉數值(-0為0); 本讀取不警告(iseint對spec無效界值之提示另計)
     rd.strictInt = (key, def, spec, desc) => {
-        let v = rd.strict(key, undefined, (x) => iseint(x, spec), desc)
+        let v = rd.strict(key, reqOr(def), (x) => iseint(x, spec), desc)
         return v === undefined ? def : toInt(v)
     }
 
     //num, 非整數數值類執行參數(isenum判定, Number取值, -0為0; 排程第895項B3, 對稱rd.int)
     rd.num = (key, def, spec, desc) => {
+        chkDef(def)
         let v = rd(key, undefined, (x) => isenum(x, spec), desc, defText(def))
         return v === undefined ? def : toNum(v)
     }
 
     //strictNum, 嚴格版之非整數數值讀取(K3例外之數值鍵; 第1037項①): 判定同rd.num(isenum), 拋錯之條件與訊息同rd.strict(經之, 不另寫一份); 未給原樣回傳def, 有效者以toNum轉數值(-0為0); 本讀取不警告(isenum對spec無效界值之提示另計)
     rd.strictNum = (key, def, spec, desc) => {
-        let v = rd.strict(key, undefined, (x) => isenum(x, spec), desc)
+        let v = rd.strict(key, reqOr(def), (x) => isenum(x, spec), desc)
         return v === undefined ? def : toNum(v)
     }
 
     //enum, 列舉類(第1081項⑦, 規則15、16): list誤用於呼叫當下拋錯; 其餘同rd(無效取def, debug時警告, desc省略時自動組, 預設值描述由def自動組); 說明文字只於須警告時才組(規則31)
     rd.enum = (key, def, list, desc) => {
         let L = enumList(list)
+        chkDef(def)
         let e = entry(key)
         if (e.s === 'absent') {
             return def
@@ -753,6 +776,7 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
     //arr, 陣列類(規則25): 檢測當下取副本並回傳該副本; 其餘同rd(未給取def, 無效取def並於debug時警告)
     rd.arr = (key, def, spec, desc, defDesc) => {
         let j = arrJudge(spec, desc)
+        chkDef(def)
         let e = entry(key)
         if (e.s === 'absent') {
             return def
@@ -767,7 +791,7 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
     //strictArr, 嚴格版之陣列讀取(K3例外之鍵, 規則25): 拋錯之條件經strictRead(同rd.strict), 元素不合者訊息指到序號
     rd.strictArr = (key, def, spec, desc) => {
         let j = arrJudge(spec, desc)
-        let v = strictRead(key, undefined, j.check, () => j.desc, (n) => `invalid ${n}${j.suffix}: must be ${j.desc}`)
+        let v = strictRead(key, reqOr(def), j.check, () => j.desc, (n) => `invalid ${n}${j.suffix}: must be ${j.desc}`)
         return v === undefined ? def : j.out
     }
 
@@ -857,6 +881,9 @@ function getOptReaderBase(tag, opt, ropt, ext = null) {
 
     //opt, opt本身之狀態
     rd.opt = st
+
+    //REQUIRED, 必須之鍵之標記, 供嚴格讀取之def使用(規則35)
+    rd.REQUIRED = REQUIRED
 
     //debug與funLog僅於本函數呼叫時讀取一次, 供轉傳給下層函數之呼叫端沿用(不再讀opt)
     rd.debug = debug

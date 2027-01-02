@@ -1,4 +1,4 @@
-# 規則帳本:公開之 opt 讀取函數 `getOptReader`:規則 18～33
+# 規則帳本:公開之 opt 讀取函數 `getOptReader`:規則 18～35
 
 本檔由 `rulebook_optreader.md` 於 2026-12-30 續拆(只搬移,標題與內容不變),索引見 `rulebook.md`.內文之「本檔」「上節」「下表」等為拆分前之說法.
 
@@ -54,3 +54,18 @@
        - 已知限制: Linux、macOS 之「連結/..」依字面消去(同 `path.resolve`);須以作業系統到達之位置為準者原樣取值,交給 wsemi 之函數.
        - 測試: `test/getOptReaderAbsPath.test.mjs`.
   34. **`rd.bol(key, def)`(2027-01-01,晚於 1.9.135)**: `rd.strictBol` 之寬鬆版,恰等於 `rd(key, def, isbol, 'a boolean', String(def))`: 只收 `true`、`false`;未給取 `def` 不警告;其他值與讀取拋錯取 `def`,`debug` 時警告 `…: must be a boolean, using default <String(def)>`.`names`、`nested`、`warned`、`prefix` 同 `rd`.測試: `test/getOptReaderBol.test.mjs`(與 `rd(…)` 逐格對拍).
+  35. **`rd.REQUIRED`(必須之鍵;2027-01-02,wl2135b,晚於 1.9.137;收錄依 R-SCOPE-01 判準 1: 多個使用端各自於嚴格讀取之後再判一次未給,並重寫同一句訊息)**: 作為嚴格讀取之 `def` 時,未給即拋錯,訊息與給了無效值者同一句.
+     - **行為表**(嚴格讀取: `strict`、`strictInt`、`strictNum`、`strictEnum`、`strictPath`、`strictArr`、`strictBol`、`strictFun`、`strictObj`):
+
+       | 該鍵 | `def` 為 `rd.REQUIRED` | 其他 `def`(不變) |
+       |---|---|---|
+       | 鍵不存在、值為 `undefined` 或 `null`、opt 未給 | 拋 `invalid <name>.<key>: must be <desc>`(陣列類不帶序號) | 回 `def` |
+       | 有效值 | 回該值 | 同左 |
+       | 無效值、讀取拋錯 | 拋同一句 | 同左 |
+       | opt 給了而非一般物件 | 拋 `invalid <name>: must be a readable object` | 同左 |
+
+     - **寬鬆讀取**(`rd`、`rd.bol`、`rd.int`、`rd.num`、`rd.enum`、`rd.arr`)以之作 `def` 為程式誤用: 無效時會把標記當成值交回,故於呼叫當下拋 `invalid def: must not be rd.REQUIRED except with rd.strict, rd.strictInt and the other strict readers`,不論 opt 之狀態與該鍵是否給了;`check`、`list`、`spec` 之誤用先於此.
+     - 為 `Symbol`,各讀取器同一個值;同名之另一個 `Symbol` 為一般之 `def`.`rd.strictRaw` 沒有 `def`,不適用.
+     - **單一實作**: 判定只在 `strictRead`;`strictInt`、`strictNum`、`strictArr` 以 `reqOr(def)` 轉交.盤點指令: `Grep "REQUIRED" src/_getOptReaderBase.mjs`.
+     - 測試: `test/getOptReaderRequired.test.mjs`.
+     - **`spec.min` 只看個數(規則 25 之說明;同上)**: `['']`、`[null]`、`[{}]` 皆算 1 個,與 `isearr` 視其為無效不同;由 `isearr` 改用者另以 `check` 排除空元素.測試同檔.

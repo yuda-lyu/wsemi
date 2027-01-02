@@ -252,6 +252,18 @@ describe(`fsBuildWriteStreamText write之回傳值與drain(R-FS-WRITE-DRAIN-01)`
         })
     })
 
+    it(`the Promise of create settles before the Promise of end, with or without content`, async function() {
+        for (let lines of [[], ['a'], ['a', 'b'.repeat(70000)]]) {
+            let w = fsBuildWriteStreamText()
+            let ms = []
+            let pmCreate = w.create(path.join(fdt, 'o.txt')).then(() => ms.push('create'))
+            lines.forEach((l) => w.write(l))
+            let pmEnd = w.end().then(() => ms.push('end'))
+            await Promise.all([pmCreate, pmEnd])
+            assert.strict.deepStrictEqual(ms, ['create', 'end'])
+        }
+    })
+
     it(`createWriteStream that throws at once: create rejects an Error with its code (a thrown text too), write returns true and does not throw, drain and end settle`, async function() {
         for (let [thrown, exp] of [[Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' }), 'operation failed (code EMFILE)'], ['no stream', null]]) {
             await withStream(() => {

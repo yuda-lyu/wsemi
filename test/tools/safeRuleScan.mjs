@@ -4,7 +4,7 @@
 //    busy    : 值為EPERM、EBUSY、EACCES、ENOTEMPTY之字串字面值或無插值之樣板字面值(占用類錯誤碼與資料夾刪除之可重試碼之列舉)
 //    tmp     : 字串或樣板之文字段含'.tmp'(暫存名之格式)
 //    iseint  : 識別字iseint之任何引用(retries之檢測)
-//    rename  : 屬性名renameSync之存取(點、括號字串)或解構, 且不在「以識別字retryBusy或retryBusyAsync呼叫之第1個引數(函數)」之內(未經共用重試之rename)
+//    rename  : 屬性名renameSync之存取(點、括號字串)或解構, 且不在「以識別字retryBusy或busySteps呼叫之第1個引數(函數)」之內(未經共用重試之rename)
 //    remove  : 屬性名unlinkSync、rmSync、rmdirSync之存取或解構, 且不在該第1個引數之內(未經共用之判種類＋刪除＋重試之刪除; ws765b)
 //  盲點(已知, 不抓): 以動態鍵存取(fs[name])、eval與Function字串碼、自他模組轉匯入之別名
 import * as acorn from 'acorn'
@@ -35,8 +35,8 @@ function walk(node, fn, parents = []) {
 }
 
 
-//inRetryBusy, 節點是否位於retryBusy(<函數>, …)或不阻塞之retryBusyAsync(<函數>, …)之第1個引數之內
-let RETRY = new Set(['retryBusy', 'retryBusyAsync'])
+//inRetryBusy, 節點是否位於retryBusy(<函數>, …)或其步驟busySteps(<函數>, …)(同步與不阻塞之執行者共用)之第1個引數之內
+let RETRY = new Set(['retryBusy', 'busySteps'])
 function inRetryBusy(parents) {
     for (let i = parents.length - 1; i >= 1; i--) {
         let p = parents[i]

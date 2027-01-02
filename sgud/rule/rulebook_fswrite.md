@@ -104,7 +104,7 @@
 | `fsEnsureBinsCore` 之 `concatFiles`(串接分割檔) | `for await` | 同上,逐檔 | 不套: 同上 |
 | `fsEnsureBinsCore` 之 `localFetch`(讀本地鏡像檔) | `Readable.toWeb` 交 `fsDownloadFileVerifyCore` | 網路串流於讀取流關閉後才結束 | 不套: 同為 Node 內建之行為(扣住關閉實測) |
 
-- **直接呼叫 `destroy()` 之站點全集**(盤點指令: 於 `src/` 開檔案串流之各檔 Grep `\.destroy\(`,除 `destroyStream` 自身外共 5 處):
+- **直接呼叫 `destroy()` 之站點全集**(盤點指令: 於 `src/` 開檔案串流之各檔 Grep `\.destroy\(`,除 `destroyStream` 自身外共 6 處):
 
 | 站點 | 何時銷毀 | 處置 |
 |---|---|---|
@@ -113,6 +113,7 @@
 | `fsEnsureBinsCore` 之 `concatFiles` | 同上,未包 `try` | 不套: 同上;注入之串流其 `destroy()` 會拋錯者,該錯誤取代結果(原即如此,見已知限制) |
 | `fsEnsureBinsCore` 之 `localFetch` | 取消訊號到達時 | 不套: 錯誤由 `Readable.toWeb` 轉交讀取端;取消訊號只觸發一次 |
 | `fsGetBinManifestEntry` | `for await` 結束或出錯後,於 `finally`,未包 `try` | 不套: 同 `concatFiles`;本函數只用內建 fs |
+| `fsBuildWriteStreamText` 之 `destroy()`(只於給了 `opt.atomic` 時提供) | 呼叫端放棄寫入時;開檔中者待其開啟才銷毀 | 不套: 須以 `ABORT_ERR` 之錯誤銷毀,該錯誤即 `create()` 之 Promise 之拒絕值;error 監聽不再呼叫 `destroy`,不會互相呼叫 |
 
 `execCli`、`execProcess` 銷毀者為子行程之管道,不屬檔案串流,不適用本條.
 
@@ -133,3 +134,20 @@
   4. 用法: `if (!w.write(line)) { await w.drain() }`;待寫之內容不超過上限加最後一次寫入之內容.
 - **站點**: `src/fsBuildWriteStreamText.mjs`(已套).同類之 `fsBuildReadStreamText` 未套,另案.
 - **測試**: `test/fsBuildWriteStreamText.test.mjs`〈drain〉各案(上限內外之回傳值、3,000 列之待寫量、各時點與各失敗之落定、重複 `create`)與路徑無效之 `EINVAL` 各案.
+
+## R-FS-WRITE-ATOMIC-STREAM-01 以串流續寫而不得留下半份者: `fsBuildWriteStreamText({ atomic: true })` 寫於同夾暫存檔,正常結束才就位
+
+- **依據**: 使用端逐段組出大檔,寫到一半失敗時原檔已被清空;各自以「同夾暫存檔、寫完改名、失敗刪除」實作(2027-01-02 wl2135b,晚於 1.9.137).內容可一次組成字串者仍用 `fsWriteTextAtomic`.
+- **單一實作**: 流程於 `src/fsBuildWriteStreamText.mjs`;暫存名、識別、就位與清除用 `_fsSafe` 之 `tmpPathOf`、`ownedId`、`commitTmpAsync`、`removeOwnedAsync`,目標之判定用 `_fsWriteAtomic.resolveTar`,權限位元用 `_fsKeepMode`(R-FS-ATOMIC-05),不另寫.
+- **規則**:
+  1. 預設 `false`,未給、`undefined`、`null`、`false` 者行為與回傳之鍵不變.給了而不是布林值或讀取拋錯者,`create` 以 `invalid opt.atomic: must be a boolean`(`EINVAL`)reject,不開檔,不改為直接覆寫.
+  2. 目標之種類於開檔前判定(不跟隨連結;資料夾 `EISDIR`,連結與特殊項目 `EINVAL`),就位前再判一次;本機具名管道拒收.不建立上層資料夾.
+  3. 暫存檔以 `wx` 建立,`open` 時記下識別;就位與清除只認本次建立者.
+  4. 檔案關閉後才就位;`create` 之 Promise 於就位後 resolve,失敗者於清除暫存檔後 reject;`end()` 於就位或清除後 resolve.開檔、寫入、關閉、就位任一失敗與 `destroy()` 皆不改變目標.
+  5. 就位遇占用類錯誤最多重試 3 次,以計時器等待(不阻塞),不提供次數選項.
+  6. `destroy()` 只於給了 `atomic` 時提供(未採暫存檔者原檔於開檔時即已清空,無從放棄): `create` 以 `aborted by destroy`(`ABORT_ERR`)reject,其前已發生或其後才發生之開檔、寫入、關閉錯誤皆不蓋過它;未 `create`、已落定、已開始就位者不動作.可重複呼叫,同一次只掛一組監聽.
+  7. **各次 `create` 各自持有其狀態(兩種模式皆然)**: 同一物件於前一次尚未落定時再次 `create` 者(`destroy()` 未等待、開檔失敗、關檔中、就位中),兩次互不影響.串流、失敗、等候 `drain()` 者與工作紀錄皆記於該次之物件(`newCur`),監聽函數只用該次者,不讀各次共用之變數;`write`、`drain`、`end`、`destroy` 對最近一次.
+  8. `destroy()` 於開始就位前皆有效,含內容已寫完而檔案正在關閉者(此時串流不再派發 `error`,故於就位前另看 `job.abort`).
+- **測試**: `test/fsBuildWriteStreamTextAtomic.test.mjs`(27 案,檔案符號連結與權限位元 2 案於不能執行之平台略過;`test/tools/fsBuildWriteStreamTextAtomicCases.mjs`).
+- **已知限制**: ①行程於結束前被強制終止者留下暫存檔,目標不變;②不呼叫 `fsync`;③暫存檔清除不了者留下,錯誤物件不另載明;④Windows 之唯讀目標以 `EPERM` 失敗(其他平台會被取代);⑤兩個寫入端同時寫同一目標者,後就位者為準;⑥前一次未 `end()` 即再次 `create` 者,前一次之檔案沒有人關閉,其 Promise 不落定.
+- **變更紀錄**: 2027-01-02 wl2135b 新增;非破壞.同輪修正預設模式: 原以各次共用之旗標記失敗、以共用之變數指目前之串流,前一次開檔失敗而未等其落定即再次 `create` 者,後一次之內容可遺失而 `create` 仍 resolve;前一次尚在關檔者,其 Promise 依後一次之檔案落定.沒有此情形者,回傳、落定次序、訊息與檔案內容皆不變.

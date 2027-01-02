@@ -24,7 +24,7 @@
 
   | 產物 | 進入點(建置指令) | 匯出 | 引用站點 |
   |---|---|---|---|
-  | `toolfp/dist/wsemip.umd.js` | `toolfp/src/index.mjs`(`node toolfp/gDistRollup.mjs`) | 清單即該檔(70 個函數);需 `path`、`fs` | `cleanFolder`、`extractHtml`、`getFiles`、`parseVueCode`、`rollupCode`、`rollupFile`、`rollupFiles`、`rollupParfor`、`rollupVueToHtml`、`rollupWorker`、`rollupWorkerCore` 共 11 檔 |
+  | `toolfp/dist/wsemip.umd.js` | `toolfp/src/index.mjs`(`node toolfp/gDistRollup.mjs`) | 清單即該檔(`test/wsemipUmd.test.mjs` 逐名核對產物;2027-01-02 增 `foldFileName`);需 `path`、`fs` | `cleanFolder`、`extractHtml`、`getFiles`、`parseVueCode`、`rollupCode`、`rollupFile`、`rollupFiles`、`rollupParfor`、`rollupVueToHtml`、`rollupWorker`、`rollupWorkerCore` 共 11 檔 |
   | `toolparfor/dist/wpf.umd.js` | `toolparfor/src/index.mjs`(`node toolparfor/gDistRollup.mjs`) | `pmMap`、`ispint`、`isfun`、`iseobj`、`isearr`、`isbol`、`cint`(取自 `src/_cintBase.mjs`,規則 5) | `rollupParfor` 產出之 parfor 程式(`genParforCode`) |
   | `toolparfor/dist/wpf_pmSeries.umd.js` | `src/pmSeries.mjs`(同上指令) | 預設匯出 `pmSeries` | `rollupParfor` 產出之核心程式(`genParforCoreCode`) |
   | `toolparfor/dist/wpf_evEmit.umd.js` | `toolparfor/src/evEmitBrief.mjs`(同上指令;`src/evEmit.mjs` 之精簡版,規則 5) | 預設匯出 `evEmit` | `rollupWorker` 樣板之產出(瀏覽器與 Node;待主控換入) |

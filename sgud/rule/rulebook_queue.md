@@ -11,13 +11,49 @@
   2. 依序用 `setImmediate`(Node)、`MessageChannel`(瀏覽器與其 worker)、`setTimeout`(兩者皆無或不能建立),於呼叫當下取用.
   3. `MessageChannel` 之埠只於有等候者時使行程不結束(`ref`、`unref`),沒有等候者時行程可自行結束.
   4. 取出以指標前移,已取出之格達 1,024 且過半才截去,搬移之總數與個數成正比;不以 `splice(0, 1)` 或 `shift()` 逐一移出.
-  5. `queue` 之 `opt.useSnapshot`(預設 `true`)恰為 `false` 者,`message` 事件不帶佇列快照.`pmQueue` 只以 `get` 取用,故內部不傳快照.只於給了該自有鍵時才判定(`readNewKey`),警告與 `takeLimit` 併於同一次 `flush`,`opt.debug` 至多讀一次.
+  5. `queue` 之 `opt.useSnapshot`(預設 `true`)恰為 `false` 者,`message` 事件不帶佇列快照.只於給了該自有鍵時才判定(`readNewKey`),警告與 `takeLimit` 併於同一次 `flush`,`opt.debug` 至多讀一次.
   6. (2026-12-31,ws2063,晚於 1.9.133)**派發不遞迴**: `message` 監聽器內同步呼叫 `cb`、`push` 所觸發之派發只記下,由最外層依序續派(`src/queue.mjs` 之 `dispatch`).改前逐筆遞迴,同步取用並同步 `cb` 者積壓約兩千筆即超過呼叫堆疊,其後之消息留在佇列而不再派發.
      - 輪到時重新判定(`isDue`): 佇列已空者不派發;記下後處理中數量增加而達 `takeLimit` 者不派發(增加者完成時之 `cb` 會再觸發);未增加者照派,一次取用多筆而只呼叫一次 `cb` 之寫法才不會停住.`clear` 一併取消所記下者.
      - 次序: 某次派發之全部監聽器先返回,才派發其間所觸發者;改前為在監聽器中途插入.取用之項目與次數不變.
-- **站點**: `src/pmQueue.mjs`、`src/queue.mjs`.盤點指令: Grep `src` 之 `delay\(1\)`,應為 0(2026-12-30 實跑為 0,同式於改前之 `pmQueue.mjs` 命中 1).
+- **站點**: `src/pmQueue.mjs`(晚於 1.9.137 自理名額而不經 `queue.mjs`,見 R-QUEUE-WAIT-01;規則 1～4 不變,規則 4 以連號為鍵之 `Map` 達成)、`src/queue.mjs`.盤點指令: Grep `src` 之 `delay\(1\)`,應為 0(2026-12-30 實跑為 0,同式於改前之 `pmQueue.mjs` 命中 1).
 - **測試**: `test/pmQueueYield.test.mjs`(次序三種寫法、`setTimeout` 不前進仍完成、三種讓出方式、行程之結束、複製與搬移之計數、無 `setImmediate` 之真瀏覽器);規則 6 為 `test/queueBacklog.test.mjs`(積壓之筆數、巢狀深度、次序、`takeLimit`、`clear`;以事件閘門控制先後).效能以計數驗,不以牆鐘時間驗.
-- **變更紀錄**: 2026-12-31 ws2063 規則 6(修正缺陷,非破壞).2026-12-30 wc1966 新增;破壞性變更第 226 項(時序);`opt.useSnapshot` 只新增選項,非破壞.
+- **變更紀錄**: 2027-01-02 wl2135b `pmQueue` 改為自理名額(非破壞;新舊隨機對拍之事件、次序、讓出次數 0 差).2026-12-31 ws2063 規則 6(修正缺陷,非破壞).2026-12-30 wc1966 新增;破壞性變更第 226 項(時序);`opt.useSnapshot` 只新增選項,非破壞.
+
+## R-QUEUE-WAIT-01 `pmQueue` 之等候上限、等候時限、離開、停止與恢復
+
+- **依據**: 服務之一次一件工作(截圖、繪圖、讀寫設備)須能拒絕過多之等候、讓等太久或請求端已離開者不再執行、關閉時等執行中者做完;使用端各自於佇列外另寫一套名額與等候(使用端提出).
+- **名詞**: 名額為 `takeLimit`;送入時有名額者即取得名額,但讓出執行權後才開始(R-QUEUE-YIELD-01 規則 1),其間仍屬**尚未開始**.
+- **規則**(2027-01-02,wl2135b,晚於 1.9.137;只新增選項與方法,非破壞):
+  1. `opt.maxWaiting`: 名額已滿且等候者達此數時,其後送入者立即以 `{ reason: 'busy' }` 拒絕.0 為不等候.只計等候者,不計已取得名額者.
+  2. `opt.waitMs`: 送入後沒有名額者,滿此毫秒數仍未開始即以 `{ reason: 'timeout' }` 拒絕,其後有名額亦不執行;開始後不受限.以單調時鐘(`_nowMono`)判定: 計時器晚到時,開始前另比對一次,恰滿者執行、逾者拒絕.送入時即有名額者不計時.
+  3. `withSignal(signal, fun, ...input)`: 送出前已中止、或尚未開始時中止者以 `{ reason: 'aborted' }` 拒絕;開始後中止不影響.非 AbortSignal(含形狀相似之物件)視為沒有離開信號,不警告.
+  4. `stop()`: 其後送入者與全部尚未開始者以 `{ reason: 'stopped' }` 拒絕;回傳之 Promise 於**呼叫當下執行中者**全部結束(成功或失敗)後 resolve 而無值,沒有執行中者不經巨任務即 resolve.可重複呼叫,各次分別等其當下執行中者.`open()` 恢復受理;恢復後送入者不延長先前之 `stop()`.
+  5. 同時符合多項時依 `aborted`、`stopped`、`busy` 之順序.只落定一次;已離開者永不執行,其名額立即由後一件遞補.
+  6. **釋放**: 離開者之任務函數與輸入於落定當下即不再留於佇列(不待輪到其位置);計時器與 `abort` 監聽器於開始、離開時移除,執行期間不留.
+  7. `takeLast` 並用: 送出當下即被拒絕者不計為最後一件;受理後才離開者仍計,其前執行者之結果照樣取消.
+  8. 兩選項只於給了該自有鍵時才讀(`readNewKey`),無效、讀取拋錯者視為未給,`opt.debug` 為 `true` 時各警告一次;`maxWaiting` 有效為 0～4294967295,`waitMs` 為 1～2147483647(0 為無效).
+  9. `opt.onTrace`(R-TRACE-01): 不受理者為 `refuse`{reason}(沒有序號);受理後離開者為 `leave`{n, reason}.`stop()`、`open()` 本身無事件.兩種事件只於使用新選項或新方法時出現.
+  10. **送入之次序**: `submit` 先登記該件(放入等候、開始計時、掛 `abort` 監聽),最後才發 `push` 事件;於該回調內再送入、停止、恢復或中止者,依登記後之狀態處理.故於回調內再送入者排在其後(原排在其前),亦受 `maxWaiting` 限制;等候時限自送入起算.
+  11. 開始執行之前,先看 `signal` 是否已中止(離開 `aborted`),再比對期限;不只依賴 `abort` 事件(監聽器可被同一 signal 之其他監聽器以 `stopImmediatePropagation` 攔下).
+  12. **任務同步回傳只有 `then` 之物件**(如呼叫 `then` 才執行之查詢建構器): 由佇列等其落定,才發 `end`、讓出名額、結束 `stop()`;呼叫端所得之值與拒絕不變,`then` 只呼叫一次.回傳時已不是最後一件而取消者(`takeLast`)不呼叫其 `then`.
+- **行為表**(`takeLimit` 1,a 執行中):
+
+  | 設定或操作 | b | c |
+  |---|---|---|
+  | `maxWaiting: 1`,送入 b、c | 等候 | 立即 `busy` |
+  | `maxWaiting: 0`,送入 b | 立即 `busy` | — |
+  | `waitMs: 50`,a 於第 50 毫秒結束 | 執行 | — |
+  | `waitMs: 50`,a 逾 50 毫秒才結束 | 第 50 毫秒 `timeout`,不執行 | — |
+  | b 等候中 `abort()` | 立即 `aborted`,不執行 | 照原順序 |
+  | a 執行中 `abort()` a 之 signal | a 不受影響 | — |
+  | `stop()`,b 等候中,其後送入 c | `stopped` | 立即 `stopped`;a 結束後 `stop()` 才 resolve |
+  | `stop()` 後 `open()`,送入 c | `stopped` | 照常執行 |
+  | `takeLimit: 0` | 兩選項不起作用(沒有等候) | |
+
+- **站點**: `src/pmQueue.mjs`(單一擁有者).內部之 `pmKeyMutex` 另有自己之 `waitMs`(收 0),未併用.
+- **測試**: `test/pmQueueWait.test.mjs`(29 案,情境函數在 `test/tools/pmQueueWaitKit.mjs`).釋放以 `v8.queryObjects` 計數.計時以假時鐘與替身.
+- **已知限制**: 執行中之任務不能由佇列中止,須由任務自行看 signal;永不結束之任務使 `stop()` 不 resolve.送入後於同一同步區段內停止或離開者尚未開始,故不執行(送入時即同步開始之自寫佇列改用者,此點不同).`stop()` 之等候包含由其本身等候之任務時互等(於任務內 `await stop()`).同類之 `pmThrottle`、`pmDebounce` 尚未比照規則 12: 前者之 `done` 與可執行下一件之時點早於該物件落定,後者不呼叫其 `then`;`pmKeyMutex` 以 `await` 承接,沒有此情形;經 `pmQueue` 執行者(如 `domVirtualCreateQueue`)自動成立.
+- **變更紀錄**: 2027-01-02 wl2135b 新增;規則 1～9 非破壞,規則 10、12 見破壞性變更第 285 項.
 
 ## R-FRONT-SYNTAX-01 `src` 不使用使瀏覽器下限升高之語法;README 載明最低版本與依據
 

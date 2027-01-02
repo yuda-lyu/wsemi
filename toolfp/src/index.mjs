@@ -1,5 +1,6 @@
 export { default as delay } from '../../src/delay.mjs'
 export { default as evem } from '../../src/evem.mjs'
+export { default as foldFileName } from '../../src/foldFileName.mjs'
 export { default as fsCleanFolder } from '../../src/fsCleanFolder.mjs'
 export { default as fsCopyFile } from '../../src/fsCopyFile.mjs'
 export { default as fsCopyFolder } from '../../src/fsCopyFolder.mjs'
